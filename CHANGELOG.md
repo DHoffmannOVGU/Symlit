@@ -326,6 +326,9 @@
   leaves empty, and the element's panel says what the field holds. Rules no
   longer read a value that cannot be calculated as 0: only "is not set" holds
   for it, as when it is compared with a calculation (#133).
+- Pluggable sign-in: `server/auth-provider.ts` returns an `AuthProvider`, so a hosted
+  deployment can add its own login without changing the rest of the server. The local
+  edition is unchanged.
 
 ## v0.1.0 – first local edition
 
