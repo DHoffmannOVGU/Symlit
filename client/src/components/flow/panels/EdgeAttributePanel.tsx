@@ -377,11 +377,13 @@ export function EdgeAttributePanel({
                 id="edge-multiplicity"
                 value={multiplicity}
                 onChange={(e) => setMultiplicity(e.target.value)}
-                placeholder="e.g., 1, 0..*, 1..12"
+                placeholder="e.g., 1..*, 0..1, or 2..* : 1..2"
                 data-testid="input-edge-multiplicity"
               />
               <p className="text-xs text-muted-foreground">
-                Define how many target elements can participate in this relationship.
+                How many target elements one source element has, such as 1..*. To set both ends, write
+                source end : target end, such as 2..* : 1..2 (each target has 2 or more sources). In a
+                metamodel, Validate checks the models against it.
               </p>
             </div>
 
