@@ -60,7 +60,9 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
   can set it. The metamodel selector is shown for models only.
 - **A metamodel's kinds and relationship kinds cannot be changed after creating it**, although the create dialog
   says it can be changed any time. The API supports it; there is no screen.
-- **Multiplicity and "mandatory part" are not checked.** Both are shown and stored, and validation ignores them.
+- **Multiplicity, next steps.** Validation checks multiplicities, but both ends share one text field
+  (`source : target`); two fields, one per end and shown at each end of the line, would be clearer.
+  "Mandatory part" (variability) is shown and stored and still not checked.
 - **Dark mode is half there.** `dark:` variants exist in about 17 places while about 52 backgrounds are
   light-only (`bg-white`, `bg-slate-50`), and nothing ever sets the `dark` class. A toggle needs a pass over
   those first; turning it on as is gives a half-dark UI.
