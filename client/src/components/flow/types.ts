@@ -72,6 +72,10 @@ export interface CustomEdgeData {
   animated?: boolean;
   sourceAnchor?: EdgeAnchor;
   targetAnchor?: EdgeAnchor;
+  /** In a model: the metamodel relationship it was made from (that relationship's id). */
+  relationId?: string;
+  /** The relationship's attributes: definitions in a metamodel, values in a model. */
+  attributes?: NodeAttribute[];
   [key: string]: unknown;
 }
 

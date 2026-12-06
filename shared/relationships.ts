@@ -40,6 +40,19 @@ const anchorSchema = z.object({
   offset: z.number().min(0).max(1),
 });
 
+/** An attribute of a relationship: the same shape as an element's attribute. */
+const relationshipAttributeSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string(),
+    type: z.string().optional(),
+    value: z.string().optional(),
+    unit: z.string().optional(),
+    formula: z.string().optional(),
+    options: z.array(z.string()).optional(),
+  })
+  .passthrough();
+
 /**
  * What a relationship's `data` may contain. Known fields must have the right
  * type; other fields are kept so newer clients can add some without breaking
@@ -66,6 +79,12 @@ export const relationshipDataSchema = z
     relationId: z.string().min(1).optional(),
     /** On a Same as relationship: which attributes of the two concepts correspond. */
     correspondences: correspondencesSchema.optional(),
+    /**
+     * The relationship's attributes, stored as an element's are: in a
+     * metamodel their definitions (and default values), in a model the values
+     * of the relationship it was made from.
+     */
+    attributes: z.array(relationshipAttributeSchema).optional(),
   })
   .passthrough();
 export type RelationshipData = z.infer<typeof relationshipDataSchema>;

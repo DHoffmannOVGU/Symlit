@@ -91,6 +91,14 @@ server for exports and `GET /api/projects/:id/graph`. Calculated values are left
 signature and of the diagram revision, so they never count as an edit or a conflict. Formulas store references
 by id (`[attr:<id>]`, relationships `"rel:<id>"`) where a name stands for one, and show them by name.
 
+Relationships have attributes too (`data.attributes`, the same shape as an element's, edited with the same
+`useAttributeList` / `AttributeListSection` as the element panel). A metamodel relationship's attributes are
+definitions; a model relationship drawn from it gets copies that keep the definition's ids
+(`attributesFromRelation`, `client/src/lib/type-attributes.ts`), as an element gets its type's. In the calculator,
+`related()` returns each related element with the relationship that reached it (`RelatedElement.via`), and a
+reference in an aggregate or a `where` reads the element's attribute, or else the relationship's
+(`resolveRelatedAttribute`), so formulas and rules see link data without new syntax.
+
 A model relationship drawn with Symlit's suggestion records which metamodel relationship it is
 (`data.relationId`); older ones get it recorded at start (`server/services/relationship-links.ts`). Formulas,
 rules and validation match relationships by it, and saving a renamed metamodel relationship renames the

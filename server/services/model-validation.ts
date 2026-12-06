@@ -49,6 +49,11 @@ function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {
   return { partDefNodes, typeNodes, typeParents };
 }
 
+const multiplicityOf = (data: unknown) => {
+  const value = ((data ?? {}) as Record<string, unknown>).multiplicity;
+  return typeof value === "string" ? value : undefined;
+};
+
 function localRelationEdges(
   edges: FlowEdge[],
   partDefNodeIds: Set<string>,
@@ -61,6 +66,7 @@ function localRelationEdges(
       targetTypeId: e.target,
       edgeType: e.edgeType || "association",
       label: ((e.data ?? {}) as Record<string, unknown>).label as string | undefined,
+      multiplicity: multiplicityOf(e.data),
     }));
 }
 
@@ -167,6 +173,7 @@ export async function resolveMetamodel(
             targetTypeId: `mm:${targetProjectId}:${e.target}`,
             edgeType: e.edgeType || "association",
             label: ((e.data ?? {}) as Record<string, unknown>).label as string | undefined,
+            multiplicity: multiplicityOf(e.data),
           };
         });
       allRelationEdges.push(...mmRelationEdges);
