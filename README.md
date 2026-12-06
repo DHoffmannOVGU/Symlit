@@ -145,4 +145,5 @@ known and planned (among others: saving your own templates and a SysML v2 textua
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). Versions up to and including
+v0.1.0 were released under the Apache License 2.0.
