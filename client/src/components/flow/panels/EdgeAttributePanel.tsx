@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Edge, Node } from "@xyflow/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,13 @@ import {
   magicRelationTypeCatalog,
   type MagicRelationType,
 } from "@shared/metamodel-setup";
+import { missingRelationAttributes, type RelationWithAttributes } from "@/lib/type-attributes";
+import { AttributeListSection } from "./node-attribute/AttributeListSection";
+import { useAttributeList } from "./node-attribute/useAttributeList";
+import { attributeTypes } from "./node-attribute/style-presets";
+
+/** Relationships calculate Derived Formulas over their own attributes; Related Formulas belong to elements. */
+const RELATIONSHIP_ATTRIBUTE_TYPES = attributeTypes.filter((type) => type.value !== "related");
 
 interface EdgeAttributePanelProps {
   edge: Edge | null;
@@ -49,6 +56,10 @@ interface EdgeAttributePanelProps {
   onSave: (edgeId: string, data: CustomEdgeData) => void;
   onDelete: (edgeId: string) => void;
   allowedEdgeTypes?: MagicRelationType[];
+  /** A relationship of a model: its attributes hold values, not defaults. */
+  isModel?: boolean;
+  /** In a model: the metamodel relationship this one is made from, with the attributes it defines. */
+  relation?: (RelationWithAttributes & { label?: string }) | null;
 }
 
 import { Slider } from "@/components/ui/slider";
@@ -73,7 +84,11 @@ export function EdgeAttributePanel({
   onSave,
   onDelete,
   allowedEdgeTypes,
+  isModel = false,
+  relation = null,
 }: EdgeAttributePanelProps) {
+  const attributeList = useAttributeList();
+  const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const [edgeType, setEdgeType] =
     useState<CustomEdgeData["edgeType"]>("association");
   const [flowType, setFlowType] = useState<FlowType>("partflow");
@@ -116,10 +131,18 @@ export function EdgeAttributePanel({
       setPathType(data?.pathType || "straight");
       setAnimated(data?.animated || false);
     }
-  }, [edge, nodes]);
+    resetAttributes(((edge?.data as CustomEdgeData | undefined)?.attributes ?? []));
+  }, [edge, nodes, resetAttributes]);
+
+  /** Attributes the metamodel relationship defines that this one does not have (drawn before they were added). */
+  const missingFromRelation = useMemo(
+    () => (isModel ? missingRelationAttributes(attributes, relation ?? undefined) : []),
+    [attributes, isModel, relation],
+  );
 
   const handleSave = () => {
     if (!edge) return;
+    const savedAttributes = attributeList.getAttributesForSave();
 
     const data: CustomEdgeData = {
       edgeType,
@@ -138,6 +161,7 @@ export function EdgeAttributePanel({
       targetArrow,
       pathType,
       animated,
+      attributes: savedAttributes.length ? savedAttributes : undefined,
     };
 
     onSave(edge.id, data);
@@ -167,7 +191,7 @@ export function EdgeAttributePanel({
             <div>
               <SheetTitle>Edit relationship</SheetTitle>
               <SheetDescription>
-                Label, kind, multiplicity and appearance of this relationship.
+                Label, kind, attributes, multiplicity and appearance of this relationship.
               </SheetDescription>
             </div>
             <Button 
@@ -368,6 +392,44 @@ export function EdgeAttributePanel({
               </div>
             )}
 
+            <AttributeListSection
+              list={attributeList}
+              ownerId={edge.id}
+              ownerLabel={label ? `the "${label}" relationship` : "this relationship"}
+              ownerNoun="relationship"
+              valueEditable={isModel}
+              valueLabel={isModel ? "Value" : "Default value"}
+              typeOptions={RELATIONSHIP_ATTRIBUTE_TYPES}
+              emptyText={
+                isModel
+                  ? "No attributes. Data that belongs to the link itself, such as a cost or a distance, goes here."
+                  : "No attributes yet. Relationships made from this one get them, for data that belongs to the link, such as a cost or a distance."
+              }
+              notice={
+                missingFromRelation.length > 0 ? (
+                  <div
+                    className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+                    data-testid="attributes-missing-from-relation"
+                  >
+                    <span>
+                      {relation?.label ? `"${relation.label}"` : "Its metamodel relationship"} defines{" "}
+                      {missingFromRelation.length === 1 ? "an attribute" : `${missingFromRelation.length} attributes`} this
+                      relationship does not have: {missingFromRelation.map((attr) => attr.name).join(", ")}.
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => updateAttributes((previous) => [...previous, ...missingFromRelation])}
+                      data-testid="button-add-missing-relation-attributes"
+                    >
+                      Add
+                    </Button>
+                  </div>
+                ) : null
+              }
+            />
+
           </TabsContent>
 
           <TabsContent value="cardinality" className="space-y-6 py-4">
@@ -567,7 +629,11 @@ export function EdgeAttributePanel({
           <Button variant="outline" onClick={onClose} data-testid="button-cancel-edge">
             Cancel
           </Button>
-          <Button onClick={handleSave} data-testid="button-save-edge">
+          <Button
+            onClick={handleSave}
+            disabled={attributeList.hasFormulaErrors || attributeList.hasDuplicateNames}
+            data-testid="button-save-edge"
+          >
             Apply
           </Button>
         </div>

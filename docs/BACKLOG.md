@@ -52,6 +52,12 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
   kind does not change the model relationships made from it (validation then reports them). Paths of more
   than one step, filters that compare with this element's own values, and a shortcut such as `of parts` for
   compositions are left out on purpose until it is clear how people write these.
+- **Relationship attributes, next steps.** Inside an aggregate or a rule's `where`, a related element's own
+  attribute comes before its relationship's of the same name (stored by id, the relationship's is reached when
+  the related elements do not share the name); there is no syntax to name the relationship explicitly yet. When
+  several relationships of the selector reach the same element, the first one's attributes are read. Values are
+  edited in the relationship panel only: the canvas line and the table do not show them. Relationships have no
+  Related Formulas, and a rule cannot target relationships themselves.
 - **Flow mode is not reachable.** The canvas has a flow mode (start and end elements, ticks, playback), but
   `ProjectView` always mounts it in build mode and nothing switches it. The README and wiki no longer claim it.
   Make it reachable (and test it), or remove the code.
