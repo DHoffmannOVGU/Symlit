@@ -51,6 +51,10 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
       ...nodes.flatMap((node) => attributesOf(node.data)),
       ...graph.elements.flatMap((element) => element.attributes),
       ...availablePartDefNodes.flatMap((type) => attributesOf(type.data)),
+      // A related element's relationship can be read too: `where [cost] > 3` may name the link's attribute.
+      ...edges.flatMap((edge) => attributesOf(edge.data)),
+      ...graph.relationships.flatMap((relationship) => relationship.attributes ?? []),
+      ...relationEdges.flatMap((relation) => relation.attributes ?? []),
     ];
 
     return (targetType: string): RuleTextContext => {

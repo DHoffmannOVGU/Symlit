@@ -70,3 +70,68 @@ export function missingTypeAttributes(
     (attr) => !ids.has(attr.id) && !inheritedIds.has(attr.id) && !names.has(attr.name.trim().toLowerCase()),
   );
 }
+
+/** A relationship's attributes from its stored data; undefined when it has none. */
+export function relationshipAttributesOf(data: unknown): NodeAttribute[] | undefined {
+  const attributes = (data as { attributes?: unknown } | null | undefined)?.attributes;
+  if (!Array.isArray(attributes)) return undefined;
+  const valid = attributes.filter(
+    (attr): attr is NodeAttribute => !!attr && typeof attr === "object" && typeof attr.id === "string" && typeof attr.name === "string",
+  );
+  return valid.length ? valid : undefined;
+}
+
+/** `{ attributes }` when a relationship's stored data has attributes, otherwise nothing: to spread into a summary of it. */
+export function withRelationshipAttributes(data: unknown): { attributes?: NodeAttribute[] } {
+  const attributes = relationshipAttributesOf(data);
+  return attributes ? { attributes } : {};
+}
+
+/** A metamodel relationship as a model relationship made from it needs it: its id and the attributes it defines. */
+export type RelationWithAttributes = { id: string; attributes?: NodeAttribute[] };
+
+/**
+ * Attributes a relationship gets from the metamodel relationship it is made
+ * from: copies, as an element's from its type, that keep the definition's id
+ * (so formulas that name it by id find it on every such relationship).
+ */
+export function attributesFromRelation(relation: RelationWithAttributes | undefined): NodeAttribute[] {
+  if (!relation?.attributes?.length) return [];
+  return recalculateDerivedAttributes(attributesFromType(relation.id, relation.attributes));
+}
+
+/** The attributes a metamodel relationship defines that a relationship made from it does not have (by id or name). */
+export function missingRelationAttributes(
+  relationshipAttributes: NodeAttribute[],
+  relation: RelationWithAttributes | undefined,
+): NodeAttribute[] {
+  const ids = new Set(relationshipAttributes.map((attr) => attr.id));
+  const inheritedIds = new Set(relationshipAttributes.map((attr) => attr.inheritedFrom?.attrId).filter(Boolean));
+  const names = new Set(relationshipAttributes.map((attr) => attr.name.trim().toLowerCase()));
+  return attributesFromRelation(relation).filter(
+    (attr) => !ids.has(attr.id) && !inheritedIds.has(attr.id) && !names.has(attr.name.trim().toLowerCase()),
+  );
+}
+
+/**
+ * A relationship's attributes when it becomes another metamodel
+ * relationship: the new one's, with the values already entered for the
+ * same attribute (by id or name) kept, and the relationship's own attributes
+ * (not copied from any metamodel relationship) kept as well.
+ */
+export function attributesForRelationChange(
+  current: NodeAttribute[] | undefined,
+  relation: RelationWithAttributes | undefined,
+): NodeAttribute[] | undefined {
+  const before = current ?? [];
+  const fresh = attributesFromRelation(relation).map((attr) => {
+    const previous = before.find(
+      (candidate) => candidate.id === attr.id || candidate.name.trim().toLowerCase() === attr.name.trim().toLowerCase(),
+    );
+    return previous && previous.type === attr.type && attr.type !== "derived" ? { ...attr, value: previous.value } : attr;
+  });
+  const freshNames = new Set(fresh.map((attr) => attr.name.trim().toLowerCase()));
+  const own = before.filter((attr) => !attr.inheritedFrom && !freshNames.has(attr.name.trim().toLowerCase()));
+  const next = recalculateDerivedAttributes([...fresh, ...own]);
+  return next.length ? next : undefined;
+}

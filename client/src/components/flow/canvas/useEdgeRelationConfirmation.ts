@@ -1,3 +1,4 @@
+import { attributesForRelationChange } from "@/lib/type-attributes";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { metaRelationIdOf } from "@shared/related-formula";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
@@ -45,6 +46,8 @@ export function useEdgeRelationConfirmation() {
             label: relation.label,
             // Which metamodel relationship it is: a Related Formula follows it by this, even after a rename.
             relationId: metaRelationIdOf(relation.id),
+            // Its attributes are the chosen relationship's (values entered for the same attribute stay).
+            attributes: attributesForRelationChange(existingData.attributes, relation),
           });
           return {
             ...edge,
@@ -74,6 +77,8 @@ export function useEdgeRelationConfirmation() {
             ...existingData,
             label: undefined,
             relationId: undefined,
+            // No longer that metamodel relationship: the attributes copied from it go too.
+            attributes: attributesForRelationChange(existingData.attributes, undefined),
           });
           return { ...edge, data, markerStart, markerEnd };
         }),
