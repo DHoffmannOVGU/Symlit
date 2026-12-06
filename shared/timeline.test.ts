@@ -9,7 +9,10 @@ import {
   TIMELINE_NAME_MAX,
   timelineDomainInputSchema,
   timelineGroupUpdateSchema,
+  timelineMoveStepsInputSchema,
   timelineOpSchema,
+  timelineSessionGroupInputSchema,
+  TIMELINE_SELECTION_MAX,
   timelineSessionInputSchema,
   timelineSpans,
 } from "./timeline";
@@ -41,6 +44,32 @@ describe("group spans over the steps", () => {
     assert.deepEqual(
       timelineSpans(list, "domain").map((span) => span.groupId),
       [5, 6, 5],
+    );
+  });
+
+  test("a session group spans the steps of its sessions, wherever they are", () => {
+    const list = steps([1, null], [2, null], [3, null], [1, null], [4, null]);
+    const sessions = [
+      { id: 1, parentId: 9 },
+      { id: 2, parentId: 9 },
+      { id: 3, parentId: null },
+      { id: 4, parentId: 8 },
+    ];
+    assert.deepEqual(timelineSpans(list, "session-group", sessions), [
+      { groupId: 9, start: 0, end: 1 },
+      { groupId: null, start: 2, end: 2 },
+      { groupId: 9, start: 3, end: 3 },
+      { groupId: 8, start: 4, end: 4 },
+    ]);
+    // Without the sessions (or for a session that is not listed) no step is in a group.
+    assert.deepEqual(timelineSpans(list, "session-group"), [{ groupId: null, start: 0, end: 4 }]);
+    assert.deepEqual(timelineSpans(steps([7, null]), "session-group", sessions), [{ groupId: null, start: 0, end: 0 }]);
+  });
+
+  test("a step moved into an earlier session gives that session a second span", () => {
+    assert.deepEqual(
+      timelineSpans(steps([1, null], [2, null], [1, null]), "session").map((span) => span.groupId),
+      [1, 2, 1],
     );
   });
 
@@ -146,6 +175,58 @@ describe("group inputs", () => {
     assert.deepEqual(timelineSessionInputSchema.parse({}), {});
     assert.equal(ok(timelineSessionInputSchema, { name: " " }), false);
     assert.deepEqual(timelineSessionInputSchema.parse({ name: " Review " }), { name: "Review" });
+  });
+
+  test("a session group needs a name and at least one session, each once", () => {
+    assert.deepEqual(timelineSessionGroupInputSchema.parse({ name: " Workshop ", sessionIds: [3, 1] }), { name: "Workshop", sessionIds: [3, 1] });
+    for (const input of [
+      {},
+      { name: "W" },
+      { sessionIds: [1] },
+      { name: "", sessionIds: [1] },
+      { name: "W", sessionIds: [] },
+      { name: "W", sessionIds: [1, 1] },
+      { name: "W", sessionIds: [0] },
+      { name: "W", sessionIds: [-2] },
+      { name: "W", sessionIds: [1.5] },
+      { name: "W", sessionIds: ["1"] },
+      { name: "W", sessionIds: 1 },
+      { name: "W", sessionIds: [1], color: "#112233" },
+      { name: "W", sessionIds: Array.from({ length: TIMELINE_SELECTION_MAX + 1 }, (_, index) => index + 1) },
+    ]) {
+      assert.equal(ok(timelineSessionGroupInputSchema, input), false, JSON.stringify(input).slice(0, 80));
+    }
+    assert.equal(ok(timelineSessionGroupInputSchema, { name: "W", sessionIds: Array.from({ length: TIMELINE_SELECTION_MAX }, (_, index) => index + 1) }), true);
+  });
+
+  test("steps move to a session or to a new one, never both and never neither", () => {
+    assert.equal(ok(timelineMoveStepsInputSchema, { stepIds: [4, 5], sessionId: 2 }), true);
+    assert.deepEqual(timelineMoveStepsInputSchema.parse({ stepIds: [4], newSessionName: " Review " }), { stepIds: [4], newSessionName: "Review" });
+    for (const input of [
+      { stepIds: [4] },
+      { stepIds: [4], sessionId: 2, newSessionName: "Review" },
+      { stepIds: [], sessionId: 2 },
+      { stepIds: [4, 4], sessionId: 2 },
+      { stepIds: [0], sessionId: 2 },
+      { stepIds: ["4"], sessionId: 2 },
+      { stepIds: [4], sessionId: 0 },
+      { stepIds: [4], sessionId: "2" },
+      { stepIds: [4], sessionId: null },
+      { stepIds: [4], newSessionName: "  " },
+      { stepIds: [4], newSessionName: "x".repeat(TIMELINE_NAME_MAX + 1) },
+      { sessionId: 2 },
+      { stepIds: [4], sessionId: 2, domainId: 3 },
+      { stepIds: Array.from({ length: TIMELINE_SELECTION_MAX + 1 }, (_, index) => index + 1), sessionId: 2 },
+    ]) {
+      assert.equal(ok(timelineMoveStepsInputSchema, input), false, JSON.stringify(input).slice(0, 80));
+    }
+  });
+
+  test("an update can put a session into a group or take it out", () => {
+    assert.equal(ok(timelineGroupUpdateSchema, { sessionGroupId: 4 }), true);
+    assert.equal(ok(timelineGroupUpdateSchema, { sessionGroupId: null }), true);
+    assert.equal(ok(timelineGroupUpdateSchema, { sessionGroupId: 0 }), false);
+    assert.equal(ok(timelineGroupUpdateSchema, { sessionGroupId: "4" }), false);
   });
 
   test("an update changes a name, a colour or both, and never nothing", () => {

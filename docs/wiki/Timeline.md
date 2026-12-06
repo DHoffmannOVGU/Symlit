@@ -44,6 +44,30 @@ The lane above the steps shows **sessions**: stretches of work. A new session st
 when you continue after a break of 30 minutes. You can also start one yourself and give it a name
 ("Design review"); click a session on the timeline to rename it.
 
+### Moving steps to another session
+
+A step belongs to the session it was made in, but that is not always where it belongs: the last
+changes before lunch were already part of the review, say.
+
+1. Click **Choose steps** (the checklist button next to the arrows), then click the steps.
+   `Shift`-click takes everything from the last chosen step to the clicked one. `Ctrl`-click
+   (`Cmd` on a Mac) on a step starts choosing right away.
+2. **Move to session** and pick the session, or **A new session** and give it a name.
+
+The steps keep their place in the timeline and the model does not change; only the session they
+count to does. A closed session that loses all its steps disappears.
+
+### Grouping sessions
+
+Several sessions can be put under one name, for example the sessions of a workshop week. In the
+**session menu**, tick the sessions, enter a name and choose **Group**. Groups appear as a lane of
+their own above the sessions.
+
+- A session is in one group at a time. Click a session on the timeline to move it to another group
+  or take it out.
+- Click a group to rename it or to **Ungroup**. Ungrouping keeps the sessions and their steps.
+- New sessions start outside any group.
+
 ## Domain phases
 
 The top lane shows **domain phases**: the engineering domain the work belongs to, for example

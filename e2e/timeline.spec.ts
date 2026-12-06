@@ -534,3 +534,220 @@ test("a group change the server refuses is reported and the timeline stays as it
   await expect(page.getByTestId("input-timeline-domain-name")).toHaveValue("Software");
   expect((await timelineOf(request, seeded.project.id)).domains).toEqual([]);
 });
+
+/** Adds a second session, "Review", that holds the newest step of the seeded project. */
+async function withReview(request: APIRequestContext, seeded: Seeded) {
+  const base = `/api/projects/${seeded.project.id}/timeline`;
+  const review = await (await request.post(`${base}/sessions`, { data: { name: "Review" } })).json();
+  const { steps: all } = await timelineOf(request, seeded.project.id);
+  const moved = await request.post(`${base}/move-steps`, { data: { stepIds: [all.at(-1)!.id], sessionId: review.id } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  return review as { id: number; name: string };
+}
+
+test("steps are chosen and moved to another session, or to a new one made for them", async ({ page, request }) => {
+  const seeded = await seed(request, "Timeline: move steps");
+  const review = await withReview(request, seeded);
+  await open(page, seeded);
+  const sessions = page.getByTestId("timeline-session-group");
+  await expect(sessions).toHaveText(["Session 1", "Review"]);
+  const chosen = page.locator('[data-testid="timeline-step"][data-selected="true"]');
+
+  // Choosing steps: clicks choose instead of looking back.
+  await page.getByTestId("button-timeline-select").click();
+  await expect(page.getByTestId("timeline-selected-count")).toHaveText("Click steps to choose them");
+  await expect(page.getByTestId("button-timeline-move")).toBeDisabled();
+  await steps(page).nth(2).click();
+  await steps(page).nth(3).click();
+  await expect(preview(page)).toHaveCount(0);
+  await expect(chosen).toHaveCount(2);
+  await expect(page.getByTestId("timeline-selected-count")).toHaveText("2 steps chosen");
+  // Clicking a chosen step again takes it out.
+  await steps(page).nth(2).click();
+  await expect(page.getByTestId("timeline-selected-count")).toHaveText("1 step chosen");
+  await steps(page).nth(2).click();
+
+  await page.getByTestId("button-timeline-move").click();
+  const menu = page.getByTestId("popover-timeline-move");
+  await expect(menu).toContainText("Move 2 steps to a session");
+  await expect(menu.getByTestId("button-timeline-move-confirm")).toBeDisabled();
+  await menu.locator(`[data-testid="timeline-move-session"][data-session-id="${review.id}"]`).check();
+  await menu.getByTestId("button-timeline-move-confirm").click();
+  await expect(page.getByText("2 steps moved", { exact: true })).toBeVisible();
+  await expect(page.getByText('Now in the session "Review".', { exact: true })).toBeVisible();
+  // Choosing ends with the move; the lane shows the sessions as they are now.
+  await expect(chosen).toHaveCount(0);
+  await expect(page.getByTestId("button-timeline-select")).toHaveAttribute("aria-pressed", "false");
+  await expect(sessions).toHaveText(["Session 1", "Review"]);
+  let timeline = await timelineOf(request, seeded.project.id);
+  const first = timeline.sessions[0].id;
+  expect(timeline.steps.map((step) => step.sessionId)).toEqual([first, first, review.id, review.id, review.id]);
+  expect(timeline.steps.map((step) => step.title)).toEqual([
+    'Created the diagram "Concept"',
+    'Added "Frame"',
+    'Added "Motor"',
+    'Connected "Frame" → "Motor"',
+    'Added "Jaw"',
+  ]);
+
+  // Ctrl-click starts choosing, Shift-click takes everything in between; into a new session.
+  await steps(page).nth(1).click({ modifiers: ["ControlOrMeta"] });
+  await expect(page.getByTestId("button-timeline-select")).toHaveAttribute("aria-pressed", "true");
+  await steps(page).nth(3).click({ modifiers: ["Shift"] });
+  await expect(page.getByTestId("timeline-selected-count")).toHaveText("3 steps chosen");
+  await page.getByTestId("button-timeline-move").click();
+  await menu.getByTestId("timeline-move-new").check();
+  // A new session needs a name.
+  await expect(menu.getByTestId("button-timeline-move-confirm")).toBeDisabled();
+  await menu.getByTestId("input-timeline-move-new").fill("Kick-off");
+  await menu.getByTestId("input-timeline-move-new").press("Enter");
+  await expect(page.getByText("3 steps moved", { exact: true })).toBeVisible();
+  await expect(sessions).toHaveText(["Session 1", "Kick-off", "Review"]);
+  timeline = await timelineOf(request, seeded.project.id);
+  expect(timeline.sessions.map((session) => session.name)).toEqual(["Session 1", "Review", "Kick-off"]);
+
+  // Moving steps moved nothing in the model, and looking back works as before.
+  expect(await storedLabels(request, seeded.view.id)).toEqual(["Frame", "Jaw", "Motor"]);
+  await steps(page).nth(1).click();
+  await expect(preview(page).locator(".react-flow__node")).toHaveCount(1);
+});
+
+test("choosing steps is left with Done or Escape, and ends a look back", async ({ page, request }) => {
+  const seeded = await seed(request, "Timeline: choosing");
+  await open(page, seeded);
+  const chosen = page.locator('[data-testid="timeline-step"][data-selected="true"]');
+
+  // Starting to choose while looking back returns to the editor.
+  await steps(page).nth(1).click();
+  await expect(preview(page)).toBeVisible();
+  await page.getByTestId("button-timeline-select").click();
+  await expect(preview(page)).toHaveCount(0);
+  await expect(editorToolbar(page)).toBeVisible();
+  await expect(page.getByTestId("button-timeline-restore")).toHaveCount(0);
+
+  await steps(page).nth(0).click();
+  await steps(page).nth(4).click({ modifiers: ["Shift"] });
+  await expect(chosen).toHaveCount(5);
+  await page.getByTestId("button-timeline-select-done").click();
+  await expect(chosen).toHaveCount(0);
+  await expect(page.getByTestId("timeline-selected-count")).toHaveCount(0);
+
+  await page.getByTestId("button-timeline-select").click();
+  await steps(page).nth(2).click();
+  await expect(chosen).toHaveCount(1);
+  // Arrow keys do not move the marker while choosing.
+  await page.getByTestId("timeline-track").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(preview(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(chosen).toHaveCount(0);
+  await expect(page.getByTestId("button-timeline-select")).toHaveAttribute("aria-pressed", "false");
+  // Clicks look back again.
+  await steps(page).nth(1).click();
+  await expect(preview(page)).toBeVisible();
+  expect((await timelineOf(request, seeded.project.id)).sessions).toHaveLength(1);
+});
+
+test("a move the server refuses is reported, and the chosen steps stay chosen", async ({ page, request }) => {
+  const seeded = await seed(request, "Timeline: refused move");
+  const review = await withReview(request, seeded);
+  await open(page, seeded);
+  await page.route("**/api/projects/*/timeline/move-steps", (route) => route.fulfill({ status: 404, json: { message: "Session not found" } }));
+
+  await page.getByTestId("button-timeline-select").click();
+  await steps(page).nth(1).click();
+  await page.getByTestId("button-timeline-move").click();
+  await page.locator(`[data-testid="timeline-move-session"][data-session-id="${review.id}"]`).check();
+  await page.getByTestId("button-timeline-move-confirm").click();
+  await expect(page.getByText("Could not move the steps", { exact: true })).toBeVisible();
+  await expect(page.getByText("Session not found", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("popover-timeline-move")).toBeVisible();
+  await expect(page.locator('[data-testid="timeline-step"][data-selected="true"]')).toHaveCount(1);
+  const timeline = await timelineOf(request, seeded.project.id);
+  expect(timeline.steps[1].sessionId).toBe(timeline.sessions[0].id);
+});
+
+test("sessions are grouped under a name; a session leaves and joins a group; a group is renamed and dissolved", async ({ page, request }) => {
+  const seeded = await seed(request, "Timeline: session groups");
+  await withReview(request, seeded);
+  await open(page, seeded);
+  const sessions = page.getByTestId("timeline-session-group");
+  const groups = page.getByTestId("timeline-session-group-group");
+  const groupsOf = async () => {
+    const response = await (await request.get(`/api/projects/${seeded.project.id}/timeline`)).json();
+    const names = new Map<number, string>(response.sessionGroups.map((group: { id: number; name: string }) => [group.id, group.name]));
+    return (response.sessions as Array<{ name: string; parentId: number | null }>).map((session) => [
+      session.name,
+      session.parentId === null ? null : names.get(session.parentId),
+    ]);
+  };
+  // No group yet: no lane for them.
+  await expect(groups).toHaveCount(0);
+
+  await page.getByTestId("button-timeline-session").click();
+  const menu = page.getByTestId("popover-timeline-session");
+  await expect(menu.getByTestId("button-timeline-session-group-create")).toBeDisabled();
+  await menu.getByTestId("input-timeline-session-group-name").fill("Workshop week");
+  // A name alone is not enough: sessions have to be chosen.
+  await expect(menu.getByTestId("button-timeline-session-group-create")).toBeDisabled();
+  await menu.getByTestId("timeline-group-session-checkbox").nth(0).check();
+  await menu.getByTestId("timeline-group-session-checkbox").nth(1).check();
+  await expect(menu.getByTestId("button-timeline-session-group-create")).toHaveText("Group 2 sessions");
+  await menu.getByTestId("button-timeline-session-group-create").click();
+  await expect(menu).toBeHidden();
+  await expect(groups).toHaveText(["Workshop week"]);
+  // The sessions are still there, each its own.
+  await expect(sessions).toHaveText(["Session 1", "Review"]);
+  expect(await groupsOf()).toEqual([["Session 1", "Workshop week"], ["Review", "Workshop week"]]);
+  // One bar over both sessions: it is as wide as the two of them.
+  const width = async (locator: typeof groups) => (await locator.boundingBox())!.width;
+  expect(await width(groups.first())).toBeGreaterThan((await width(sessions.nth(0))) + (await width(sessions.nth(1))) - 2);
+
+  // Take "Review" out of the group from its bar.
+  await sessions.nth(1).click();
+  const editor = page.getByTestId("popover-timeline-group");
+  await expect(editor.getByTestId("select-timeline-session-group")).toHaveValue(/\d+/);
+  await editor.getByTestId("select-timeline-session-group").selectOption({ label: "In no group" });
+  await expect.poll(groupsOf).toEqual([["Session 1", "Workshop week"], ["Review", null]]);
+  await page.keyboard.press("Escape");
+  await expect(groups).toHaveCount(1);
+  expect(await width(groups.first())).toBeLessThan((await width(sessions.nth(0))) + 4);
+
+  // Put it back, rename the group, then dissolve it.
+  await sessions.nth(1).click();
+  await editor.getByTestId("select-timeline-session-group").selectOption({ label: "Workshop week" });
+  await expect.poll(groupsOf).toEqual([["Session 1", "Workshop week"], ["Review", "Workshop week"]]);
+  await page.keyboard.press("Escape");
+
+  await groups.first().click();
+  // A group has a name, nothing to end and no colour.
+  await expect(editor.getByTestId("button-timeline-group-end")).toHaveCount(0);
+  await expect(editor.getByTestId("timeline-color")).toHaveCount(0);
+  await expect(editor.getByTestId("select-timeline-session-group")).toHaveCount(0);
+  await editor.getByTestId("input-timeline-group-name").fill("Workshop in Thale");
+  await editor.getByTestId("button-timeline-group-save").click();
+  await expect(groups).toHaveText(["Workshop in Thale"]);
+
+  await groups.first().click();
+  await expect(editor.getByTestId("button-timeline-group-remove")).toHaveText("Ungroup");
+  await editor.getByTestId("button-timeline-group-remove").click();
+  await expect(groups).toHaveCount(0);
+  await expect(sessions).toHaveText(["Session 1", "Review"]);
+  await expect(steps(page)).toHaveCount(5);
+  expect(await groupsOf()).toEqual([["Session 1", null], ["Review", null]]);
+});
+
+test("a grouping the server refuses is reported and nothing is grouped", async ({ page, request }) => {
+  const seeded = await seed(request, "Timeline: refused grouping");
+  await open(page, seeded);
+  await page.route("**/api/projects/*/timeline/session-groups", (route) => route.fulfill({ status: 404, json: { message: "Session not found" } }));
+
+  await page.getByTestId("button-timeline-session").click();
+  await page.getByTestId("timeline-group-session-checkbox").first().check();
+  await page.getByTestId("input-timeline-session-group-name").fill("Sprint");
+  await page.getByTestId("button-timeline-session-group-create").click();
+  await expect(page.getByText("Could not group the sessions", { exact: true })).toBeVisible();
+  // The form keeps what was entered.
+  await expect(page.getByTestId("input-timeline-session-group-name")).toHaveValue("Sprint");
+  await expect(page.getByTestId("timeline-session-group-group")).toHaveCount(0);
+});

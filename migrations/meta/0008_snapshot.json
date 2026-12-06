@@ -1,5 +1,5 @@
 {
-  "id": "30cb2508-07ad-4c11-b8a8-fa4ef380c778",
+  "id": "6bc075e3-692f-4567-aceb-f934dbfe3e6d",
   "prevId": "63c4bd6a-5206-45a4-bc93-00f4cf0c5d53",
   "version": "7",
   "dialect": "postgresql",
@@ -441,6 +441,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "started_at": {
           "name": "started_at",
           "type": "timestamp with time zone",
@@ -491,6 +497,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "timeline_groups_parent_id_timeline_groups_id_fk": {
+          "name": "timeline_groups_parent_id_timeline_groups_id_fk",
+          "tableFrom": "timeline_groups",
+          "tableTo": "timeline_groups",
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

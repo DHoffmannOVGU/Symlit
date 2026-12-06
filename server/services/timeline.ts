@@ -341,6 +341,7 @@ const toGroup = (row: TimelineGroupRow): TimelineGroup => ({
   kind: row.kind as TimelineGroupKind,
   name: row.name,
   color: row.color,
+  parentId: row.parentId,
   startedAt: new Date(row.startedAt).toISOString(),
   endedAt: row.endedAt ? new Date(row.endedAt).toISOString() : null,
 });
@@ -375,6 +376,7 @@ export async function getTimeline(projectId: number): Promise<TimelineResponse> 
     steps: newest.reverse().map((row) => toStep(row, viewNames)),
     totalSteps: Number(total),
     sessions: groups.filter((group) => group.kind === "session").map(toGroup),
+    sessionGroups: groups.filter((group) => group.kind === "session-group").map(toGroup),
     domains: domains.map(toGroup),
     currentDomainId: [...domains].reverse().find((group) => group.endedAt === null)?.id ?? null,
   };
@@ -680,16 +682,26 @@ export async function startDomain(
 export async function updateGroup(
   projectId: number,
   groupId: number,
-  input: { name?: string; color?: string | null },
+  input: { name?: string; color?: string | null; sessionGroupId?: number | null },
 ): Promise<TimelineGroup> {
   return db.transaction(async (tx) => {
     const group = await requireGroup(tx, projectId, groupId);
     if (input.color !== undefined && group.kind !== "domain") throw new TimelineError("Only domain phases have a colour", 400);
+    if (input.sessionGroupId !== undefined && group.kind !== "session") {
+      throw new TimelineError("Only a session can be put in a session group", 400);
+    }
+    if (input.sessionGroupId != null) await requireSessionGroup(tx, projectId, input.sessionGroupId);
     const [updated] = await tx
       .update(timelineGroups)
-      .set({ ...(input.name !== undefined ? { name: input.name } : {}), ...(input.color !== undefined ? { color: input.color } : {}) })
+      .set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.color !== undefined ? { color: input.color } : {}),
+        ...(input.sessionGroupId !== undefined ? { parentId: input.sessionGroupId } : {}),
+      })
       .where(eq(timelineGroups.id, groupId))
       .returning();
+    // A session group is its sessions: the one this session left is gone when it was the last.
+    if (input.sessionGroupId !== undefined) await removeEmptySessionGroups(tx, projectId, [group.parentId]);
     return toGroup(updated);
   });
 }
@@ -698,6 +710,7 @@ export async function updateGroup(
 export async function endGroup(projectId: number, groupId: number): Promise<TimelineGroup> {
   return db.transaction(async (tx) => {
     const group = await requireGroup(tx, projectId, groupId);
+    if (group.kind === "session-group") throw new TimelineError("A session group does not end: remove it to dissolve it", 400);
     if (group.endedAt) throw new TimelineError(`This ${group.kind === "domain" ? "domain phase" : "session"} has already ended`, 409);
     const [updated] = await tx
       .update(timelineGroups)
@@ -708,11 +721,121 @@ export async function endGroup(projectId: number, groupId: number): Promise<Time
   });
 }
 
-/** Removes a domain phase; its steps stay, outside any phase. Sessions cannot be removed. */
+/**
+ * Removes a domain phase (its steps stay, outside any phase) or a session
+ * group (its sessions stay, outside any group). Sessions cannot be removed.
+ */
 export async function deleteGroup(projectId: number, groupId: number): Promise<void> {
   await db.transaction(async (tx) => {
     const group = await requireGroup(tx, projectId, groupId);
-    if (group.kind !== "domain") throw new TimelineError("A session cannot be removed: every step belongs to one", 400);
+    if (group.kind === "session") throw new TimelineError("A session cannot be removed: every step belongs to one", 400);
     await tx.delete(timelineGroups).where(eq(timelineGroups.id, groupId));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Session groups and moving steps
+// ---------------------------------------------------------------------------
+
+async function requireSessionGroup(tx: Transaction, projectId: number, groupId: number) {
+  const [group] = await tx
+    .select()
+    .from(timelineGroups)
+    .where(and(eq(timelineGroups.id, groupId), eq(timelineGroups.projectId, projectId), eq(timelineGroups.kind, "session-group")));
+  if (!group) throw new TimelineError("Session group not found", 404);
+  return group;
+}
+
+/** The sessions with these ids, all of them, or a 404: none may be missing or belong elsewhere. */
+async function requireSessions(tx: Transaction, projectId: number, sessionIds: number[]) {
+  const found = await tx
+    .select()
+    .from(timelineGroups)
+    .where(and(inArray(timelineGroups.id, sessionIds), eq(timelineGroups.projectId, projectId), eq(timelineGroups.kind, "session")));
+  if (found.length !== new Set(sessionIds).size) throw new TimelineError("Session not found", 404);
+  return found;
+}
+
+/** Removes the session groups among `groupIds` that have no session left. */
+async function removeEmptySessionGroups(tx: Transaction, projectId: number, groupIds: Array<number | null>) {
+  for (const groupId of Array.from(new Set(groupIds))) {
+    if (groupId === null) continue;
+    const [{ left }] = await tx.select({ left: count() }).from(timelineGroups).where(eq(timelineGroups.parentId, groupId));
+    if (Number(left) > 0) continue;
+    await tx
+      .delete(timelineGroups)
+      .where(and(eq(timelineGroups.id, groupId), eq(timelineGroups.projectId, projectId), eq(timelineGroups.kind, "session-group")));
+  }
+}
+
+/**
+ * Groups sessions under a name. A session that is in another group moves
+ * into this one; a group that loses all its sessions that way is removed.
+ */
+export async function createSessionGroup(projectId: number, input: { name: string; sessionIds: number[] }): Promise<TimelineGroup> {
+  return db.transaction(async (tx) => {
+    await requireProject(tx, projectId);
+    const sessions = await requireSessions(tx, projectId, input.sessionIds);
+    const [group] = await tx
+      .insert(timelineGroups)
+      .values({ projectId, kind: "session-group", name: input.name, startedAt: timelineClock.now() })
+      .returning();
+    await tx.update(timelineGroups).set({ parentId: group.id }).where(inArray(timelineGroups.id, input.sessionIds));
+    await removeEmptySessionGroups(tx, projectId, sessions.map((session) => session.parentId));
+    return toGroup(group);
+  });
+}
+
+/**
+ * Moves steps into another session: an existing one, or a new one made for
+ * them (it spans from the first to the last of the moved steps and takes no
+ * further steps). The steps keep their place in the timeline; only the
+ * session they count to changes. A closed session that loses all its steps
+ * is removed, and with it a session group that was only that session.
+ */
+export async function moveSteps(
+  projectId: number,
+  input: { stepIds: number[]; sessionId?: number; newSessionName?: string },
+): Promise<{ session: TimelineGroup; moved: number }> {
+  return db.transaction(async (tx) => {
+    await requireProject(tx, projectId);
+    const steps = await tx
+      .select({ id: timelineSteps.id, sessionId: timelineSteps.sessionId, createdAt: timelineSteps.createdAt })
+      .from(timelineSteps)
+      .where(and(inArray(timelineSteps.id, input.stepIds), eq(timelineSteps.projectId, projectId)))
+      .orderBy(asc(timelineSteps.id));
+    if (steps.length !== new Set(input.stepIds).size) throw new TimelineError("Step not found", 404);
+
+    let target: TimelineGroupRow;
+    if (input.sessionId !== undefined) {
+      [target] = await requireSessions(tx, projectId, [input.sessionId]);
+    } else {
+      [target] = await tx
+        .insert(timelineGroups)
+        .values({
+          projectId,
+          kind: "session",
+          name: input.newSessionName!,
+          startedAt: new Date(steps[0].createdAt),
+          endedAt: new Date(steps[steps.length - 1].createdAt),
+        })
+        .returning();
+    }
+
+    const moving = steps.filter((step) => step.sessionId !== target.id);
+    if (moving.length > 0) {
+      await tx.update(timelineSteps).set({ sessionId: target.id }).where(inArray(timelineSteps.id, moving.map((step) => step.id)));
+    }
+    const left = Array.from(new Set(moving.map((step) => step.sessionId)));
+    const leftRows = left.length ? await tx.select().from(timelineGroups).where(inArray(timelineGroups.id, left)) : [];
+    for (const session of leftRows) {
+      // The open session waits for its next step; a closed one without steps is nothing.
+      if (session.endedAt === null) continue;
+      const [{ remaining }] = await tx.select({ remaining: count() }).from(timelineSteps).where(eq(timelineSteps.sessionId, session.id));
+      if (Number(remaining) > 0) continue;
+      await tx.delete(timelineGroups).where(eq(timelineGroups.id, session.id));
+      await removeEmptySessionGroups(tx, projectId, [session.parentId]);
+    }
+    return { session: toGroup(target), moved: moving.length };
   });
 }

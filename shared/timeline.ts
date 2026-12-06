@@ -12,6 +12,8 @@ import { z } from "zod";
  *   resumes after a break, or when the user starts one.
  * - A domain group is a phase of the engineering work ("Conceptual",
  *   "Mechanical", ...). Starting one ends the one before.
+ * - A session group is a named set of sessions ("Workshop week"). A step can
+ *   be moved to another session than the one it was made in.
  *
  * This file has no database imports (the browser uses it too). The table
  * definitions are in shared/schema.ts, the logic in server/services/timeline*.
@@ -101,7 +103,7 @@ export const timelineStepKindEnum = [
 ] as const;
 export type TimelineStepKind = (typeof timelineStepKindEnum)[number];
 
-export const timelineGroupKindEnum = ["session", "domain"] as const;
+export const timelineGroupKindEnum = ["session", "domain", "session-group"] as const;
 export type TimelineGroupKind = (typeof timelineGroupKindEnum)[number];
 
 /** A step as listed: what happened, where and when, without its operations. */
@@ -125,6 +127,8 @@ export const timelineGroupSchema = z.object({
   kind: z.enum(timelineGroupKindEnum),
   name: z.string(),
   color: z.string().nullable(),
+  /** For a session: the session group it belongs to, if any. */
+  parentId: z.number().int().nullable(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
 });
@@ -136,6 +140,8 @@ export const timelineResponseSchema = z.object({
   /** All steps of the project, also those not listed. */
   totalSteps: z.number().int().nonnegative(),
   sessions: z.array(timelineGroupSchema),
+  /** Named sets of sessions; a session says which one it is in (`parentId`). */
+  sessionGroups: z.array(timelineGroupSchema),
   domains: z.array(timelineGroupSchema),
   /** The domain phase new steps go into, if one is open. */
   currentDomainId: z.number().int().nullable(),
@@ -186,9 +192,43 @@ export const timelineDomainInputSchema = z
   .strict();
 
 export const timelineGroupUpdateSchema = z
-  .object({ name: groupNameSchema.optional(), color: groupColorSchema.nullable().optional() })
+  .object({
+    name: groupNameSchema.optional(),
+    color: groupColorSchema.nullable().optional(),
+    /** For a session: the session group to put it in, or null to take it out of its group. */
+    sessionGroupId: z.number().int().positive().nullable().optional(),
+  })
   .strict()
-  .refine((value) => value.name !== undefined || value.color !== undefined, { message: "Nothing to change" });
+  .refine((value) => value.name !== undefined || value.color !== undefined || value.sessionGroupId !== undefined, {
+    message: "Nothing to change",
+  });
+
+/** How many sessions or steps one request can name. */
+export const TIMELINE_SELECTION_MAX = 500;
+
+const idListSchema = z
+  .array(z.number().int().positive())
+  .min(1, "Choose at least one")
+  .max(TIMELINE_SELECTION_MAX, `Up to ${TIMELINE_SELECTION_MAX} at a time`)
+  .refine((ids) => new Set(ids).size === ids.length, { message: "Each one only once" });
+
+/** A named group over sessions. A session that is in another group moves into this one. */
+export const timelineSessionGroupInputSchema = z.object({ name: groupNameSchema, sessionIds: idListSchema }).strict();
+
+/**
+ * Moves steps into another session: an existing one (`sessionId`) or a new
+ * one that is made for them (`newSessionName`). Exactly one of the two.
+ */
+export const timelineMoveStepsInputSchema = z
+  .object({
+    stepIds: idListSchema,
+    sessionId: z.number().int().positive().optional(),
+    newSessionName: groupNameSchema.optional(),
+  })
+  .strict()
+  .refine((value) => (value.sessionId === undefined) !== (value.newSessionName === undefined), {
+    message: "Name the session to move to, or a new session, not both",
+  });
 
 /** Domain phases that are offered when starting one; any name can be entered. */
 export const DOMAIN_SUGGESTIONS = [
@@ -212,7 +252,7 @@ export function defaultDomainColor(name: string): string {
 // ---------------------------------------------------------------------------
 
 export type TimelineSpan = {
-  /** The group; null for steps outside any (only possible for domains). */
+  /** The group; null for steps outside any (domains and session groups). */
   groupId: number | null;
   /** Index of its first and last step in the listed steps. */
   start: number;
@@ -221,13 +261,21 @@ export type TimelineSpan = {
 
 /**
  * The runs of neighbouring steps that share a group: what a lane of the
- * timeline draws. Steps of one group are neighbours unless a phase was
- * started again later, in which case it has more than one span.
+ * timeline draws. A group has more than one span when its steps are not
+ * neighbours: a phase started again later, a step moved into an earlier
+ * session, a session group over sessions that are apart.
  */
-export function timelineSpans(steps: Pick<TimelineStep, "sessionId" | "domainId">[], kind: TimelineGroupKind): TimelineSpan[] {
+export function timelineSpans(
+  steps: Pick<TimelineStep, "sessionId" | "domainId">[],
+  kind: TimelineGroupKind,
+  /** For `session-group`: the sessions, which say what group they are in. */
+  sessions: Pick<TimelineGroup, "id" | "parentId">[] = [],
+): TimelineSpan[] {
   const spans: TimelineSpan[] = [];
+  const groupOfSession = new Map(sessions.map((session) => [session.id, session.parentId]));
   steps.forEach((step, index) => {
-    const groupId = kind === "session" ? step.sessionId : step.domainId;
+    const groupId =
+      kind === "session" ? step.sessionId : kind === "domain" ? step.domainId : (groupOfSession.get(step.sessionId) ?? null);
     const last = spans[spans.length - 1];
     if (last && last.groupId === groupId) last.end = index;
     else spans.push({ groupId, start: index, end: index });

@@ -9,7 +9,9 @@ import {
   timelineDomainInputSchema,
   timelineGroupSchema,
   timelineGroupUpdateSchema,
+  timelineMoveStepsInputSchema,
   timelineResponseSchema,
+  timelineSessionGroupInputSchema,
   timelineSessionInputSchema,
   timelineStepSchema,
 } from './timeline';
@@ -641,6 +643,28 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /** Groups sessions under a name. */
+    createSessionGroup: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/session-groups',
+      input: timelineSessionGroupInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Moves steps into another session, or into a new one made for them. */
+    moveSteps: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/move-steps',
+      input: timelineMoveStepsInputSchema,
+      responses: {
+        200: z.object({ session: timelineGroupSchema, moved: z.number().int().nonnegative() }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
     updateGroup: {
       method: 'PATCH' as const,
       path: '/api/projects/:projectId/timeline/groups/:groupId',
@@ -660,7 +684,7 @@ export const api = {
         409: errorSchemas.validation,
       },
     },
-    /** Removes a domain phase; its steps stay. */
+    /** Removes a domain phase (its steps stay) or a session group (its sessions stay). */
     deleteGroup: {
       method: 'DELETE' as const,
       path: '/api/projects/:projectId/timeline/groups/:groupId',

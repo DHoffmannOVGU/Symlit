@@ -10,6 +10,11 @@
   by restoring to before its deletion.
 - Session groups on the timeline: one per stretch of work. A new session
   starts after a break of 30 minutes, or when you start and name one.
+- Steps can be moved to another session, or to a new one made for them: choose
+  them on the timeline and pick the session. Their place in the timeline and
+  the model stay as they are.
+- Sessions can be grouped under a name (a workshop week, a sprint) and shown
+  as a lane of their own; a group can be renamed and dissolved.
 - Domain groups on the timeline: phases such as Conceptual and Mechanical.
   Starting a phase ends the one before; a phase can begin at an earlier step,
   and be renamed, recoloured, ended or removed.

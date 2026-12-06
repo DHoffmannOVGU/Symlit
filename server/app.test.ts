@@ -1202,7 +1202,8 @@ describe("modeling timeline", () => {
     return res.json as {
       steps: Array<{ id: number; kind: string; title: string; viewId: number | null; sessionId: number; domainId: number | null }>;
       totalSteps: number;
-      sessions: Array<{ id: number; name: string; endedAt: string | null }>;
+      sessions: Array<{ id: number; name: string; endedAt: string | null; parentId: number | null }>;
+      sessionGroups: Array<{ id: number; name: string; kind: string }>;
       domains: Array<{ id: number; name: string; color: string | null; endedAt: string | null }>;
       currentDomainId: number | null;
     };
@@ -1224,7 +1225,7 @@ describe("modeling timeline", () => {
 
   test("a project starts with an empty timeline", async () => {
     const project = await createProject({ name: "No history yet" });
-    assert.deepEqual(await timelineOf(project.id), { steps: [], totalSteps: 0, sessions: [], domains: [], currentDomainId: null });
+    assert.deepEqual(await timelineOf(project.id), { steps: [], totalSteps: 0, sessions: [], sessionGroups: [], domains: [], currentDomainId: null });
   });
 
   test("creating a diagram and saving it show up as steps of one session", async () => {
@@ -1542,6 +1543,151 @@ describe("modeling timeline", () => {
 
     assert.deepEqual(await timelineOf(project.id), before);
     assert.deepEqual((await timelineOf(other.project.id)).domains.map((entry) => entry.name), ["Theirs"]);
+  });
+
+  test("sessions are grouped under a name, regrouped and ungrouped", async () => {
+    const { project } = await modelled("Timeline session groups");
+    const base = `/api/projects/${project.id}/timeline`;
+    const review = (await request("POST", `${base}/sessions`, { name: "Review" })).json;
+    const first = (await timelineOf(project.id)).sessions[0];
+
+    const created = await request("POST", `${base}/session-groups`, { name: "  Workshop week ", sessionIds: [first.id, review.id] });
+    assert.equal(created.status, 201, created.text);
+    assert.equal(created.json.kind, "session-group");
+    assert.equal(created.json.name, "Workshop week");
+    let timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.sessionGroups.map((group) => group.name), ["Workshop week"]);
+    assert.deepEqual(timeline.sessions.map((session) => session.parentId), [created.json.id, created.json.id]);
+
+    const out = await request("PATCH", `${base}/groups/${review.id}`, { sessionGroupId: null });
+    assert.equal(out.status, 200, out.text);
+    assert.equal(out.json.parentId, null);
+    const back = await request("PATCH", `${base}/groups/${review.id}`, { sessionGroupId: created.json.id });
+    assert.equal(back.json.parentId, created.json.id);
+    assert.equal((await request("PATCH", `${base}/groups/${created.json.id}`, { name: "Workshop" })).json.name, "Workshop");
+
+    assert.equal((await request("DELETE", `${base}/groups/${created.json.id}`)).status, 204);
+    timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.sessionGroups, []);
+    assert.deepEqual(timeline.sessions.map((session) => [session.name, session.parentId]), [["Session 1", null], ["Review", null]]);
+    assert.equal(timeline.steps.length, 5, "sessions and steps stay");
+  });
+
+  test("steps are moved to another session, or to a new one made for them", async () => {
+    const { project, view } = await modelled("Timeline moving steps");
+    const base = `/api/projects/${project.id}/timeline`;
+    const review = (await request("POST", `${base}/sessions`, { name: "Review" })).json;
+    const before = await timelineOf(project.id);
+    const flowBefore = (await request("GET", `/api/views/${view.id}/flow`)).json;
+
+    const moved = await request("POST", `${base}/move-steps`, { stepIds: [before.steps[3].id, before.steps[4].id], sessionId: review.id });
+    assert.equal(moved.status, 200, moved.text);
+    assert.equal(moved.json.moved, 2);
+    assert.equal(moved.json.session.id, review.id);
+    let timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.steps.map((step) => step.id), before.steps.map((step) => step.id));
+    assert.deepEqual(
+      timeline.steps.map((step) => step.sessionId),
+      [before.sessions[0].id, before.sessions[0].id, before.sessions[0].id, review.id, review.id],
+    );
+
+    const split = await request("POST", `${base}/move-steps`, { stepIds: [before.steps[1].id], newSessionName: "Kick-off" });
+    assert.equal(split.status, 200, split.text);
+    assert.equal(split.json.session.name, "Kick-off");
+    assert.notEqual(split.json.session.endedAt, null);
+    timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.sessions.map((session) => session.name), ["Session 1", "Review", "Kick-off"]);
+    assert.equal(timeline.steps[1].sessionId, split.json.session.id);
+
+    // The model and what the timeline shows of it are untouched.
+    assert.deepEqual((await request("GET", `/api/views/${view.id}/flow`)).json, flowBefore);
+    const then = await request("GET", `${base}/steps/${before.steps[1].id}/views/${view.id}/flow`);
+    assert.equal(then.json.nodes.length, 1);
+  });
+
+  test("grouping and moving requests that cannot be met answer 400 or 404 and change nothing", async () => {
+    const { project } = await modelled("Timeline bad grouping requests");
+    const other = await modelled("Timeline grouping elsewhere");
+    const base = `/api/projects/${project.id}/timeline`;
+    const domain = (await request("POST", `${base}/domains`, { name: "Conceptual" })).json;
+    const theirs = await timelineOf(other.project.id);
+    const theirGroup = (await request("POST", `/api/projects/${other.project.id}/timeline/session-groups`, { name: "Theirs", sessionIds: [theirs.sessions[0].id] })).json;
+    const before = await timelineOf(project.id);
+    const session = before.sessions[0];
+    const step = before.steps[1].id;
+
+    const badGroups: Array<[unknown, number]> = [
+      [undefined, 400],
+      [{}, 400],
+      [{ name: "W" }, 400],
+      [{ sessionIds: [session.id] }, 400],
+      [{ name: "", sessionIds: [session.id] }, 400],
+      [{ name: "W", sessionIds: [] }, 400],
+      [{ name: "W", sessionIds: [session.id, session.id] }, 400],
+      [{ name: "W", sessionIds: [String(session.id)] }, 400],
+      [{ name: "W", sessionIds: session.id }, 400],
+      [{ name: "W", sessionIds: [session.id], kind: "domain" }, 400],
+      [{ name: "W", sessionIds: [theirs.sessions[0].id] }, 404],
+      [{ name: "W", sessionIds: [session.id, 987654321] }, 404],
+      [{ name: "W", sessionIds: [domain.id] }, 404],
+    ];
+    for (const [body, status] of badGroups) {
+      const res = await request("POST", `${base}/session-groups`, body);
+      assert.equal(res.status, status, `${JSON.stringify(body)} -> ${res.text}`);
+      assert.equal(typeof res.json.message, "string");
+    }
+
+    const badMoves: Array<[unknown, number]> = [
+      [undefined, 400],
+      [{}, 400],
+      [{ stepIds: [step] }, 400],
+      [{ stepIds: [step], sessionId: session.id, newSessionName: "Both" }, 400],
+      [{ stepIds: [], sessionId: session.id }, 400],
+      [{ stepIds: [step, step], sessionId: session.id }, 400],
+      [{ stepIds: "all", sessionId: session.id }, 400],
+      [{ stepIds: [step], sessionId: "first" }, 400],
+      [{ stepIds: [step], newSessionName: "" }, 400],
+      [{ stepIds: [step], sessionId: session.id, title: "Renamed" }, 400],
+      [{ stepIds: [theirs.steps[0].id], sessionId: session.id }, 404],
+      [{ stepIds: [step, 987654321], sessionId: session.id }, 404],
+      [{ stepIds: [step], sessionId: theirs.sessions[0].id }, 404],
+      [{ stepIds: [step], sessionId: domain.id }, 404],
+      [{ stepIds: [step], sessionId: 987654321 }, 404],
+      [{ stepIds: [theirs.steps[0].id], newSessionName: "Taken" }, 404],
+    ];
+    for (const [body, status] of badMoves) {
+      const res = await request("POST", `${base}/move-steps`, body);
+      assert.equal(res.status, status, `${JSON.stringify(body)} -> ${res.text}`);
+    }
+
+    assert.equal((await request("PATCH", `${base}/groups/${session.id}`, { sessionGroupId: theirGroup.id })).status, 404);
+    assert.equal((await request("PATCH", `${base}/groups/${session.id}`, { sessionGroupId: domain.id })).status, 404);
+    assert.equal((await request("PATCH", `${base}/groups/${session.id}`, { sessionGroupId: 0 })).status, 400);
+    assert.equal((await request("PATCH", `${base}/groups/${domain.id}`, { sessionGroupId: null })).status, 400);
+    assert.equal((await request("POST", `${base}/groups/${theirGroup.id}/end`)).status, 404);
+
+    assert.deepEqual(await timelineOf(project.id), before);
+    assert.deepEqual((await timelineOf(other.project.id)).steps, theirs.steps);
+
+    // Someone else's project: not even the existence of its sessions is confirmed.
+    const stranger = await storage.getOrCreateUser("timeline-group-stranger");
+    const foreign = await storage.createProject({ userId: stranger.id, name: "Their sessions", projectType: "instance" });
+    assert.equal((await request("POST", `/api/projects/${foreign.id}/timeline/session-groups`, { name: "W", sessionIds: [1] })).status, 403);
+    assert.equal((await request("POST", `/api/projects/${foreign.id}/timeline/move-steps`, { stepIds: [1], sessionId: 1 })).status, 403);
+    assert.equal((await request("GET", `${base}/move-steps`)).status, 405);
+    assert.equal((await request("DELETE", `${base}/session-groups`)).status, 405);
+  });
+
+  test("a session group can be dissolved but not ended", async () => {
+    const { project } = await modelled("Timeline session group end");
+    const base = `/api/projects/${project.id}/timeline`;
+    const session = (await timelineOf(project.id)).sessions[0];
+    const group = (await request("POST", `${base}/session-groups`, { name: "G", sessionIds: [session.id] })).json;
+    const ended = await request("POST", `${base}/groups/${group.id}/end`);
+    assert.equal(ended.status, 400, ended.text);
+    assert.equal((await request("PATCH", `${base}/groups/${group.id}`, { color: "#112233" })).status, 400);
+    assert.equal((await request("DELETE", `${base}/groups/${group.id}`)).status, 204);
+    assert.equal((await request("DELETE", `${base}/groups/${group.id}`)).status, 404);
   });
 
   test("methods the timeline does not have answer 405 with the ones it has", async () => {

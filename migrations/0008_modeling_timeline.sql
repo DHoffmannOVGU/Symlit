@@ -4,6 +4,7 @@ CREATE TABLE "timeline_groups" (
 	"kind" text NOT NULL,
 	"name" text NOT NULL,
 	"color" text,
+	"parent_id" integer,
 	"started_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"ended_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now()
@@ -25,6 +26,7 @@ CREATE TABLE "timeline_steps" (
 );
 --> statement-breakpoint
 ALTER TABLE "timeline_groups" ADD CONSTRAINT "timeline_groups_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "timeline_groups" ADD CONSTRAINT "timeline_groups_parent_id_timeline_groups_id_fk" FOREIGN KEY ("parent_id") REFERENCES "public"."timeline_groups"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "timeline_steps" ADD CONSTRAINT "timeline_steps_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "timeline_steps" ADD CONSTRAINT "timeline_steps_session_id_timeline_groups_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."timeline_groups"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "timeline_steps" ADD CONSTRAINT "timeline_steps_domain_id_timeline_groups_id_fk" FOREIGN KEY ("domain_id") REFERENCES "public"."timeline_groups"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
