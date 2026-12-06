@@ -66,6 +66,8 @@ DATABASE_URL. No account, no external requests.
   diagram; Save in the header writes it).
 - Editing: F2 renames the selected element right on its card; validation
   results stay open in a panel beside the canvas.
+- Reduced motion: when the system asks for less motion, panels, dialogs and
+  menus open without slide and fade animations.
 - Safety: other websites cannot create, change or read projects in a running
   Symlit. If you open Symlit under a host name other than `localhost` or an
   IP address, add it to `SYMLIT_ALLOWED_HOSTS`.
