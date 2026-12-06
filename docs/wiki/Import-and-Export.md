@@ -35,12 +35,30 @@ In the XMI file, an element that is part of another by Composition is written in
 Elements without a type of the metamodel are written as `Element`; values and relationships the
 metamodel does not define are left out, and a comment at the top of the file counts them.
 
+### Importing Ecore and XMI
+
+**Import** on the project list also takes Ecore and XMI files:
+
+- An **Ecore file** becomes metamodels: one per package. A file Symlit exported comes back as it
+  was: types with their kinds, style, diagrams and positions, attributes with units and
+  formulas, relationships with their kinds, multiplicities and role names, and model rules. An
+  Ecore model from another tool works too: its classes become Object types, attributes and
+  references take their kind from their Ecore type, and two opposite references become one
+  relationship.
+- An **XMI file** becomes a model. When the workspace has the metamodel the file names (the one it
+  was exported from), the model uses it. Otherwise, choose the Ecore file together with the XMI
+  file; its metamodels are imported as well.
+
+As in EMF, a value that the XMI file does not give is the attribute's default. What cannot be
+carried over is listed when the import is done.
+
 `npm run check:ecore` checks the export with Eclipse EMF itself: every template's metamodel must
 pass EMF's validation, and every template's model must load as instances of it and pass too.
+Then EMF saves them again, and Symlit must read EMF's files back to the same export.
 
 ## Import
 
-On the project list, **Import** opens a JSON export as a **new project**. Nothing existing is
+On the project list, **Import** opens a JSON export (or [Ecore and XMI](#importing-ecore-and-xmi) files) as a **new project**. Nothing existing is
 overwritten. A project whose name is taken already, by the project the file was exported from for
 example, is marked **(imported)** so that the two can be told apart.
 

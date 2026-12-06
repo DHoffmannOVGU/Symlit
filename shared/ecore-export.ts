@@ -49,6 +49,7 @@ export interface EcoreSourceNode {
   /** The project the element belongs to (a type placed from another metamodel keeps its own). */
   projectId?: number | null;
   type?: string | null;
+  position?: { x: number; y: number } | null;
   data?: unknown;
 }
 
@@ -277,9 +278,14 @@ export interface EcorePlan {
 }
 
 const TYPE_NODE = /def$/;
+/** A type's style settings (client/src/lib/element-style.ts) and the numeric ones among them. */
+export const STYLE_KEYS = ["icon", "color", "borderWidth", "borderStyle", "shape", "fill", "showTypeLabel", "descriptionOnCard"] as const;
 const isTypeNode = (node: EcoreSourceNode) => typeof node.type === "string" && TYPE_NODE.test(node.type);
 
 const nsSlug = (value: string, fallback: string) => identifier(value, "feature", fallback).toLowerCase();
+
+/** The namespace URI a metamodel of this name exports with: how an XMI file names the metamodel it is an instance of. */
+export const metamodelNsURI = (name: string) => `urn:symlit:metamodel:${nsSlug(name, "metamodel")}`;
 
 const ecoreType = (name: string) => `ecore:EDataType ${ECORE_NS}#//${name}`;
 
@@ -343,15 +349,16 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   };
 
   // Types, each once, in the package of the project that owns it.
-  const typeNodes = new Map<string, { node: EcoreSourceNode; owner: number }>();
+  const typeNodes = new Map<string, { node: EcoreSourceNode; owner: number; diagram: string; fromOwner: boolean }>();
   for (const entry of projects) {
     for (const view of entry.views) {
       for (const node of view.nodes) {
         if (!isTypeNode(node)) continue;
         const owner = node.projectId ?? entry.project.id;
+        const fromOwner = owner === entry.project.id;
         const known = typeNodes.get(node.id);
         // The owner's own copy wins over one placed in another metamodel.
-        if (!known || (known.owner !== entry.project.id && owner === entry.project.id)) typeNodes.set(node.id, { node, owner });
+        if (!known || (!known.fromOwner && fromOwner)) typeNodes.set(node.id, { node, owner, diagram: view.name, fromOwner });
       }
     }
   }
@@ -361,7 +368,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   const ordered = Array.from(typeNodes.values()).sort(
     (a, b) => projects.findIndex((entry) => entry.project.id === a.owner) - projects.findIndex((entry) => entry.project.id === b.owner),
   );
-  for (const { node, owner } of ordered) {
+  for (const { node, owner, diagram } of ordered) {
     const data = recordOf(node.data);
     const pkg = packageOf(owner);
     const original = text(data.label) || node.id;
@@ -370,9 +377,15 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     if (name !== original) details.name = original;
     if (text(data.type)) details.kind = text(data.type);
     if (node.type) details.nodeType = node.type;
-    for (const key of ["icon", "color", "borderWidth", "borderStyle", "borderColor", "shape", "fillStyle", "textColor"]) {
+    for (const key of STYLE_KEYS) {
       const value = data[key];
-      if (typeof value === "string" || typeof value === "number") details[key] = String(value);
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") details[key] = String(value);
+    }
+    // Where it is drawn: Symlit's diagram, kept so an import draws it there again.
+    details.diagram = diagram;
+    if (node.position && Number.isFinite(node.position.x) && Number.isFinite(node.position.y)) {
+      details.x = String(Math.round(node.position.x));
+      details.y = String(Math.round(node.position.y));
     }
     classes.set(node.id, {
       nodeId: node.id,
@@ -391,7 +404,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
 
   // Generalizations: edges and a type's own `typeId` (a type specializing one of a referenced metamodel).
   const relationships: EcorePlan["relationships"] = [];
-  const allEdges: Array<{ edge: EcoreSourceEdge; project: EcoreSourceProject }> = [];
+  const allEdges: Array<{ edge: EcoreSourceEdge; project: EcoreSourceProject; diagram: string }> = [];
   const seenEdges = new Set<string>();
   for (const entry of projects) {
     for (const view of entry.views) {
@@ -399,7 +412,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
         if (seenEdges.has(edge.id)) continue;
         seenEdges.add(edge.id);
         if (!classes.has(edge.source) || !classes.has(edge.target)) continue;
-        allEdges.push({ edge, project: entry });
+        allEdges.push({ edge, project: entry, diagram: view.name });
       }
     }
   }
@@ -498,24 +511,30 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     const inherited = new Set(Array.from(names));
     const attributes = Array.isArray(data.attributes) ? data.attributes.map(recordOf) : [];
     const redefined: string[] = [];
-    for (const raw of attributes) {
+    const redefinedRaw: Array<{ index: number; attribute: Rec }> = [];
+    for (const [index, raw] of attributes.entries()) {
       const name = identifier(text(raw.name), "feature", "attribute");
       // An attribute copied from a general type, or one that redefines it, is the general type's attribute in Ecore.
       const fromAncestor = recordOf(raw.inheritedFrom).nodeId;
       if ((typeof fromAncestor === "string" && ancestorsOf(plan.nodeId).has(fromAncestor)) || (inherited.has(name.toLowerCase()) && name !== "name" && name !== "description")) {
         redefined.push(text(raw.name));
+        redefinedRaw.push({ index, attribute: raw });
         continue;
       }
       const attribute = attributePlan(raw, plan, names);
       if (attribute) plan.attributes.push(attribute);
     }
-    if (redefined.length > 0) plan.details.inheritedAttributes = redefined.join(", ");
+    if (redefined.length > 0) {
+      plan.details.inheritedAttributes = redefined.join(", ");
+      // Kept whole, so an import gives the type its own copy (and default value) again.
+      plan.details.redefinedAttributes = JSON.stringify(redefinedRaw);
+    }
   }
 
   // Relationships between types.
   const referenceByEdge: EcorePlan["referenceByEdge"] = new Map();
   const links: LinkPlan[] = [];
-  for (const { edge, project } of allEdges) {
+  for (const { edge, project, diagram } of allEdges) {
     const kind = edgeKindOf(edge);
     if (kind === "generalization") continue;
     const data = recordOf(edge.data);
@@ -525,7 +544,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     if (kind === "equivalence") {
       const correspondences = Array.isArray(data.correspondences) ? data.correspondences : [];
       source.annotations.push(
-        annotation(SYMLIT_SOURCE.sameAs, { id: edge.id, ...(label ? { label } : {}), ...(correspondences.length ? { correspondences: JSON.stringify(correspondences) } : {}) }, [
+        annotation(SYMLIT_SOURCE.sameAs, { id: edge.id, ...(label ? { label } : {}), ...(correspondences.length ? { correspondences: JSON.stringify(correspondences) } : {}), diagram, ...(project.project.id !== source.packageKey ? { definedIn: String(project.project.id) } : {}) }, [
           classRefPlaceholder(target.nodeId),
         ]),
       );
@@ -541,7 +560,10 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     if (label) details.label = label;
     if (text(data.multiplicity)) details.multiplicity = text(data.multiplicity);
     if (text(data.variability)) details.variability = text(data.variability);
-    if (project.project.id !== source.packageKey) details.definedIn = project.project.name;
+    if (text(data.sourceRole)) details.sourceRole = text(data.sourceRole);
+    if (text(data.targetRole)) details.targetRole = text(data.targetRole);
+    if (project.project.id !== source.packageKey) details.definedIn = String(project.project.id);
+    details.diagram = diagram;
     const reference: ReferencePlan = {
       name,
       edgeId: edge.id,
@@ -754,7 +776,10 @@ function writeClassifiers(plan: EcorePlan, key: number) {
         annotation(SYMLIT_SOURCE.type, entry.details) +
         entry.annotations.join("") +
         entry.attributes.map((attribute) => writeAttribute(plan, entry, attribute)).join("") +
-        entry.references.map((reference) => writeReference(plan, entry, reference)).join("") +
+        // The class's own relationships first, then the ends other relationships add to it.
+        [...entry.references.filter((reference) => !reference.isOpposite), ...entry.references.filter((reference) => reference.isOpposite)]
+          .map((reference) => writeReference(plan, entry, reference))
+          .join("") +
         `</eClassifiers>`,
     );
   }

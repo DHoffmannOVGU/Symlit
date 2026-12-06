@@ -3,7 +3,9 @@ import { metamodelKnowledge } from "./relationship-links";
 import type { ProjectExportOptions } from "@shared/routes";
 import { withCalculatedValues } from "@shared/related-formula";
 import { storage } from "../storage";
-import { metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
+import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
+import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile } from "@shared/ecore-import";
+import type { ProjectFileInput } from "@shared/project-file";
 
 /** An export that cannot be made from this project, such as a model as XMI without a metamodel. */
 export class ProjectExportError extends Error {}
@@ -269,4 +271,36 @@ export async function buildProjectExport(
   );
   const filename = `${modelKind}-${safeName}-${Date.now()}.json`;
   return { filename, contentType: "application/json; charset=utf-8", body: payload };
+}
+
+/**
+ * What an Ecore/XMI import creates. A model as XMI uses a metamodel the
+ * workspace has when its namespace names it and it defines every class the
+ * model uses (a model exported from here, imported again); otherwise the
+ * metamodels come from the Ecore file, as new projects.
+ */
+export async function readEcoreImport(
+  input: { ecore?: string; xmi?: string; name?: string },
+  userId: number,
+  canRead: (project: Project) => Promise<boolean>,
+): Promise<{ file: ProjectFileInput; notes: string[]; existingMetamodels?: number[] }> {
+  if (!input.xmi) return ecoreToProjectFile(input.ecore!);
+  const namespaces = new Set(xmiNamespaces(input.xmi));
+  const candidates = (await storage.getProjectsByUser(userId)).filter(
+    (project) => project.projectType === "metamodel" && namespaces.has(metamodelNsURI(project.name)),
+  );
+  for (const candidate of candidates) {
+    if (!(await canRead(candidate))) continue;
+    const metamodels = await collectMetamodels([candidate.id], canRead);
+    const [first, ...rest] = metamodels;
+    if (!first) continue;
+    const imported = xmiToProjectFile(input.xmi, metamodelToEcore(first, rest), input.name, { metamodelsExist: true });
+    if (imported.untyped === 0) {
+      return { file: imported.file, notes: imported.notes, existingMetamodels: metamodels.map((entry) => entry.project.id) };
+    }
+  }
+  if (!input.ecore) {
+    throw new EcoreImportError("No metamodel here fits this model. Choose its Ecore file together with the XMI file.");
+  }
+  return xmiToProjectFile(input.xmi, input.ecore, input.name);
 }

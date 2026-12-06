@@ -81,7 +81,7 @@ test("a model becomes XMI whose elements are instances of the exported classes",
   const xmi = modelToXmi(model, [metamodel, baseMetamodel]);
   assert.match(xmi, /<xmi:XMI xmi:version="2.0" [^>]*xmlns:linetypes="urn:symlit:metamodel:linetypes">/);
   // The station contains the machine (Composition), so the machine is written inside it.
-  assert.match(xmi, /<linetypes:Station xmi:id="s1" name="Station 1">\s*<machines xsi:type="linetypes:Machine" xmi:id="m1" name="Drill" leadTime="45" status="in_use" processes="p1">\s*<capabilities>drill<\/capabilities>\s*<capabilities>mill<\/capabilities>\s*<\/machines>/);
+  assert.match(xmi, /<linetypes:Station xmi:id="s1" name="Station 1">\s*<machines xsi:type="linetypes:Machine" xmi:id="m1" name="Drill" leadTime="45" safetyChecked="false" status="in_use" processes="p1">\s*<capabilities>drill<\/capabilities>\s*<capabilities>mill<\/capabilities>\s*<\/machines>/);
   assert.match(xmi, /<linetypes:Part xmi:id="p1" name="Bracket" mass="0.2"\/>/);
   // What the metamodel does not define is counted, not exported.
   assert.match(xmi, /1 element\(s\) without a type of the metamodel are written as Element/);

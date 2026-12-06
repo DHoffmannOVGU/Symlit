@@ -2,9 +2,10 @@ import type { Express } from "express";
 import { z } from "zod";
 import { api } from "@shared/routes";
 import { projectRole } from "../auth";
-import { buildProjectExport, ProjectExportError } from "../services/project-export";
+import { buildProjectExport, ProjectExportError, readEcoreImport } from "../services/project-export";
 import { importProjectFile, ProjectFileError } from "../services/project-import";
 import { graphFromFlows } from "@shared/related-formula";
+import { EcoreImportError } from "@shared/ecore-import";
 import { storage } from "../storage";
 
 export function registerExportRoutes(app: Express) {
@@ -37,6 +38,31 @@ export function registerExportRoutes(app: Express) {
         return res.status(400).json({ message: err.message });
       }
       console.error("Failed to import a project file:", err);
+      res.status(500).json({ message: "The file could not be imported. Nothing was saved." });
+    }
+  });
+
+  app.post(api.projects.importEcore.path, async (req, res) => {
+    try {
+      const input = api.projects.importEcore.input.parse(req.body ?? {});
+      const { file, notes, existingMetamodels } = await readEcoreImport(input, req.workspaceUser!.id, async (project) =>
+        Boolean(await projectRole(project, req.workspaceUser!)),
+      );
+      const result = await importProjectFile(file, { userId: req.workspaceUser!.id, markTakenNames: true, existingMetamodels });
+      res.status(201).json({
+        project: result.project,
+        firstViewId: result.firstViewId,
+        createdProjects: result.projects.size,
+        notes,
+      });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message });
+      }
+      if (err instanceof EcoreImportError || err instanceof ProjectFileError) {
+        return res.status(400).json({ message: err.message });
+      }
+      console.error("Failed to import an Ecore model:", err);
       res.status(500).json({ message: "The file could not be imported. Nothing was saved." });
     }
   });

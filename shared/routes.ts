@@ -387,6 +387,31 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /**
+     * Creates projects from an Ecore model (one metamodel per package) and,
+     * with `xmi`, a model whose elements are instances of it.
+     */
+    importEcore: {
+      method: 'POST' as const,
+      path: '/api/projects/import-ecore',
+      input: z.object({
+        /** Optional with `xmi` when the workspace has the metamodel already. */
+        ecore: z.string().min(1).optional(),
+        xmi: z.string().min(1).optional(),
+        /** The name of the model made from `xmi`. */
+        name: z.string().trim().min(1).max(200).optional(),
+      }).refine((input) => input.ecore !== undefined || input.xmi !== undefined, { message: "Choose an Ecore file, or an XMI file" }),
+      responses: {
+        201: z.object({
+          project: z.custom<typeof projects.$inferSelect>(),
+          firstViewId: z.number().nullable(),
+          createdProjects: z.number(),
+          /** What could not be carried over. */
+          notes: z.array(z.string()),
+        }),
+        400: errorSchemas.validation,
+      },
+    },
     /** Creates the projects of a project file (the JSON export), with fresh ids. */
     import: {
       method: 'POST' as const,

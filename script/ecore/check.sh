@@ -2,6 +2,8 @@
 # Checks the Ecore/XMI export with Eclipse EMF itself: every sample metamodel
 # must pass EMF's Diagnostician (the Ecore constraints), and every sample
 # model must load as instances of it and pass validation (bounds, types).
+# Then EMF saves them again, and Symlit must read EMF's files back to the
+# same export (a round trip through EMF).
 # Needs Java 11+ and network access to Maven Central for the EMF jars.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -21,6 +23,7 @@ failed=0
 for ecore in "$work"/samples/*.ecore; do
   xmi="${ecore%.ecore}.xmi"
   if [ -f "$xmi" ]; then set -- "$ecore" "$xmi"; else set -- "$ecore"; fi
-  java -cp "$classpath:$work" EmfCheck "$@" || failed=1
+  java -DsaveTo="$work/samples" -cp "$classpath:$work" EmfCheck "$@" || failed=1
 done
+npx tsx script/ecore/reimport-emf.ts "$work/samples" || failed=1
 exit $failed

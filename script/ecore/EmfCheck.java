@@ -3,10 +3,15 @@ import org.eclipse.emf.ecore.*;
 import org.eclipse.emf.ecore.resource.*;
 import org.eclipse.emf.ecore.resource.impl.*;
 import org.eclipse.emf.ecore.util.*;
+import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.*;
 import java.util.*;
 
-/** Validates a Symlit Ecore export with EMF's Diagnostician, then (optionally) a model XMI against it. */
+/**
+ * Validates a Symlit Ecore export with EMF's Diagnostician, then (optionally) a model XMI against it.
+ * With the system property `saveTo` set to a folder, also saves both again as EMF writes them
+ * (`<name>.emf.ecore`, `<name>.emf.xmi`), for checking that Symlit reads EMF's own files back.
+ */
 public class EmfCheck {
   static int problems = 0;
   static void report(Diagnostic d, String what) {
@@ -39,6 +44,19 @@ public class EmfCheck {
       }
       System.out.println("  model " + args[1].replaceAll(".*/", "") + ": " + count + " objects, " + m.getContents().size() + " roots, load errors: " + m.getErrors().size());
       for (Resource.Diagnostic e : m.getErrors()) { problems++; System.out.println("  LOAD ERROR " + e.getMessage()); }
+    }
+    String saveTo = System.getProperty("saveTo");
+    if (saveTo != null) {
+      Map<String, Object> options = new HashMap<>();
+      options.put(XMLResource.OPTION_ENCODING, "UTF-8");
+      String base = args[0].replaceAll(".*/", "").replaceAll("\\.ecore$", "");
+      mm.setURI(URI.createFileURI(saveTo + "/" + base + ".emf.ecore"));
+      mm.save(options);
+      if (args.length > 1) {
+        Resource m = rs.getResource(URI.createFileURI(args[1]), true);
+        m.setURI(URI.createFileURI(saveTo + "/" + base + ".emf.xmi"));
+        m.save(options);
+      }
     }
     System.exit(problems == 0 ? 0 : 1);
   }

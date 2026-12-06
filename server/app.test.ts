@@ -8,6 +8,8 @@ import type { DatabaseHandle } from "./db";
 import { createTestDatabase } from "./testing/test-db";
 import { seedDemoProject } from "./seed";
 import { storage } from "./storage";
+import { metamodelToEcore, modelToXmi } from "@shared/ecore-export";
+import { baseMetamodel, metamodel as ecoreMetamodel, model as ecoreModel } from "@shared/ecore-export.fixture";
 
 const config: AppConfig = {
   env: "test",
@@ -938,6 +940,65 @@ describe("requests from other websites", () => {
       JSON.stringify({ name: "Same origin", projectType: "metamodel" }),
     );
     assert.equal(res.status, 201);
+  });
+});
+
+describe("Ecore and XMI import", () => {
+  /** Ids are new after an import: they are numbered in order of appearance on both sides. */
+  const normalize = (xml: string) => {
+    const ids = new Map<string, string>();
+    const number = (id: string) => {
+      if (!ids.has(id)) ids.set(id, `#${ids.size + 1}`);
+      return ids.get(id)!;
+    };
+    return xml
+      .replace(/^\s*<details key="(id|project|relationship|definedIn|correspondences)" value="[^"]*"\/>\n/gm, "")
+      .replace(/^\s*<eAnnotations source="urn:symlit:same-as"[\s\S]*?<\/eAnnotations>\n/gm, "")
+      .replace(/<!--.*-->\n/g, "")
+      .replace(/xmi:id="([^"]+)"/g, (_match, id: string) => `xmi:id="${number(id)}"`)
+      .replace(/ (\w+)="([^"]+)"/g, (match, name: string, value: string) =>
+        value.split(" ").every((token) => ids.has(token)) ? ` ${name}="${value.split(" ").map(number).join(" ")}"` : match,
+      );
+  };
+
+  test("an exported metamodel and model import and export again the same", async () => {
+    const ecore = metamodelToEcore(ecoreMetamodel, [baseMetamodel]);
+    const metamodelImport = await request("POST", "/api/projects/import-ecore", { ecore });
+    assert.equal(metamodelImport.status, 201, metamodelImport.text);
+    assert.equal(metamodelImport.json.createdProjects, 2);
+    const again = await request("POST", `/api/projects/${metamodelImport.json.project.id}/export`, { format: "ecore" });
+    assert.equal(again.status, 200, again.text);
+    assert.equal(normalize(again.text), normalize(ecore));
+
+    const xmi = modelToXmi(ecoreModel, [ecoreMetamodel, baseMetamodel]);
+    const modelImport = await request("POST", "/api/projects/import-ecore", { ecore, xmi, name: "Line from XMI" });
+    assert.equal(modelImport.status, 201, modelImport.text);
+    assert.equal(modelImport.json.project.name, "Line from XMI");
+    assert.equal(modelImport.json.project.projectType, "instance");
+    // The workspace has the metamodel the XMI names: the model uses it, no copy is made.
+    assert.equal(modelImport.json.createdProjects, 1);
+    assert.deepEqual(modelImport.json.project.referencedMetamodels, [metamodelImport.json.project.id]);
+    // Without the Ecore file too.
+    const xmiOnly = await request("POST", "/api/projects/import-ecore", { xmi });
+    assert.equal(xmiOnly.status, 201, xmiOnly.text);
+    assert.equal(xmiOnly.json.createdProjects, 1);
+    const modelAgain = await request("POST", `/api/projects/${modelImport.json.project.id}/export`, { format: "xmi" });
+    assert.equal(modelAgain.status, 200, modelAgain.text);
+    assert.equal(normalize(modelAgain.text), normalize(xmi));
+  });
+
+  test("a file that is not Ecore is refused, saving nothing", async () => {
+    const before = (await request("GET", "/api/projects")).json.length;
+    const res = await request("POST", "/api/projects/import-ecore", { ecore: "<html></html>" });
+    assert.equal(res.status, 400);
+    assert.match(res.json.message, /Not an Ecore model/);
+    // An XMI file whose metamodel is not here, without its Ecore file.
+    const orphan = await request("POST", "/api/projects/import-ecore", {
+      xmi: '<xmi:XMI xmlns:xmi="http://www.omg.org/XMI" xmlns:x="urn:elsewhere"><x:Thing xmi:id="a"/></xmi:XMI>',
+    });
+    assert.equal(orphan.status, 400);
+    assert.match(orphan.json.message, /Choose its Ecore file/);
+    assert.equal((await request("GET", "/api/projects")).json.length, before);
   });
 });
 
