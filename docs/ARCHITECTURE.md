@@ -77,7 +77,7 @@ Defined in `shared/schema.ts`:
 Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges.
 
 Relationships (`edges`) are defined in `shared/relationships.ts`. Every server write goes through
-`normalizeRelationship()`, so stored relationships always have one of the six known types in
+`normalizeRelationship()`, so stored relationships always have one of the seven known types in
 `edge_type`, the same type in `data.edgeType`, a side handle (`top`/`right`/`bottom`/`left`) at each
 end, and an object as `data`. Saving checks `data` with `relationshipDataSchema`: known fields must
 have the right type, other fields are kept. Reading stays lenient (`flowEdgeSchema`) so unexpected
@@ -112,9 +112,16 @@ panel's lists (`builderFromRule` / `ruleFromBuilder`) and storing names as ids (
 Related Formula calculator, so rules and formulas see the same relationships. Rules saved with the older
 `condition` structure are converted on reading.
 
+Same as (`equivalence`, `shared/equivalence.ts`) links two metamodel concepts that mean the same thing,
+typically from independent metamodels: one metamodel places the other's concept as a reference and draws it.
+It has no direction; `data.correspondences` pairs their attributes by id (`same` / `similar`, with a note).
+`GET /api/nodes/:nodeId/equivalents` finds it from either end across the user's projects, so the concept in the
+metamodel that does not hold the relationship lists it too. Generalization and Same as are type-level
+(`isTypeLevelRelationType`): formulas, rules, validation and relationship suggestions skip them.
+
 Metamodel vocabulary: built-in node types (Object, Behavior, Concern, Performer, Need,
 Event, Capability) and relation types (Association, Aggregation, Composition,
-Generalization, Dependency, Realization) live in `shared/metamodel-setup.ts`. Projects without
+Generalization, Dependency, Realization, Same as) live in `shared/metamodel-setup.ts`. Projects without
 setup metadata expose the full palette. Adding a type means updating that catalog, the recommendation
 presets, the renderers/editors, and this document together.
 

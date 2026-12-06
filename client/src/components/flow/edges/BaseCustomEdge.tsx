@@ -36,6 +36,8 @@ export interface CustomEdgeConfig {
   markerStartOverride?: string;
   /** When set, applied as inline `zIndex` on the label/toolbar containers. */
   labelZIndex?: number;
+  /** Shown, muted, where the relationship has no label of its own. */
+  fallbackLabel?: string;
 }
 
 export const dispatchEdgeAction = (edgeId: string, action: EdgeAction) => {
@@ -68,6 +70,7 @@ export const BaseCustomEdge = ({
   // React Flow's EdgeTypes registry erases each custom edge's data generic.
   // Diagram state is typed as DiagramEdge, so this is the renderer boundary.
   const edgeData = data as CustomEdgeData | undefined;
+  const correspondenceCount = Array.isArray(edgeData?.correspondences) ? edgeData.correspondences.length : 0;
   const nodeLookup = useStore((state) => state?.nodeLookup) || new Map();
   const sourceRect = getNodeRect(nodeLookup.get(source));
   const targetRect = getNodeRect(nodeLookup.get(target));
@@ -166,7 +169,7 @@ export const BaseCustomEdge = ({
           className="animate-edge-flow"
         />
       )}
-      {(edgeData?.label || edgeData?.multiplicity) && (
+      {(edgeData?.label || edgeData?.multiplicity || config.fallbackLabel) && (
         <EdgeLabelRenderer>
           {(() => {
             const labelOffsetY =
@@ -183,6 +186,14 @@ export const BaseCustomEdge = ({
               >
                 {edgeData?.label && (
                   <span className="font-medium">{edgeData.label}</span>
+                )}
+                {!edgeData?.label && config.fallbackLabel && (
+                  <span className="italic text-muted-foreground">{config.fallbackLabel}</span>
+                )}
+                {correspondenceCount > 0 && (
+                  <span className="ml-1 text-muted-foreground" data-testid="edge-correspondence-count">
+                    · {correspondenceCount} {correspondenceCount === 1 ? "attribute" : "attributes"}
+                  </span>
                 )}
                 {edgeData?.label && edgeData?.multiplicity && (
                   <span className="mx-1">·</span>

@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
+import { findEquivalents } from "../services/equivalents";
 
 export function registerViewRoutes(app: Express) {
   // Views
@@ -61,6 +62,12 @@ export function registerViewRoutes(app: Express) {
     const node = await storage.getNodeById(nodeId);
     if (!node) return res.status(404).json({ message: "Node not found" });
     res.json(node);
+  });
+
+  app.get(api.nodes.equivalents.path, async (req, res) => {
+    // The node's own project was checked by authorizeWorkspaceApi; findEquivalents
+    // only looks into projects of the same user.
+    res.json(await findEquivalents(String(req.params.nodeId), req.workspaceUser!.id));
   });
 
 }

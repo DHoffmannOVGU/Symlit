@@ -26,7 +26,7 @@ import type { Project } from "@shared/schema";
 import {
   getMetamodelPurposeRecommendation,
   magicNodeTypeCatalog,
-  magicRelationTypeCatalog,
+  setupRelationTypeCatalog,
   metamodelPurposeCatalog,
   normalizeMetamodelSetup,
   type MagicNodeType,
@@ -292,7 +292,7 @@ export function ProjectCreateDialog({
                     Customize kinds and relationship types
                     <span className="font-normal text-muted-foreground">
                       ({nodeTypes.length} of {magicNodeTypeCatalog.length} kinds, {relationTypes.length} of{" "}
-                      {magicRelationTypeCatalog.length} relationship types)
+                      {setupRelationTypeCatalog.length} relationship types)
                     </span>
                   </CollapsibleTrigger>
                   <CollapsibleContent className="space-y-4 pt-3">
@@ -330,7 +330,7 @@ export function ProjectCreateDialog({
                       <TypeSelectionList
                         title="Relationship types"
                         description="How your types can be connected."
-                        items={magicRelationTypeCatalog}
+                        items={setupRelationTypeCatalog}
                         selected={relationTypes}
                         onToggle={(type) =>
                           setRelationTypes((current) =>

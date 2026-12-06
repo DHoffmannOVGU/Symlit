@@ -57,6 +57,7 @@ interface NodeAttributePanelProps {
 const NO_TYPE_PARENTS = new Map<string, Set<string>>();
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SameAsSection } from "./equivalence/SameAsSection";
 
 export function NodeAttributePanel({ 
   node, 
@@ -573,6 +574,7 @@ export function NodeAttributePanel({
               }
             />
 
+            <SameAsSection nodeId={node.id} ownAttributes={attributes} />
           </TabsContent>
 
 

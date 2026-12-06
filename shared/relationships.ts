@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { magicRelationTypeEnum, type MagicRelationType } from "./metamodel-setup";
+import { correspondencesSchema } from "./equivalence";
 
 /*
  * Relationship (edge) data shared by the client and server. Browser-safe: no
@@ -79,6 +80,8 @@ export const relationshipDataSchema = z
     targetAnchor: anchorSchema.optional(),
     /** In a model: the id of the metamodel relationship it was made from. */
     relationId: z.string().min(1).optional(),
+    /** On a Same as relationship: which attributes of the two concepts correspond. */
+    correspondences: correspondencesSchema.optional(),
     /**
      * The relationship's attributes, stored as an element's are: in a
      * metamodel their definitions (and default values), in a model the values
