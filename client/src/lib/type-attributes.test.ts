@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { NodeAttribute } from "@/components/flow/types";
-import { attributesForElementOfType, attributesFromType, missingTypeAttributes } from "./type-attributes";
+import {
+  attributesForElementOfType,
+  attributesForRelationChange,
+  attributesFromRelation,
+  attributesFromType,
+  missingRelationAttributes,
+  missingTypeAttributes,
+  relationshipAttributesOf,
+} from "./type-attributes";
 
 const attr = (id: string, name: string, extra: Partial<NodeAttribute> = {}): NodeAttribute => ({
   id,
@@ -109,4 +117,48 @@ test("a type that specializes nothing gives only its own attributes", () => {
     ["mass", "resolution"],
   );
   assert.deepEqual(attributesForElementOfType("mm:2:unknown", metamodel, parents), []);
+});
+
+// Relationships: a model relationship gets the attributes of the metamodel relationship it is made from.
+const comesFrom = {
+  id: "mm:1:10:comes-from",
+  attributes: [
+    attr("cost", "cost", { unit: "EUR", value: "1" }),
+    attr("share", "share"),
+    attr("total", "total", { type: "derived", formula: "[attr:cost] * 2" }),
+  ],
+};
+
+test("a relationship made from a metamodel relationship gets copies of its attributes, ids kept", () => {
+  const copied = attributesFromRelation(comesFrom);
+  assert.deepEqual(copied.map((a) => a.id), ["cost", "share", "total"]);
+  assert.deepEqual(copied[0].inheritedFrom, { nodeId: comesFrom.id, attrId: "cost" });
+  assert.equal(copied[0].value, "1", "the default value comes along");
+  assert.equal(copied[2].value, "2", "a Derived Formula is calculated for the copy");
+  assert.deepEqual(attributesFromRelation({ id: "plain" }), []);
+  assert.deepEqual(attributesFromRelation(undefined), []);
+});
+
+test("the attributes a relationship is missing from its metamodel relationship are offered", () => {
+  const [cost] = attributesFromRelation(comesFrom);
+  assert.deepEqual(missingRelationAttributes([cost, attr("own", "Share")], comesFrom).map((a) => a.name), ["total"]);
+  assert.deepEqual(missingRelationAttributes([], undefined), []);
+});
+
+test("choosing another metamodel relationship swaps the copied attributes and keeps entered values", () => {
+  const before = [{ ...attributesFromRelation(comesFrom)[0], value: "7" }, attr("note", "note", { type: "string", value: "x" })];
+  const next = attributesForRelationChange(before, {
+    id: "mm:1:10:goes-to",
+    attributes: [attr("cost", "cost", { value: "0" }), attr("distance", "distance")],
+  });
+  assert.deepEqual(next?.map((a) => [a.name, a.value]), [["cost", "7"], ["distance", ""], ["note", "x"]]);
+  // No metamodel relationship any more: only its own attributes stay.
+  assert.deepEqual(attributesForRelationChange(before, undefined)?.map((a) => a.name), ["note"]);
+  assert.equal(attributesForRelationChange(attributesFromRelation(comesFrom), undefined), undefined);
+});
+
+test("a relationship's attributes are read from its stored data", () => {
+  assert.equal(relationshipAttributesOf(undefined), undefined);
+  assert.equal(relationshipAttributesOf({ attributes: [] }), undefined);
+  assert.deepEqual(relationshipAttributesOf({ attributes: [{ name: "no id" }, attr("a", "a")] })?.map((a) => a.id), ["a"]);
 });

@@ -1,5 +1,11 @@
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
+import {
+  formatMultiplicityRange,
+  isConstraining,
+  parseRelationshipMultiplicity,
+  type MultiplicityRange,
+} from "./multiplicity";
 
 export interface ValidationIssue {
   type: "node" | "edge";
@@ -37,6 +43,8 @@ export interface ValidationRelationEdge {
   targetTypeId?: string;
   edgeType?: string;
   label?: string;
+  /** UML multiplicity, one range or `<source end> : <target end>` (see shared/multiplicity.ts). */
+  multiplicity?: string;
 }
 
 // The metamodel a model is validated against: available types, the relations
@@ -63,6 +71,8 @@ export function validateInstanceModel(
   );
   const abstractTypeIds = new Set(metamodel.typeNodes.filter((node) => node.abstract).map((node) => node.id));
   const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
+  /** Model edge id -> the metamodel relationships it is an instance of. */
+  const realizedBy = new Map<string, ValidationRelationEdge[]>();
 
   model.nodes.forEach((node) => {
     if (node.type !== "part") return;
@@ -154,12 +164,15 @@ export function validateInstanceModel(
     // Its label, or the metamodel relationship it records: a relationship drawn before
     // its metamodel relationship was renamed keeps its old label and is still that relationship.
     const relationId = typeof edgeData?.relationId === "string" ? edgeData.relationId : "";
-    const labelMatch = matchingMetaEdges.some(
-      (meta) =>
-        meta.edgeType === edgeType &&
-        ((meta.label || "").trim() === edgeLabel || (!!relationId && !!meta.id && metaRelationIdOf(meta.id) === relationId)),
-    );
-    if (!labelMatch) {
+    const sameKind = matchingMetaEdges.filter((meta) => meta.edgeType === edgeType);
+    const byRelationId = relationId
+      ? sameKind.filter((meta) => !!meta.id && metaRelationIdOf(meta.id) === relationId)
+      : [];
+    const realized = byRelationId.length > 0
+      ? byRelationId
+      : sameKind.filter((meta) => (meta.label || "").trim() === edgeLabel);
+    if (realized.length > 0) realizedBy.set(edge.id, realized);
+    if (realized.length === 0) {
       const allowedLabels = matchingMetaEdges
         .filter((meta) => meta.edgeType === edgeType)
         .map((meta) => (meta.label || "(empty)").trim() || "(empty)")
@@ -172,6 +185,81 @@ export function validateInstanceModel(
       });
     }
   });
+
+  issues.push(...checkMultiplicities(model, metamodel, realizedBy, typeLabelById));
+
+  return issues;
+}
+
+const countPhrase = (count: number, range: MultiplicityRange) => {
+  if (range.max !== null && range.min === range.max) return `needs exactly ${range.min}`;
+  if (count < range.min) return `needs at least ${range.min}`;
+  return `allows at most ${range.max}`;
+};
+
+/**
+ * Counts, for every element, the relationships it has of each metamodel
+ * relationship, and reports counts outside that relationship's multiplicity.
+ * An element counts for a relationship defined on its type or on a type its
+ * type specializes. A relationship counts when validation recognises it as an
+ * instance of that metamodel relationship (kind, ends and label or relationId).
+ */
+function checkMultiplicities(
+  model: { nodes: ValidationModelNode[]; edges: ValidationModelEdge[] },
+  metamodel: ValidationMetamodel,
+  realizedBy: Map<string, ValidationRelationEdge[]>,
+  typeLabelById: Map<string, string>,
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const constrained = metamodel.relationEdges
+    .map((meta) => ({ meta, ...parseRelationshipMultiplicity(meta.multiplicity) }))
+    .filter(
+      (entry) =>
+        !!entry.meta.sourceTypeId &&
+        !!entry.meta.targetTypeId &&
+        (isConstraining(entry.source) || isConstraining(entry.target)),
+    );
+  if (constrained.length === 0) return issues;
+
+  const typedParts = model.nodes
+    .filter((node) => node.type === "part" && !!node.data?.typeId)
+    .map((node) => ({
+      node,
+      ancestors: getTypeAncestors(node.data!.typeId!, metamodel.parentMap),
+    }));
+
+  for (const { meta, source, target } of constrained) {
+    const instances = model.edges.filter((edge) => realizedBy.get(edge.id)?.includes(meta));
+    const name = (meta.label || "").trim() || meta.edgeType || "association";
+    const typeLabel = (id: string) => typeLabelById.get(id) || id;
+
+    const check = (
+      range: MultiplicityRange | undefined,
+      ownTypeId: string,
+      otherTypeId: string,
+      direction: "to" | "from",
+    ) => {
+      if (!isConstraining(range)) return;
+      for (const { node, ancestors } of typedParts) {
+        if (!ancestors.has(ownTypeId)) continue;
+        const own = instances.filter((edge) =>
+          direction === "to" ? edge.source === node.id : edge.target === node.id,
+        );
+        const count = own.length;
+        if (count >= range.min && (range.max === null || count <= range.max)) continue;
+        issues.push({
+          type: "node",
+          id: node.id,
+          message: `Node "${node.data?.label || node.id}" has ${count} "${name}" ${direction} ${typeLabel(otherTypeId)}, ${countPhrase(count, range)} (multiplicity ${formatMultiplicityRange(range)}).`,
+          relatedNodeIds: own.map((edge) => (direction === "to" ? edge.target : edge.source)),
+        });
+      }
+    };
+
+    // The target end says how many targets one source has, and the other way round.
+    check(target, meta.sourceTypeId!, meta.targetTypeId!, "to");
+    check(source, meta.targetTypeId!, meta.sourceTypeId!, "from");
+  }
 
   return issues;
 }

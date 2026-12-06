@@ -371,6 +371,8 @@ export const api = {
               kind: z.string().optional(),
               /** The metamodel relationship it stands for, when it records one. */
               relationId: z.string().optional(),
+              /** The relationship's own attributes. */
+              attributes: z.array(z.record(z.unknown())).optional(),
               viewId: z.number().optional(),
             }),
           ),

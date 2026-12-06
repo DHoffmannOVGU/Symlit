@@ -163,6 +163,104 @@ test("a relationship that records its metamodel relationship passes with the lab
   );
 });
 
+// Multiplicity: the Kathrein et al. (2019) cake example, cut down. Product -> Process
+// "PP' relation" is "2..* : 1..2": a process has 2 or more products, a product 1 or 2 processes.
+const ppMetamodel = {
+  typeNodes: [
+    { id: "aspect", label: "PPR Aspect" },
+    { id: "product", label: "Product" },
+    { id: "process", label: "Process" },
+  ],
+  relationEdges: [
+    {
+      id: "pp",
+      sourceTypeId: "product",
+      targetTypeId: "process",
+      edgeType: "association",
+      label: "PP' relation",
+      multiplicity: "2..* : 1..2",
+    },
+  ],
+  parentMap: new Map<string, Set<string>>(),
+};
+
+const part = (id: string, typeId: string) => ({ id, type: "part", data: { label: id, typeId } });
+const pp = (id: string, source: string, target: string) => ({
+  id,
+  source,
+  target,
+  edgeType: "association",
+  data: { label: "PP' relation", relationId: "pp" },
+});
+
+test("reports elements with too few or too many relationships for their multiplicity", () => {
+  const issues = validateInstanceModel(
+    {
+      nodes: [
+        part("base", "product"),
+        part("final", "product"),
+        part("extra", "product"),
+        part("rotating", "process"),
+        part("glossing", "process"),
+        part("baking", "process"),
+      ],
+      edges: [
+        pp("a", "base", "rotating"),
+        pp("b", "base", "glossing"),
+        pp("c", "base", "baking"),
+        pp("d", "final", "glossing"),
+        pp("e", "final", "baking"),
+      ],
+    },
+    ppMetamodel,
+  );
+
+  assert.deepEqual(
+    issues.map((issue) => [issue.id, issue.message]),
+    [
+      ["base", `Node "base" has 3 "PP' relation" to Process, allows at most 2 (multiplicity 1..2).`],
+      ["extra", `Node "extra" has 0 "PP' relation" to Process, needs at least 1 (multiplicity 1..2).`],
+      ["rotating", `Node "rotating" has 1 "PP' relation" from Product, needs at least 2 (multiplicity 2..*).`],
+    ],
+  );
+  assert.deepEqual(issues[2].relatedNodeIds, ["base"]);
+});
+
+test("counts relationships defined on a supertype for elements of its subtypes", () => {
+  const issues = validateInstanceModel(
+    {
+      nodes: [part("p", "product"), part("q", "process")],
+      edges: [],
+    },
+    {
+      typeNodes: ppMetamodel.typeNodes,
+      relationEdges: [
+        { id: "rel", sourceTypeId: "aspect", targetTypeId: "aspect", edgeType: "association", label: "relates", multiplicity: "1..*" },
+      ],
+      parentMap: new Map([
+        ["product", new Set(["aspect"])],
+        ["process", new Set(["aspect"])],
+      ]),
+    },
+  );
+
+  assert.deepEqual(
+    issues.map((issue) => issue.id),
+    ["p", "q"],
+  );
+  assert.match(issues[0].message, /has 0 "relates" to PPR Aspect, needs at least 1/);
+});
+
+test("leaves unconstrained and unreadable multiplicities unchecked", () => {
+  for (const multiplicity of ["0..*", "*", "0..* : 0..*", "several", "2..1"]) {
+    const issues = validateInstanceModel(
+      { nodes: [part("p", "product"), part("q", "process")], edges: [] },
+      { ...ppMetamodel, relationEdges: [{ ...ppMetamodel.relationEdges[0], multiplicity }] },
+    );
+    assert.deepEqual(issues, [], multiplicity);
+  }
+});
+
 test("reports elements of an abstract type", () => {
   const issues = validateInstanceModel(
     {

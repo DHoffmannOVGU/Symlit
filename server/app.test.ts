@@ -284,6 +284,25 @@ describe("views and diagrams", () => {
     ]);
   });
 
+  test("a relationship keeps its attributes, and the graph gives them to formulas and rules", async () => {
+    const project = await createProject({ projectType: "instance" });
+    const view = await createView(project.id, "Links");
+    const flow = sampleFlow(`linkattr${project.id}`);
+    const cost = { id: "cost", name: "cost", type: "number", value: "4", unit: "EUR" };
+    flow.edges[0] = { ...flow.edges[0], data: { label: "comesFrom", attributes: [cost] } } as typeof flow.edges[0];
+    const saved = await request("POST", `/api/views/${view.id}/sync`, flow);
+    assert.equal(saved.status, 200, saved.text);
+
+    const loaded = (await request("GET", `/api/views/${view.id}/flow`)).json;
+    assert.deepEqual(loaded.edges[0].data.attributes, [cost]);
+    const graph = (await request("GET", `/api/projects/${project.id}/graph`)).json;
+    assert.deepEqual(graph.relationships[0].attributes, [cost]);
+
+    // An attribute without an id is refused, as other malformed relationship data is.
+    const broken = { ...flow, edges: [{ ...flow.edges[0], data: { label: "comesFrom", attributes: [{ name: "cost" }] } }] };
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, broken)).status, 400);
+  });
+
   test("a calculated value is not a change: saving one does not make the other diagram's save a conflict", async () => {
     const project = await createProject({ projectType: "instance" });
     const first = await createView(project.id, "First");

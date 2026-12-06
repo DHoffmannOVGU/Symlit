@@ -1,3 +1,5 @@
+import { withRelationshipAttributes } from "@/lib/type-attributes";
+import type { NodeAttribute } from "../types";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 
 export const METAMODEL_NODE_TYPES = new Set([
@@ -46,8 +48,10 @@ export type ResolvedReferencedFlow = {
     edgeType: CustomEdgeData["edgeType"];
     flowType?: CustomEdgeData["flowType"];
     label?: string;
+    multiplicity?: string;
     sourceTypeId: string;
     targetTypeId: string;
+    attributes?: NodeAttribute[];
   }>;
 };
 
@@ -129,8 +133,10 @@ export function resolveReferencedMetamodelFlow({
         edgeType,
         flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
         label: typeof data?.label === "string" ? data.label : undefined,
+        ...(typeof data?.multiplicity === "string" ? { multiplicity: data.multiplicity } : {}),
         sourceTypeId: `mm:${sourceProjectId}:${edge.source}`,
         targetTypeId: `mm:${targetProjectId}:${edge.target}`,
+        ...withRelationshipAttributes(data),
       };
     });
 

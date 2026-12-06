@@ -2,6 +2,7 @@ import type { ModelRule } from "./contracts";
 import { displayRuleCondition, type RuleTextContext } from "./rule-text";
 import { parseMultiselectValue } from "./attribute-values";
 import { metaRelationIdOf } from "./relationships";
+import { parseMultiplicityRange, parseRelationshipMultiplicity, type MultiplicityRange } from "./multiplicity";
 
 /*
  * Exports a metamodel as an Ecore model (EMOF as implemented by EMF), and a
@@ -151,42 +152,21 @@ export interface Bounds {
   upper: number;
 }
 
-const parseBound = (value: string): number | null | undefined => {
-  if (value === "*" || value === "n" || value === "N") return null;
-  if (/^\d+$/.test(value)) return Number(value);
-  return undefined;
-};
+const toBounds = (range: MultiplicityRange | undefined): Bounds | undefined =>
+  range ? { lower: range.min, upper: range.max ?? -1 } : undefined;
 
-/** `1`, `0..1`, `2..*`, `*` (the notation of the relationship's Multiplicity field). */
+/** `1`, `0..1`, `2..*`, `*` (the notation of the relationship's Multiplicity field, shared/multiplicity.ts). */
 export function parseRange(value: string): Bounds | undefined {
-  const trimmed = value.trim();
-  if (!trimmed) return undefined;
-  const parts = trimmed.split(/\s*\.\.\s*/);
-  if (parts.length === 1) {
-    const bound = parseBound(parts[0]);
-    if (bound === undefined) return undefined;
-    return bound === null ? { lower: 0, upper: -1 } : { lower: bound, upper: bound };
-  }
-  if (parts.length !== 2) return undefined;
-  const lower = parseBound(parts[0]);
-  const upper = parseBound(parts[1]);
-  if (lower === undefined || lower === null || upper === undefined) return undefined;
-  if (upper !== null && upper < lower) return undefined;
-  return { lower, upper: upper ?? -1 };
+  return toBounds(parseMultiplicityRange(value));
 }
 
 /** One range (the target end) or `<source end> : <target end>`; text that is neither gives nothing. */
 export function parseMultiplicity(value: unknown): { source?: Bounds; target?: Bounds } {
-  if (typeof value !== "string" || !value.trim()) return {};
-  const ends = value.split(":");
-  if (ends.length === 1) {
-    const target = parseRange(ends[0]);
-    return target ? { target } : {};
-  }
-  if (ends.length !== 2) return {};
-  const source = parseRange(ends[0]);
-  const target = parseRange(ends[1]);
-  return source && target ? { source, target } : {};
+  if (typeof value !== "string") return {};
+  const parsed = parseRelationshipMultiplicity(value);
+  const source = toBounds(parsed.source);
+  const target = toBounds(parsed.target);
+  return { ...(source ? { source } : {}), ...(target ? { target } : {}) };
 }
 
 // --- the plan: what each Symlit thing is called in Ecore ------------------------

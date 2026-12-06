@@ -53,3 +53,18 @@ test("new relationships carry their type, label and markers", () => {
   assert.equal(edge.data?.label, "powered by");
   assert.ok(edge.markerStart, "composition has a diamond at the source");
 });
+
+test("a relationship made from a metamodel relationship starts with that relationship's attributes", () => {
+  const cost = { id: "cost", name: "cost", value: "", unit: "EUR", type: "number" as const };
+  const edge = newRelationshipEdge({
+    id: "e", source: "a", target: "b", sourceHandle: "right", targetHandle: "left", edgeType: "association",
+    label: "comesFrom", relationId: "mm:1:2:comes", attributes: [cost],
+  });
+  assert.equal(edge.data?.relationId, "comes");
+  assert.deepEqual(edge.data?.attributes, [cost]);
+  assert.equal("attributes" in (newRelationshipEdge({
+    id: "f", source: "a", target: "b", sourceHandle: "right", targetHandle: "left", edgeType: "association",
+  }).data ?? {}), false);
+  const relation = { id: "mm:1:2:comes", edgeType: "association", label: "comesFrom", sourceTypeId: "p", targetTypeId: "q", attributes: [cost] };
+  assert.deepEqual(relationOptions([relation], new Map())[0].attributes, [cost]);
+});
