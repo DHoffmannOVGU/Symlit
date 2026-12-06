@@ -1,3 +1,4 @@
+import { attributesFromRelation } from "@/lib/type-attributes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { normalizeHandleId } from "@shared/relationships";
@@ -203,6 +204,7 @@ export function useDropOnCanvas() {
           label: suggested?.label,
           flowType: suggested?.flowType || inferFlowTypeFromNodes(sourceNode, targetDraft),
           relationId: suggested?.id,
+          attributes: attributesFromRelation(suggested),
         }),
       );
       dispatchDiagramEvent("diagram-model-node-created", { viewId, nodeId: ghostId });

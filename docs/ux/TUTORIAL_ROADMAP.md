@@ -115,7 +115,7 @@ undo, deleting a relationship.
 | Elements nested inside elements | stored, but no way to do it in the UI |
 | A metamodel that builds on another metamodel | no control to set the reference |
 | Changing which kinds and relationship kinds a metamodel offers after creating it | the create dialog promises it; no screen does it |
-| Multiplicity and "mandatory part" being checked | notation only; validation ignores both |
+| "Mandatory part" being checked | notation only; validation ignores it (multiplicities are checked) |
 
 ## 3. Tutorials to include
 

@@ -120,7 +120,7 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     );
     for (const node of nodes) elements.set(node.id, graphElementOf(node));
     const relationships: ProjectGraphRelationship[] = [
-      ...graphQuery.data.relationships.filter((relationship) => relationship.viewId !== viewId),
+      ...(graphQuery.data.relationships as ProjectGraphRelationship[]).filter((relationship) => relationship.viewId !== viewId),
       ...edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.type })),
     ];
     // Which metamodel relationship each one is, where it does not say: worked out as validation does.
