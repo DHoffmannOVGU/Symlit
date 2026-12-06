@@ -1,3 +1,4 @@
+import type { NodeAttribute } from "../types";
 import {
   createContext,
   useContext,
@@ -14,6 +15,8 @@ export type MetaRelationOption = {
   flowType?: "partflow" | "actionflow" | "informationflow";
   label?: string;
   displayLabel: string;
+  /** The attributes the metamodel relationship defines. */
+  attributes?: NodeAttribute[];
 };
 
 export type PendingEdgeRelationConfirmation = {

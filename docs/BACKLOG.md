@@ -52,6 +52,12 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
   kind does not change the model relationships made from it (validation then reports them). Paths of more
   than one step, filters that compare with this element's own values, and a shortcut such as `of parts` for
   compositions are left out on purpose until it is clear how people write these.
+- **Relationship attributes, next steps.** Inside an aggregate or a rule's `where`, a related element's own
+  attribute comes before its relationship's of the same name (stored by id, the relationship's is reached when
+  the related elements do not share the name); there is no syntax to name the relationship explicitly yet. When
+  several relationships of the selector reach the same element, the first one's attributes are read. Values are
+  edited in the relationship panel only: the canvas line and the table do not show them. Relationships have no
+  Related Formulas, and a rule cannot target relationships themselves.
 - **Flow mode is not reachable.** The canvas has a flow mode (start and end elements, ticks, playback), but
   `ProjectView` always mounts it in build mode and nothing switches it. The README and wiki no longer claim it.
   Make it reachable (and test it), or remove the code.
@@ -60,7 +66,9 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
   can set it. The metamodel selector is shown for models only.
 - **A metamodel's kinds and relationship kinds cannot be changed after creating it**, although the create dialog
   says it can be changed any time. The API supports it; there is no screen.
-- **Multiplicity and "mandatory part" are not checked.** Both are shown and stored, and validation ignores them.
+- **Multiplicity, next steps.** Validation checks multiplicities, but both ends share one text field
+  (`source : target`); two fields, one per end and shown at each end of the line, would be clearer.
+  "Mandatory part" (variability) is shown and stored and still not checked.
 - **Dark mode is half there.** `dark:` variants exist in about 17 places while about 52 backgrounds are
   light-only (`bg-white`, `bg-slate-50`), and nothing ever sets the `dark` class. A toggle needs a pass over
   those first; turning it on as is gives a half-dark UI.

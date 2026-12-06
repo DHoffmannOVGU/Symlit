@@ -447,7 +447,7 @@ export const STRUCTURE_TUTORIAL: TutorialDefinition = {
   lessons: LESSONS,
   notCovered: [
     "Aggregation, Dependency and Realization, the other relationship kinds",
-    "Multiplicity on a relationship: shown on the line, not checked",
+    "Multiplicity on a relationship: how many of a relationship an element must have, checked by Validate",
     "Styling a relationship: thickness, line style, colour",
     "Diagrams in a metamodel: a metamodel can have several, too",
   ],

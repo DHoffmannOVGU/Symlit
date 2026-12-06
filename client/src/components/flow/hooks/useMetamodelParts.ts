@@ -1,3 +1,5 @@
+import { withRelationshipAttributes } from "@/lib/type-attributes";
+import type { NodeAttribute } from "../types";
 import { typeStyle, type ElementStyle } from "@/lib/element-style";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Edge } from "@xyflow/react";
@@ -33,8 +35,12 @@ export type PartDefEdge = {
   edgeType: CustomEdgeData["edgeType"];
   flowType?: CustomEdgeData["flowType"];
   label?: string;
+  /** UML multiplicity, one range or `<source end> : <target end>`. */
+  multiplicity?: string;
   sourceTypeId: string;
   targetTypeId: string;
+  /** The attributes the relationship defines; relationships made from it start with them. */
+  attributes?: NodeAttribute[];
 };
 
 type MetamodelEdgeLike = Pick<Edge, "id" | "source" | "target" | "data" | "type"> & {
@@ -203,8 +209,10 @@ export function useMetamodelParts({
               edgeType,
               flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
               label: data?.label,
+              multiplicity: data?.multiplicity,
               sourceTypeId: edge.source,
               targetTypeId: edge.target,
+              ...withRelationshipAttributes(data),
             };
           });
         const deduped = Array.from(
@@ -287,8 +295,10 @@ export function useMetamodelParts({
               edgeType,
               flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
               label: data?.label,
+              multiplicity: data?.multiplicity,
               sourceTypeId: edge.source,
               targetTypeId: edge.target,
+              ...withRelationshipAttributes(data),
             };
           });
         allPartDefs.push(...internalPartDefs);

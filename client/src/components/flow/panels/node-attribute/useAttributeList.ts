@@ -1,0 +1,332 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
+import type { NodeAttribute } from "../../types";
+import {
+  evaluateDerivedAttribute,
+  formatDerivedValue,
+  getDisplayFormula,
+  getStoredFormulaFromDisplay,
+  isFormulaPending,
+} from "../../utils/attribute-formula";
+import type { DerivedAttributeStateMap } from "./AttributeRowEditor";
+import {
+  buildFormulaDrafts,
+  getFormulaAutocompleteContext,
+  normalizeAttribute,
+  syncFormulaDrafts,
+  type FormulaAutocompleteState,
+} from "./formula-utils";
+import { sanitizeAttributeOptions } from "./style-presets";
+
+type DerivedState = DerivedAttributeStateMap extends globalThis.Map<string, infer V> ? V : never;
+
+export interface UseAttributeListOptions {
+  /**
+   * The state of a Related Formula with the attributes as edited. Only
+   * elements and types have Related Formulas; without this, none is calculated.
+   */
+  relatedState?: (attribute: NodeAttribute, attributes: NodeAttribute[]) => DerivedState | undefined;
+  /** A Related Formula as written, in the form it is stored (references by id). */
+  storeRelated?: (draft: string, attributes: NodeAttribute[], attributeId: string) => string;
+}
+
+const defaultValueForType = (type: NodeAttribute["type"], options?: string[]) => {
+  if (type === "boolean") return "false";
+  if (type === "date") return new Date().toISOString().slice(0, 10);
+  if (type === "list") return options?.[0] ?? "";
+  return "";
+};
+
+/**
+ * Editing a list of attributes: of an element or type, or of a relationship.
+ * Holds the list as edited, the formula drafts and the attribute open in the
+ * editor, and gives the list back as it is stored, with calculated values.
+ */
+export function useAttributeList({ relatedState, storeRelated }: UseAttributeListOptions = {}) {
+  const [attributes, setAttributes] = useState<NodeAttribute[]>([]);
+  /** The attribute open in the attribute editor, and the list as it was before (for Cancel). */
+  const [editingAttribute, setEditingAttribute] = useState<
+    { id: string; isNew: boolean; before: NodeAttribute[] } | null
+  >(null);
+  const [listOptionDrafts, setListOptionDrafts] = useState<Record<string, string>>({});
+  const [formulaDrafts, setFormulaDrafts] = useState<Record<string, string>>({});
+  const [formulaAutocomplete, setFormulaAutocomplete] = useState<FormulaAutocompleteState | null>(null);
+  const formulaTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+
+  /** Starts over with these attributes (another element or relationship was opened). */
+  const reset = useCallback((next: NodeAttribute[]) => {
+    const normalized = next.map(normalizeAttribute);
+    setAttributes(normalized);
+    setFormulaDrafts(buildFormulaDrafts(normalized));
+    setEditingAttribute(null);
+    setListOptionDrafts({});
+    setFormulaAutocomplete(null);
+  }, []);
+
+  /** Changes the list, keeping the formula drafts in step. */
+  const update = useCallback((change: (previous: NodeAttribute[]) => NodeAttribute[]) => {
+    setAttributes((previous) => {
+      const next = change(previous);
+      setFormulaDrafts((drafts) => syncFormulaDrafts(drafts, next));
+      return next;
+    });
+  }, []);
+
+  const duplicateAttributeNameSet = useMemo(() => {
+    const counts = new globalThis.Map<string, number>();
+    attributes.forEach((attr) => {
+      const key = attr.name.trim().toLowerCase();
+      if (!key) return;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    });
+    return new Set(
+      Array.from(counts.entries())
+        .filter(([, count]) => count > 1)
+        .map(([name]) => name),
+    );
+  }, [attributes]);
+
+  const derivedAttributeState = useMemo(() => {
+    const next: DerivedAttributeStateMap = new globalThis.Map();
+    attributes.forEach((attr) => {
+      if (attr.type === "related") {
+        const state = relatedState?.(attr, attributes);
+        if (state) next.set(attr.id, state);
+        return;
+      }
+      if (attr.type !== "derived") return;
+      try {
+        const formula = getStoredFormulaFromDisplay(
+          formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", attributes, attr.id),
+          attributes,
+          attr.id,
+        );
+        const result = evaluateDerivedAttribute({ ...attr, formula }, attributes);
+        next.set(attr.id, { value: formatDerivedValue(result.value), references: result.references });
+      } catch (error) {
+        // Not calculable yet (an input is empty) is a normal state, not a mistake.
+        next.set(
+          attr.id,
+          isFormulaPending(error)
+            ? { references: [], pending: error.message }
+            : { references: [], error: error instanceof Error ? error.message : "Invalid formula." },
+        );
+      }
+    });
+    return next;
+  }, [attributes, formulaDrafts, relatedState]);
+
+  const handleAddAttribute = () => {
+    const id = `attr_${Date.now()}`;
+    setEditingAttribute({ id, isNew: true, before: attributes });
+    update((previous) => [
+      ...previous,
+      { id, name: "", description: "", value: "", unit: "", type: "number" as const, options: undefined },
+    ]);
+  };
+
+  const handleRemoveAttribute = (id: string) => {
+    update((previous) => previous.filter((attr) => attr.id !== id));
+    setFormulaAutocomplete((previous) => (previous?.attrId === id ? null : previous));
+  };
+
+  const handleAttributeChange = (id: string, field: keyof NodeAttribute, value: string) => {
+    const next = attributes.map((attr) => (attr.id === id ? normalizeAttribute({ ...attr, [field]: value }) : attr));
+    setAttributes(next);
+    if (field !== "formula") setFormulaDrafts((previous) => syncFormulaDrafts(previous, next));
+  };
+
+  const handleListOptionDraftChange = (id: string, value: string) => {
+    setListOptionDrafts((previous) => ({ ...previous, [id]: value }));
+  };
+
+  const handleAddListOption = (id: string) => {
+    const nextOption = (listOptionDrafts[id] ?? "").trim();
+    if (!nextOption) return;
+    update((previous) =>
+      previous.map((attr) => {
+        if (attr.id !== id) return attr;
+        const options = sanitizeAttributeOptions([...(attr.options ?? []), nextOption]);
+        return normalizeAttribute({
+          ...attr,
+          options,
+          // A list starts on its first option; a multiselect starts with nothing chosen.
+          value: attr.type === "multiselect" ? attr.value : attr.value || options[0] || "",
+        });
+      }),
+    );
+    setListOptionDrafts((previous) => ({ ...previous, [id]: "" }));
+  };
+
+  const handleRemoveListOption = (id: string, optionToRemove: string) => {
+    update((previous) =>
+      previous.map((attr) => {
+        if (attr.id !== id) return attr;
+        const options = sanitizeAttributeOptions((attr.options ?? []).filter((option) => option !== optionToRemove));
+        return normalizeAttribute({
+          ...attr,
+          options,
+          value:
+            attr.type === "multiselect"
+              ? attr.value
+              : attr.value === optionToRemove
+                ? (options[0] ?? "")
+                : attr.value,
+        });
+      }),
+    );
+  };
+
+  const handleAttributeTypeChange = (id: string, type: NodeAttribute["type"]) => {
+    update((previous) =>
+      previous.map((attr) => {
+        if (attr.id !== id) return attr;
+        const hasOptions = type === "list" || type === "multiselect";
+        const options = hasOptions ? sanitizeAttributeOptions(attr.options) : undefined;
+        // Between a list and a multiselect, the chosen options carry over.
+        const chosen = attr.type === "multiselect" ? parseMultiselectValue(attr.value) : attr.value ? [attr.value] : [];
+        const nextValue =
+          type === "multiselect"
+            ? formatMultiselectValue(chosen, options)
+            : type === "list"
+              ? options?.includes(chosen[0] ?? "")
+                ? chosen[0]
+                : defaultValueForType(type, options)
+              : type === "derived" || type === "related"
+                ? ""
+                : attr.type === "multiselect"
+                  ? chosen.join(", ") || defaultValueForType(type)
+                  : attr.value || defaultValueForType(type);
+        return normalizeAttribute({
+          ...attr,
+          type,
+          value: nextValue,
+          unit: type === "number" || type === "derived" || type === "related" ? attr.unit : "",
+          // Both formulas store references by id: between them, the formula carries over.
+          formula: type === "related" || type === "derived" ? (attr.formula ?? "") : undefined,
+          options,
+        });
+      }),
+    );
+  };
+
+  const handleAutoResize = (el: HTMLTextAreaElement) => {
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
+  const updateFormulaAutocomplete = (id: string, formula: string, cursor: number) => {
+    const context = getFormulaAutocompleteContext(formula, cursor);
+    if (!context) {
+      setFormulaAutocomplete((previous) => (previous?.attrId === id ? null : previous));
+      return;
+    }
+    setFormulaAutocomplete((previous) => ({
+      attrId: id,
+      query: context.query,
+      start: context.start,
+      end: context.end,
+      selectedIndex: previous?.attrId === id && previous.query === context.query ? previous.selectedIndex : 0,
+    }));
+  };
+
+  const applyFormulaAutocomplete = (id: string, attributeName: string) => {
+    const referencedAttribute = attributes.find((attr) => attr.id !== id && attr.name.trim() === attributeName);
+    const target = attributes.find((attr) => attr.id === id);
+    const activeAutocomplete = formulaAutocomplete?.attrId === id ? formulaAutocomplete : null;
+    if (!target || !activeAutocomplete || !referencedAttribute) return;
+
+    const formula = formulaDrafts[id] ?? getDisplayFormula(target.formula ?? "", attributes, id);
+    const before = formula.slice(0, activeAutocomplete.start);
+    const after = formula.slice(activeAutocomplete.end);
+    const nextFormula = `${before}[${attributeName}]${after.startsWith("]") ? after.slice(1) : after}`;
+    const nextStoredFormula = getStoredFormulaFromDisplay(nextFormula, attributes, id);
+
+    setFormulaDrafts((previous) => ({ ...previous, [id]: nextFormula }));
+    setAttributes((previous) =>
+      previous.map((attr) => (attr.id === id ? normalizeAttribute({ ...attr, formula: nextStoredFormula }) : attr)),
+    );
+    setFormulaAutocomplete(null);
+
+    const nextCursor = before.length + attributeName.length + 2;
+    window.setTimeout(() => {
+      const textarea = formulaTextareaRefs.current[id];
+      textarea?.focus();
+      textarea?.setSelectionRange(nextCursor, nextCursor);
+    }, 0);
+  };
+
+  /** The attributes as they are stored: named ones only, formulas by id, calculated values filled in. */
+  const getAttributesForSave = () =>
+    attributes
+      .filter((attr) => attr.name.trim())
+      .map((attr) => {
+        if (attr.type === "related") {
+          // Linked again with what is known now (the project's relationships may have loaded since it was typed).
+          const draft = formulaDrafts[attr.id];
+          const formula =
+            draft !== undefined && storeRelated ? storeRelated(draft, attributes, attr.id) : (attr.formula ?? "");
+          return normalizeAttribute({ ...attr, formula, value: derivedAttributeState.get(attr.id)?.value ?? "" });
+        }
+        if (attr.type !== "derived") return normalizeAttribute(attr);
+        return normalizeAttribute({
+          ...attr,
+          formula: getStoredFormulaFromDisplay(
+            formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", attributes, attr.id),
+            attributes,
+            attr.id,
+          ),
+          value: derivedAttributeState.get(attr.id)?.value ?? "",
+        });
+      });
+
+  const openAttributeEditor = (id: string) => setEditingAttribute({ id, isNew: false, before: attributes });
+
+  const closeAttributeEditor = (keep: boolean) => {
+    if (!editingAttribute) return;
+    if (!keep) {
+      const restored = editingAttribute.before;
+      setAttributes(restored);
+      setFormulaDrafts(buildFormulaDrafts(restored));
+    }
+    setFormulaAutocomplete(null);
+    setEditingAttribute(null);
+  };
+
+  const hasFormulaErrors = attributes.some(
+    (attr) => (attr.type === "derived" || attr.type === "related") && !!derivedAttributeState.get(attr.id)?.error,
+  );
+
+  return {
+    attributes,
+    reset,
+    update,
+    editingAttribute,
+    setEditingAttribute,
+    listOptionDrafts,
+    formulaDrafts,
+    setFormulaDrafts,
+    formulaAutocomplete,
+    setFormulaAutocomplete,
+    formulaTextareaRefs,
+    duplicateAttributeNameSet,
+    derivedAttributeState,
+    handleAddAttribute,
+    handleRemoveAttribute,
+    handleAttributeChange,
+    handleListOptionDraftChange,
+    handleAddListOption,
+    handleRemoveListOption,
+    handleAttributeTypeChange,
+    handleAutoResize,
+    updateFormulaAutocomplete,
+    applyFormulaAutocomplete,
+    getAttributesForSave,
+    openAttributeEditor,
+    closeAttributeEditor,
+    hasFormulaErrors,
+    hasDuplicateNames: duplicateAttributeNameSet.size > 0,
+  };
+}
+
+export type AttributeList = ReturnType<typeof useAttributeList>;

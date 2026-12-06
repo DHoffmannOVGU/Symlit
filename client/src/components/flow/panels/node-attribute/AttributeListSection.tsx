@@ -1,0 +1,137 @@
+import type { ReactNode } from "react";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { AttributeEditorDialog } from "./AttributeEditorDialog";
+import { AttributeRowEditor } from "./AttributeRowEditor";
+import { AttributeSummaryRow } from "./AttributeSummaryRow";
+import { attributeTypes } from "./style-presets";
+import type { AttributeList } from "./useAttributeList";
+
+interface AttributeListSectionProps {
+  list: AttributeList;
+  /** The element, type or relationship the attributes belong to. */
+  ownerId: string;
+  /** Its name, for the attribute editor's title. */
+  ownerLabel: string;
+  /** What it is, for messages: "element", "relationship". */
+  ownerNoun?: string;
+  /** Values are entered in the list (model elements and relationships); otherwise they are defaults. */
+  valueEditable: boolean;
+  valueLabel: string;
+  /** The kinds of attribute offered; all by default. */
+  typeOptions?: typeof attributeTypes;
+  /** Buttons next to "Add attribute". */
+  actions?: ReactNode;
+  /** Shown above the list, such as the attributes the type defines that are missing. */
+  notice?: ReactNode;
+  emptyText: string;
+}
+
+/** The attributes of an element, type or relationship: the list, Add attribute, and the editor for one. */
+export function AttributeListSection({
+  list,
+  ownerId,
+  ownerLabel,
+  ownerNoun = "element",
+  valueEditable,
+  valueLabel,
+  typeOptions = attributeTypes,
+  actions,
+  notice,
+  emptyText,
+}: AttributeListSectionProps) {
+  const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
+  const editedAttribute = editingAttribute ? attributes.find((attr) => attr.id === editingAttribute.id) : undefined;
+  const editedAttributeProblem = !editedAttribute
+    ? null
+    : !editedAttribute.name.trim()
+      ? "Give the attribute a name."
+      : duplicateAttributeNameSet.has(editedAttribute.name.trim().toLowerCase())
+        ? `Another attribute of this ${ownerNoun} already has this name.`
+        : null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <Label>Attributes</Label>
+        <div className="flex items-center gap-2">
+          {actions}
+          <Button type="button" variant="outline" size="sm" onClick={list.handleAddAttribute} data-testid="button-add-attribute">
+            <Plus className="w-4 h-4 mr-1" />
+            Add attribute
+          </Button>
+        </div>
+      </div>
+
+      {notice}
+
+      {attributes.length === 0 && !notice ? (
+        <p className="text-sm text-muted-foreground text-center py-4 border border-dashed rounded-lg">{emptyText}</p>
+      ) : null}
+
+      <div className="space-y-2">
+        {attributes.map((attr, index) =>
+          editingAttribute?.isNew && editingAttribute.id === attr.id ? null : (
+            <AttributeSummaryRow
+              key={attr.id}
+              attr={attr}
+              index={index}
+              valueEditable={valueEditable}
+              valueLabel={valueLabel}
+              derived={list.derivedAttributeState.get(attr.id)}
+              onValueChange={(value) => list.handleAttributeChange(attr.id, "value", value)}
+              onEdit={() => list.openAttributeEditor(attr.id)}
+              onRemove={() => list.handleRemoveAttribute(attr.id)}
+            />
+          ),
+        )}
+      </div>
+
+      <AttributeEditorDialog
+        open={!!editedAttribute}
+        isNew={!!editingAttribute?.isNew}
+        elementLabel={ownerLabel}
+        problem={editedAttributeProblem}
+        onDone={() => list.closeAttributeEditor(true)}
+        onCancel={() => list.closeAttributeEditor(false)}
+        onDelete={() => {
+          if (editedAttribute) list.handleRemoveAttribute(editedAttribute.id);
+          list.setEditingAttribute(null);
+        }}
+      >
+        {editedAttribute ? (
+          <TooltipProvider delayDuration={0}>
+            <AttributeRowEditor
+              nodeId={ownerId}
+              attr={editedAttribute}
+              index={attributes.indexOf(editedAttribute)}
+              attributes={attributes}
+              autoFocusName={editingAttribute?.isNew}
+              duplicateAttributeNameSet={duplicateAttributeNameSet}
+              duplicateNameMessage={`Another attribute of this ${ownerNoun} already has this name.`}
+              attributeValueLabel={valueLabel}
+              typeOptions={typeOptions}
+              listOptionDraft={list.listOptionDrafts[editedAttribute.id] ?? ""}
+              formulaDrafts={list.formulaDrafts}
+              formulaAutocomplete={list.formulaAutocomplete}
+              derivedAttributeState={list.derivedAttributeState}
+              formulaTextareaRefs={list.formulaTextareaRefs}
+              onAttributeChange={list.handleAttributeChange}
+              onAttributeTypeChange={list.handleAttributeTypeChange}
+              onListOptionDraftChange={list.handleListOptionDraftChange}
+              onAddListOption={list.handleAddListOption}
+              onRemoveListOption={list.handleRemoveListOption}
+              onAutoResize={list.handleAutoResize}
+              setFormulaDrafts={list.setFormulaDrafts}
+              setFormulaAutocomplete={list.setFormulaAutocomplete}
+              updateFormulaAutocomplete={list.updateFormulaAutocomplete}
+              applyFormulaAutocomplete={list.applyFormulaAutocomplete}
+            />
+          </TooltipProvider>
+        ) : null}
+      </AttributeEditorDialog>
+    </div>
+  );
+}

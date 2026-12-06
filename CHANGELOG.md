@@ -40,6 +40,15 @@ DATABASE_URL. No account, no external requests.
   relationships record which metamodel relationship they were made from,
   and validation accepts them by it. Renaming a metamodel relationship
   renames the models' relationships made from it.
+- Attributes on relationships: a metamodel relationship defines attributes
+  (a cost, a distance, a fulfilment degree), the relationships drawn from it
+  in a model get them and take values, and older ones are offered the
+  missing ones. Related Formulas and rules read them through the
+  relationship that reaches a related element:
+  sum([quantity] * [mass] of "consists of"),
+  any of "is provided by" where [fulfilment degree] >= 0.8. A relationship
+  can have Derived Formulas over its own attributes. The attribute editor is
+  the same as for elements.
 - Multiselect attributes: any number of choices from a type's options, picked
   in the editor or in the table; the table filter finds them, and a rule's
   condition looks at each chosen option.
@@ -68,6 +77,12 @@ DATABASE_URL. No account, no external requests.
   results stay open in a panel beside the canvas.
 - Reduced motion: when the system asks for less motion, panels, dialogs and
   menus open without slide and fade animations.
+- Validation checks multiplicities: an element with too few or too many
+  relationships of a metamodel relationship is reported ("rotating has 1
+  PP' relation from Product, needs at least 2"). A multiplicity is one UML
+  range for the target end (`1..*`) or one per end, `source : target`
+  (`2..* : 1..2`). Relationships defined on a supertype count for the
+  elements of its subtypes.
 - Safety: other websites cannot create, change or read projects in a running
   Symlit. If you open Symlit under a host name other than `localhost` or an
   IP address, add it to `SYMLIT_ALLOWED_HOSTS`.

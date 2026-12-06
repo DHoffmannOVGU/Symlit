@@ -101,6 +101,24 @@ used wherever the general type is allowed) and its **attributes** (a new element
 well as the specialised type's own; an attribute the specialised type defines itself wins). The
 style is not inherited: each type has its own.
 
+### Attributes on relationships
+
+A relationship can carry data of its own, such as the cost of where a process's input comes from, the
+distance between a sprayer and a cake, or how well a resource fulfils a skill. Open the relationship
+(double-click its line) and add attributes as on a type: any kind except Related Formula; a Derived
+Formula calculates from the relationship's own attributes. The value given here is the default.
+
+In a model, a relationship drawn with Symlit's suggestion gets these attributes, and you enter the
+values in its panel. A relationship drawn before an attribute was added is offered the missing ones.
+
+Related Formulas and rules read them: inside an aggregate or a `where`, a name is looked up on the
+related element and, if it has no attribute of that name, on the relationship that leads to it.
+
+- `sum([cost] of "comesFrom")` adds up the cost on each `comesFrom` relationship.
+- `sum([quantity] * [mass] of "consists of")` takes the quantity from each relationship and the mass
+  from each part.
+- `any of "is provided by" where [fulfilment degree] >= 0.8` (a rule) checks the relationships' values.
+
 ## Model rules and pattern libraries
 
 A metamodel can carry [model rules](Patterns-Rules-and-Validation) and a library of
