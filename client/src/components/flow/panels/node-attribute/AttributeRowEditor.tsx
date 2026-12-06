@@ -54,7 +54,11 @@ export interface AttributeRowEditorProps {
   index: number;
   attributes: NodeAttribute[];
   duplicateAttributeNameSet: Set<string>;
+  /** Shown under the name when another attribute has it. */
+  duplicateNameMessage?: string;
   attributeValueLabel: string;
+  /** The kinds of attribute offered; all by default. */
+  typeOptions?: typeof attributeTypes;
   listOptionDraft: string;
   formulaDrafts: Record<string, string>;
   formulaAutocomplete: FormulaAutocompleteState | null;
@@ -92,7 +96,9 @@ export function AttributeRowEditor({
   index,
   attributes,
   duplicateAttributeNameSet,
+  duplicateNameMessage = "Another attribute of this element already has this name.",
   attributeValueLabel,
+  typeOptions = attributeTypes,
   listOptionDraft,
   formulaDrafts,
   formulaAutocomplete,
@@ -146,7 +152,7 @@ export function AttributeRowEditor({
                 attr.name.trim().toLowerCase(),
               ) ? (
                 <p className="text-[11px] text-destructive">
-                  Another attribute of this element already has this name.
+                  {duplicateNameMessage}
                 </p>
               ) : null}
             </div>
@@ -165,7 +171,7 @@ export function AttributeRowEditor({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {attributeTypes.map((t) => (
+                  {typeOptions.map((t) => (
                     <SelectItem key={t.value} value={t.value}>
                       {t.label}
                     </SelectItem>

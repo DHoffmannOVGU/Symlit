@@ -4,7 +4,7 @@ import type { HandleSide } from "@shared/relationships";
 import { getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
 import type { MetaRelationOption } from "../edges/EdgeRelationConfirmation";
 import type { PartDefEdge } from "../hooks/useMetamodelParts";
-import type { DiagramEdge, DiagramNode, NodeData } from "../types";
+import type { DiagramEdge, DiagramNode, NodeAttribute, NodeData } from "../types";
 
 /*
  * Choosing what a newly drawn relationship is. Pure functions, tested in
@@ -50,6 +50,7 @@ export function relationOptions(relations: PartDefEdge[], typeMetaById: Map<stri
       edgeType: relation.edgeType,
       flowType: relation.flowType,
       label: relation.label,
+      attributes: relation.attributes,
       displayLabel: relation.label?.trim() || `${sourceLabel} → ${targetLabel} (${relation.edgeType})`,
     };
   });
@@ -67,12 +68,15 @@ export function newRelationshipEdge(input: {
   flowType?: CustomEdgeData["flowType"];
   /** The metamodel relationship it is made from (its id as the editor knows it). */
   relationId?: string;
+  /** Its attributes, copied from that metamodel relationship. */
+  attributes?: NodeAttribute[];
 }): DiagramEdge {
   const { data, markerStart, markerEnd } = getEdgeMarkers({
     edgeType: input.edgeType,
     label: input.label,
     flowType: input.flowType,
     ...(input.relationId ? { relationId: metaRelationIdOf(input.relationId) } : {}),
+    ...(input.attributes?.length ? { attributes: input.attributes } : {}),
   });
   return {
     id: input.id,

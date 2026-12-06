@@ -1,3 +1,5 @@
+import { withRelationshipAttributes } from "@/lib/type-attributes";
+import type { NodeAttribute } from "../types";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 
 export const METAMODEL_NODE_TYPES = new Set([
@@ -49,6 +51,7 @@ export type ResolvedReferencedFlow = {
     multiplicity?: string;
     sourceTypeId: string;
     targetTypeId: string;
+    attributes?: NodeAttribute[];
   }>;
 };
 
@@ -133,6 +136,7 @@ export function resolveReferencedMetamodelFlow({
         ...(typeof data?.multiplicity === "string" ? { multiplicity: data.multiplicity } : {}),
         sourceTypeId: `mm:${sourceProjectId}:${edge.source}`,
         targetTypeId: `mm:${targetProjectId}:${edge.target}`,
+        ...withRelationshipAttributes(data),
       };
     });
 
