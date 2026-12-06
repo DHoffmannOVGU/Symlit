@@ -217,7 +217,11 @@ export const errorSchemas = {
 export type ProjectExportOptions = z.infer<typeof projectExportInputSchema>;
 
 export const projectExportInputSchema = z.object({
-  format: z.enum(["json", "elements-csv", "relationships-csv"]).default("json"),
+  /**
+   * `ecore`: a metamodel (or the metamodels a model uses) as an Ecore model;
+   * `xmi`: a model as XMI, its elements instances of that Ecore model.
+   */
+  format: z.enum(["json", "elements-csv", "relationships-csv", "ecore", "xmi"]).default("json"),
   viewIds: z.array(z.number().int().positive()).optional(),
   includeProjectDetails: z.boolean().default(true),
   includeElements: z.boolean().default(true),

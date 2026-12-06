@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { z } from "zod";
 import { api } from "@shared/routes";
 import { projectRole } from "../auth";
-import { buildProjectExport } from "../services/project-export";
+import { buildProjectExport, ProjectExportError } from "../services/project-export";
 import { importProjectFile, ProjectFileError } from "../services/project-import";
 import { graphFromFlows } from "@shared/related-formula";
 import { storage } from "../storage";
@@ -54,6 +54,9 @@ export function registerExportRoutes(app: Express) {
     } catch (err) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message });
+      }
+      if (err instanceof ProjectExportError) {
+        return res.status(400).json({ message: err.message });
       }
       if (err instanceof Error && err.message === "Project not found") {
         res.status(404).json({ message: "Project not found" });

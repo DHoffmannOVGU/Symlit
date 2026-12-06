@@ -51,6 +51,9 @@ export const relationshipDataSchema = z
     label: z.string().optional(),
     description: z.string().optional(),
     multiplicity: z.string().optional(),
+    /** Role names of the source and target ends (UML association end names). */
+    sourceRole: z.string().optional(),
+    targetRole: z.string().optional(),
     variability: z.enum(["mandatory", "optional"]).optional(),
     strokeWidth: z.number().positive().max(50).optional(),
     strokeColor: z.string().optional(),
