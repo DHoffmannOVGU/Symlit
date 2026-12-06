@@ -45,7 +45,10 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
   specialize it. Issue messages cannot name values yet (`report "{name} weighs {[mass]} kg"`). The legacy
   checks (missing name, duplicate name, …) are not written as text; `duplicate-name` compares elements with
   each other, which the language cannot say. The lists show one group level and one comparison per related
-  phrase.
+  phrase. A phrase inside `where` or `has` follows several steps, but a path cannot be written as one
+  selector (`of "children" / "executes"`), so aggregates still look one step far, and inside a phrase a
+  related element cannot be compared with the values of the element the rule looks at. Rules are evaluated
+  in the editor only: `POST /api/views/:id/validate` does not run them.
 - **Related Formulas, next steps.** `where type = "…"` matches the type's name, not
   its specializations. A reference inside an aggregate whose related elements have separate attributes of that
   name stays matched by name (it is linked when they share one, from a type). Changing a metamodel relationship's

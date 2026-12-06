@@ -462,20 +462,14 @@ export class RelatedCalculator {
   }
 
   /**
-   * Whether an element meets a condition (what follows `where`). In a rule,
-   * an empty number reads as 0, as rules always have; in a formula's
-   * aggregate (`emptyIsPending`), it makes the result not calculated yet.
+   * Whether a related element meets an aggregate's `where`. An empty number
+   * compared with one makes the result not calculated yet.
    */
-  meets(element: GraphElement, condition: ConditionNode, emptyIsPending = false): boolean {
-    return this.holds(element, condition, emptyIsPending);
-  }
-
-  /** Whether a related element meets a `where`. */
-  private holds(candidate: GraphElement, condition: ConditionNode, emptyIsPending = true): boolean {
+  private holds(candidate: GraphElement, condition: ConditionNode): boolean {
     if (condition.kind !== "compare") {
       return condition.kind === "and"
-        ? this.holds(candidate, condition.left, emptyIsPending) && this.holds(candidate, condition.right, emptyIsPending)
-        : this.holds(candidate, condition.left, emptyIsPending) || this.holds(candidate, condition.right, emptyIsPending);
+        ? this.holds(candidate, condition.left) && this.holds(candidate, condition.right)
+        : this.holds(candidate, condition.left) || this.holds(candidate, condition.right);
     }
     const { field, operator, value } = condition;
     if (field.kind === "type") return typeMatches(candidate, operator, value);
@@ -490,11 +484,8 @@ export class RelatedCalculator {
     }
     let current: unknown = attribute.value;
     if (isCalculatedAttribute(attribute)) {
-      current = emptyIsPending
-        ? formatCalculatedValue(this.attributeValue(candidate, attribute))
-        : this.currentValue(candidate, attribute);
+      current = formatCalculatedValue(this.attributeValue(candidate, attribute));
     } else if (
-      emptyIsPending &&
       ["less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal"].includes(operator) &&
       String(current ?? "").trim() === ""
     ) {

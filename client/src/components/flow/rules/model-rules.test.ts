@@ -192,3 +192,70 @@ test("a condition on a multiselect attribute looks at its chosen options", () =>
   assert.deepEqual(tagged("missing"), ["none"]);
   assert.deepEqual(tagged("greater-than", "1"), []);
 });
+
+const plantNode = (id: string, typeId: string, attributes: Array<Record<string, string>> = []) =>
+  ({ id, type: "part", position: { x: 0, y: 0 }, data: { label: id, typeId, attributes } }) as Node;
+const plantEdge = (source: string, target: string, label: string) =>
+  ({ id: `${source}-${label}-${target}`, source, target, data: { label } }) as Edge;
+
+/** Two work cells with a screwdriver each; only the first one's takes in the product SwR. */
+const plantNodes = [
+  plantNode("Work Cell 3", "cell-type"),
+  plantNode("Work Cell 4", "cell-type"),
+  plantNode("SDriver1", "driver-type"),
+  plantNode("SDriver2", "driver-type"),
+  plantNode("Screw", "process-type", [{ id: "duration", name: "duration", type: "number", value: "4" }]),
+  plantNode("Glue", "process-type", [{ id: "duration", name: "duration", type: "number", value: "9" }]),
+  plantNode("SwR", "product-type"),
+];
+const plantEdges = [
+  plantEdge("Work Cell 3", "SDriver1", "children"),
+  plantEdge("Work Cell 4", "SDriver2", "children"),
+  plantEdge("SDriver1", "Screw", "executes"),
+  plantEdge("SDriver2", "Glue", "executes"),
+  plantEdge("SwR", "Screw", "input"),
+];
+const plantRule = (targetType: string, expression: string): ModelRule => ({
+  id: "path", name: "Path", enabled: true, targetType, expression, outcome: { kind: "issue", severity: "error" },
+});
+
+test("a rule follows several steps from each element of its type", () => {
+  const takesIn = 'any of "children" has any of "executes" has any of incoming "input" where name = "SwR"';
+  assert.deepEqual(
+    evaluateModelRuleResults([plantRule("node:cell-type", takesIn)], plantNodes, plantEdges).map((result) => result.nodeId),
+    ["Work Cell 3"],
+  );
+  assert.deepEqual(
+    evaluateModelRuleResults([plantRule("node:cell-type", `not ${takesIn}`)], plantNodes, plantEdges).map((result) => result.nodeId),
+    ["Work Cell 4"],
+  );
+  assert.deepEqual(
+    evaluateModelRuleResults([plantRule("all", 'none of "children" has none of "executes" has [duration] > 5')], plantNodes, plantEdges)
+      .map((result) => result.nodeId)
+      .filter((id) => id.startsWith("Work Cell")),
+    ["Work Cell 4"],
+  );
+  // The relationships are the project's when its graph is given: here the work cell's child is in another diagram.
+  const graph = {
+    elements: plantNodes.map((node) => ({ id: node.id, name: node.id, type: "", typeId: (node.data as { typeId: string }).typeId, attributes: [] })),
+    relationships: plantEdges.map((edge) => ({ source: edge.source, target: edge.target, name: (edge.data as { label: string }).label })),
+  };
+  assert.deepEqual(
+    evaluateModelRuleResults([plantRule("node:cell-type", takesIn)], plantNodes.filter((node) => node.id.startsWith("Work Cell")), [], graph).map((result) => result.nodeId),
+    ["Work Cell 3"],
+  );
+});
+
+test("in a model, a rule can look at one named element", () => {
+  // The rule's list offers each element of the diagram as `node:<id>`.
+  assert.ok(getModelRuleTargetOptions(plantNodes).viewTypes.some((option) => option.value === "node:Work Cell 3" && option.label === "Work Cell 3"));
+  const executes = 'any of "children" has any of "executes"';
+  assert.deepEqual(
+    evaluateModelRuleResults([plantRule("node:Work Cell 3", executes)], plantNodes, plantEdges).map((result) => result.nodeId),
+    ["Work Cell 3"],
+  );
+  assert.deepEqual(
+    evaluateModelRuleResults([plantRule("node:Work Cell 4", 'any of "children" where name = "SDriver1"')], plantNodes, plantEdges),
+    [],
+  );
+});

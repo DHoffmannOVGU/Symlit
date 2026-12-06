@@ -306,8 +306,6 @@ export interface FormulaReader {
   expression(): FormulaNode;
   /** A condition on an element: what follows `where`. */
   condition(): ConditionNode;
-  /** One comparison, or a condition in parentheses. */
-  conditionPart(): ConditionNode;
   /** Which related elements: what follows `of`. */
   selector(): RelatedSelector;
 }
@@ -528,7 +526,6 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     isWord,
     expression: sum,
     condition,
-    conditionPart: conditionAtom,
     selector,
   };
 }

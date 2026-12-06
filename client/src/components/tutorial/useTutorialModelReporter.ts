@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { displayRelatedFormula, relatedFormulaContext } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
-import type { ConditionField, ConditionNode } from "@shared/formula";
 import {
   displayRuleCondition,
   literalValue,
@@ -37,9 +36,15 @@ import { useRelatedCalculation } from "@/components/flow/related/RelatedCalculat
 
 type TypeName = (typeId: string | undefined) => string;
 
-const fieldOf = (field: ConditionField) => ({
-  field: field.kind,
-  attribute: field.kind === "attribute" ? field.name : "",
+/** What a comparison is about, and the value it compares with. A calculation is reported as its text, with the field "value". */
+const describeComparison = ({ left, right, operator }: Extract<RuleCondition, { kind: "compare" }>) => ({
+  ...(left.kind === "field"
+    ? { field: left.field, attribute: "" }
+    : left.kind === "value" && left.node.kind === "reference"
+      ? { field: "attribute", attribute: left.node.name }
+      : { field: "value", attribute: printOperand(left) }),
+  operator,
+  value: right ? (literalValue(right) ?? printOperand(right)) : "",
 });
 
 /** A rule's comparisons, as the tutorial checks them: groups flattened, by names. */
@@ -51,24 +56,15 @@ const describeConditions = (condition: RuleCondition | null, typeName: TypeName)
       return [...describeConditions(condition.left, typeName), ...describeConditions(condition.right, typeName)];
     case "not":
       return describeConditions(condition.operand, typeName);
-    case "compare": {
-      const { left, right } = condition;
-      // A calculation on the left is reported as its text, with the field "value".
-      const field =
-        left.kind === "field"
-          ? { field: left.field, attribute: "" }
-          : left.kind === "value" && left.node.kind === "reference"
-            ? { field: "attribute", attribute: left.node.name }
-            : { field: "value", attribute: printOperand(left) };
-      const value = right ? (literalValue(right) ?? printOperand(right)) : "";
-      return [{ about: "self", direction: "", quantifier: "", type: "", ...field, operator: condition.operator, value }];
-    }
+    case "compare":
+      return [{ about: "self", direction: "", quantifier: "", type: "", ...describeComparison(condition) }];
     case "related": {
       const { selector, where, has } = condition;
-      const type =
-        where?.kind === "compare" && where.field.kind === "type" && where.operator === "equals"
-          ? typeName(where.value.startsWith("type:") ? where.value.slice("type:".length) : where.value)
-          : "";
+      const typeValue =
+        where?.kind === "compare" && where.left.kind === "field" && where.left.field === "type" && where.operator === "equals"
+          ? literalValue(where.right)
+          : null;
+      const type = typeValue === null ? "" : typeName(typeValue.startsWith("type:") ? typeValue.slice("type:".length) : typeValue);
       const base = {
         about: "connected" as const,
         direction: selector.direction === "both" ? "any" : selector.direction,
@@ -76,16 +72,20 @@ const describeConditions = (condition: RuleCondition | null, typeName: TypeName)
         type,
       };
       if (!has) return [{ ...base, field: "", attribute: "", operator: "exists", value: "" }];
-      const comparisons: Extract<ConditionNode, { kind: "compare" }>[] = [];
-      const collect = (node: ConditionNode) => {
-        if (node.kind === "compare") comparisons.push(node);
-        else {
-          collect(node.left);
-          collect(node.right);
+      // The comparisons of the related element; a phrase inside goes a step further and is reported as its own.
+      const collect = (node: RuleCondition): TutorialRuleCondition[] => {
+        switch (node.kind) {
+          case "compare":
+            return [{ ...base, ...describeComparison(node) }];
+          case "related":
+            return describeConditions(node, typeName);
+          case "not":
+            return collect(node.operand);
+          default:
+            return [...collect(node.left), ...collect(node.right)];
         }
       };
-      collect(has);
-      return comparisons.map((comparison) => ({ ...base, ...fieldOf(comparison.field), operator: comparison.operator, value: comparison.value }));
+      return collect(has);
     }
   }
 };

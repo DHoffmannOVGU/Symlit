@@ -35,15 +35,21 @@ for Machine where count(of "consists of") < 2
   aggregates over related elements as in a Related Formula: `[mass] + sum([mass] of "consists of") > [max mass]`.
 - Related elements are checked with `any of`, `all of` or `none of`, then the relationship as in a
   Related Formula (`"consists of"`, `incoming "executes"`, `all`, `all outgoing`), `where` to keep some of
-  them, and `has` (or `have`) for what they must meet. `where` and `has` take one comparison; several go
+  them, and `has` (or `have`) for what they must meet. `where` and `has` take one condition; several go
   in parentheses: `has ([capacity] < 100 and [mass] > 1)`. An `and` after them is about the element itself
   again. `all of` needs at least one related element.
+- `where` and `has` are conditions about the related element, written as a rule's own condition: both
+  sides of a comparison can be its values (`has [torque] > [max torque]`), `not` negates, and a phrase
+  inside goes a step further: `any of "children" has any of "executes" has any of incoming "input" where
+  name = "Housing"`. A phrase takes the `where` and `has` that follow it; put it in parentheses when they
+  belong to the phrase around it: `all of "children" where (any of "executes") have [status] = "released"`.
+- In a model, a rule can also look at one element: choose it instead of a type in the rule's list.
 
 The rules panel builds the common cases with lists: a comparison of the element's own field with a value,
 or "Incoming from · none · Resource · exists" for related elements, optionally by one relationship
 ("Incoming “executes” from"). The comparisons offered fit the attribute (numbers, yes/no, lists), and a
 list attribute suggests its options. The text and the lists edit the same rule and always show it the same
-way; a condition the lists cannot show (two values compared, a calculation, `not`) is edited as text. The
+way; a condition the lists cannot show (two values compared, a calculation, `not`, more than one step) is edited as text. The
 outcome (tag and colour, or issue, severity and message) is chosen in its lists.
 
 Rules look at the relationships of **all diagrams of the project**, each once, like Related Formulas. Like a

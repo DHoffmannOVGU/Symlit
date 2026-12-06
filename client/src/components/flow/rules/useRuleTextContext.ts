@@ -84,6 +84,15 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
           }
           return Array.from(ids);
         },
+        // A step from a related element: its type is not known, so every relationship of that name counts.
+        nestedRelationCandidates: (name) =>
+          Array.from(
+            new Set(
+              relations
+                .filter((relation) => relation.edgeType !== "generalization" && sameName(relation.label ?? "", name))
+                .map((relation) => metaRelationIdOf(relation.id)),
+            ),
+          ),
         relationName: (id) => {
           const relation = relations.find((candidate) => metaRelationIdOf(candidate.id) === id);
           if (relation) return (relation.label ?? "").trim() || undefined;

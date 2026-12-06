@@ -288,3 +288,69 @@ test("the lists read back what they have not chosen yet", () => {
   const text = printRuleCondition(ruleFromBuilder(lists));
   assert.deepEqual(builderFromRule(parseRuleCondition(text, { placeholders: true })), lists);
 });
+
+test("the lists show one step with fixed values; anything further is edited as text", () => {
+  for (const text of [
+    'any of "children" has any of "executes"',
+    'any of "children" where (any of "executes") has [status] = "released"',
+    'any of "children" has not [status] = "released"',
+    'any of "children" where not type = "type:mm:1:robot"',
+    'any of "children" has [torque] > [max torque]',
+    'any of "children" has count(of "executes") = 0',
+    'any of "children" where name = "SDriver1"',
+    'any of "children" where type = "Robot"',
+  ]) {
+    assert.equal(builderFromRule(parseRuleCondition(text)), null, text);
+  }
+  // One step with a fixed value still shows in the lists.
+  assert.deepEqual(builderFromRule(parseRuleCondition('any of "children" where type = "type:mm:1:robot" has name contains "R"')), {
+    kind: "group",
+    combinator: "all",
+    conditions: [
+      {
+        kind: "comparison",
+        source: "connected",
+        direction: "outgoing",
+        relationship: "children",
+        quantifier: "any",
+        targetType: "mm:1:robot",
+        field: "name",
+        operator: "contains",
+        value: "R",
+      },
+    ],
+  });
+});
+
+test("names inside a phrase's where and has are those of the related elements, at every step", () => {
+  const nested: RuleTextContext = {
+    ...context,
+    // "has" starts at a drone only; from any other element it is a different relationship of that name.
+    nestedRelationCandidates: (name) => (name === "has" ? ["edge-has", "edge-has-cell"] : name === "feeds" ? ["edge-feeds"] : []),
+    relationName: (id) => ({ "edge-has": "carries", "edge-feeds": "supplies" })[id],
+  };
+  const text = '[range] < 15 and any of "has" where type = "Battery" has any of incoming "feeds" where not type = "Drone" has ([capacity] < [range] and count(of "has") > 0)';
+  const stored = storeRuleCondition(text, nested);
+  assert.equal(
+    stored,
+    // [range] inside the phrase is a related element's: no such attribute there, it stays by name.
+    '[attr:a-range] < 15 and any of "rel:edge-has" where type = "type:mm:1:battery" has any of incoming "rel:edge-feeds" where not type = "type:mm:1:drone" has ([attr:a-capacity] < [range] and count(of "has") > 0)',
+  );
+  assert.equal(
+    displayRuleCondition(stored, nested),
+    '[range] < 15 and any of "carries" where type = "Battery" has any of incoming "supplies" where not type = "Drone" has ([capacity] < [range] and count(of "has") > 0)',
+  );
+  // Without knowledge of all relationships, a further step stays by name.
+  assert.equal(
+    storeRuleCondition('any of "has" has any of "has"', context),
+    'any of "rel:edge-has" has any of "has"',
+  );
+  // What is stored reads back to the same rule.
+  assert.equal(canonical(stored), stored);
+});
+
+test("a rule with several steps is checked when it is saved", () => {
+  const base = { id: "r", name: "Rule", enabled: true, targetType: "all", outcome: { kind: "issue" as const, severity: "warning" as const } };
+  assert.equal(modelRuleSchema.safeParse({ ...base, expression: 'any of "children" has any of "executes" has not [duration] > 3' }).success, true);
+  assert.equal(modelRuleSchema.safeParse({ ...base, expression: 'any of "children" has any of' }).success, false);
+});

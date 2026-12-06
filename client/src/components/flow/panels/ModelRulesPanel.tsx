@@ -50,7 +50,11 @@ type Props = {
 
 const NO_RULES: ModelRule[] = [];
 
-type TargetOptions = ReturnType<typeof getModelRuleTargetOptions> & { labelOf: (target: string) => string };
+type TargetOptions = ReturnType<typeof getModelRuleTargetOptions> & {
+  labelOf: (target: string) => string;
+  /** What `viewTypes` are: a metamodel's types, or (in a model) the diagram's elements, each one a rule can look at. */
+  viewLabel: string;
+};
 type Draft = { text: string; error?: string };
 type AttributeChoice = { name: string; type: string; options: string[] };
 
@@ -114,7 +118,7 @@ function TargetSelect({ value, onChange, options, allLabel = "All object types" 
         </>}
         {options.viewTypes.length > 0 && <>
           <SelectSeparator />
-          <SelectGroup><SelectLabel>Types in this diagram</SelectLabel>
+          <SelectGroup><SelectLabel>{options.viewLabel}</SelectLabel>
             {options.viewTypes.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
           </SelectGroup>
         </>}
@@ -265,6 +269,7 @@ const RULE_EXAMPLES = [
   'for Assembly where all of "consists of" have [status] = "released"',
   "for Print job where [price] < [total cost]",
   'for Machine where count(of "consists of") < 2',
+  'for Work cell where any of "children" has any of "executes" has [duration] > 60',
 ];
 
 export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightChange }: Props) {
@@ -320,7 +325,11 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       target
     );
   };
-  const selectOptions: TargetOptions = { ...targetOptions, labelOf: getTargetLabel };
+  const selectOptions: TargetOptions = {
+    ...targetOptions,
+    labelOf: getTargetLabel,
+    viewLabel: projectType === "instance" ? "Elements in this diagram" : "Types in this diagram",
+  };
   const allRules = useMemo(() => [...inheritedRules, ...rules], [inheritedRules, rules]);
   const inheritedRuleIds = useMemo(() => new Set(inheritedRules.map((rule) => rule.id)), [inheritedRules]);
   const results = useMemo(() => evaluateModelRuleResults(allRules, nodes, edges, ruleGraph), [allRules, nodes, edges, ruleGraph]);
@@ -496,7 +505,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
             <div className="mt-2 space-y-1 text-muted-foreground">
               <p>A rule says which elements it looks at and when its outcome applies: <code>for</code> a type (or {ALL_ELEMENTS}) <code>where</code> a condition. Attributes go in square brackets, texts in quotes.</p>
               <p>Compare with <code>= != &lt; &gt; &lt;= &gt;=</code> or <code>contains</code>, or check with <code>is set</code>, <code>is not set</code>, <code>is true</code>, <code>is false</code>. Both sides can be values or calculations, also over related elements as in a Related Formula. Combine with <code>and</code>, <code>or</code>, <code>not</code> and parentheses.</p>
-              <p>About related elements: <code>any of</code>, <code>all of</code> or <code>none of</code> a relationship (<code>"consists of"</code>, <code>incoming "executes"</code>, <code>all</code>), then <code>where</code> to keep some and <code>has</code> for what they must meet. Relationships count from all diagrams of the project.</p>
+              <p>About related elements: <code>any of</code>, <code>all of</code> or <code>none of</code> a relationship (<code>"consists of"</code>, <code>incoming "executes"</code>, <code>all</code>), then <code>where</code> to keep some and <code>has</code> for what they must meet. Both are conditions about the related element, so a phrase inside them goes a step further. Relationships count from all diagrams of the project.</p>
               <ul className="space-y-0.5 font-mono">{RULE_EXAMPLES.map((example) => <li key={example}>{example}</li>)}</ul>
             </div>
           </details>

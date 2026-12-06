@@ -26,14 +26,12 @@ import {
   formulaReader,
   namedSelectors,
   operatorTakesNoValue,
-  printCondition,
   printConditionValue,
   printFormula,
   printSelector,
   quoteText,
   scopedReferences,
   tokenizeFormula,
-  type ConditionField,
   type ConditionNode,
   type ConditionOperator,
   type FormulaNode,
@@ -63,15 +61,19 @@ export type RuleCondition =
    * `any of "consists of" where type = "Battery" has [capacity] < 100`: of
    * the related elements the selector reaches and `where` keeps, any (all,
    * none) meets `has`. Without `has`, it is about whether there are any.
-   * `where` and `has` take one comparison, or several in parentheses: an
-   * `and` after them is about the element itself again.
+   * `where` and `has` take one condition, or several in parentheses: an
+   * `and` after them is about the element itself again. They are conditions
+   * about the related element, as a rule's is about its element: a phrase
+   * in them goes one step further (`any of "children" has any of
+   * "executes"`), `not` negates, and both sides of a comparison are values
+   * of the related element.
    */
   | {
       kind: "related";
       quantifier: RuleQuantifier;
       selector: RelatedSelector;
-      where: ConditionNode | null;
-      has: ConditionNode | null;
+      where: RuleCondition | null;
+      has: RuleCondition | null;
     };
 
 /** What the rules panel writes for something not chosen yet. */
@@ -172,15 +174,17 @@ export function parseRuleCondition(text: string, options: { placeholders?: boole
     const quantifier = QUANTIFIER_WORDS[lower(next())];
     reader.position += 1; // "of"
     const selector = reader.selector();
-    let where: ConditionNode | null = null;
-    let has: ConditionNode | null = null;
+    let where: RuleCondition | null = null;
+    let has: RuleCondition | null = null;
+    // One condition about the related element: a comparison, a phrase over
+    // its own related elements, a `not`, or several in parentheses.
     if (isWord(peek(), "where")) {
       reader.position += 1;
-      where = reader.conditionPart();
+      where = unary();
     }
     if (isWord(peek(), "has") || isWord(peek(), "have")) {
       reader.position += 1;
-      has = reader.conditionPart();
+      has = unary();
     }
     return { kind: "related", quantifier, selector, where, has };
   };
@@ -276,8 +280,11 @@ const chainOf = (node: RuleCondition, kind: "and" | "or"): RuleCondition[] =>
 /** A rule's condition as written (what follows `where`). */
 export function printRuleCondition(condition: RuleCondition | null): string {
   if (!condition) return "";
-  const part = (condition: ConditionNode) =>
-    condition.kind === "compare" ? printCondition(condition) : `(${printCondition(condition)})`;
+  // A phrase takes the `where` and `has` that follow it: one that something follows goes in parentheses.
+  const endsWithPhrase = (node: RuleCondition): boolean =>
+    node.kind === "related" || (node.kind === "not" && endsWithPhrase(node.operand));
+  const part = (node: RuleCondition, last: boolean): string =>
+    node.kind === "and" || node.kind === "or" || (!last && endsWithPhrase(node)) ? `(${print(node, "top")})` : print(node, "top");
   const print = (node: RuleCondition, parent: "top" | "and" | "or" | "not"): string => {
     switch (node.kind) {
       case "compare": {
@@ -288,8 +295,8 @@ export function printRuleCondition(condition: RuleCondition | null): string {
       }
       case "related": {
         const parts = [`${node.quantifier} of ${printSelector(node.selector)}`];
-        if (node.where) parts.push(`where ${part(node.where)}`);
-        if (node.has) parts.push(`${node.quantifier === "all" ? "have" : "has"} ${part(node.has)}`);
+        if (node.where) parts.push(`where ${part(node.where, !node.has)}`);
+        if (node.has) parts.push(`${node.quantifier === "all" ? "have" : "has"} ${part(node.has, true)}`);
         return parts.join(" ");
       }
       case "not":
@@ -363,38 +370,25 @@ export interface RuleBuilderGroup {
   conditions: Array<RuleBuilderComparison | RuleBuilderGroup>;
 }
 
-const fieldOf = (field: RuleBuilderComparison["field"], attribute: string | undefined): ConditionField =>
-  field === "attribute"
-    ? { kind: "attribute", name: attribute?.trim() || RULE_PLACEHOLDER }
-    : { kind: field === "exists" ? "name" : field };
-
 function conditionFromComparison(comparison: RuleBuilderComparison): RuleCondition {
   const right = operatorTakesNoValue(comparison.operator) ? null : literalOperand(comparison.value);
-  if (comparison.source === "self") {
-    const left: RuleOperand =
-      comparison.field === "attribute"
-        ? { kind: "value", node: { kind: "reference", name: comparison.attribute?.trim() || RULE_PLACEHOLDER } }
-        : { kind: "field", field: comparison.field === "exists" ? "name" : comparison.field };
-    return { kind: "compare", left, operator: comparison.operator, right };
-  }
+  const left: RuleOperand =
+    comparison.field === "attribute"
+      ? { kind: "value", node: { kind: "reference", name: comparison.attribute?.trim() || RULE_PLACEHOLDER } }
+      : { kind: "field", field: comparison.field === "exists" ? "name" : comparison.field };
+  // The comparison itself: about the element, or about each related element.
+  const check: RuleCondition = { kind: "compare", left, operator: comparison.operator, right };
+  if (comparison.source === "self") return check;
   const direction = comparison.direction ?? "any";
   const relationship = comparison.relationship?.trim() || null;
   const selector: RelatedSelector = relationship
     ? { direction: direction === "incoming" ? "incoming" : "outgoing", relationship }
     : { direction: direction === "any" ? "both" : direction, relationship: null };
   const type = comparison.targetType && comparison.targetType !== "all" ? comparison.targetType : null;
-  const where: ConditionNode | null = type
-    ? { kind: "compare", field: { kind: "type" }, operator: "equals", value: `${TYPE_PREFIX}${type}` }
+  const where: RuleCondition | null = type
+    ? { kind: "compare", left: { kind: "field", field: "type" }, operator: "equals", right: { kind: "text", value: `${TYPE_PREFIX}${type}` } }
     : null;
-  const has: ConditionNode | null =
-    comparison.field === "exists"
-      ? null
-      : {
-          kind: "compare",
-          field: fieldOf(comparison.field, comparison.attribute),
-          operator: comparison.operator,
-          value: operatorTakesNoValue(comparison.operator) ? "" : comparison.value?.trim() ? comparison.value : RULE_PLACEHOLDER,
-        };
+  const has = comparison.field === "exists" ? null : check;
   return { kind: "related", quantifier: comparison.quantifier ?? "any", selector, where, has };
 }
 
@@ -417,26 +411,32 @@ export const ruleFromModelCondition = (condition: ModelRuleCondition): RuleCondi
 /** What the lists hold for a placeholder: nothing chosen. */
 const chosen = (text: string) => (text === RULE_PLACEHOLDER ? "" : text);
 
+/** A comparison of a name, description, type or attribute with a fixed value, as the lists hold it. */
+function fixedComparisonOf(
+  node: RuleCondition,
+): Pick<RuleBuilderComparison, "field" | "attribute" | "operator" | "value"> | null {
+  if (node.kind !== "compare") return null;
+  let field: RuleBuilderComparison["field"];
+  let attribute: string | undefined;
+  if (node.left.kind === "field") field = node.left.field;
+  else if (node.left.kind === "value" && node.left.node.kind === "reference") {
+    field = "attribute";
+    attribute = chosen(node.left.node.name);
+  } else return null;
+  const literal = node.right ? literalValue(node.right) : "";
+  if (literal === null) return null;
+  return {
+    field,
+    ...(attribute !== undefined ? { attribute } : {}),
+    operator: node.operator,
+    ...(node.right ? { value: chosen(literal) } : {}),
+  };
+}
+
 function comparisonOf(node: RuleCondition): RuleBuilderComparison | null {
   if (node.kind === "compare") {
-    let field: RuleBuilderComparison["field"];
-    let attribute: string | undefined;
-    if (node.left.kind === "field") field = node.left.field;
-    else if (node.left.kind === "value" && node.left.node.kind === "reference") {
-      field = "attribute";
-      attribute = chosen(node.left.node.name);
-    } else return null;
-    const literal = node.right ? literalValue(node.right) : "";
-    if (literal === null) return null;
-    const value = chosen(literal);
-    return {
-      kind: "comparison",
-      source: "self",
-      field,
-      ...(attribute !== undefined ? { attribute } : {}),
-      operator: node.operator,
-      ...(node.right ? { value } : {}),
-    };
+    const fixed = fixedComparisonOf(node);
+    return fixed ? { kind: "comparison", source: "self", ...fixed } : null;
   }
   if (node.kind !== "related") return null;
   const { selector } = node;
@@ -446,13 +446,15 @@ function comparisonOf(node: RuleCondition): RuleBuilderComparison | null {
     const where = node.where;
     if (
       where.kind !== "compare" ||
-      where.field.kind !== "type" ||
+      where.left.kind !== "field" ||
+      where.left.field !== "type" ||
       where.operator !== "equals" ||
-      !where.value.startsWith(TYPE_PREFIX)
+      where.right?.kind !== "text" ||
+      !where.right.value.startsWith(TYPE_PREFIX)
     ) {
       return null;
     }
-    targetType = where.value.slice(TYPE_PREFIX.length);
+    targetType = where.right.value.slice(TYPE_PREFIX.length);
   }
   const base: RuleBuilderComparison = {
     kind: "comparison",
@@ -465,15 +467,8 @@ function comparisonOf(node: RuleCondition): RuleBuilderComparison | null {
     operator: "exists",
   };
   if (!node.has) return base;
-  if (node.has.kind !== "compare") return null;
-  const { field, operator, value } = node.has;
-  return {
-    ...base,
-    field: field.kind,
-    ...(field.kind === "attribute" ? { attribute: chosen(field.name) } : {}),
-    operator,
-    ...(operatorTakesNoValue(operator) ? {} : { value: chosen(value) }),
-  };
+  const fixed = fixedComparisonOf(node.has);
+  return fixed ? { ...base, ...fixed } : null;
 }
 
 /**
@@ -561,13 +556,20 @@ export interface RuleTextContext {
   relatedAttributes: Array<{ id: string; name: string }>;
   /** The metamodel relationships a name may stand for, in that direction (their ids). */
   relationCandidates: (name: string, direction: RelatedSelector["direction"]) => string[];
+  /**
+   * The same for a phrase inside another's `where` or `has`: it starts from
+   * a related element, which can be of any type. Without it, such a
+   * relationship stays by name.
+   */
+  nestedRelationCandidates?: (name: string) => string[];
   /** A metamodel relationship's name now; undefined when it cannot be found. */
   relationName: (id: string) => string | undefined;
 }
 
 interface RuleSpans {
   references: Array<{ name: string; start: number; end: number; scoped: boolean }>;
-  selectors: Array<{ relationship: string; direction: RelatedSelector["direction"]; start: number; end: number }>;
+  /** `nested`: a step from a related element, not from the element the rule looks at. */
+  selectors: Array<{ relationship: string; direction: RelatedSelector["direction"]; start: number; end: number; nested?: boolean }>;
   types: Array<{ value: string; start: number; end: number }>;
 }
 
@@ -587,11 +589,12 @@ function conditionSpans(condition: ConditionNode | null, spans: RuleSpans) {
   }
 }
 
-function valueSpans(node: FormulaNode, spans: RuleSpans) {
+/** `related`: the value is one of a related element (inside a phrase's `where` or `has`). */
+function valueSpans(node: FormulaNode, spans: RuleSpans, related: boolean) {
   for (const reference of scopedReferences(node)) {
-    spans.references.push({ name: reference.name, start: reference.start, end: reference.end, scoped: reference.aggregate !== null });
+    spans.references.push({ name: reference.name, start: reference.start, end: reference.end, scoped: related || reference.aggregate !== null });
   }
-  for (const selector of namedSelectors(node)) spans.selectors.push(selector);
+  for (const selector of namedSelectors(node)) spans.selectors.push({ ...selector, nested: related });
   for (const aggregate of formulaAggregates(node)) {
     const where: RuleSpans = { references: [], selectors: [], types: [] };
     conditionSpans(aggregate.where, where);
@@ -601,27 +604,28 @@ function valueSpans(node: FormulaNode, spans: RuleSpans) {
 
 function ruleSpans(condition: RuleCondition | null): RuleSpans {
   const spans: RuleSpans = { references: [], selectors: [], types: [] };
-  const visit = (node: RuleCondition) => {
+  // `related`: inside a phrase's `where` or `has`, where attributes are those of the related element.
+  const visit = (node: RuleCondition, related: boolean) => {
     switch (node.kind) {
       case "and":
       case "or":
-        visit(node.left);
-        visit(node.right);
+        visit(node.left, related);
+        visit(node.right, related);
         return;
       case "not":
-        visit(node.operand);
+        visit(node.operand, related);
         return;
       case "related": {
         const { selector } = node;
         if (selector.relationship !== null && selector.start !== undefined && selector.end !== undefined) {
-          spans.selectors.push({ relationship: selector.relationship, direction: selector.direction, start: selector.start, end: selector.end });
+          spans.selectors.push({ relationship: selector.relationship, direction: selector.direction, start: selector.start, end: selector.end, nested: related });
         }
-        conditionSpans(node.where, spans);
-        conditionSpans(node.has, spans);
+        if (node.where) visit(node.where, true);
+        if (node.has) visit(node.has, true);
         return;
       }
       case "compare": {
-        for (const side of [node.left, node.right]) if (side?.kind === "value") valueSpans(side.node, spans);
+        for (const side of [node.left, node.right]) if (side?.kind === "value") valueSpans(side.node, spans, related);
         const [field, other] =
           node.left.kind === "field" ? [node.left, node.right] : [node.right, node.left] as const;
         if (field?.kind === "field" && field.field === "type" && other?.kind === "text" && other.start !== undefined && other.end !== undefined) {
@@ -631,7 +635,7 @@ function ruleSpans(condition: RuleCondition | null): RuleSpans {
       }
     }
   };
-  if (condition) visit(condition);
+  if (condition) visit(condition, false);
   return spans;
 }
 
@@ -690,7 +694,11 @@ export function storeRuleCondition(text: string, context: RuleTextContext): stri
     }),
     ...spans.selectors.map((selector) => {
       if (selector.relationship.startsWith(RELATIONSHIP_PREFIX)) return { ...selector, replacement: null };
-      const ids = new Set(context.relationCandidates(selector.relationship, selector.direction));
+      const ids = new Set(
+        selector.nested
+          ? (context.nestedRelationCandidates?.(selector.relationship) ?? [])
+          : context.relationCandidates(selector.relationship, selector.direction),
+      );
       return { ...selector, replacement: ids.size === 1 ? `"${RELATIONSHIP_PREFIX}${Array.from(ids)[0]}"` : null };
     }),
     ...spans.types.map((type) => {

@@ -52,6 +52,12 @@ DATABASE_URL. No account, no external requests.
   relationships by name, an "exists" for related elements, comparisons that
   fit the attribute and a list's options. Rules look at the relationships of
   all diagrams and follow renamed attributes, relationships and types.
+- Rules over several steps: where and has are conditions about the related
+  element, so a phrase inside them goes a step further (any of "children"
+  has any of "executes" has [duration] > 60), not negates, and both sides
+  of a comparison can be the related element's values ([torque] > [max
+  torque]). In a model, the rule's list names the diagram's elements as
+  elements: a rule can look at one of them.
 - Copies of projects (duplicate, import) keep naming the same relationships:
   formulas, rules and recorded metamodel relationships follow the new ids.
 - Versioned database migrations applied on start; strict server-side

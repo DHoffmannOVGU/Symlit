@@ -144,8 +144,10 @@ export function ruleHolds(condition: RuleCondition | null, element: GraphElement
       return holdsComparison(condition, element, calculator);
     case "related": {
       const candidates = calculator.related(element.id, condition.selector);
-      const kept = condition.where ? candidates.filter((candidate) => calculator.meets(candidate, condition.where!)) : candidates;
-      const matching = condition.has ? kept.filter((candidate) => calculator.meets(candidate, condition.has!)) : kept;
+      // `where` and `has` are conditions about each related element: a phrase in them goes a step further.
+      const { where, has } = condition;
+      const kept = where ? candidates.filter((candidate) => ruleHolds(where, candidate, calculator)) : candidates;
+      const matching = has ? kept.filter((candidate) => ruleHolds(has, candidate, calculator)) : kept;
       if (condition.quantifier === "none") return matching.length === 0;
       if (condition.quantifier === "all") return kept.length > 0 && matching.length === kept.length;
       return matching.length > 0;
