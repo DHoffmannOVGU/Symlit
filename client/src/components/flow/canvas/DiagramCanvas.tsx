@@ -15,7 +15,7 @@ import { useCanvasDisplayGraph } from "./useCanvasDisplayGraph";
 import { usePatternCreation } from "./usePatternCreation";
 import { useElementSelection } from "../state/useElementSelection";
 import { useCanvasElementActions } from "./useCanvasElementActions";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
   Controls,
@@ -28,12 +28,15 @@ import {
   ConnectionMode,
   ControlButton,
   useConnection,
+  useNodesInitialized,
   useReactFlow,
+  useStore,
 } from "@xyflow/react";
 import { Maximize } from "lucide-react";
 import "@xyflow/react/dist/style.css";
 
 import { nodeTypes } from "../nodes/nodeTypes";
+import { OverviewEdges } from "./OverviewEdges";
 import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 import { ConnectedCanvasTableMode } from "./CanvasTableMode";
 import { CanvasEdgeCreateMenu } from "./CanvasEdgeCreateMenu";
@@ -97,6 +100,10 @@ const MetamodelAiAssistant = lazyNamed(() => import("../panels/MetamodelAiAssist
 
 /** From this many elements on, the canvas renders only what is in view. */
 const LARGE_DIAGRAM_ELEMENTS = 300;
+/** Below this zoom a large diagram is shown as an overview: plain boxes, relationships as lines. */
+const OVERVIEW_ZOOM_IN = 0.3;
+/** ...until zoomed in past this (a little higher, so it does not flicker at the edge). */
+const OVERVIEW_ZOOM_OUT = 0.4;
 
 function FlowInner({
   viewId,
@@ -259,6 +266,21 @@ function FlowInner({
     allowedEdgeTypes: configuredRelationTypes,
   });
 
+  // A large diagram zoomed far out is an overview: every card and relationship as a full
+  // component made each drag and pan step take half a second. Only once the elements have
+  // been measured as full cards, so the plain boxes have their sizes.
+  const isLargeDiagram = useDiagramStore((state) => state.nodes.length > LARGE_DIAGRAM_ELEMENTS);
+  const nodesInitialized = useNodesInitialized();
+  const zoomedOut = useRef(false);
+  const isZoomedOut = useStore((state) => {
+    const zoom = state.transform[2];
+    if (zoomedOut.current ? zoom > OVERVIEW_ZOOM_OUT : zoom < OVERVIEW_ZOOM_IN) zoomedOut.current = !zoomedOut.current;
+    return zoomedOut.current;
+  });
+  const wasInitialized = useRef(false);
+  if (nodesInitialized) wasInitialized.current = true;
+  const overview = isLargeDiagram && isZoomedOut && wasInitialized.current && !isFlowMode;
+
   const {
     displayNodes,
     displayEdges,
@@ -272,7 +294,14 @@ function FlowInner({
     isFlowRunning,
     flowCompleted,
     dragPreviewNode,
+    overview,
   });
+  // In the overview the relationships are lines on one canvas (OverviewEdges); the selected ones stay real.
+  const canvasEdges = useMemo(
+    () => (overview ? displayEdges.filter((edge) => edge.selected) : displayEdges),
+    [displayEdges, overview],
+  );
+  const selectedEdgeIds = useMemo(() => new Set(canvasEdges.map((edge) => edge.id)), [canvasEdges]);
 
   const { selectedNodes, selectedNodeIds } = useSelectedNodes();
   // Patterns hold instance-level elements; metamodels get them once pattern
@@ -396,7 +425,7 @@ function FlowInner({
         >
         <ReactFlow
           nodes={displayNodes}
-          edges={displayEdges}
+          edges={canvasEdges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeDragStart={handleNodeDragStart}
@@ -428,9 +457,10 @@ function FlowInner({
             if (event) userMovedViewport.current = true;
           }}
           fitViewOptions={fitViewOnMount ? canvasFitOptions() : undefined}
-          className={`bg-slate-50 dark:bg-slate-950${isConnecting ? " flow-connecting" : ""}${isConnectionValid === true ? " flow-connecting-valid" : ""}${isConnectionValid === false ? " flow-connecting-invalid" : ""}`}
+          className={`bg-slate-50 dark:bg-slate-950${overview ? " flow-overview" : ""}${isConnecting ? " flow-connecting" : ""}${isConnectionValid === true ? " flow-connecting-valid" : ""}${isConnectionValid === false ? " flow-connecting-invalid" : ""}`}
         >
           <AggregationMarkerDefs />
+          {overview && <OverviewEdges skip={selectedEdgeIds} />}
           {showBackgroundDots && (
             <Background
               variant={BackgroundVariant.Dots}

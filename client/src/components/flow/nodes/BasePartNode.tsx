@@ -36,6 +36,8 @@ interface PartNodeData {
   suppressActionToolbar?: boolean;
   showDescription?: boolean;
   hasFixedSize?: boolean;
+  /** Zoomed far out in a large diagram: drawn as a plain box (see OverviewNode). */
+  overview?: boolean;
 }
 
 export interface BasePartNodeConfig {
@@ -51,7 +53,44 @@ type BasePartNodeProps = NodeProps & {
   config: BasePartNodeConfig;
 };
 
-const BasePartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
+/** The wrapper React Flow puts around an element has a 2px border on each side (index.css). */
+const WRAPPER_BORDER = 4;
+
+/**
+ * An element zoomed far out in a large diagram: a plain box in the element's
+ * colour with its name, the same size as the full card (so nothing moves
+ * when the canvas switches between the two). No icon, attributes, handles or
+ * text fitting, and no store subscriptions: with thousands of elements in
+ * view, the full cards made every drag and pan step take half a second.
+ */
+const OverviewNode = ({ data, selected, width, height, config }: BasePartNodeProps) => {
+  const nodeData = data as unknown as PartNodeData;
+  const accentColor = nodeData.ruleAccentColor || nodeData.color || config.defaultAccentColor;
+  const appearance = elementCardAppearance(pickElementStyle(nodeData), nodeData.color || config.defaultAccentColor);
+  return (
+    <div
+      data-testid="element-card-overview"
+      className={`overflow-hidden px-4 py-3 text-sm font-semibold ${appearance.onSolid ? "text-white" : "text-foreground"}`}
+      style={{
+        boxSizing: "border-box",
+        width: (width ?? 0) > WRAPPER_BORDER ? width! - WRAPPER_BORDER : 180,
+        height: (height ?? 0) > WRAPPER_BORDER ? height! - WRAPPER_BORDER : 110,
+        borderRadius: appearance.borderRadius,
+        borderStyle: nodeData.isDraft ? "dashed" : appearance.borderStyle,
+        borderWidth: selected ? Math.max(appearance.borderWidth, 4) : appearance.borderWidth,
+        borderColor: selected || nodeData.ruleAccentColor || nodeData.alwaysShowAccent ? accentColor : `${accentColor}70`,
+        backgroundColor: appearance.backgroundColor ?? "hsl(var(--card))",
+      }}
+    >
+      {nodeData.label}
+    </div>
+  );
+};
+
+const BasePartNode = (props: BasePartNodeProps) =>
+  (props.data as unknown as PartNodeData).overview ? <OverviewNode {...props} /> : <FullPartNode {...props} />;
+
+const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const nodeData = data as unknown as PartNodeData;
   const IconComponent = getNodeIcon(nodeData.icon);
   const accentColor =

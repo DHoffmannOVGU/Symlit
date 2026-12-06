@@ -201,6 +201,13 @@ What keeps the editor usable with large diagrams (keep it that way):
 - Edge labels use `edges/EdgeLabelPortal.tsx`, not React Flow's `EdgeLabelRenderer` (that one searches
   the DOM in a store selector, once per label per store change).
 - From 300 elements on, the canvas renders only what is in view (`onlyRenderVisibleElements`).
+- Overview: such a diagram zoomed out below 30% (until zoomed in past 40%) shows every element as a plain
+  box of the same size (`OverviewNode` in `nodes/BasePartNode.tsx`, `data.overview`) and draws the
+  relationships as lines on one canvas (`canvas/OverviewEdges.tsx`); React Flow then only gets the selected
+  relationships. Full cards (icons, handles, fitted text, store subscriptions) and one edge component per
+  relationship cost about 300 ms of script and 250 ms of drawing per drag step with 2000 elements in view.
+  Relationships are edited zoomed in. Dashed lines are drawn solid and fainter there (stroking thousands of
+  dashed curves was the largest remaining cost).
 - The unsaved-changes signature reuses each element's serialized data while it is only moved.
 - Saving and importing write rows in batches of 1000, not one statement per element.
 

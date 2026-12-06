@@ -17,6 +17,8 @@ export interface UseCanvasDisplayGraphParams {
   isFlowRunning: boolean;
   flowCompleted: boolean;
   dragPreviewNode: Node | null;
+  /** Zoomed far out in a large diagram: elements are drawn as plain boxes. */
+  overview: boolean;
 }
 
 /** The element was resized by hand, so its text has to fit the box. */
@@ -36,6 +38,7 @@ export function useCanvasDisplayGraph({
   isFlowRunning,
   flowCompleted,
   dragPreviewNode,
+  overview,
 }: UseCanvasDisplayGraphParams) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
@@ -55,6 +58,7 @@ export function useCanvasDisplayGraph({
       selectedNodeCount === 1,
       alwaysShowAccent,
       showNodeDescriptions,
+      overview,
       isFlowMode ? `${flowCurrentTick}|${isFlowRunning}|${flowCompleted}` : "",
     ].join("|");
     const cache = displayCache.current;
@@ -62,7 +66,8 @@ export function useCanvasDisplayGraph({
       const key = `${sharedKey}|${node.id === connectingFromNodeId}|${node.id === draggingNodeId}|${isExternalNode(node.id)}|${isFlowMode ? (flowSchedule?.get(node.id) ?? []).join(",") : ""}`;
       const known = cache.get(node);
       if (known && known.key === key) return known.node;
-      const displayed = displayNode(node);
+      const full = displayNode(node);
+      const displayed = overview ? { ...full, data: { ...full.data, overview: true } } : full;
       cache.set(node, { key, node: displayed });
       return displayed;
     });
@@ -168,6 +173,7 @@ export function useCanvasDisplayGraph({
     alwaysShowAccent,
     showNodeDescriptions,
     draggingNodeId,
+    overview,
   ]);
 
   const modelRuleResults = useMemo(
