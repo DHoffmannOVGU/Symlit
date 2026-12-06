@@ -53,6 +53,7 @@ export const magicRelationTypeEnum = [
   "generalization",
   "dependency",
   "realization",
+  "equivalence",
 ] as const;
 
 export type MagicRelationType = (typeof magicRelationTypeEnum)[number];
@@ -62,6 +63,15 @@ export const isMagicRelationType = (
 ): value is MagicRelationType =>
   typeof value === "string" &&
   (magicRelationTypeEnum as readonly string[]).includes(value);
+
+/**
+ * Relationship types that say something about the types themselves, not a
+ * link that model elements draw: Generalization (inheritance) and Same as
+ * (two concepts, usually from independent metamodels, mean the same thing).
+ * Formulas, rules, validation and relationship suggestions leave them out.
+ */
+export const isTypeLevelRelationType = (value: unknown) =>
+  value === "generalization" || value === "equivalence";
 
 export const metamodelPurposeEnum = [
   "system-context",
@@ -128,7 +138,7 @@ export const magicRelationTypeCatalog: Array<{
   label: string;
   description: string;
   semantics: {
-    lineStyle: "solid" | "dashed";
+    lineStyle: "solid" | "dashed" | "dotted";
     sourceMarker: "none" | "aggregation" | "composition";
     targetMarker: "none" | "arrow" | "arrowclosed" | "generalization";
   };
@@ -193,7 +203,21 @@ export const magicRelationTypeCatalog: Array<{
       targetMarker: "generalization",
     },
   },
+  {
+    id: "equivalence",
+    label: "Same as",
+    description:
+      "The two concepts mean the same thing, e.g. when independent metamodels each define it. It works both ways and can say which attributes correspond.",
+    semantics: {
+      lineStyle: "dotted",
+      sourceMarker: "none",
+      targetMarker: "none",
+    },
+  },
 ];
+
+/** The relationship types a metamodel's setup chooses from; Same as is always offered. */
+export const setupRelationTypeCatalog = magicRelationTypeCatalog.filter((relation) => relation.id !== "equivalence");
 
 export function getMagicRelationTypeDefinition(
   relationType: string | null | undefined,
@@ -302,6 +326,18 @@ export function getConfiguredMagicNodeTypes(
   return setup?.nodeTypes?.length
     ? setup.nodeTypes
     : magicNodeTypeCatalog.map((item) => item.id);
+}
+
+/**
+ * The relationship types a metamodel diagram offers: those of its setup,
+ * plus Same as, which every metamodel can use to line its concepts up with
+ * another metamodel's.
+ */
+export function getMetamodelRelationTypes(
+  setup: MetamodelSetup | null | undefined,
+): MagicRelationType[] {
+  const configured = getConfiguredMagicRelationTypes(setup);
+  return configured.includes("equivalence") ? configured : [...configured, "equivalence"];
 }
 
 export function getConfiguredMagicRelationTypes(

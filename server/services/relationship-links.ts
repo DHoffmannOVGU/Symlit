@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { buildParentMap, buildParentMapFromNodes, mergeParentMaps } from "@shared/metamodel-inheritance";
 import { deriveRelationId, graphRelationshipOf, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
 import { edges, nodes, projects, views } from "@shared/schema";
@@ -57,7 +58,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
     }
   }
   return {
-    relations: relations.filter((relation) => relation.edgeType !== "generalization"),
+    relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: mergeParentMaps(buildParentMap(relations), buildParentMapFromNodes(specializations)),
   };
 }

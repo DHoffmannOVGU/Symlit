@@ -9,6 +9,7 @@ import {
   BadgeCheck,
   Boxes,
   Diamond,
+  Equal,
   GitBranch,
   Link2,
   Sparkles,
@@ -40,6 +41,8 @@ import {
   magicRelationTypeCatalog,
   type MagicRelationType,
 } from "@shared/metamodel-setup";
+import { readCorrespondences, type AttributeCorrespondence } from "@shared/equivalence";
+import { CorrespondenceEditor, conceptSideOf } from "./equivalence/CorrespondenceEditor";
 
 interface EdgeAttributePanelProps {
   edge: Edge | null;
@@ -88,6 +91,7 @@ export function EdgeAttributePanel({
   const [targetArrow, setTargetArrow] = useState<"none" | "arrow" | "arrowclosed">("arrowclosed");
   const [pathType, setPathType] = useState<"default" | "straight" | "step" | "smoothstep">("straight");
   const [animated, setAnimated] = useState(false);
+  const [correspondences, setCorrespondences] = useState<AttributeCorrespondence[]>([]);
 
   useEffect(() => {
     if (edge) {
@@ -115,6 +119,7 @@ export function EdgeAttributePanel({
       );
       setPathType(data?.pathType || "straight");
       setAnimated(data?.animated || false);
+      setCorrespondences(readCorrespondences(data));
     }
   }, [edge, nodes]);
 
@@ -138,6 +143,10 @@ export function EdgeAttributePanel({
       targetArrow,
       pathType,
       animated,
+      correspondences:
+        edgeType === "equivalence" && correspondences.length > 0
+          ? correspondences.map((item) => ({ ...item, note: item.note?.trim() || undefined }))
+          : undefined,
     };
 
     onSave(edge.id, data);
@@ -246,6 +255,7 @@ export function EdgeAttributePanel({
                     const isComposition = type === "composition";
                     const isDependency = type === "dependency";
                     const isGeneralization = type === "generalization";
+                    const isEquivalence = type === "equivalence";
                     const relation = getMagicRelationTypeDefinition(type);
                     const Icon = isAssociation
                       ? Link2
@@ -257,7 +267,9 @@ export function EdgeAttributePanel({
                             ? ArrowDownRight
                             : isGeneralization
                               ? GitBranch
-                              : BadgeCheck;
+                              : isEquivalence
+                                ? Equal
+                                : BadgeCheck;
                     return (
                       <ToggleGroupItem
                         key={type}
@@ -287,6 +299,15 @@ export function EdgeAttributePanel({
                 {getMagicRelationTypeDefinition(edgeType).description}
               </p>
             </div>
+
+            {edgeType === "equivalence" && (
+              <CorrespondenceEditor
+                source={conceptSideOf(nodes.find((node) => node.id === edge.source), "Source")}
+                target={conceptSideOf(nodes.find((node) => node.id === edge.target), "Target")}
+                value={correspondences}
+                onChange={setCorrespondences}
+              />
+            )}
 
             {edgeType === "association" && (
               <div className="space-y-2">

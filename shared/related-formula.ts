@@ -23,6 +23,7 @@ import {
   type ScopedReference,
 } from "./formula";
 import { buildParentMap, getTypeAncestors } from "./metamodel-inheritance";
+import { isTypeLevelRelationType } from "./metamodel-setup";
 
 export interface GraphAttribute {
   id: string;
@@ -145,7 +146,7 @@ export function deriveRelationId(
   const targets = getTypeAncestors(targetTypeId, parentMap);
   const fitting = relations.filter(
     (relation) =>
-      relation.edgeType !== "generalization" &&
+      !isTypeLevelRelationType(relation.edgeType) &&
       (relation.label ?? "").trim() === relationship.name.trim() &&
       (!relationship.kind || relation.edgeType === relationship.kind) &&
       sources.has(relation.sourceTypeId) &&
@@ -885,7 +886,7 @@ export function relatedFormulaContext(
       }
       // ...and those the metamodel defines for its type, in that direction.
       for (const relation of relations) {
-        if (relation.edgeType === "generalization" || !sameName(relation.label ?? "", name)) continue;
+        if (isTypeLevelRelationType(relation.edgeType) || !sameName(relation.label ?? "", name)) continue;
         const from = typeAncestors.has(relation.sourceTypeId);
         const to = typeAncestors.has(relation.targetTypeId);
         if ((direction !== "incoming" && from) || (direction !== "outgoing" && to)) ids.add(metaRelationIdOf(relation.id));
@@ -897,7 +898,7 @@ export function relatedFormulaContext(
       if (relation) return (relation.label ?? "").trim() || undefined;
       return linked?.relationships.find((relationship) => relationship.relationId === id)?.name || undefined;
     },
-    linksRelationships: relations.some((relation) => relation.edgeType !== "generalization"),
+    linksRelationships: relations.some((relation) => !isTypeLevelRelationType(relation.edgeType)),
   };
 }
 
@@ -916,7 +917,7 @@ export function metamodelRelationsOf(graph: RelatedGraph): Pick<RelationKnowledg
       targetTypeId: relationship.target,
     }));
   return {
-    relations: relations.filter((relation) => relation.edgeType !== "generalization"),
+    relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: buildParentMap(relations),
   };
 }

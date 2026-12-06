@@ -1194,3 +1194,107 @@ describe("relationship ids", () => {
     assert.deepEqual(listed.map((view) => view.id), [first.id, second.id]);
   });
 });
+
+describe("Same as between metamodels", () => {
+  test("both concepts list the other, with the attribute pairs seen from their side", async () => {
+    const lineage = await createProject({ name: "Lineage B", projectType: "metamodel" });
+    const lineageView = await createView(lineage.id, "B types");
+    const resource = {
+      id: `res-${lineage.id}`,
+      type: "partdef",
+      position: { x: 0, y: 0 },
+      data: { label: "Resource", attributes: [{ id: "b-power", name: "Power" }, { id: "b-weight", name: "weight" }] },
+    };
+    assert.equal((await request("POST", `/api/views/${lineageView.id}/sync`, { nodes: [resource], edges: [] })).status, 200);
+
+    const other = await createProject({ name: "Lineage A", projectType: "metamodel", referencedMetamodels: [lineage.id] });
+    const otherView = await createView(other.id, "Mapping");
+    const machine = {
+      id: `mach-${other.id}`,
+      type: "partdef",
+      position: { x: 300, y: 0 },
+      data: { label: "Machine", attributes: [{ id: "a-power", name: "power" }, { id: "a-mass", name: "mass" }] },
+    };
+    // B's Resource is placed in A's diagram as a reference, and A says Machine is the same as it.
+    const insert = await request("POST", `/api/views/${otherView.id}/nodes/${resource.id}/insert`, { position: { x: 0, y: 0 } });
+    assert.ok(insert.status >= 200 && insert.status < 300, insert.text);
+    const placed = (await request("GET", `/api/views/${otherView.id}/flow`)).json;
+    const sync = await request("POST", `/api/views/${otherView.id}/sync`, {
+      nodes: [
+        ...placed.nodes.map((node: any) => ({ id: node.id, type: node.type, position: node.position, data: node.data })),
+        machine,
+      ],
+      edges: [
+        {
+          id: `same-${other.id}`,
+          source: machine.id,
+          target: resource.id,
+          edgeType: "equivalence",
+          data: {
+            edgeType: "equivalence",
+            correspondences: [
+              { sourceAttributeId: "a-power", targetAttributeId: "b-power", match: "same" },
+              { sourceAttributeId: "a-mass", targetAttributeId: "b-weight", match: "similar", note: "kg vs. t" },
+            ],
+          },
+        },
+      ],
+    });
+    assert.equal(sync.status, 200, sync.text);
+
+    const fromResource = await request("GET", `/api/nodes/${resource.id}/equivalents`);
+    assert.equal(fromResource.status, 200, fromResource.text);
+    assert.equal(fromResource.json.length, 1);
+    assert.equal(fromResource.json[0].counterpart.label, "Machine");
+    assert.equal(fromResource.json[0].counterpart.projectName, "Lineage A");
+    assert.equal(fromResource.json[0].viewName, "Mapping");
+    assert.deepEqual(fromResource.json[0].correspondences, [
+      { ownAttributeId: "b-power", otherAttributeId: "a-power", match: "same" },
+      { ownAttributeId: "b-weight", otherAttributeId: "a-mass", match: "similar", note: "kg vs. t" },
+    ]);
+
+    const fromMachine = await request("GET", `/api/nodes/${machine.id}/equivalents`);
+    assert.equal(fromMachine.json[0].counterpart.label, "Resource");
+    assert.equal(fromMachine.json[0].counterpart.projectName, "Lineage B");
+    assert.deepEqual(fromMachine.json[0].counterpart.attributes, [
+      { id: "b-power", name: "Power" },
+      { id: "b-weight", name: "weight" },
+    ]);
+    assert.equal(fromMachine.json[0].correspondences[1].ownAttributeId, "a-mass");
+
+    // Malformed pairs are refused on save.
+    const bad = await request("POST", `/api/views/${otherView.id}/sync`, {
+      nodes: [machine],
+      edges: [{ id: "bad", source: machine.id, target: machine.id, edgeType: "equivalence", data: { correspondences: [{ match: "maybe" }] } }],
+    });
+    assert.equal(bad.status, 400, bad.text);
+  });
+
+  test("a Same as drawn in another user's metamodel is not shown", async () => {
+    const mine = await createProject({ name: "Mine", projectType: "metamodel" });
+    const view = await createView(mine.id);
+    const concept = { id: `mine-${mine.id}`, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Product" } };
+    await request("POST", `/api/views/${view.id}/sync`, { nodes: [concept], edges: [] });
+
+    const stranger = await storage.getOrCreateUser("someone-else");
+    const foreign = await storage.createProject({ userId: stranger.id, name: "Theirs", projectType: "metamodel" });
+    const foreignView = await storage.createView({ projectId: foreign.id, name: "Hidden" });
+    await storage.syncFlow(
+      foreignView.id,
+      [{ id: `theirs-${foreign.id}`, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Item" } }] as any,
+      [],
+    );
+    const { db } = await import("./db");
+    const { edges: edgeTable } = await import("@shared/schema");
+    await db.insert(edgeTable).values({
+      id: `foreign-same-${foreign.id}`,
+      viewId: foreignView.id,
+      source: `theirs-${foreign.id}`,
+      target: concept.id,
+      edgeType: "equivalence",
+      data: { edgeType: "equivalence" },
+    });
+
+    assert.deepEqual((await request("GET", `/api/nodes/${concept.id}/equivalents`)).json, []);
+  });
+});

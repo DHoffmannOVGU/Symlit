@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import type { Project, FlowNodeWithPosition, FlowEdge } from "@shared/schema";
 import {
   buildParentMap,
@@ -194,7 +195,7 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
     ),
     buildParentMapFromNodes(typeParents),
   );
-  const nonGeneralizationEdges = relationEdges.filter((e) => e.edgeType !== "generalization");
+  const nonGeneralizationEdges = relationEdges.filter((e) => !isTypeLevelRelationType(e.edgeType));
 
   return validateInstanceModel(
     {
