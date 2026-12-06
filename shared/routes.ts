@@ -5,6 +5,14 @@ import { projectTemplateSummarySchema } from './project-file';
 import { handleInputSchema, relationshipDataSchema } from './relationships';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
+import {
+  timelineDomainInputSchema,
+  timelineGroupSchema,
+  timelineGroupUpdateSchema,
+  timelineResponseSchema,
+  timelineSessionInputSchema,
+  timelineStepSchema,
+} from './timeline';
 
 const nonBlankString = z.string().refine((value) => value.trim().length > 0, {
   message: "Value must not be blank",
@@ -140,6 +148,14 @@ export const flowResponseSchema = z
     revision: z.string().optional(),
   })
   .superRefine(validateFlowIdentity);
+
+/** A diagram as it was after a step of the modeling timeline. */
+export const timelineFlowResponseSchema = z.object({
+  /** False when the diagram did not exist at that point. */
+  exists: z.boolean(),
+  nodes: z.array(flowNodeRecordSchema),
+  edges: z.array(flowEdgeSchema),
+});
 
 const flowRecoveryNodeSchema = z.object({
   id: z.string(),
@@ -570,6 +586,88 @@ export const api = {
       responses: {
         201: z.object({ success: z.boolean() }),
         400: errorSchemas.validation,
+      },
+    },
+  },
+  /**
+   * The modeling timeline of a project (shared/timeline.ts). `:step` is a
+   * step's id, or `0` for the state before the first step.
+   */
+  timeline: {
+    get: {
+      method: 'GET' as const,
+      path: '/api/projects/:projectId/timeline',
+      responses: {
+        200: timelineResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A diagram as it was after the step. */
+    flow: {
+      method: 'GET' as const,
+      path: '/api/projects/:projectId/timeline/steps/:step/views/:viewId/flow',
+      responses: {
+        200: timelineFlowResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Undoes every later step. The restore is added as a step, so it can be undone too. */
+    restore: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/steps/:step/restore',
+      responses: {
+        200: z.object({ step: timelineStepSchema, undoneSteps: z.number().int().positive() }),
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+    startSession: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/sessions',
+      input: timelineSessionInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    startDomain: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/domains',
+      input: timelineDomainInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    updateGroup: {
+      method: 'PATCH' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId',
+      input: timelineGroupUpdateSchema,
+      responses: {
+        200: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    endGroup: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId/end',
+      responses: {
+        200: timelineGroupSchema,
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+    /** Removes a domain phase; its steps stay. */
+    deleteGroup: {
+      method: 'DELETE' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId',
+      responses: {
+        204: z.void(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
       },
     },
   },

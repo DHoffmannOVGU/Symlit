@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Modeling timeline: along the bottom of a project, every saved change is a
+  step, for all its diagrams. Move the marker back to see a diagram as it was
+  after any step (read-only), and restore the project to that point; a
+  restore is a step itself, so it can be undone. A deleted diagram comes back
+  by restoring to before its deletion.
+- Session groups on the timeline: one per stretch of work. A new session
+  starts after a break of 30 minutes, or when you start and name one.
+- Domain groups on the timeline: phases such as Conceptual and Mechanical.
+  Starting a phase ends the one before; a phase can begin at an earlier step,
+  and be renamed, recoloured, ended or removed.
+
 ## v0.1.0 – first local edition
 
 Symlit runs entirely on your machine: one Node.js process serves the app and

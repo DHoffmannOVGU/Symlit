@@ -1,0 +1,100 @@
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { api } from "@shared/routes";
+import type { TimelineMarker } from "@shared/timeline";
+import { apiCall } from "@/lib/api-client";
+
+/** The modeling timeline of a project: its steps and their session and domain groups. */
+export function useTimeline(projectId: number) {
+  return useQuery({
+    queryKey: [api.timeline.get.path, projectId],
+    queryFn: async () => apiCall(api.timeline.get, { params: { projectId } }),
+    enabled: !!projectId,
+  });
+}
+
+/**
+ * A diagram as it was after the step the marker stands at. `latestStepId`
+ * is part of the key: what "after step 7" looks like does not change, but a
+ * restore can bring a deleted element of another project's metamodel back
+ * into view, and the check is cheap.
+ */
+export function useTimelineFlow(projectId: number, viewId: number | undefined, marker: TimelineMarker, latestStepId: number) {
+  return useQuery({
+    queryKey: [api.timeline.flow.path, projectId, viewId, marker, latestStepId],
+    queryFn: async () => apiCall(api.timeline.flow, { params: { projectId, viewId: viewId!, step: marker! } }),
+    enabled: !!projectId && !!viewId && marker !== null,
+  });
+}
+
+/** The steps changed (a save, a new or deleted diagram, a placed element). */
+export function invalidateTimeline(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
+}
+
+/**
+ * Restores the project to the state after a step (0: before the first).
+ * Every diagram may have changed, also which diagrams exist.
+ */
+export function useRestoreTimeline(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (step: number) => apiCall(api.timeline.restore, { params: { projectId, step } }),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          api.timeline.get.path,
+          api.views.list.path,
+          api.views.get.path,
+          api.flow.get.path,
+          api.projects.graph.path,
+          api.projects.list.path,
+          api.patterns.list.path,
+        ].map((path) => queryClient.invalidateQueries({ queryKey: [path] })),
+      );
+    },
+  });
+}
+
+export function useStartTimelineSession(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (name?: string) => apiCall(api.timeline.startSession, { params: { projectId }, body: name ? { name } : {} }),
+    onSuccess: () => invalidateTimeline(queryClient),
+  });
+}
+
+export function useStartTimelineDomain(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; color?: string; fromStepId?: number }) =>
+      apiCall(api.timeline.startDomain, { params: { projectId }, body: input }),
+    onSuccess: () => invalidateTimeline(queryClient),
+  });
+}
+
+export function useUpdateTimelineGroup(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, ...input }: { groupId: number; name?: string; color?: string | null }) =>
+      apiCall(api.timeline.updateGroup, { params: { projectId, groupId }, body: input }),
+    onSuccess: () => invalidateTimeline(queryClient),
+  });
+}
+
+export function useEndTimelineGroup(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (groupId: number) => apiCall(api.timeline.endGroup, { params: { projectId, groupId } }),
+    onSuccess: () => invalidateTimeline(queryClient),
+  });
+}
+
+export function useDeleteTimelineGroup(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (groupId: number) => {
+      await apiCall(api.timeline.deleteGroup, { params: { projectId, groupId } });
+    },
+    onSuccess: () => invalidateTimeline(queryClient),
+  });
+}
