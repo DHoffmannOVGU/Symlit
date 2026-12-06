@@ -94,6 +94,10 @@ export interface DiagramCanvasProps {
 const ModelRulesPanel = lazyNamed(() => import("../panels/ModelRulesPanel"), "ModelRulesPanel");
 const MetamodelAiAssistant = lazyNamed(() => import("../panels/MetamodelAiAssistant"), "MetamodelAiAssistant");
 
+
+/** From this many elements on, the canvas renders only what is in view. */
+const LARGE_DIAGRAM_ELEMENTS = 300;
+
 function FlowInner({
   viewId,
   projectType,
@@ -412,6 +416,8 @@ function FlowInner({
           connectionRadius={30}
           connectionLineComponent={ConnectionPreviewLine}
           minZoom={0.1}
+          // In a large diagram, only the elements and relationships in view are rendered.
+          onlyRenderVisibleElements={displayNodes.length > LARGE_DIAGRAM_ELEMENTS}
           deleteKeyCode={null}
           // Fit once when the canvas mounts with elements. On an empty diagram
           // React Flow would otherwise zoom onto the first element dropped in,

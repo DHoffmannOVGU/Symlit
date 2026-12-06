@@ -1,10 +1,11 @@
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { DiagramNode as Node } from "../types";
 import { type CustomEdgeData } from "../edges/CustomEdges";
 import { evaluateModelRuleResults, supportsModelRules } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
+import { useNodeContent } from "../state/node-content";
 
 export interface UseCanvasDisplayGraphParams {
   connectingFromNodeId: string | null;
@@ -40,10 +41,34 @@ export function useCanvasDisplayGraph({
   const edges = useDiagramStore((state) => state.edges);
   const { isFlowMode, isExternalNode, projectType, activeModelRules, inheritedModelRuleIds } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
+  // Rules look at what the elements are, not where: moving or selecting one does not evaluate them again.
+  const ruleNodes = useNodeContent(nodes);
+  // What a displayed element looks like follows from the element and these settings. Elements
+  // that did not change keep their displayed copy, so React Flow re-renders only the ones that
+  // did: dragging one element in a large diagram no longer re-renders all of them.
+  const displayCache = useRef(new WeakMap<Node, { key: string; node: Node }>());
   const baseDisplayNodes = useMemo(() => {
     const stripFlowTags = !isFlowMode;
     const selectedNodeCount = nodes.filter((node) => node.selected).length;
+    const sharedKey = [
+      stripFlowTags,
+      selectedNodeCount === 1,
+      alwaysShowAccent,
+      showNodeDescriptions,
+      isFlowMode ? `${flowCurrentTick}|${isFlowRunning}|${flowCompleted}` : "",
+    ].join("|");
+    const cache = displayCache.current;
     return nodes.map((node) => {
+      const key = `${sharedKey}|${node.id === connectingFromNodeId}|${node.id === draggingNodeId}|${isExternalNode(node.id)}|${isFlowMode ? (flowSchedule?.get(node.id) ?? []).join(",") : ""}`;
+      const known = cache.get(node);
+      if (known && known.key === key) return known.node;
+      const displayed = displayNode(node);
+      cache.set(node, { key, node: displayed });
+      return displayed;
+    });
+
+    function displayNode(node: Node): Node {
+
       const nextNode =
         node.id === connectingFromNodeId
           ? {
@@ -130,7 +155,7 @@ export function useCanvasDisplayGraph({
               hasFixedSize: hasFixedSize(node),
         },
       };
-    });
+    }
   }, [
     connectingFromNodeId,
     flowCompleted,
@@ -148,9 +173,9 @@ export function useCanvasDisplayGraph({
   const modelRuleResults = useMemo(
     () =>
       supportsModelRules(projectType)
-        ? evaluateModelRuleResults(activeModelRules, nodes, edges, ruleGraph)
+        ? evaluateModelRuleResults(activeModelRules, ruleNodes, edges, ruleGraph)
         : [],
-    [activeModelRules, edges, nodes, projectType, ruleGraph],
+    [activeModelRules, edges, ruleNodes, projectType, ruleGraph],
   );
   const modelRuleViolations = useMemo(
     () => modelRuleResults.flatMap((result) => result.outcome.kind === "issue" ? [{ ...result, severity: result.outcome.severity }] : []),
@@ -183,13 +208,34 @@ export function useCanvasDisplayGraph({
     return result;
   }, [inheritedModelRuleIds, modelRuleResults, projectType]);
 
+  const decoratedCache = useRef(
+    new WeakMap<Node, { violation: unknown; tags: unknown; node: Node }>(),
+  );
   const displayNodes = useMemo<Node[]>(
     () => {
+      const cache = decoratedCache.current;
       const ruleDecoratedNodes: Node[] = baseDisplayNodes.map(
         (node): Node => {
           const violation = modelRuleViolationByNodeId.get(node.id);
           const tags = modelRuleTagsByNodeId.get(node.id);
           if (!violation && !tags?.length) return node;
+          const known = cache.get(node);
+          if (known && known.violation === violation && known.tags === tags) return known.node;
+          const decorated = decorate(node, violation, tags);
+          cache.set(node, { violation, tags, node: decorated });
+          return decorated;
+        },
+      );
+      return [
+        ...ruleDecoratedNodes,
+        ...(dragPreviewNode ? [dragPreviewNode] : []),
+      ];
+
+      function decorate(
+        node: Node,
+        violation: (typeof modelRuleViolations)[number] | undefined,
+        tags: ReturnType<typeof modelRuleTagsByNodeId.get>,
+      ): Node {
           const data = node.data;
           return {
             ...node,
@@ -206,12 +252,7 @@ export function useCanvasDisplayGraph({
               } : {}),
             },
           };
-        },
-      );
-      return [
-        ...ruleDecoratedNodes,
-        ...(dragPreviewNode ? [dragPreviewNode] : []),
-      ];
+      }
     },
     [
       baseDisplayNodes,

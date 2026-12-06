@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
+import { EdgeLabelRenderer } from "./EdgeLabelPortal";
 import {
   BaseEdge,
-  EdgeLabelRenderer,
   type EdgeProps,
   useStore,
 } from "@xyflow/react";

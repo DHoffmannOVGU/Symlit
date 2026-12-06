@@ -183,6 +183,27 @@ SQL migration to `migrations/`. Commit both. CI fails if the schema and migratio
 | API | `server/app.test.ts` (real app on a random port) | same as above |
 | Browser | `e2e/*.spec.ts` (Playwright) | real server with an in-memory database. Some specs mock the API to cover edge cases |
 
+## Large models
+
+`shared/perf/large-model.ts` generates project files of any size (a metamodel and a model with
+attributes, Derived and Related Formulas and model rules). `npx tsx script/perf-large-model.ts 500 2000`
+times the server side (import, loading, saving, calculating); `server/services/large-model.test.ts`
+and `e2e/large-model.spec.ts` keep a 1000-1500 element model working and record browser timings.
+
+What keeps the editor usable with large diagrams (keep it that way):
+- Formulas, rules and the types a metamodel offers depend on what the elements are, not where they
+  are: they read `useNodeContent(nodes)` (`flow/state/node-content.ts`), which stays the same list while
+  elements are only moved or selected.
+- `useCanvasDisplayGraph` keeps the displayed copy of every element that did not change, so React Flow
+  re-renders only the elements that did.
+- The referenced metamodels are loaded once per set of references (and on window focus), not on every edit.
+- Element text is fitted for all elements together (`lib/fit-text.ts`, one layout instead of one per element).
+- Edge labels use `edges/EdgeLabelPortal.tsx`, not React Flow's `EdgeLabelRenderer` (that one searches
+  the DOM in a store selector, once per label per store change).
+- From 300 elements on, the canvas renders only what is in view (`onlyRenderVisibleElements`).
+- The unsaved-changes signature reuses each element's serialized data while it is only moved.
+- Saving and importing write rows in batches of 1000, not one statement per element.
+
 ## Project templates and project files
 
 - A project file is the JSON export (`shared/project-file.ts`): a main project, the metamodels it

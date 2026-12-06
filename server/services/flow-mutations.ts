@@ -341,6 +341,14 @@ async function relabelModelRelationships(
   return relabeled;
 }
 
+/** Rows per insert: PostgreSQL takes at most 65535 parameters per statement. */
+const INSERT_CHUNK = 1000;
+export const chunks = <T>(rows: T[]): T[][] => {
+  const result: T[][] = [];
+  for (let index = 0; index < rows.length; index += INSERT_CHUNK) result.push(rows.slice(index, index + INSERT_CHUNK));
+  return result;
+};
+
 export async function syncFlow(
   viewId: number,
   newNodes: SyncFlowNodeInput[],
@@ -416,31 +424,30 @@ export async function syncFlow(
         data: node.data,
       }));
 
-      for (const canonicalNode of canonicalNodes) {
+      // Elements of a referenced metamodel are only placed here, never written.
+      const ownNodes = canonicalNodes.filter((canonicalNode) => {
         const existingNode = existingNodeById.get(canonicalNode.id);
-        if (existingNode) {
-          if (existingNode.projectId === view.projectId) {
-            await tx
-              .insert(nodes)
-              .values(canonicalNode)
-              .onConflictDoUpdate({
-                target: nodes.id,
-                set: {
-                  projectId: canonicalNode.projectId,
-                  type: canonicalNode.type,
-                  data: canonicalNode.data,
-                },
-              });
-            continue;
-          }
-          if (!allowedExternalProjectIds.has(existingNode.projectId)) {
-            throw new Error(
-              "Referenced node does not belong to an allowed metamodel",
-            );
-          }
-          continue;
+        if (!existingNode || existingNode.projectId === view.projectId) return true;
+        if (!allowedExternalProjectIds.has(existingNode.projectId)) {
+          throw new Error(
+            "Referenced node does not belong to an allowed metamodel",
+          );
         }
-        await tx.insert(nodes).values(canonicalNode);
+        return false;
+      });
+      // One statement per chunk instead of one per element: saving a large diagram took seconds.
+      for (const chunk of chunks(ownNodes)) {
+        await tx
+          .insert(nodes)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: nodes.id,
+            set: {
+              projectId: sql`excluded.project_id`,
+              type: sql`excluded.type`,
+              data: sql`excluded.data`,
+            },
+          });
       }
 
       const viewNodes = newNodes.map((node) => ({
@@ -449,12 +456,12 @@ export async function syncFlow(
         position: node.position,
         parentId: node.parentId ?? null,
       }));
-      await tx.insert(nodeViews).values(viewNodes);
+      for (const chunk of chunks(viewNodes)) await tx.insert(nodeViews).values(chunk);
     }
 
     if (newEdges.length > 0) {
       const edgesWithView = newEdges.map((edge) => ({ ...normalizeRelationship(edge), viewId }));
-      await tx.insert(edges).values(edgesWithView);
+      for (const chunk of chunks(edgesWithView)) await tx.insert(edges).values(chunk);
     }
 
     const keptIds = new Set(nodeIds);
