@@ -7,6 +7,9 @@
 - **CSV:** elements and relationships as tables, for spreadsheets.
 - **Screenshot:** the current diagram as an image.
 
+A project file holds the model as it is, not its [timeline](Timeline): an imported or duplicated
+project starts a timeline of its own.
+
 ## Import
 
 On the project list, **Import** opens a JSON export as a **new project**. Nothing existing is

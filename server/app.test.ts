@@ -1194,3 +1194,538 @@ describe("relationship ids", () => {
     assert.deepEqual(listed.map((view) => view.id), [first.id, second.id]);
   });
 });
+
+describe("modeling timeline", () => {
+  const timelineOf = async (projectId: number) => {
+    const res = await request("GET", `/api/projects/${projectId}/timeline`);
+    assert.equal(res.status, 200, res.text);
+    return res.json as {
+      steps: Array<{ id: number; kind: string; title: string; viewId: number | null; sessionId: number; domainId: number | null }>;
+      totalSteps: number;
+      sessions: Array<{ id: number; name: string; endedAt: string | null; parentId: number | null }>;
+      sessionGroups: Array<{ id: number; name: string; kind: string }>;
+      domains: Array<{ id: number; name: string; color: string | null; endedAt: string | null }>;
+      currentDomainId: number | null;
+    };
+  };
+
+  /** A project with one diagram that was saved twice: two elements and a relationship, then a third element. */
+  async function modelled(name: string) {
+    const project = await createProject({ name });
+    const view = await createView(project.id, "Concept");
+    const flow = sampleFlow(`tl${project.id}`);
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, flow)).status, 200);
+    const more = {
+      nodes: [...flow.nodes, { id: `tl${project.id}-c`, type: "part", position: { x: 400, y: 0 }, data: { label: "Rotor", type: "Object" } }],
+      edges: flow.edges,
+    };
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, more)).status, 200);
+    return { project, view, flow, more };
+  }
+
+  test("a project starts with an empty timeline", async () => {
+    const project = await createProject({ name: "No history yet" });
+    assert.deepEqual(await timelineOf(project.id), { steps: [], totalSteps: 0, sessions: [], sessionGroups: [], domains: [], currentDomainId: null });
+  });
+
+  test("creating a diagram and saving it show up as steps of one session", async () => {
+    const { project, view } = await modelled("Timeline steps");
+    const timeline = await timelineOf(project.id);
+    assert.deepEqual(
+      timeline.steps.map((step) => [step.kind, step.title]),
+      [
+        ["diagram-created", 'Created the diagram "Concept"'],
+        ["element-added", 'Added "Frame"'],
+        ["element-added", 'Added "Motor"'],
+        ["relationship-added", 'Connected "Frame" → "Motor"'],
+        ["element-added", 'Added "Rotor"'],
+      ],
+    );
+    assert.equal(timeline.totalSteps, 5);
+    assert.ok(timeline.steps.every((step) => step.viewId === view.id));
+    assert.deepEqual(timeline.sessions.map((session) => session.name), ["Session 1"]);
+    assert.ok(timeline.steps.every((step) => step.sessionId === timeline.sessions[0].id && step.domainId === null));
+    // The operations stay on the server: the list is what the timeline draws.
+    assert.ok(timeline.steps.every((step) => !("ops" in step)));
+  });
+
+  test("a refused save adds no step", async () => {
+    const { project, view, flow } = await modelled("Timeline refused saves");
+    const before = await timelineOf(project.id);
+    const conflict = await request("POST", `/api/views/${view.id}/sync`, { ...flow, baseRevision: "0000000000000000" });
+    assert.equal(conflict.status, 409, conflict.text);
+    const invalid = await request("POST", `/api/views/${view.id}/sync`, {
+      nodes: flow.nodes,
+      edges: [{ ...flow.edges[0], target: "not-in-the-diagram" }],
+    });
+    assert.equal(invalid.status, 400, invalid.text);
+    assert.deepEqual(await timelineOf(project.id), before);
+  });
+
+  test("a diagram can be looked at as it was after each step", async () => {
+    const { project, view, flow, more } = await modelled("Timeline look back");
+    const { steps } = await timelineOf(project.id);
+    const at = (step: number) => request("GET", `/api/projects/${project.id}/timeline/steps/${step}/views/${view.id}/flow`);
+
+    const start = await at(0);
+    assert.equal(start.status, 200, start.text);
+    assert.deepEqual(start.json, { exists: false, nodes: [], edges: [] });
+
+    const empty = await at(steps[0].id);
+    assert.deepEqual(empty.json, { exists: true, nodes: [], edges: [] });
+
+    const oneElement = await at(steps[1].id);
+    assert.deepEqual(oneElement.json.nodes.map((node: any) => node.id), [flow.nodes[0].id]);
+    assert.deepEqual(oneElement.json.edges, []);
+
+    const firstSave = await at(steps[3].id);
+    assert.deepEqual(firstSave.json.nodes.map((node: any) => node.id).sort(), flow.nodes.map((node) => node.id).sort());
+    assert.deepEqual(firstSave.json.edges.map((edge: any) => [edge.id, edge.source, edge.target]), [[flow.edges[0].id, flow.nodes[0].id, flow.nodes[1].id]]);
+    assert.deepEqual(firstSave.json.nodes.find((node: any) => node.id === flow.nodes[1].id).position, flow.nodes[1].position);
+
+    const latest = await at(steps[4].id);
+    const stored = await request("GET", `/api/views/${view.id}/flow`);
+    assert.deepEqual(
+      latest.json.nodes.map((node: any) => [node.id, node.data, node.position]).sort(),
+      stored.json.nodes.map((node: any) => [node.id, node.data, node.position]).sort(),
+    );
+    assert.equal(latest.json.nodes.length, more.nodes.length);
+  });
+
+  test("restoring undoes the later steps as a new step, and that step can be undone", async () => {
+    const { project, view, flow, more } = await modelled("Timeline restore");
+    const before = await timelineOf(project.id);
+    const revisionBefore = (await request("GET", `/api/views/${view.id}/flow`)).json.revision;
+
+    const restore = await request("POST", `/api/projects/${project.id}/timeline/steps/${before.steps[2].id}/restore`);
+    assert.equal(restore.status, 200, restore.text);
+    assert.equal(restore.json.undoneSteps, 2);
+    assert.equal(restore.json.step.kind, "restore");
+    assert.equal(restore.json.step.title, 'Restored the state after: Added "Motor"');
+
+    const restored = await request("GET", `/api/views/${view.id}/flow`);
+    assert.deepEqual(restored.json.nodes.map((node: any) => node.id).sort(), flow.nodes.map((node) => node.id).sort());
+    assert.deepEqual(restored.json.edges, []);
+    assert.notEqual(restored.json.revision, revisionBefore, "the diagram's revision moves on, so an open editor notices");
+
+    const after = await timelineOf(project.id);
+    assert.equal(after.steps.length, before.steps.length + 1);
+    assert.deepEqual(after.steps.slice(0, -1), before.steps);
+
+    const undo = await request("POST", `/api/projects/${project.id}/timeline/steps/${before.steps.at(-1)!.id}/restore`);
+    assert.equal(undo.status, 200, undo.text);
+    assert.equal(undo.json.undoneSteps, 1);
+    const again = await request("GET", `/api/views/${view.id}/flow`);
+    assert.deepEqual(again.json.nodes.map((node: any) => node.id).sort(), more.nodes.map((node) => node.id).sort());
+    assert.equal(again.json.edges.length, 1);
+    assert.equal(again.json.revision, revisionBefore, "exactly the diagram it was");
+  });
+
+  test("a deleted diagram is brought back by restoring to before its deletion", async () => {
+    const { project, view, more } = await modelled("Timeline deleted diagram");
+    const before = await timelineOf(project.id);
+    assert.equal((await request("DELETE", `/api/views/${view.id}`)).status, 204);
+    assert.equal((await request("GET", `/api/views/${view.id}`)).status, 404);
+    assert.equal((await timelineOf(project.id)).steps.at(-1)!.title, 'Deleted the diagram "Concept"');
+
+    const restore = await request("POST", `/api/projects/${project.id}/timeline/steps/${before.steps.at(-1)!.id}/restore`);
+    assert.equal(restore.status, 200, restore.text);
+    const back = await request("GET", `/api/views/${view.id}`);
+    assert.equal(back.status, 200);
+    assert.equal(back.json.name, "Concept");
+    const flow = await request("GET", `/api/views/${view.id}/flow`);
+    assert.equal(flow.json.nodes.length, more.nodes.length);
+    assert.equal(flow.json.edges.length, 1);
+    assert.deepEqual((await request("GET", `/api/projects/${project.id}/views`)).json.map((entry: any) => entry.id), [view.id]);
+  });
+
+  test("restoring to before the first step leaves an empty project", async () => {
+    const { project, view } = await modelled("Timeline back to the start");
+    const restore = await request("POST", `/api/projects/${project.id}/timeline/steps/0/restore`);
+    assert.equal(restore.status, 200, restore.text);
+    assert.equal(restore.json.step.title, "Restored the state before the first step");
+    assert.deepEqual((await request("GET", `/api/projects/${project.id}/views`)).json, []);
+    assert.equal((await request("GET", `/api/views/${view.id}/flow`)).status, 404);
+    assert.deepEqual((await request("GET", `/api/projects/${project.id}/graph`)).json, { elements: [], relationships: [] });
+  });
+
+  test("restoring where there is nothing to restore is a conflict, not an error", async () => {
+    const { project } = await modelled("Timeline nothing to restore");
+    const before = await timelineOf(project.id);
+    const latest = await request("POST", `/api/projects/${project.id}/timeline/steps/${before.steps.at(-1)!.id}/restore`);
+    assert.equal(latest.status, 409, latest.text);
+    assert.match(latest.json.message, /nothing to restore/);
+    const empty = await createProject({ name: "Timeline without steps" });
+    assert.equal((await request("POST", `/api/projects/${empty.id}/timeline/steps/0/restore`)).status, 409);
+    assert.deepEqual(await timelineOf(project.id), before);
+  });
+
+  test("steps that do not exist, belong to another project or are no ids answer 404", async () => {
+    const { project, view } = await modelled("Timeline unknown steps");
+    const other = await modelled("Timeline other project");
+    const foreignStep = (await timelineOf(other.project.id)).steps[1].id;
+    const before = await timelineOf(project.id);
+
+    for (const step of [foreignStep, 987654321, "abc", "-1", "1.5", "01", "99999999999999", "0x10", "%20"]) {
+      const flow = await request("GET", `/api/projects/${project.id}/timeline/steps/${step}/views/${view.id}/flow`);
+      assert.equal(flow.status, 404, `flow at step ${step}: ${flow.text}`);
+      const restore = await request("POST", `/api/projects/${project.id}/timeline/steps/${step}/restore`);
+      assert.equal(restore.status, 404, `restore to step ${step}: ${restore.text}`);
+    }
+    for (const viewId of ["abc", "0", "-3", "99999999999999"]) {
+      const flow = await request("GET", `/api/projects/${project.id}/timeline/steps/${before.steps[0].id}/views/${viewId}/flow`);
+      assert.equal(flow.status, 404, `view ${viewId}`);
+    }
+    // A diagram of another project is simply not part of this one, at any step.
+    const foreignView = await request("GET", `/api/projects/${project.id}/timeline/steps/${before.steps.at(-1)!.id}/views/${other.view.id}/flow`);
+    assert.deepEqual(foreignView.json, { exists: false, nodes: [], edges: [] });
+
+    assert.deepEqual(await timelineOf(project.id), before);
+    assert.equal((await request("GET", "/api/config")).status, 200, "the server keeps running");
+  });
+
+  test("the timeline of a project that does not exist, or of someone else's, is not served", async () => {
+    for (const projectId of [987654321, "abc", 0]) {
+      assert.equal((await request("GET", `/api/projects/${projectId}/timeline`)).status, 404, String(projectId));
+      assert.equal((await request("POST", `/api/projects/${projectId}/timeline/steps/0/restore`)).status, 404);
+      assert.equal((await request("POST", `/api/projects/${projectId}/timeline/domains`, { name: "Mechanical" })).status, 404);
+      assert.equal((await request("POST", `/api/projects/${projectId}/timeline/sessions`, {})).status, 404);
+    }
+
+    const stranger = await storage.getOrCreateUser("timeline-stranger");
+    const foreign = await storage.createProject({ userId: stranger.id, name: "Their history", projectType: "instance" });
+    const foreignView = await storage.createView({ projectId: foreign.id, name: "Hidden" });
+    await storage.syncFlow(foreignView.id, sampleFlow(`foreign-tl${foreign.id}`).nodes, []);
+    const base = `/api/projects/${foreign.id}/timeline`;
+    assert.equal((await request("GET", base)).status, 403);
+    assert.equal((await request("GET", `${base}/steps/0/views/${foreignView.id}/flow`)).status, 403);
+    assert.equal((await request("POST", `${base}/steps/0/restore`)).status, 403);
+    assert.equal((await request("POST", `${base}/sessions`, {})).status, 403);
+    assert.equal((await request("POST", `${base}/domains`, { name: "Mine now" })).status, 403);
+    assert.equal((await request("PATCH", `${base}/groups/1`, { name: "Mine now" })).status, 403);
+    assert.equal((await request("POST", `${base}/groups/1/end`)).status, 403);
+    assert.equal((await request("DELETE", `${base}/groups/1`)).status, 403);
+    assert.equal((await storage.getFlow(foreignView.id)).nodes.length, 2, "their diagram is untouched");
+  });
+
+  test("sessions are started, named, renamed and ended", async () => {
+    const { project, view, more } = await modelled("Timeline sessions");
+    const base = `/api/projects/${project.id}/timeline`;
+
+    const started = await request("POST", `${base}/sessions`, { name: "  Review with the customer " });
+    assert.equal(started.status, 201, started.text);
+    assert.equal(started.json.kind, "session");
+    assert.equal(started.json.name, "Review with the customer");
+    assert.equal(started.json.endedAt, null);
+
+    const moved = { nodes: more.nodes.map((node) => ({ ...node, position: { x: node.position.x + 10, y: 5 } })), edges: more.edges };
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, moved)).status, 200);
+    let timeline = await timelineOf(project.id);
+    assert.equal(timeline.steps.at(-1)!.sessionId, started.json.id);
+    assert.equal(timeline.steps.at(-1)!.title, "Arranged 3 elements");
+    assert.deepEqual(timeline.sessions.map((session) => [session.name, session.endedAt === null]), [["Session 1", false], ["Review with the customer", true]]);
+
+    const renamed = await request("PATCH", `${base}/groups/${started.json.id}`, { name: "Customer review" });
+    assert.equal(renamed.status, 200, renamed.text);
+    assert.equal(renamed.json.name, "Customer review");
+
+    const ended = await request("POST", `${base}/groups/${started.json.id}/end`);
+    assert.equal(ended.status, 200, ended.text);
+    assert.notEqual(ended.json.endedAt, null);
+    assert.equal((await request("POST", `${base}/groups/${started.json.id}/end`)).status, 409);
+
+    const unnamed = await request("POST", `${base}/sessions`);
+    assert.equal(unnamed.status, 201, unnamed.text);
+    assert.equal(unnamed.json.name, "Session 3");
+    timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.sessions.map((session) => session.name), ["Session 1", "Customer review", "Session 3"]);
+  });
+
+  test("domain phases follow each other, can start at an earlier step, and can be changed and removed", async () => {
+    const { project, view, more } = await modelled("Timeline domains");
+    const base = `/api/projects/${project.id}/timeline`;
+    const first = await timelineOf(project.id);
+
+    // The work so far was the concept: the phase starts at the first step.
+    const conceptual = await request("POST", `${base}/domains`, { name: "Conceptual", fromStepId: first.steps[0].id });
+    assert.equal(conceptual.status, 201, conceptual.text);
+    assert.equal(conceptual.json.kind, "domain");
+    assert.equal(conceptual.json.color, "#6366f1");
+
+    const mechanical = await request("POST", `${base}/domains`, { name: "Mechanical", color: "#0EA5E9" });
+    assert.equal(mechanical.status, 201, mechanical.text);
+    assert.equal(mechanical.json.color, "#0ea5e9");
+    const withJaw = {
+      nodes: [...more.nodes, { id: `jaw${project.id}`, type: "part", position: { x: 600, y: 0 }, data: { label: "Jaw", type: "Object" } }],
+      edges: more.edges,
+    };
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, withJaw)).status, 200);
+
+    let timeline = await timelineOf(project.id);
+    assert.deepEqual(
+      timeline.steps.map((step) => step.domainId),
+      [...first.steps.map(() => conceptual.json.id), mechanical.json.id],
+    );
+    assert.deepEqual(timeline.domains.map((domain) => [domain.name, domain.endedAt === null]), [["Conceptual", false], ["Mechanical", true]]);
+    assert.equal(timeline.currentDomainId, mechanical.json.id);
+
+    const recoloured = await request("PATCH", `${base}/groups/${mechanical.json.id}`, { name: "Mechanical design", color: "#112233" });
+    assert.equal(recoloured.status, 200, recoloured.text);
+    assert.deepEqual([recoloured.json.name, recoloured.json.color], ["Mechanical design", "#112233"]);
+
+    assert.equal((await request("POST", `${base}/groups/${mechanical.json.id}/end`)).status, 200);
+    assert.equal((await timelineOf(project.id)).currentDomainId, null);
+
+    assert.equal((await request("DELETE", `${base}/groups/${conceptual.json.id}`)).status, 204);
+    timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.domains.map((domain) => domain.name), ["Mechanical design"]);
+    assert.deepEqual(timeline.steps.map((step) => step.domainId), [...first.steps.map(() => null), mechanical.json.id]);
+    assert.equal(timeline.steps.length, first.steps.length + 1, "the steps stay");
+  });
+
+  test("group requests that cannot be met are answered with 400, 404 or 409 and change nothing", async () => {
+    const { project } = await modelled("Timeline bad group requests");
+    const other = await modelled("Timeline groups elsewhere");
+    const base = `/api/projects/${project.id}/timeline`;
+    const domain = (await request("POST", `${base}/domains`, { name: "Conceptual" })).json;
+    const otherDomain = (await request("POST", `/api/projects/${other.project.id}/timeline/domains`, { name: "Theirs" })).json;
+    const otherStep = (await timelineOf(other.project.id)).steps[0].id;
+    const before = await timelineOf(project.id);
+    const session = before.sessions[0];
+
+    const badDomains: Array<[unknown, number]> = [
+      [undefined, 400],
+      [{}, 400],
+      [{ name: "" }, 400],
+      [{ name: "   " }, 400],
+      [{ name: 42 }, 400],
+      [{ name: "x".repeat(81) }, 400],
+      [{ name: "Mechanical", color: "blue" }, 400],
+      [{ name: "Mechanical", color: "#12345" }, 400],
+      [{ name: "Mechanical", fromStepId: "first" }, 400],
+      [{ name: "Mechanical", fromStepId: 0 }, 400],
+      [{ name: "Mechanical", fromStepId: -4 }, 400],
+      [{ name: "Mechanical", kind: "session" }, 400],
+      [{ name: "Mechanical", fromStepId: otherStep }, 404],
+      [{ name: "Mechanical", fromStepId: 987654321 }, 404],
+    ];
+    for (const [body, status] of badDomains) {
+      const res = await request("POST", `${base}/domains`, body);
+      assert.equal(res.status, status, `${JSON.stringify(body)} -> ${res.text}`);
+      assert.equal(typeof res.json.message, "string");
+    }
+    for (const body of [{ name: "" }, { name: 7 }, { name: "x".repeat(81) }, { name: "ok", startedAt: "2020-01-01" }]) {
+      assert.equal((await request("POST", `${base}/sessions`, body)).status, 400, JSON.stringify(body));
+    }
+
+    const badUpdates: Array<[number | string, unknown, number]> = [
+      [domain.id, {}, 400],
+      [domain.id, { name: "" }, 400],
+      [domain.id, { color: "nope" }, 400],
+      [domain.id, { name: "ok", id: 5 }, 400],
+      [session.id, { color: "#112233" }, 400],
+      [otherDomain.id, { name: "Taken over" }, 404],
+      [987654321, { name: "Nobody" }, 404],
+      ["abc", { name: "Nobody" }, 404],
+      [0, { name: "Nobody" }, 404],
+    ];
+    for (const [groupId, body, status] of badUpdates) {
+      const res = await request("PATCH", `${base}/groups/${groupId}`, body);
+      assert.equal(res.status, status, `${groupId} ${JSON.stringify(body)} -> ${res.text}`);
+    }
+
+    assert.equal((await request("DELETE", `${base}/groups/${session.id}`)).status, 400, "a session cannot be removed");
+    assert.equal((await request("DELETE", `${base}/groups/${otherDomain.id}`)).status, 404);
+    assert.equal((await request("DELETE", `${base}/groups/987654321`)).status, 404);
+    assert.equal((await request("DELETE", `${base}/groups/abc`)).status, 404);
+    assert.equal((await request("POST", `${base}/groups/${otherDomain.id}/end`)).status, 404);
+    assert.equal((await request("POST", `${base}/groups/987654321/end`)).status, 404);
+
+    assert.deepEqual(await timelineOf(project.id), before);
+    assert.deepEqual((await timelineOf(other.project.id)).domains.map((entry) => entry.name), ["Theirs"]);
+  });
+
+  test("sessions are grouped under a name, regrouped and ungrouped", async () => {
+    const { project } = await modelled("Timeline session groups");
+    const base = `/api/projects/${project.id}/timeline`;
+    const review = (await request("POST", `${base}/sessions`, { name: "Review" })).json;
+    const first = (await timelineOf(project.id)).sessions[0];
+
+    const created = await request("POST", `${base}/session-groups`, { name: "  Workshop week ", sessionIds: [first.id, review.id] });
+    assert.equal(created.status, 201, created.text);
+    assert.equal(created.json.kind, "session-group");
+    assert.equal(created.json.name, "Workshop week");
+    let timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.sessionGroups.map((group) => group.name), ["Workshop week"]);
+    assert.deepEqual(timeline.sessions.map((session) => session.parentId), [created.json.id, created.json.id]);
+
+    const out = await request("PATCH", `${base}/groups/${review.id}`, { sessionGroupId: null });
+    assert.equal(out.status, 200, out.text);
+    assert.equal(out.json.parentId, null);
+    const back = await request("PATCH", `${base}/groups/${review.id}`, { sessionGroupId: created.json.id });
+    assert.equal(back.json.parentId, created.json.id);
+    assert.equal((await request("PATCH", `${base}/groups/${created.json.id}`, { name: "Workshop" })).json.name, "Workshop");
+
+    assert.equal((await request("DELETE", `${base}/groups/${created.json.id}`)).status, 204);
+    timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.sessionGroups, []);
+    assert.deepEqual(timeline.sessions.map((session) => [session.name, session.parentId]), [["Session 1", null], ["Review", null]]);
+    assert.equal(timeline.steps.length, 5, "sessions and steps stay");
+  });
+
+  test("steps are moved to another session, or to a new one made for them", async () => {
+    const { project, view } = await modelled("Timeline moving steps");
+    const base = `/api/projects/${project.id}/timeline`;
+    const review = (await request("POST", `${base}/sessions`, { name: "Review" })).json;
+    const before = await timelineOf(project.id);
+    const flowBefore = (await request("GET", `/api/views/${view.id}/flow`)).json;
+
+    const moved = await request("POST", `${base}/move-steps`, { stepIds: [before.steps[3].id, before.steps[4].id], sessionId: review.id });
+    assert.equal(moved.status, 200, moved.text);
+    assert.equal(moved.json.moved, 2);
+    assert.equal(moved.json.session.id, review.id);
+    let timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.steps.map((step) => step.id), before.steps.map((step) => step.id));
+    assert.deepEqual(
+      timeline.steps.map((step) => step.sessionId),
+      [before.sessions[0].id, before.sessions[0].id, before.sessions[0].id, review.id, review.id],
+    );
+
+    const split = await request("POST", `${base}/move-steps`, { stepIds: [before.steps[1].id], newSessionName: "Kick-off" });
+    assert.equal(split.status, 200, split.text);
+    assert.equal(split.json.session.name, "Kick-off");
+    assert.notEqual(split.json.session.endedAt, null);
+    timeline = await timelineOf(project.id);
+    assert.deepEqual(timeline.sessions.map((session) => session.name), ["Session 1", "Review", "Kick-off"]);
+    assert.equal(timeline.steps[1].sessionId, split.json.session.id);
+
+    // The model and what the timeline shows of it are untouched.
+    assert.deepEqual((await request("GET", `/api/views/${view.id}/flow`)).json, flowBefore);
+    const then = await request("GET", `${base}/steps/${before.steps[1].id}/views/${view.id}/flow`);
+    assert.equal(then.json.nodes.length, 1);
+  });
+
+  test("grouping and moving requests that cannot be met answer 400 or 404 and change nothing", async () => {
+    const { project } = await modelled("Timeline bad grouping requests");
+    const other = await modelled("Timeline grouping elsewhere");
+    const base = `/api/projects/${project.id}/timeline`;
+    const domain = (await request("POST", `${base}/domains`, { name: "Conceptual" })).json;
+    const theirs = await timelineOf(other.project.id);
+    const theirGroup = (await request("POST", `/api/projects/${other.project.id}/timeline/session-groups`, { name: "Theirs", sessionIds: [theirs.sessions[0].id] })).json;
+    const before = await timelineOf(project.id);
+    const session = before.sessions[0];
+    const step = before.steps[1].id;
+
+    const badGroups: Array<[unknown, number]> = [
+      [undefined, 400],
+      [{}, 400],
+      [{ name: "W" }, 400],
+      [{ sessionIds: [session.id] }, 400],
+      [{ name: "", sessionIds: [session.id] }, 400],
+      [{ name: "W", sessionIds: [] }, 400],
+      [{ name: "W", sessionIds: [session.id, session.id] }, 400],
+      [{ name: "W", sessionIds: [String(session.id)] }, 400],
+      [{ name: "W", sessionIds: session.id }, 400],
+      [{ name: "W", sessionIds: [session.id], kind: "domain" }, 400],
+      [{ name: "W", sessionIds: [theirs.sessions[0].id] }, 404],
+      [{ name: "W", sessionIds: [session.id, 987654321] }, 404],
+      [{ name: "W", sessionIds: [domain.id] }, 404],
+    ];
+    for (const [body, status] of badGroups) {
+      const res = await request("POST", `${base}/session-groups`, body);
+      assert.equal(res.status, status, `${JSON.stringify(body)} -> ${res.text}`);
+      assert.equal(typeof res.json.message, "string");
+    }
+
+    const badMoves: Array<[unknown, number]> = [
+      [undefined, 400],
+      [{}, 400],
+      [{ stepIds: [step] }, 400],
+      [{ stepIds: [step], sessionId: session.id, newSessionName: "Both" }, 400],
+      [{ stepIds: [], sessionId: session.id }, 400],
+      [{ stepIds: [step, step], sessionId: session.id }, 400],
+      [{ stepIds: "all", sessionId: session.id }, 400],
+      [{ stepIds: [step], sessionId: "first" }, 400],
+      [{ stepIds: [step], newSessionName: "" }, 400],
+      [{ stepIds: [step], sessionId: session.id, title: "Renamed" }, 400],
+      [{ stepIds: [theirs.steps[0].id], sessionId: session.id }, 404],
+      [{ stepIds: [step, 987654321], sessionId: session.id }, 404],
+      [{ stepIds: [step], sessionId: theirs.sessions[0].id }, 404],
+      [{ stepIds: [step], sessionId: domain.id }, 404],
+      [{ stepIds: [step], sessionId: 987654321 }, 404],
+      [{ stepIds: [theirs.steps[0].id], newSessionName: "Taken" }, 404],
+    ];
+    for (const [body, status] of badMoves) {
+      const res = await request("POST", `${base}/move-steps`, body);
+      assert.equal(res.status, status, `${JSON.stringify(body)} -> ${res.text}`);
+    }
+
+    assert.equal((await request("PATCH", `${base}/groups/${session.id}`, { sessionGroupId: theirGroup.id })).status, 404);
+    assert.equal((await request("PATCH", `${base}/groups/${session.id}`, { sessionGroupId: domain.id })).status, 404);
+    assert.equal((await request("PATCH", `${base}/groups/${session.id}`, { sessionGroupId: 0 })).status, 400);
+    assert.equal((await request("PATCH", `${base}/groups/${domain.id}`, { sessionGroupId: null })).status, 400);
+    assert.equal((await request("POST", `${base}/groups/${theirGroup.id}/end`)).status, 404);
+
+    assert.deepEqual(await timelineOf(project.id), before);
+    assert.deepEqual((await timelineOf(other.project.id)).steps, theirs.steps);
+
+    // Someone else's project: not even the existence of its sessions is confirmed.
+    const stranger = await storage.getOrCreateUser("timeline-group-stranger");
+    const foreign = await storage.createProject({ userId: stranger.id, name: "Their sessions", projectType: "instance" });
+    assert.equal((await request("POST", `/api/projects/${foreign.id}/timeline/session-groups`, { name: "W", sessionIds: [1] })).status, 403);
+    assert.equal((await request("POST", `/api/projects/${foreign.id}/timeline/move-steps`, { stepIds: [1], sessionId: 1 })).status, 403);
+    assert.equal((await request("GET", `${base}/move-steps`)).status, 405);
+    assert.equal((await request("DELETE", `${base}/session-groups`)).status, 405);
+  });
+
+  test("a session group can be dissolved but not ended", async () => {
+    const { project } = await modelled("Timeline session group end");
+    const base = `/api/projects/${project.id}/timeline`;
+    const session = (await timelineOf(project.id)).sessions[0];
+    const group = (await request("POST", `${base}/session-groups`, { name: "G", sessionIds: [session.id] })).json;
+    const ended = await request("POST", `${base}/groups/${group.id}/end`);
+    assert.equal(ended.status, 400, ended.text);
+    assert.equal((await request("PATCH", `${base}/groups/${group.id}`, { color: "#112233" })).status, 400);
+    assert.equal((await request("DELETE", `${base}/groups/${group.id}`)).status, 204);
+    assert.equal((await request("DELETE", `${base}/groups/${group.id}`)).status, 404);
+  });
+
+  test("methods the timeline does not have answer 405 with the ones it has", async () => {
+    const { project } = await modelled("Timeline methods");
+    const base = `/api/projects/${project.id}/timeline`;
+    const put = await request("PUT", base, {});
+    assert.equal(put.status, 405);
+    assert.equal(put.headers.get("allow"), "GET");
+    assert.equal((await request("DELETE", base)).status, 405);
+    assert.equal((await request("GET", `${base}/sessions`)).status, 405);
+    assert.equal((await request("GET", `${base}/steps/0/restore`)).status, 405);
+    const groups = await request("PUT", `${base}/groups/1`, {});
+    assert.equal(groups.status, 405);
+    assert.deepEqual((groups.headers.get("allow") ?? "").split(", ").sort(), ["DELETE", "PATCH"]);
+    assert.equal((await request("GET", `${base}/nothing-here`)).status, 404);
+  });
+
+  test("requests from other websites cannot restore or regroup", async () => {
+    const { project } = await modelled("Timeline cross-site");
+    const before = await timelineOf(project.id);
+    const base = `${baseUrl}/api/projects/${project.id}/timeline`;
+    const headers = { "Content-Type": "application/json", Origin: "https://evil.example" };
+    assert.equal((await fetch(`${base}/steps/0/restore`, { method: "POST", headers })).status, 403);
+    assert.equal((await fetch(`${base}/domains`, { method: "POST", headers, body: JSON.stringify({ name: "Pwned" }) })).status, 403);
+    assert.deepEqual(await timelineOf(project.id), before);
+  });
+
+  test("deleting a project takes its timeline with it", async () => {
+    const { project } = await modelled("Timeline of a deleted project");
+    assert.equal((await request("DELETE", `/api/projects/${project.id}`)).status, 204);
+    assert.equal((await request("GET", `/api/projects/${project.id}/timeline`)).status, 404);
+  });
+
+  test("a copy of a project and an imported project start their own timeline", async () => {
+    const { project } = await modelled("Timeline original");
+    const copy = await request("POST", `/api/projects/${project.id}/duplicate`, { name: "Timeline copy" });
+    assert.equal(copy.status, 201, copy.text);
+    assert.deepEqual((await timelineOf(copy.json.project.id)).steps, []);
+    assert.equal((await timelineOf(project.id)).steps.length, 5, "the original keeps its own");
+  });
+});

@@ -9,6 +9,7 @@
 - [Metamodels](Metamodels)
 - [Models](Models)
 - [Diagram editor](Diagram-Editor)
+- [Modeling timeline](Timeline)
 - [Patterns, rules and validation](Patterns-Rules-and-Validation)
 - [Import and export](Import-and-Export)
 - [AI assistant](AI-Assistant)

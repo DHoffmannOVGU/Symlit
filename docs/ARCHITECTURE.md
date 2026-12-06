@@ -73,6 +73,8 @@ Defined in `shared/schema.ts`:
 | `nodes` | Model elements. **They belong to the project, not to a view**; payload is JSON in `data` |
 | `node_views` | Where a node appears in a view (position, parent). Key: `(node_id, view_id)` |
 | `edges` | Relationships, stored per view |
+| `timeline_steps` | The modeling timeline: one row per recorded change, with the operations it made |
+| `timeline_groups` | Groups over the steps: `session` (a stretch of work), `domain` (a phase), and `session-group` (a named set of sessions, which point to it with `parent_id`) |
 
 Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges.
 
@@ -110,12 +112,40 @@ Generalization, Dependency, Realization) live in `shared/metamodel-setup.ts`. Pr
 setup metadata expose the full palette. Adding a type means updating that catalog, the recommendation
 presets, the renderers/editors, and this document together.
 
+## Modeling timeline
+
+Every stored change to a project's diagrams is a step (`timeline_steps`), in order of `id`. A step
+holds the operations it made (`TimelineOp` in `shared/timeline.ts`), each invertible, so the model
+as it was after a step is the model as it is now with the later steps undone. See
+`docs/decisions/modeling-timeline.md` for the reasoning and the requirements.
+
+- `server/services/timeline-engine.ts` has no database: `diffView` turns a diagram before and after
+  a save into steps, `invertOps` and `applyOps` undo steps on a model held in memory (leaving out
+  what no longer fits), `mergeOps` and `describeStep` merge and title steps.
+- `server/services/timeline.ts` is the database side. Recording happens inside the transaction of
+  the change: `syncFlow` and `insertNodeIntoView` (`flow-mutations.ts`), creating and deleting a
+  diagram (`view-mutations.ts`). `timelineFlowAt` shows a diagram as of a step, `restoreTimeline`
+  writes that state back and records the restore as a step. Sessions and domain phases are rows of
+  `timeline_groups`; `currentGroups` decides which a new step belongs to.
+- API: `api.timeline` in `shared/routes.ts`, handlers in `server/routes/timeline.ts`.
+- Client: `ModelingTimeline` (`client/src/components/timeline/`) is the bar under the canvas, with
+  the marker's position kept in `ProjectView`. While the marker is moved back, `ProjectView` shows
+  `TimelinePreviewCanvas` instead of `DiagramCanvas`: the editor's renderers over a store of its
+  own, with nothing editable. Hooks are in `client/src/hooks/use-timeline.ts`.
+
+A new way of changing diagram content on the server has to record its steps (or the timeline will
+show and restore states that leave it out). A new kind of data the editor rewrites without the
+user editing it belongs in `userContent` / `sameEdgeForUser` in the engine, so it does not become
+a step.
+
 ## Server layout
 
-- `server/routes/`: thin handlers, one module per area (`projects`, `views`, `flow`, `patterns`, `export`, `ai`, `session`). They parse input, call storage or services, and map errors to HTTP. `routes/index.ts` registers them and the JSON 404/405 fallback.
+- `server/routes/`: thin handlers, one module per area (`projects`, `views`, `flow`, `timeline`, `patterns`, `export`, `ai`, `session`). They parse input, call storage or services, and map errors to HTTP. `routes/index.ts` registers them and the JSON 404/405 fallback.
 - `server/storage.ts`: plain CRUD (`IStorage`). It must stay plumbing only.
 - `server/services/*`: business rules.
   - `flow-mutations.ts`: loading, validating, syncing and recovering diagrams; inserting nodes and patterns.
+  - `view-mutations.ts`: creating and deleting diagrams.
+  - `timeline.ts`, `timeline-engine.ts`: the modeling timeline (see above).
   - `patterns.ts`, `model-validation.ts`.
   - `gemini-metamodel.ts`: the optional AI assistant.
 - `server/db.ts`: driver selection and migrations. `db` is a live binding that is set once at startup.
