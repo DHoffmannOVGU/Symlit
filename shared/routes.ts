@@ -247,7 +247,19 @@ export type AppConfig = z.infer<typeof appConfigSchema>;
 // API CONTRACT
 // ============================================
 /** A pattern as listed for a project: its own, or one of a referenced metamodel. */
-export type PatternListing = typeof views.$inferSelect & { projectName: string; ownedByProject: boolean };
+export type PatternListing = typeof views.$inferSelect & {
+  projectName: string;
+  ownedByProject: boolean;
+  /** How many elements the pattern holds. */
+  elementCount: number;
+  /** The names of its elements, as shown in the pattern list. */
+  elementLabels: string[];
+  /** Whether an element's name or description contains `{name}`, filled in on insert. */
+  asksForName: boolean;
+};
+
+/** The placeholder a pattern's element names may contain; inserting fills it in. */
+export const PATTERN_NAME_PLACEHOLDER = "{name}";
 
 export const api = {
   ai: {
@@ -613,6 +625,23 @@ export const api = {
         400: errorSchemas.validation,
       },
     },
+    /**
+     * An empty pattern, to be drawn in its own diagram. In a metamodel this
+     * is how its pattern library is written: elements of its own types.
+     */
+    createEmpty: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/patterns/empty',
+      input: z.object({
+        name: z.string().trim().min(1, "A pattern needs a name"),
+        description: z.string().optional(),
+      }),
+      responses: {
+        201: z.custom<typeof views.$inferSelect>(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
   },
   flow: {
     sync: {
@@ -677,6 +706,8 @@ export const api = {
       path: '/api/views/:viewId/patterns/:patternId/instantiate',
       input: z.object({
         position: flowPositionSchema,
+        /** Fills `{name}` in the copies' names and descriptions. */
+        name: z.string().trim().max(200).optional(),
       }),
       responses: {
         200: flowResponseSchema,

@@ -4,9 +4,16 @@
 
 A pattern is a reusable snippet of elements and relationships.
 
-- **Save:** select two or more elements and save the selection as a pattern.
+- **Save:** select one or more elements and save the selection as a pattern.
+- **New pattern:** the + next to *Patterns* (sidebar, *Diagrams* tab) creates an empty pattern that
+  opens as its own diagram; draw what it should insert.
 - **Insert:** pick the pattern and insert it into a diagram; you get new copies of its elements.
-- **Libraries:** a metamodel can ship patterns for the models that use it.
+  The list shows each pattern's elements on hover, and a search box once it is long.
+- **A name for each copy:** write `{name}` in an element's name or description (for example
+  `Screwing {name}`). Inserting asks for the name and fills it in.
+- **Libraries:** a metamodel can ship patterns for the models that use it. Open the metamodel,
+  create a pattern there and draw it as a model of the metamodel: *Add elements* then offers the
+  metamodel's types as elements. Models that use the metamodel list the pattern with its name.
 
 ## Model rules
 

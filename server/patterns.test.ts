@@ -400,3 +400,87 @@ describe("inserting a pattern (clone and own)", () => {
     assert.equal((await instantiate(mmView.id, pattern.id)).status, 400);
   });
 });
+
+describe("pattern libraries written in a metamodel", () => {
+  test("a metamodel's pattern is drawn in the metamodel as a model of it, then used by its models", async () => {
+    const metamodel = await createMetamodel("Library MM", "Screwdriver");
+    const empty = (await ok("POST", `/api/projects/${metamodel.id}/patterns/empty`, { name: "Screw joint" })) as Json;
+    assert.equal(empty.viewType, "pattern");
+
+    // Not one of the metamodel's diagrams, so its elements never become types.
+    const diagrams = (await ok("GET", `/api/projects/${metamodel.id}/views`)) as Json[];
+    assert.ok(!diagrams.some((view: Json) => view.id === empty.id));
+    const [listed] = await patternsOf(metamodel.id);
+    assert.equal(listed.id, empty.id);
+    assert.equal(listed.elementCount, 0);
+
+    // Drawn like a model of the metamodel: elements of its types.
+    const toolId = uid("tool");
+    await ok("POST", `/api/views/${empty.id}/sync`, {
+      nodes: [
+        {
+          id: toolId,
+          type: "part",
+          position: { x: 0, y: 0 },
+          data: { label: "Electric screwdriver", type: "Screwdriver", typeId: metamodel.typeId },
+        },
+      ],
+      edges: [],
+    });
+    const issues = (await ok("POST", `/api/views/${empty.id}/validate`)) as Json;
+    assert.deepEqual(issues.issues ?? issues, [], "checked against the metamodel it belongs to");
+    const [drawn] = await patternsOf(metamodel.id);
+    assert.equal(drawn.elementCount, 1);
+    assert.deepEqual(drawn.elementLabels, ["Electric screwdriver"]);
+    const types = (await ok("GET", `/api/projects/${metamodel.id}/views`)) as Json[];
+    assert.equal(types.length, 1, "still one diagram of types");
+
+    const project = await createProject("Library user");
+    await ok("PATCH", `/api/projects/${project.id}`, { referencedMetamodels: [metamodel.id] });
+    const view = await createView(project.id);
+    const offered = await patternsOf(project.id);
+    assert.ok(offered.some((pattern: Json) => pattern.id === empty.id && !pattern.ownedByProject));
+    const copy = (await instantiate(view.id, empty.id)).json;
+    assert.equal(copy.nodes[0].data.label, "Electric screwdriver");
+    assert.equal(copy.nodes[0].data.typeId, metamodel.typeId);
+  });
+
+  test("a pattern needs a name", async () => {
+    const metamodel = await createProject("Nameless MM", "metamodel");
+    const refused = await request("POST", `/api/projects/${metamodel.id}/patterns/empty`, { name: "  " });
+    assert.equal(refused.status, 400, refused.text);
+    const missing = await request("POST", "/api/projects/999999/patterns/empty", { name: "Lost" });
+    assert.equal(missing.status, 404, missing.text);
+  });
+
+  test("{name} in element names and descriptions is filled in on insert", async () => {
+    const project = await createProject("Named copies");
+    const view = await createView(project.id);
+    await savePattern(project.id, {
+      nodes: [
+        element(uid("p"), 0, 0, { label: "Screwing {name}", description: "Joins {name} with screws" }),
+        element(uid("q"), 100, 0, { label: "Screwdriver" }),
+      ],
+    });
+    const [pattern] = await patternsOf(project.id);
+    assert.equal(pattern.asksForName, true);
+
+    const named = (
+      await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, {
+        position: { x: 0, y: 0 },
+        name: "Housing",
+      })
+    ).json;
+    const labels = named.nodes.map((n: Json) => n.data.label).sort();
+    assert.deepEqual(labels, ["Screwdriver", "Screwing Housing"]);
+    assert.ok(named.nodes.some((n: Json) => n.data.description === "Joins Housing with screws"));
+
+    // Without a name the placeholder stays, so it is easy to spot.
+    const unnamed = (await instantiate(view.id, pattern.id)).json;
+    assert.ok(unnamed.nodes.some((n: Json) => n.data.label === "Screwing {name}"));
+
+    // The pattern itself keeps its placeholder.
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    assert.ok(flow.nodes.some((n: Json) => n.data.label === "Screwing {name}"));
+  });
+});

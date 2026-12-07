@@ -36,6 +36,8 @@ export type InsertNodeIntoViewDetail = SidebarNodeTransfer & {
 export type InsertPatternIntoViewDetail = {
   patternId: number;
   viewId: number;
+  /** Fills `{name}` in the inserted elements' names. */
+  name?: string;
 };
 
 export type CreateMetamodelNodeRequestDetail =

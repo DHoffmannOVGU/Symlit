@@ -74,7 +74,9 @@ Defined in `shared/schema.ts`:
 | `node_views` | Where a node appears in a view (position, parent). Key: `(node_id, view_id)` |
 | `edges` | Relationships, stored per view |
 
-Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges.
+Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges. A
+metamodel's patterns hold model elements of its types; the editor opens them as a model that
+references the metamodel.
 
 Relationships (`edges`) are defined in `shared/relationships.ts`. Every server write goes through
 `normalizeRelationship()`, so stored relationships always have one of the seven known types in

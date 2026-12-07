@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { normalizeRelationship } from "@shared/relationships";
 import type { PatternEdgeInput, PatternNodeInput } from "@shared/flow-inputs";
 import type { FlowEdge, FlowNodeWithPosition, Project } from "@shared/schema";
-import type { PatternListing } from "@shared/routes";
+import { PATTERN_NAME_PLACEHOLDER, type PatternListing } from "@shared/routes";
 import { db } from "../db";
 import { edges, nodes, nodeViews, views } from "@shared/schema";
 import { storage } from "../storage";
@@ -21,6 +21,9 @@ import { METAMODEL_NODE_TYPES, resolveMetamodel } from "./model-validation";
  *   references, directly or through other metamodels.
  * - Every type a pattern uses must be known where it is saved and where it
  *   is inserted.
+ * - A metamodel's patterns are drawn in the metamodel itself, as a model of
+ *   it: an empty pattern is created first, then edited like a diagram.
+ * - Element names and descriptions may contain `{name}`, filled in on insert.
  */
 
 export interface CreatePatternInput {
@@ -165,6 +168,53 @@ export async function createPattern(projectId: number, pattern: CreatePatternInp
   });
 }
 
+/** An empty pattern of a project or metamodel, to be drawn in its own diagram. */
+export async function createEmptyPattern(
+  projectId: number,
+  pattern: { name: string; description?: string },
+) {
+  const project = await storage.getProject(projectId);
+  if (!project) throw new PatternError("Project not found", 404);
+  const [created] = await db
+    .insert(views)
+    .values({
+      projectId,
+      name: pattern.name.trim(),
+      description: pattern.description?.trim() || null,
+      viewType: "pattern",
+    })
+    .returning();
+  if (!created) throw new Error("Failed to create pattern");
+  return created;
+}
+
+const textOf = (data: unknown, key: "label" | "description") => {
+  const value = (data as Record<string, unknown> | null)?.[key];
+  return typeof value === "string" ? value : "";
+};
+
+/** What the pattern list shows of a pattern: its elements' names and whether it asks for a name. */
+async function summarize(patternId: number) {
+  const flow = await storage.getFlow(patternId);
+  const labels = flow.nodes.map((node) => textOf(node.data, "label").trim()).filter(Boolean);
+  const asksForName = flow.nodes.some(
+    (node) =>
+      textOf(node.data, "label").includes(PATTERN_NAME_PLACEHOLDER) ||
+      textOf(node.data, "description").includes(PATTERN_NAME_PLACEHOLDER),
+  );
+  return { elementCount: flow.nodes.length, elementLabels: labels, asksForName };
+}
+
+/** Fills `{name}` in a copy's name and description; without a name they are left as they are. */
+function withName<T>(data: T, name: string | undefined): T {
+  if (!name || typeof data !== "object" || data === null) return data;
+  const filled = { ...(data as Record<string, unknown>) };
+  for (const key of ["label", "description"] as const) {
+    const value = filled[key];
+    if (typeof value === "string") filled[key] = value.split(PATTERN_NAME_PLACEHOLDER).join(name);
+  }
+  return filled as T;
+}
 
 /** The project's own patterns, then those of its referenced metamodels. */
 export async function listPatterns(projectId: number): Promise<PatternListing[]> {
@@ -175,7 +225,12 @@ export async function listPatterns(projectId: number): Promise<PatternListing[]>
     const owner = id === projectId ? project : await storage.getProject(id);
     if (!owner) continue;
     for (const pattern of await storage.getPatterns(id)) {
-      result.push({ ...pattern, projectName: owner.name, ownedByProject: id === projectId });
+      result.push({
+        ...pattern,
+        ...(await summarize(pattern.id)),
+        projectName: owner.name,
+        ownedByProject: id === projectId,
+      });
     }
   }
   return result;
@@ -190,6 +245,7 @@ export async function instantiatePattern(
   viewId: number,
   patternId: number,
   position: { x: number; y: number },
+  name?: string,
 ): Promise<{ nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }> {
   const view = await storage.getView(viewId);
   if (!view || view.viewType !== "view") throw new PatternError("View not found", 404);
@@ -238,7 +294,7 @@ export async function instantiatePattern(
             y: Math.round(position.y + node.position.y - center.y),
           },
       parentId: parentId ?? null,
-      data: { ...((node.data ?? {}) as Record<string, unknown>), pattern: origin(node.id) },
+      data: { ...withName((node.data ?? {}) as Record<string, unknown>, name?.trim()), pattern: origin(node.id) },
     };
   });
   const copiedEdges = flow.edges.map((edge) => ({
