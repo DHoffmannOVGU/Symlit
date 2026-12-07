@@ -52,6 +52,72 @@ const canonical = (value: unknown): unknown => {
   );
 };
 
+/** A node's data as the signature compares it (calculated values and a copied type style left out). */
+const comparedNodeData = (node: SerializableNode, type: string) => {
+  // Calculated values follow from the rest, and a Related Formula's from
+  // other elements: recalculating one is not an edit.
+  const storedData = withoutCalculatedValues(node.data);
+  const rawData = isRecord(storedData) ? storedData : {};
+  // An instance element that matches its type shows the type's style, which
+  // the canvas copies onto it after loading. That copy is not an edit, so
+  // the style is left out when comparing; matching or not still counts.
+  const data =
+    type === "part" && matchesTypeStyle(rawData)
+      ? { ...withoutElementStyle(rawData), inheritStyle: true }
+      : rawData;
+  return {
+    ...data,
+    ...(currentKindLabel(data.type, { nodeType: node.type, typeId: data.typeId }) !== undefined
+      ? { type: currentKindLabel(data.type, { nodeType: node.type, typeId: data.typeId }) }
+      : {}),
+  };
+};
+
+/*
+ * The signature is taken on every change of the diagram, also on every step
+ * of a drag. An element's data object stays the same while it is only moved,
+ * so its part of the signature is kept per data object; so is a
+ * relationship's, per relationship object.
+ */
+const nodeDataJson = new WeakMap<object, { nodeType: string | null | undefined; type: string; json: string }>();
+const edgeJson = new WeakMap<object, string>();
+
+const comparedNodeDataJson = (node: SerializableNode, type: string) => {
+  const key = isRecord(node.data) ? node.data : null;
+  const known = key ? nodeDataJson.get(key) : undefined;
+  if (known && known.nodeType === node.type && known.type === type) return known.json;
+  const json = JSON.stringify(canonical(comparedNodeData(node, type)));
+  if (key) nodeDataJson.set(key, { nodeType: node.type, type, json });
+  return json;
+};
+
+const comparedEdgeJson = (edge: SerializableEdge) => {
+  const known = edgeJson.get(edge);
+  if (known !== undefined) return known;
+  const data = isRecord(edge.data) ? edge.data : {};
+  const edgeType = normalizeEdgeType(edge.edgeType ?? edge.type ?? data.edgeType);
+  const json = JSON.stringify(
+    canonical({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      edgeType,
+      sourceHandle: normalizeHandleId("source", edge.sourceHandle),
+      targetHandle: normalizeHandleId("target", edge.targetHandle),
+      data: { ...data, edgeType },
+    }),
+  );
+  edgeJson.set(edge, json);
+  return json;
+};
+
+const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
+
+/**
+ * The diagram as a string that is equal exactly when two diagrams are the
+ * same to the user: keys in a fixed order, elements and relationships sorted
+ * by id. (The same as JSON of the canonical form, built from cached parts.)
+ */
 export const normalizeFlow = (
   nodes: SerializableNode[],
   edges: SerializableEdge[],
@@ -61,53 +127,13 @@ export const normalizeFlow = (
     projectType === "metamodel"
       ? "partdef"
       : "part";
-  const normalizedNodes = nodes
-    .map((node) => {
-      // Calculated values follow from the rest, and a Related Formula's from
-      // other elements: recalculating one is not an edit.
-      const storedData = withoutCalculatedValues(node.data);
-      const rawData = isRecord(storedData) ? storedData : {};
-      // An instance element that matches its type shows the type's style, which
-      // the canvas copies onto it after loading. That copy is not an edit, so
-      // the style is left out when comparing; matching or not still counts.
-      const data =
-        (node.type || defaultType) === "part" && matchesTypeStyle(rawData)
-          ? { ...withoutElementStyle(rawData), inheritStyle: true }
-          : rawData;
-      return {
-        id: node.id,
-        type: node.type || defaultType,
-        position: { x: node.position.x, y: node.position.y },
-        data: {
-          ...data,
-          ...(currentKindLabel(data.type, { nodeType: node.type, typeId: data.typeId }) !== undefined
-            ? { type: currentKindLabel(data.type, { nodeType: node.type, typeId: data.typeId }) }
-            : {}),
-        },
-        parentId: node.parentId ?? null,
-      };
-    })
-    .sort((a, b) => a.id.localeCompare(b.id));
-
-  const normalizedEdges = edges
-    .map((edge) => {
-      const data = isRecord(edge.data) ? edge.data : {};
-      const edgeType = normalizeEdgeType(
-        edge.edgeType ?? edge.type ?? data.edgeType,
-      );
-      return {
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        edgeType,
-        sourceHandle: normalizeHandleId("source", edge.sourceHandle),
-        targetHandle: normalizeHandleId("target", edge.targetHandle),
-        data: { ...data, edgeType },
-      };
-    })
-    .sort((a, b) => a.id.localeCompare(b.id));
-
-  return JSON.stringify(canonical({ nodes: normalizedNodes, edges: normalizedEdges }));
+  const nodeParts = [...nodes].sort(byId).map((node) => {
+    const type = node.type || defaultType;
+    // Keys in sorted order: data, id, parentId, position, type.
+    return `{"data":${comparedNodeDataJson(node, type)},"id":${JSON.stringify(node.id)},"parentId":${JSON.stringify(node.parentId ?? null)},"position":${JSON.stringify({ x: node.position.x, y: node.position.y })},"type":${JSON.stringify(type)}}`;
+  });
+  const edgeParts = [...edges].sort(byId).map(comparedEdgeJson);
+  return `{"edges":[${edgeParts.join(",")}],"nodes":[${nodeParts.join(",")}]}`;
 };
 
 /** Stored diagram -> canvas: restores sizes, canonical type labels, relationship styles and side handles. */

@@ -1,4 +1,4 @@
-import { EdgeLabelRenderer } from "@xyflow/react";
+import { EdgeLabelRenderer } from "../edges/EdgeLabelPortal";
 
 interface CanvasAlignmentGuidesProps {
   guides: { x: number | null; y: number | null };
