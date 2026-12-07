@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
+  MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,
+  style, formulas, rules, Same as) are kept as annotations. `npm run check:ecore` validates the
+  export with EMF.
+- Ecore and XMI import: Import on the project list reads Ecore files (as metamodels) and XMI
+  files (as models, using the metamodel the workspace has). Exported files come back unchanged,
+  also after Eclipse EMF has saved them.
+- Abstract types: models use the types that specialize them; Validate reports elements typed by one.
+- Role names for the two ends of a relationship between types.
 - **Same as** relationship type for metamodels: says that two concepts, usually
   from metamodels that grew up independently, mean the same thing. It has no
   direction and is offered in every metamodel, whatever its setup. Its editor

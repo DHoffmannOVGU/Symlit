@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
 import { formatDerivedValue, remapStoredFormulaReferences } from "../utils/attribute-formula";
@@ -71,6 +72,8 @@ export function NodeAttributePanel({
 }: NodeAttributePanelProps) {
   const [label, setLabel] = useState("");
   const [description, setDescription] = useState("");
+  /** A type marked abstract: models use the types that specialize it, never it directly. */
+  const [isAbstract, setIsAbstract] = useState(false);
   const [nodeTypeLabel, setNodeTypeLabel] = useState("Object");
   const [nodeTypeId, setNodeTypeId] = useState<string | undefined>(undefined);
   /** The element's own style (used when it does not match its type). */
@@ -133,6 +136,7 @@ export function NodeAttributePanel({
       const data = node.data;
       setLabel(String(data?.label || ""));
       setDescription(String(data?.description || ""));
+      setIsAbstract(data?.abstract === true);
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
@@ -261,6 +265,7 @@ export function NodeAttributePanel({
       ...Object.fromEntries(ELEMENT_STYLE_KEYS.map((key) => [key, undefined])),
       ...(inheritStyle && nodeTypeId ? {} : ownStyle),
       inheritStyle: inheritStyle && !!nodeTypeId,
+      abstract: node.type !== "part" && isAbstract ? true : undefined,
       rule: undefined,
     });
     onClose();
@@ -511,6 +516,22 @@ export function NodeAttributePanel({
                 data-testid="input-node-description"
               />
             </div>
+
+            {node.type !== "part" && (
+              <label className="flex items-start gap-2 text-sm" data-testid="type-abstract">
+                <Checkbox
+                  checked={isAbstract}
+                  onCheckedChange={(checked) => setIsAbstract(checked === true)}
+                  data-testid="checkbox-type-abstract"
+                />
+                <span>
+                  <span className="font-medium">Abstract</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Models use the types that specialize it, not this type itself.
+                  </span>
+                </span>
+              </label>
+            )}
 
             <AttributeListSection
               list={attributeList}

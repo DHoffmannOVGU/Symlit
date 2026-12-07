@@ -97,6 +97,9 @@ export function EdgeAttributePanel({
   const [flowType, setFlowType] = useState<FlowType>("partflow");
   const [label, setLabel] = useState("");
   const [multiplicity, setMultiplicity] = useState("");
+  /** Role names of the two ends (what the end is called seen from the other side). */
+  const [sourceRole, setSourceRole] = useState("");
+  const [targetRole, setTargetRole] = useState("");
   const [variability, setVariability] = useState<"mandatory" | "optional" | "">("");
   const [description, setDescription] = useState("");
   const [strokeWidth, setStrokeWidth] = useState(2);
@@ -122,6 +125,8 @@ export function EdgeAttributePanel({
       setFlowType((data?.flowType as FlowType | undefined) || inferredFlowType);
       setLabel(data?.label || "");
       setMultiplicity(data?.multiplicity || "");
+      setSourceRole(typeof data?.sourceRole === "string" ? data.sourceRole : "");
+      setTargetRole(typeof data?.targetRole === "string" ? data.targetRole : "");
       setVariability((data?.variability as "mandatory" | "optional" | undefined) || "");
       setDescription(data?.description || "");
       setStrokeWidth(data?.strokeWidth || 2);
@@ -154,6 +159,8 @@ export function EdgeAttributePanel({
       flowType: edgeType === "association" ? flowType : undefined,
       label: label.trim() || undefined,
       multiplicity: multiplicity.trim() || undefined,
+      sourceRole: sourceRole.trim() || undefined,
+      targetRole: targetRole.trim() || undefined,
       variability:
         edgeType === "aggregation" || edgeType === "composition"
           ? variability || undefined
@@ -471,6 +478,31 @@ export function EdgeAttributePanel({
                 metamodel, Validate checks the models against it.
               </p>
             </div>
+
+            {edge && nodes.find((node) => node.id === edge.source)?.type !== "part" && (
+              <div className="space-y-2" data-testid="edge-role-names">
+                <Label>Role names</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    aria-label="Role of the source end"
+                    value={sourceRole}
+                    onChange={(e) => setSourceRole(e.target.value)}
+                    placeholder="Source end, e.g. whole"
+                    data-testid="input-edge-source-role"
+                  />
+                  <Input
+                    aria-label="Role of the target end"
+                    value={targetRole}
+                    onChange={(e) => setTargetRole(e.target.value)}
+                    placeholder="Target end, e.g. parts"
+                    data-testid="input-edge-target-role"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  What each end is called, seen from the other one. The Ecore export names its references after them.
+                </p>
+              </div>
+            )}
 
             {(edgeType === "aggregation" || edgeType === "composition") && (
               <div className="space-y-2">

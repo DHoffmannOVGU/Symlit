@@ -43,6 +43,17 @@ export function useImportProject() {
   });
 }
 
+/** Imports an Ecore model (metamodels) and/or a model as XMI. */
+export function useImportEcore() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { ecore?: string; xmi?: string; name?: string }) => apiCall(api.projects.importEcore, { body }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+    },
+  });
+}
+
 export function useUpdateProject() {
   const queryClient = useQueryClient();
   return useMutation({

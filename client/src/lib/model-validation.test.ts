@@ -260,3 +260,19 @@ test("leaves unconstrained and unreadable multiplicities unchecked", () => {
     assert.deepEqual(issues, [], multiplicity);
   }
 });
+
+test("reports elements of an abstract type", () => {
+  const issues = validateInstanceModel(
+    {
+      nodes: [
+        { id: "d", type: "part", data: { label: "Some device", typeId: "device" } },
+        { id: "s", type: "part", data: { label: "Thermometer", typeId: "sensor" } },
+      ],
+      edges: [],
+    },
+    { ...metamodel, typeNodes: metamodel.typeNodes.map((type) => (type.id === "device" ? { ...type, abstract: true } : type)) },
+  );
+
+  assert.deepEqual(issues.map((issue) => issue.id), ["d"]);
+  assert.match(issues[0].message, /abstract type "Device"/);
+});

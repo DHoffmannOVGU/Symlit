@@ -32,6 +32,8 @@ export interface ValidationModelEdge {
 export interface ValidationTypeNode {
   id: string;
   label: string;
+  /** Models use the types that specialize an abstract type, never it directly. */
+  abstract?: boolean;
 }
 
 export interface ValidationRelationEdge {
@@ -67,6 +69,7 @@ export function validateInstanceModel(
   const typeLabelById = new Map(
     metamodel.typeNodes.map((node) => [node.id, node.label]),
   );
+  const abstractTypeIds = new Set(metamodel.typeNodes.filter((node) => node.abstract).map((node) => node.id));
   const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
   /** Model edge id -> the metamodel relationships it is an instance of. */
   const realizedBy = new Map<string, ValidationRelationEdge[]>();
@@ -90,6 +93,14 @@ export function validateInstanceModel(
         type: "node",
         id: node.id,
         message: `Node "${nodeLabel}" references missing type "${typeLabelById.get(data.typeId) || data.typeId}".`,
+      });
+    }
+
+    if (abstractTypeIds.has(data.typeId)) {
+      issues.push({
+        type: "node",
+        id: node.id,
+        message: `Node "${nodeLabel}" has the abstract type "${typeLabelById.get(data.typeId) || data.typeId}". Choose a type that specializes it.`,
       });
     }
   });
