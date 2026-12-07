@@ -91,8 +91,40 @@ rules in `shared/patterns.ts`)
   slot (an element of the diagram that fits, or a new copy) when there is
   something to choose. The insert is one undo step.
 
+Update from pattern (tested in `server/patterns.test.ts`, `e2e/pattern-updates.spec.ts`;
+rules in `shared/pattern-updates.ts`)
+- **U1** Every copy records in `data.pattern`, besides where it came from, the
+  `{name}` it got, a fingerprint of its content as the pattern had it, the
+  ids of the pattern's elements and relationships at the time (`members`) and
+  the slots bound on insert (`bound`). An unchanged pattern offers nothing.
+- **U2** Content is an element's name, description, type and attribute
+  values, and a relationship's type, name, description, multiplicity, roles
+  and attribute values. Layout and look (position, size, colours, line style)
+  stay the modeller's and are never compared or changed. A change made only
+  in the pattern is offered and ticked.
+- **U3** Three-way: a change made only in the copy offers nothing; a change
+  made in both is a conflict, offered but not ticked (ticking it replaces the
+  copy's content). Copies inserted before fingerprints existed count as
+  changed where they differ.
+- **U4** Elements and relationships new in the pattern are added, placed
+  relative to the copy (nested ones in their parent's copy), and ticked.
+  Ones the modeller deleted from the copy (they are in `members`) are offered
+  but not ticked.
+- **U5** Elements and relationships removed from the pattern are offered for
+  removal, ticked only when the copy is unchanged.
+- **U6** Applying the review, whatever was ticked, makes the pattern as it is
+  now the base of every reviewed copy: declined changes are not offered again.
+  The update is one undo step. **Detach** makes an insert's copies ordinary
+  elements.
+- **U7** Elements bound to slots are never changed by an update (their values
+  win, S4); relationships new in the pattern reach them.
+- In the editor: **Update from pattern** (toolbar, when the diagram has copies)
+  reviews the inserts of the selected copies, or all of them without a
+  selection. Nothing is changed on the server until the diagram is saved.
+
 ## Not done yet
-- **Re-applying a pattern** to its copies (uses the recorded origin).
+- **Rewired relationships**: a pattern relationship moved to other ends is not
+  moved in the copies (delete and redraw it in the pattern instead).
 - **Partial match**: completing from elements that are already connected
   (Housing already has a Screwing process) adds everything again; slots are
   bound one by one.

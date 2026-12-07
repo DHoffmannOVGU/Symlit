@@ -13,7 +13,7 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
   the view, so it was left unconstrained.
 
 ### Features
-- **Patterns, next steps:** re-applying a pattern to its copies; completing from elements that are already connected (partial match: today every unbound slot and every non-slot element is copied again); companion patterns that a type brings along (e.g. a PLC's security requirements); options inside a pattern chosen on insert. The pattern list's element names are refreshed every 30 s, not on each save of a pattern.
+- **Patterns, next steps:** moving rewired pattern relationships in copies on update; completing from elements that are already connected (partial match: today every unbound slot and every non-slot element is copied again); companion patterns that a type brings along (e.g. a PLC's security requirements); options inside a pattern chosen on insert. The pattern list's element names are refreshed every 30 s, not on each save of a pattern.
 - **Project templates, next steps (v0.2):** saving projects as templates, user template files, a template library.
 - **SysML v2 textual export (later import).** The vocabulary already follows SysML v2; export
   makes models diffable and usable in SysML v2 tools. See

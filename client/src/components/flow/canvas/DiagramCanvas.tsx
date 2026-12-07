@@ -3,6 +3,8 @@ import { RelatedCalculationProvider } from "../related/RelatedCalculationProvide
 import { SavePatternDialog } from "./SavePatternDialog";
 import { PatternInsertDialog } from "./PatternInsertDialog";
 import { usePatternInsertFlow } from "./usePatternInsertFlow";
+import { PatternUpdateDialog } from "./PatternUpdateDialog";
+import { usePatternUpdateFlow } from "./usePatternUpdateFlow";
 import { DiagramHelpDialog } from "./DiagramHelpDialog";
 import { ValidationResultsDialog } from "./ValidationResultsDialog";
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog";
@@ -201,6 +203,7 @@ function FlowInner({
     insertPatternIntoView,
   } = useCanvasInsertion();
   const patternInsert = usePatternInsertFlow(insertPatternIntoView);
+  const patternUpdate = usePatternUpdateFlow();
 
   const {
     toggleModelRules,
@@ -499,6 +502,9 @@ function FlowInner({
                 ? () => patternInsert.completeWithPattern(selectedNodes[0].id)
                 : undefined
             }
+            onUpdateFromPattern={
+              patternUpdate.hasCopies && !patternUpdate.loading ? () => void patternUpdate.start() : undefined
+            }
             onAutoLayout={autoLayout}
             onLayoutSelected={layoutSelected}
             onCenterSelected={centerSelected}
@@ -528,6 +534,7 @@ function FlowInner({
 
       <SavePatternDialog {...patternCreation} />
       <PatternInsertDialog dialog={patternInsert.dialog} />
+      <PatternUpdateDialog dialog={patternUpdate.dialog} />
 
       <DiagramHelpDialog
         helpDialogOpen={helpDialogOpen}

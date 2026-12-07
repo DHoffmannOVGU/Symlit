@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   Sparkles,
   Puzzle,
+  RefreshCw,
   Share2,
   Play,
   Square,
@@ -74,6 +75,8 @@ type Props = {
   onSavePattern?: () => void;
   /** "Complete with pattern" for the one selected element. */
   onCompleteWithPattern?: () => void;
+  /** "Update from pattern" for the selected copies, or all copies in the diagram. */
+  onUpdateFromPattern?: () => void;
   onSetFlowStart?: () => void;
   onSetFlowEnd?: () => void;
   onPlayFlow?: () => void;
@@ -187,6 +190,7 @@ export function DiagramToolbar(props: Props) {
     canSavePattern = false,
     onSavePattern,
     onCompleteWithPattern,
+    onUpdateFromPattern,
     onSetFlowStart,
     onSetFlowEnd,
     onPlayFlow,
@@ -315,6 +319,9 @@ export function DiagramToolbar(props: Props) {
           )}
           {onCompleteWithPattern && (
             <ToolbarButton icon={Puzzle} id="complete-with-pattern" label="Complete with pattern" onClick={onCompleteWithPattern} iconClassName="text-primary" />
+          )}
+          {onUpdateFromPattern && (
+            <ToolbarButton icon={RefreshCw} id="update-from-pattern" label="Update from pattern" onClick={onUpdateFromPattern} iconClassName="text-primary" />
           )}
 
           <ToolbarDivider />

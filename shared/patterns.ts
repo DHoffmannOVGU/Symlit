@@ -30,6 +30,9 @@ export const patternSlotSummarySchema = z.object({
 });
 export type PatternSlotSummary = z.infer<typeof patternSlotSummarySchema>;
 
+/** The placeholder a pattern's element names may contain; inserting fills it in. */
+export const PATTERN_NAME_PLACEHOLDER = "{name}";
+
 type DataLike = Record<string, unknown> | null | undefined;
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");

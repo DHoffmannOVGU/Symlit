@@ -12,6 +12,11 @@
   onto an element and that element takes the slot it fits (its type or a specialization); the
   pattern's relationships end at it and its empty values are filled. **Complete with pattern**
   (toolbar) does the same for a selected element. A dialog asks for the other slots and the name.
+- **Update from pattern** (toolbar): copies of a pattern take over what changed in it since they
+  were inserted, after a review. Changes made only in the pattern are ticked; where the copy was
+  changed too, its own content wins unless ticked. New elements are added next to the copy,
+  removed ones offered for removal. Declined changes are not offered again; **Detach** cuts copies
+  loose from their pattern. Layout is never touched.
 
 - Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
   MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,

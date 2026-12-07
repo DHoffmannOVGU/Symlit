@@ -47,7 +47,8 @@ account, no cloud service, and no external requests unless you turn on the optio
   - Damaged diagrams open in a guided recovery dialog.
 - **Patterns.** Save a selection as a reusable pattern and insert it elsewhere. Metamodels can ship
   pattern libraries, drawn in the metamodel as models of it; `{name}` in an element's name is
-  filled in on insert. Dropped onto an element, a pattern uses it for the slot it fits.
+  filled in on insert. Dropped onto an element, a pattern uses it for the slot it fits. When a
+  pattern changes, **Update from pattern** reviews the changes for its copies.
 - **Projects.** Start empty, from a metamodel, or from a template (a template can bring its
   metamodel along). Projects can be duplicated, exported and imported as JSON files, and exported
   as CSV tables.

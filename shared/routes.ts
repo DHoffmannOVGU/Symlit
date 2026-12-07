@@ -4,7 +4,8 @@ import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
 import { handleInputSchema, relationshipDataSchema } from './relationships';
 import { equivalentConceptSchema } from './equivalence';
-import { patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
+import { PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
+import { patternInsertionReviewSchema } from './pattern-updates';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
 
@@ -275,8 +276,7 @@ export const patternInsertResponseSchema = z.object({
 });
 export { patternSlotSummarySchema };
 
-/** The placeholder a pattern's element names may contain; inserting fills it in. */
-export const PATTERN_NAME_PLACEHOLDER = "{name}";
+export { PATTERN_NAME_PLACEHOLDER };
 
 export const api = {
   ai: {
@@ -745,6 +745,42 @@ export const api = {
       }),
       responses: {
         200: patternInsertResponseSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    reviewPatternUpdate: {
+      method: 'POST' as const,
+      path: '/api/views/:viewId/patterns/:patternId/changes',
+      /**
+       * The diagram's copies of the pattern (and the elements bound to its
+       * slots), as the editor has them now; they may not be saved yet.
+       */
+      input: z.object({
+        nodes: z.array(
+          z.object({
+            id: z.string().min(1),
+            type: z.string().min(1),
+            position: flowPositionSchema,
+            parentId: z.string().nullable().optional(),
+            data: z.unknown(),
+          }),
+        ),
+        edges: z.array(
+          z.object({
+            id: z.string().min(1),
+            source: z.string().min(1),
+            target: z.string().min(1),
+            edgeType: z.string().nullable().optional(),
+            sourceHandle: z.string().nullable().optional(),
+            targetHandle: z.string().nullable().optional(),
+            data: z.unknown(),
+          }),
+        ),
+      }),
+      responses: {
+        /** One review per insert of the pattern found among the copies. */
+        200: z.object({ patternName: z.string(), insertions: z.array(patternInsertionReviewSchema) }),
         400: errorSchemas.validation,
         404: errorSchemas.notFound,
       },

@@ -18,6 +18,12 @@ A pattern is a reusable snippet of elements and relationships.
   values are filled from the slot. With one element selected, **Complete with pattern** in the
   toolbar lists the patterns it fits. When a pattern has other slots, you choose for each an
   element of the diagram or a new copy.
+- **Update from pattern:** copies remember the pattern they came from. After the pattern changed,
+  select a copy (or nothing, for all copies in the diagram) and click **Update from pattern** in
+  the toolbar. The review lists what changed in the pattern: renamed elements, new values, new or
+  removed elements and relationships. Changes you also made in the copy are not ticked, so your
+  edits stay unless you choose otherwise. Layout is never changed. What you leave unticked is not
+  offered again. **Detach** turns an insert's copies into ordinary elements.
 - **Libraries:** a metamodel can ship patterns for the models that use it. Open the metamodel,
   create a pattern there and draw it as a model of the metamodel: *Add elements* then offers the
   metamodel's types as elements. Models that use the metamodel list the pattern with its name.
