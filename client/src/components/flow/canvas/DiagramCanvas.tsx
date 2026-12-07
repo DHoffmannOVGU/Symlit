@@ -5,6 +5,7 @@ import { PatternInsertDialog } from "./PatternInsertDialog";
 import { usePatternInsertFlow } from "./usePatternInsertFlow";
 import { PatternUpdateDialog } from "./PatternUpdateDialog";
 import { usePatternUpdateFlow } from "./usePatternUpdateFlow";
+import { useCompanionFlow } from "./useCompanionFlow";
 import { DiagramHelpDialog } from "./DiagramHelpDialog";
 import { ValidationResultsDialog } from "./ValidationResultsDialog";
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog";
@@ -204,6 +205,7 @@ function FlowInner({
   } = useCanvasInsertion();
   const patternInsert = usePatternInsertFlow(insertPatternIntoView);
   const patternUpdate = usePatternUpdateFlow();
+  useCompanionFlow({ insertPatternIntoView, saveAsync: handleSaveAsync, isDirty });
 
   const {
     toggleModelRules,

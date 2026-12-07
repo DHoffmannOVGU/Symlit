@@ -6,6 +6,8 @@ import {
   createPattern,
   instantiatePattern,
   listPatterns,
+  addCompanion,
+  listCompanions,
   reviewPatternUpdate,
 } from "../services/patterns";
 
@@ -57,6 +59,27 @@ export function registerPatternRoutes(app: Express) {
           { bindings: input.bindings, anchor: input.anchor },
         ),
       );
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ message: err.errors[0].message });
+      } else {
+        fail(err, res);
+      }
+    }
+  });
+
+  app.get(api.patterns.companions.path, async (req, res) => {
+    try {
+      res.json(await listCompanions(Number(req.params.projectId)));
+    } catch (err) {
+      fail(err, res);
+    }
+  });
+
+  app.post(api.patterns.addCompanion.path, async (req, res) => {
+    try {
+      const input = api.patterns.addCompanion.input.parse(req.body);
+      res.status(201).json(await addCompanion(String(req.params.nodeId), Number(req.params.patternId), input.diagram));
     } catch (err) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ message: err.errors[0].message });

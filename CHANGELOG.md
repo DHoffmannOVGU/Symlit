@@ -17,6 +17,12 @@
   changed too, its own content wins unless ticked. New elements are added next to the copy,
   removed ones offered for removal. Declined changes are not offered again; **Detach** cuts copies
   loose from their pattern. Layout is never touched.
+- **Companions:** a metamodel type can name patterns its elements bring along ("Brings along" in
+  the type's panel), such as a PLC's security requirements or a process's failure modes, and the
+  diagram they go into. In a model, the element's panel offers **Add …**; the content lands in
+  that concern diagram (created when missing) with the element placed there too.
+- **Shared pattern elements:** mark a pattern element as shared (for example a standard
+  requirement) and a model holds it once; later inserts link to it instead of copying it.
 
 - Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
   MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,

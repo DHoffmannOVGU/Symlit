@@ -838,3 +838,136 @@ describe("update from pattern", () => {
     assert.equal(insertion.changes[0].edge.source, housing.id);
   });
 });
+
+describe("companions and shared elements", () => {
+  /**
+   * A metamodel with Resource, PLC (a Resource) and Requirement, a pattern
+   * "ICS requirements" (slot PLC, shared requirement SR 1.1, per-PLC note),
+   * and PLC naming it as companion for the "Security" diagram.
+   */
+  async function icsSetup(diagram: string | undefined = "Security") {
+    const metamodel = await createProject(uid("ICS MM"), "metamodel");
+    const types = await createView(metamodel.id, "Types");
+    const ids = { resource: uid("resource"), plc: uid("plc"), need: uid("need") };
+    const typeId = (id: string) => `mm:${metamodel.id}:${id}`;
+    const typeNodes = (companions: unknown[]) => [
+      { id: ids.resource, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Resource" } },
+      { id: ids.plc, type: "partdef", position: { x: 0, y: 200 }, data: { label: "PLC", companions } },
+      { id: ids.need, type: "requirementdef", position: { x: 300, y: 0 }, data: { label: "Requirement" } },
+    ];
+    const generalization = { id: uid("gen"), source: ids.plc, target: ids.resource, edgeType: "generalization", data: { edgeType: "generalization" } };
+    await ok("POST", `/api/views/${types.id}/sync`, { nodes: typeNodes([]), edges: [generalization] });
+
+    const saved = await savePattern(metamodel.id, {
+      name: "ICS requirements",
+      nodes: [
+        element("plc", 0, 0, { label: "Controller", type: "PLC", typeId: typeId(ids.plc), slot: { label: "PLC" } }),
+        element("sr11", 300, -100, { label: "SR 1.1 Human user identification", type: "Requirement", typeId: typeId(ids.need), shared: true }),
+        element("note", 300, 100, { label: "Zone of {name}", type: "Requirement", typeId: typeId(ids.need) }),
+      ],
+      edges: [
+        { source: "sr11", target: "plc", edgeType: "association", data: { label: "applies to" } },
+        { source: "note", target: "plc", edgeType: "association", data: { label: "applies to" } },
+      ],
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const pattern = (await patternsOf(metamodel.id)).find((p: Json) => p.name === "ICS requirements");
+    await ok("POST", `/api/views/${types.id}/sync`, {
+      nodes: typeNodes([{ patternId: pattern.id, ...(diagram ? { diagram } : {}) }]),
+      edges: [generalization],
+    });
+
+    const project = await createProject(uid("Plant"));
+    await ok("PATCH", `/api/projects/${project.id}`, { referencedMetamodels: [metamodel.id] });
+    const view = await createView(project.id, "Line");
+    const plc = (id: string, label: string) => ({ id, type: "part", position: { x: 0, y: 0 }, data: { label, type: "PLC", typeId: typeId(ids.plc) } });
+    const plcs = [plc(uid("plc-a"), "PLC 1"), plc(uid("plc-b"), "PLC 2")];
+    await ok("POST", `/api/views/${view.id}/sync`, { nodes: plcs, edges: [] });
+    return { metamodel, project, view, pattern, plcs, typeId, ids };
+  }
+
+  test("K1: a type names companion patterns; elements of specializing types bring them too", async () => {
+    const { project, pattern, typeId, ids } = await icsSetup();
+    const list = (await ok("GET", `/api/projects/${project.id}/companions`)) as Json[];
+    assert.equal(list.length, 1);
+    assert.equal(list[0].typeId, typeId(ids.plc));
+    assert.equal(list[0].patternId, pattern.id);
+    assert.equal(list[0].diagram, "Security");
+    assert.equal(list[0].patternName, "ICS requirements");
+  });
+
+  test("K2: adding a companion puts it into its concern diagram, with the element in the slot", async () => {
+    const { project, pattern, plcs } = await icsSetup();
+    const res = await request("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    assert.equal(res.status, 201, res.text);
+    assert.equal(res.json.viewName, "Security");
+    assert.equal(res.json.created, 2);
+    const views = (await ok("GET", `/api/projects/${project.id}/views`)) as Json[];
+    const security = views.find((v: Json) => v.name === "Security");
+    const flow = (await ok("GET", `/api/views/${security.id}/flow`)) as Json;
+    assert.deepEqual(flow.nodes.map((n: Json) => n.data.label).sort(), ["PLC 1", "SR 1.1 Human user identification", "Zone of PLC 1"]);
+    assert.ok(flow.edges.every((e: Json) => e.target === plcs[0].id));
+    // Adding it again for the same element is refused.
+    const again = await request("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    assert.equal(again.status, 409);
+  });
+
+  test("K3: a shared element is copied once per model; later inserts link to it", async () => {
+    const { project, pattern, plcs } = await icsSetup();
+    await ok("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    const second = (await ok("POST", `/api/nodes/${plcs[1].id}/companions/${pattern.id}`, { diagram: "Security" })) as Json;
+    assert.equal(second.created, 1);
+    assert.equal(second.linked, 1);
+    const views = (await ok("GET", `/api/projects/${project.id}/views`)) as Json[];
+    const flow = (await ok("GET", `/api/views/${views.find((v: Json) => v.name === "Security").id}/flow`)) as Json;
+    const requirement = flow.nodes.filter((n: Json) => n.data.label.startsWith("SR 1.1"));
+    assert.equal(requirement.length, 1);
+    assert.equal(flow.edges.filter((e: Json) => e.source === requirement[0].id).length, 2);
+    // Per-element content is copied per PLC.
+    assert.deepEqual(
+      flow.nodes.filter((n: Json) => n.data.label.startsWith("Zone")).map((n: Json) => n.data.label).sort(),
+      ["Zone of PLC 1", "Zone of PLC 2"],
+    );
+  });
+
+  test("K6: update from pattern does not offer a shared element again to the inserts that link to it", async () => {
+    const { project, pattern, plcs } = await icsSetup();
+    await ok("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    await ok("POST", `/api/nodes/${plcs[1].id}/companions/${pattern.id}`, { diagram: "Security" });
+    const views = (await ok("GET", `/api/projects/${project.id}/views`)) as Json[];
+    const security = views.find((v: Json) => v.name === "Security");
+    const flow = (await ok("GET", `/api/views/${security.id}/flow`)) as Json;
+    const res = await request("POST", `/api/views/${security.id}/patterns/${pattern.id}/changes`, {
+      nodes: flow.nodes,
+      edges: flow.edges,
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.insertions.length, 2);
+    assert.deepEqual(res.json.insertions.flatMap((insertion: Json) => insertion.changes), []);
+  });
+
+  test("K4: inserting a pattern with shared elements into a diagram links to the model's element", async () => {
+    const { project, view, pattern, plcs } = await icsSetup();
+    await ok("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, {
+      position: { x: 0, y: 0 },
+      bindings: [{ slotId: pattern.slots[0].elementId, nodeId: plcs[1].id, type: "part", data: plcs[1].data }],
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.reused.length, 1);
+    const linked = res.json.nodes.find((n: Json) => n.id === res.json.reused[0]);
+    assert.equal(linked.data.label, "SR 1.1 Human user identification");
+    void project;
+  });
+
+  test("K5: companions are added to stored elements of a fitting type only", async () => {
+    const { pattern, project } = await icsSetup();
+    assert.equal((await request("POST", `/api/nodes/not-saved/companions/${pattern.id}`, { diagram: "Security" })).status, 404);
+    const other = await createView(project.id, "Other");
+    await ok("POST", `/api/views/${other.id}/sync`, {
+      nodes: [{ id: "plain-k5", type: "part", position: { x: 0, y: 0 }, data: { label: "Box", type: "Object" } }],
+      edges: [],
+    });
+    assert.equal((await request("POST", `/api/nodes/plain-k5/companions/${pattern.id}`, { diagram: "Security" })).status, 400);
+  });
+});

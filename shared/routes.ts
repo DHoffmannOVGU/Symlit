@@ -4,7 +4,7 @@ import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
 import { handleInputSchema, relationshipDataSchema } from './relationships';
 import { equivalentConceptSchema } from './equivalence';
-import { PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
+import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
@@ -273,6 +273,8 @@ export const patternInsertResponseSchema = z.object({
   bound: z.array(z.object({ slotId: z.string(), nodeId: z.string() })),
   /** Bound elements whose empty attribute values the slots filled in: their new data. */
   filled: z.array(z.object({ id: z.string(), data: z.unknown() })),
+  /** Shared elements the model already had: linked to, not copied (their data as stored). */
+  reused: z.array(z.string()).default([]),
 });
 export { patternSlotSummarySchema };
 
@@ -659,6 +661,30 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /** What the project's types bring along (`data.companions` on metamodel types). */
+    companions: {
+      method: 'GET' as const,
+      path: '/api/projects/:projectId/companions',
+      responses: {
+        200: z.array(companionListingSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * Adds a companion pattern for a saved element into the named concern
+     * diagram (created when missing), placing the element there too. Saved at once.
+     */
+    addCompanion: {
+      method: 'POST' as const,
+      path: '/api/nodes/:nodeId/companions/:patternId',
+      input: z.object({ diagram: z.string().trim().min(1, "Name the diagram the content goes into") }),
+      responses: {
+        201: z.object({ viewId: z.number(), viewName: z.string(), created: z.number(), linked: z.number() }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
   },
   flow: {
     sync: {
@@ -777,6 +803,8 @@ export const api = {
             data: z.unknown(),
           }),
         ),
+        /** Review only these inserts; without it, every insert found among the copies. */
+        insertionIds: z.array(z.string()).optional(),
       }),
       responses: {
         /** One review per insert of the pattern found among the copies. */

@@ -31,6 +31,8 @@ export interface PatternOrigin {
   members?: string[];
   /** Slots bound on insert: slot id to the existing element that took its place. */
   bound?: Record<string, string>;
+  /** A shared element: one per model, linked from every insert of the pattern. */
+  shared?: boolean;
 }
 
 export const patternOriginSchema = z
@@ -43,6 +45,7 @@ export const patternOriginSchema = z
     fingerprint: z.string().optional(),
     members: z.array(z.string()).optional(),
     bound: z.record(z.string()).optional(),
+    shared: z.boolean().optional(),
   })
   .passthrough();
 
@@ -144,7 +147,7 @@ export function fillName<T>(data: T, name: string | undefined): T {
 
 /** A pattern element as the copy would have it: name filled, not a slot, no origin. */
 function asCopied(data: unknown, name: string | undefined): Data {
-  const { slot: _slot, pattern: _pattern, ...rest } = asData(data);
+  const { slot: _slot, shared: _shared, pattern: _pattern, ...rest } = asData(data);
   return fillName(rest, name);
 }
 
@@ -232,7 +235,7 @@ const labelOf = (data: unknown, fallback: string) => text(asData(data).label).tr
  */
 export function planPatternUpdate(
   pattern: { id: number; nodes: PlanNode[]; edges: PlanEdge[] },
-  diagram: { nodes: PlanNode[]; edges: PlanEdge[] },
+  diagram: { nodes: PlanNode[]; edges: PlanEdge[]; insertionIds?: string[] },
   newId: (kind: "node" | "edge") => string,
 ): PatternInsertionReview[] {
   const patternNodes = new Map(pattern.nodes.map((node) => [node.id, node]));
@@ -244,6 +247,8 @@ export function planPatternUpdate(
   const add = (item: PlanNode | PlanEdge, list: "nodes" | "edges") => {
     const origin = originOf(item.data);
     if (!origin || origin.patternId !== pattern.id) return;
+    // Only the inserts asked about; other copies sent along (shared elements) only help place.
+    if (diagram.insertionIds && !diagram.insertionIds.includes(origin.insertionId)) return;
     const entry = insertions.get(origin.insertionId) ?? { nodes: [], edges: [], origin };
     if (list === "nodes") entry.nodes.push(item as PlanNode);
     else entry.edges.push(item as PlanEdge);
@@ -254,8 +259,16 @@ export function planPatternUpdate(
   diagram.nodes.forEach((node) => add(node, "nodes"));
   diagram.edges.forEach((edge) => add(edge, "edges"));
 
+  // Shared elements are linked from every insert, whichever insert copied them.
+  const sharedCopies = new Map<string, string>();
+  for (const node of diagram.nodes) {
+    const origin = originOf(node.data);
+    if (origin?.shared && origin.patternId === pattern.id) sharedCopies.set(origin.elementId, node.id);
+  }
+
   const reviews: PatternInsertionReview[] = [];
   for (const [insertionId, insertion] of insertions) {
+    const { shared: _shared, ...insertionBase } = insertion.origin;
     const name = insertion.origin.name;
     const bound = insertion.origin.bound ?? {};
     const members = insertion.origin.members ? new Set(insertion.origin.members) : null;
@@ -320,6 +333,7 @@ export function planPatternUpdate(
     const reference = pattern.nodes.find((node) => !node.parentId && placed.has(node.id) && diagramNodes.has(placed.get(node.id)!));
     const pending: PlanNode[] = [];
     for (const source of pattern.nodes) {
+      if (!placed.has(source.id) && sharedCopies.has(source.id)) placed.set(source.id, sharedCopies.get(source.id)!);
       if (placed.has(source.id)) continue;
       if (bound[source.id] !== undefined) continue; // Its bound element was deleted.
       pending.push(source);
@@ -355,9 +369,10 @@ export function planPatternUpdate(
           data: {
             ...data,
             pattern: {
-              ...insertion.origin,
+              ...insertionBase,
               elementId: source.id,
               fingerprint,
+              ...(asData(source.data).shared === true ? { shared: true } : {}),
             } satisfies PatternOrigin,
           },
         },
@@ -431,7 +446,7 @@ export function planPatternUpdate(
           targetHandle: source.targetHandle ?? null,
           data: {
             ...asData(source.data),
-            pattern: { ...insertion.origin, elementId: source.id, fingerprint } satisfies PatternOrigin,
+            pattern: { ...insertionBase, elementId: source.id, fingerprint } satisfies PatternOrigin,
           },
         },
       });

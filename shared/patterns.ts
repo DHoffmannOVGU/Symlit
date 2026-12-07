@@ -108,3 +108,54 @@ export function fillEmptyValues(existing: unknown, fromSlot: unknown): Record<st
   });
   return changed ? { ...target, attributes } : null;
 }
+
+/*
+ * Shared pattern elements (catalog content): an element that is the same
+ * wherever the pattern is used, such as a standard requirement. The first
+ * insert into a model copies it; later inserts link to that one element
+ * instead of copying it again (docs/decisions/patterns.md, K1 to K3).
+ */
+
+/** Whether a pattern element is shared by every insert into a model. */
+export const isSharedElement = (data: unknown) => (data as DataLike)?.shared === true;
+
+/*
+ * Companion patterns: a metamodel type names patterns that its elements bring
+ * along, such as a PLC's security requirements or a process's failure modes.
+ * Each companion pattern has a slot the type fits; adding it binds the
+ * element to that slot (K4 to K7).
+ */
+export const companionSchema = z.object({
+  /** A pattern of the metamodel (or one it references) with a slot this type fits. */
+  patternId: z.number().int(),
+  /**
+   * The diagram the content goes into, by name ("Security", "FMEA"); it is
+   * created when missing, and the element is placed there too. Empty: the
+   * diagram the element is in.
+   */
+  diagram: z.string().optional(),
+});
+export type Companion = z.infer<typeof companionSchema>;
+
+/** The companions a metamodel type names in `data.companions`. */
+export function companionsOf(data: unknown): Companion[] {
+  const list = (data as DataLike)?.companions;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry) => {
+    const parsed = companionSchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/** A companion as a model sees it: which type brings which pattern, and where it goes. */
+export const companionListingSchema = z.object({
+  /** The type that names the companion (elements of types specializing it bring it too). */
+  typeId: z.string(),
+  typeLabel: z.string(),
+  patternId: z.number(),
+  patternName: z.string(),
+  /** The slot an element of the type takes. */
+  slotId: z.string(),
+  diagram: z.string().nullable(),
+});
+export type CompanionListing = z.infer<typeof companionListingSchema>;

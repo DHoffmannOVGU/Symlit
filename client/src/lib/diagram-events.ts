@@ -38,6 +38,17 @@ export type InsertPatternIntoViewDetail = {
   viewId: number;
 };
 
+/** "Add <companion>" on a model element: its type brings that pattern along. */
+export type AddCompanionRequestDetail = {
+  viewId: number;
+  nodeId: string;
+  patternId: number;
+  slotId: string;
+  patternName: string;
+  /** The concern diagram the content goes into; null: the open diagram. */
+  diagram: string | null;
+};
+
 /** Drag payload of a pattern dragged from the sidebar onto the canvas (JSON: `{ patternId, viewId }`). */
 export const PATTERN_DRAG_MIME = "application/x-symlit-pattern";
 
@@ -58,6 +69,7 @@ export interface DiagramEventMap {
   "selected-node-changed": SelectedNodeChangedDetail;
   "insert-node-into-view": InsertNodeIntoViewDetail;
   "insert-pattern-into-view": InsertPatternIntoViewDetail;
+  "add-companion-request": AddCompanionRequestDetail;
   "create-metamodel-node-in-view": CreateMetamodelNodeRequestDetail;
   "model-rules-toggle-request": ModelRulesToggleRequestDetail;
   "metamodel-ai-assistant-toggle-request": MetamodelAiAssistantToggleRequestDetail;

@@ -122,7 +122,36 @@ rules in `shared/pattern-updates.ts`)
   reviews the inserts of the selected copies, or all of them without a
   selection. Nothing is changed on the server until the diagram is saved.
 
+Companions and shared elements (tested in `server/patterns.test.ts`,
+`e2e/pattern-companions.spec.ts`; rules in `shared/patterns.ts`)
+- **K1** A metamodel type names companion patterns in `data.companions`
+  (pattern, and the concern diagram the content goes into). The pattern needs
+  a slot the type fits. Elements of types that specialize it bring them too.
+  `GET /api/projects/:projectId/companions` lists them for a model.
+- **K2** Companions are added on demand, from the element's panel ("Add ICS
+  requirements"), never automatically (no surprises on paste or import).
+  Content arrives accepted, with no proposal step (decision 3a).
+- **K3** With a concern diagram (decision 2a), the server adds the content
+  there and saves it: the diagram is found by name or created, the element is
+  placed in it (to the right of what it holds) and takes the slot, `{name}`
+  is filled with the element's name. The open diagram is saved first, since
+  the element must be stored. Without one, it is an ordinary insert into the
+  open diagram with the element in the slot.
+- **K4** A companion is added once per element; adding it again is refused.
+- **K5** Only stored elements of a fitting type take a companion.
+- **K6** A pattern element marked **shared** (decision 1a: catalog content
+  such as a standard requirement) is copied by the first insert into a model;
+  later inserts, from companions or anywhere else, link to that element
+  instead of copying it. Unmarked elements (failure modes, notes) are copied
+  per insert. The editor also links to a shared copy that is not saved yet.
+- **K7** Update from pattern treats a shared element as part of every insert
+  that links to it: it is not offered again as missing.
+
 ## Not done yet
+- **Companions on create**: adding a type's companions automatically when an
+  element is created (on demand only for now, K2).
+- **Companions from other metamodels**: a security metamodel attaching a
+  companion to the PPR metamodel's PLC type (U3.3).
 - **Rewired relationships**: a pattern relationship moved to other ends is not
   moved in the copies (delete and redraw it in the pattern instead).
 - **Partial match**: completing from elements that are already connected
