@@ -66,9 +66,36 @@ export async function waitForStillCanvas(page: Page) {
   }
 }
 
+const sideHandle = (page: Page, name: string, side: string) =>
+  card(page, name).first().locator(`.react-flow__handle[data-handlepos="${side}"]`).first();
+
+/**
+ * Whether the mouse can reach a card's side handle: it is on screen and nothing (toolbar,
+ * sidebar, a panel) lies over it. New elements go to the nearest free spot, which can be
+ * at the edge of the canvas, and the canvas moves while a line is dragged near its edge.
+ */
+const handleReachable = (page: Page, name: string, side: string) =>
+  sideHandle(page, name, side).evaluate((handle) => {
+    const box = handle.getBoundingClientRect();
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    const node = handle.closest(".react-flow__node");
+    return !!top && !!node && (top === handle || node.contains(top));
+  });
+
+/** Brings the whole diagram into view when one of the handles a drag needs cannot be reached. */
+async function bringIntoReach(page: Page, handles: Array<[name: string, side: string]>) {
+  await waitForStillCanvas(page);
+  for (const [name, side] of handles) {
+    if (await handleReachable(page, name, side)) continue;
+    await page.getByRole("button", { name: "Fit view" }).click();
+    await waitForStillCanvas(page);
+    return;
+  }
+}
+
 /** Draws a relationship from a side handle of one card to a side handle of another. */
 export async function connect(page: Page, from: string, fromSide: string, to: string, toSide: string) {
-  await waitForStillCanvas(page);
+  await bringIntoReach(page, [[from, fromSide], [to, toSide]]);
   const center = async (name: string, side: string) => {
     const handle = card(page, name).first().locator(`.react-flow__handle[data-handlepos="${side}"]`).first();
     const box = (await handle.boundingBox())!;
@@ -84,7 +111,7 @@ export async function connect(page: Page, from: string, fromSide: string, to: st
 
 /** Draws a relationship from a side handle of one card and lets go in the middle of another card. */
 export async function dropOnCard(page: Page, from: string, fromSide: string, to: string) {
-  await waitForStillCanvas(page);
+  await bringIntoReach(page, [[from, fromSide]]);
   const handle = card(page, from).first().locator(`.react-flow__handle[data-handlepos="${fromSide}"]`).first();
   const start = (await handle.boundingBox())!;
   const target = (await card(page, to).first().boundingBox())!;

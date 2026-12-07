@@ -75,6 +75,9 @@ DATABASE_URL. No account, no external requests.
   diagram; Save in the header writes it).
 - Editing: F2 renames the selected element right on its card; validation
   results stay open in a panel beside the canvas.
+- An element added from the palette right after opening a model, before the
+  diagram has loaded its metamodel, gets its type's style and attributes as
+  soon as the type is known (it used to stay without them).
 - Reduced motion: when the system asks for less motion, panels, dialogs and
   menus open without slide and fade animations.
 - Validation checks multiplicities: an element with too few or too many
