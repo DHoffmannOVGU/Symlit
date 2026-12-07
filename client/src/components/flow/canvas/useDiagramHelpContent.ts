@@ -97,6 +97,7 @@ export function useDiagramHelpContent(
         "Validate checks elements and relationships against the metamodel and your model rules, and lists what to fix.",
         RULES,
         "Select two or more elements to align them or to save them as a reusable pattern.",
+        "Drag a pattern from the sidebar onto an element to use that element for the pattern's slot it fits; with one element selected, Complete with pattern does the same.",
       ],
       formulas: FORMULAS,
     };

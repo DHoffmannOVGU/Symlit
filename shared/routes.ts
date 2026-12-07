@@ -4,6 +4,7 @@ import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
 import { handleInputSchema, relationshipDataSchema } from './relationships';
 import { equivalentConceptSchema } from './equivalence';
+import { patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
 
@@ -256,7 +257,23 @@ export type PatternListing = typeof views.$inferSelect & {
   elementLabels: string[];
   /** Whether an element's name or description contains `{name}`, filled in on insert. */
   asksForName: boolean;
+  /** Its elements that existing elements can take the place of (shared/patterns.ts). */
+  slots: PatternSlotSummary[];
 };
+
+/**
+ * A pattern's copy as inserted. Relationships may end at bound elements,
+ * which are already in the diagram and not among `nodes`.
+ */
+export const patternInsertResponseSchema = z.object({
+  nodes: z.array(flowNodeRecordSchema),
+  edges: z.array(flowEdgeSchema),
+  /** Which existing element took each bound slot's place. */
+  bound: z.array(z.object({ slotId: z.string(), nodeId: z.string() })),
+  /** Bound elements whose empty attribute values the slots filled in: their new data. */
+  filled: z.array(z.object({ id: z.string(), data: z.unknown() })),
+});
+export { patternSlotSummarySchema };
 
 /** The placeholder a pattern's element names may contain; inserting fills it in. */
 export const PATTERN_NAME_PLACEHOLDER = "{name}";
@@ -708,9 +725,26 @@ export const api = {
         position: flowPositionSchema,
         /** Fills `{name}` in the copies' names and descriptions. */
         name: z.string().trim().max(200).optional(),
+        /**
+         * Existing elements of the open diagram that take a slot's place. The
+         * editor sends their kind and data (they may not be saved yet): the
+         * type must fit the slot, and empty values are filled from it.
+         */
+        bindings: z
+          .array(
+            z.object({
+              slotId: z.string().min(1),
+              nodeId: z.string().min(1),
+              type: z.string().min(1),
+              data: z.unknown(),
+            }),
+          )
+          .optional(),
+        /** A bound slot whose element stays where it is; the copy is laid out around it. Else `position` is the copy's centre. */
+        anchor: z.string().min(1).optional(),
       }),
       responses: {
-        200: flowResponseSchema,
+        200: patternInsertResponseSchema,
         400: errorSchemas.validation,
         404: errorSchemas.notFound,
       },

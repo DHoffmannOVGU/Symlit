@@ -98,14 +98,14 @@ export function SidebarTabsContent({
         from: pattern.ownedByProject ? undefined : pattern.projectName,
         elementLabels: pattern.elementLabels,
         asksForName: pattern.asksForName,
+        slotLabels: pattern.slots.map((slot) => slot.label),
       }))}
       isLoading={patternsQuery.isLoading}
       isError={patternsQuery.isError}
-      onInsertPattern={(patternId, viewId, name) =>
+      onInsertPattern={(patternId, viewId) =>
         dispatchDiagramEvent("insert-pattern-into-view", {
           patternId,
           viewId,
-          name,
         })
       }
       onConfigurePattern={(pattern) => {

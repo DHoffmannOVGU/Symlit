@@ -8,6 +8,10 @@
 - `{name}` in a pattern element's name or description is asked for on insert and filled in
   ("Screwing {name}" becomes "Screwing Housing").
 - The pattern list shows each pattern's elements on hover and gets a search box once it is long.
+- **Slots:** a pattern element can be marked as a slot ("usually there already"). Drag a pattern
+  onto an element and that element takes the slot it fits (its type or a specialization); the
+  pattern's relationships end at it and its empty values are filled. **Complete with pattern**
+  (toolbar) does the same for a selected element. A dialog asks for the other slots and the name.
 
 - Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
   MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,

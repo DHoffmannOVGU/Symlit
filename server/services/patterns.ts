@@ -7,6 +7,8 @@ import { db } from "../db";
 import { edges, nodes, nodeViews, views } from "@shared/schema";
 import { storage } from "../storage";
 import { METAMODEL_NODE_TYPES, resolveMetamodel } from "./model-validation";
+import { buildParentMap, buildParentMapFromNodes, mergeParentMaps } from "@shared/metamodel-inheritance";
+import { fillEmptyValues, fitsSlot, summarizeSlot, type PatternSlotSummary } from "@shared/patterns";
 
 /*
  * Patterns: reusable snippets of instance-level elements and the
@@ -24,6 +26,9 @@ import { METAMODEL_NODE_TYPES, resolveMetamodel } from "./model-validation";
  * - A metamodel's patterns are drawn in the metamodel itself, as a model of
  *   it: an empty pattern is created first, then edited like a diagram.
  * - Element names and descriptions may contain `{name}`, filled in on insert.
+ * - Slots: elements marked `data.slot` can be bound to existing elements of
+ *   the diagram on insert. A bound slot is not copied; relationships to it
+ *   end at the bound element, whose empty attribute values it fills.
  */
 
 export interface CreatePatternInput {
@@ -46,6 +51,11 @@ export interface PatternOrigin {
 function withoutOrigin(data: unknown) {
   if (typeof data !== "object" || data === null) return data;
   const { pattern: _origin, ...rest } = data as Record<string, unknown>;
+  return rest;
+}
+
+function withoutSlot(data: unknown): Record<string, unknown> {
+  const { slot: _slot, ...rest } = (data ?? {}) as Record<string, unknown>;
   return rest;
 }
 
@@ -78,7 +88,7 @@ export async function referencedMetamodelChain(referenced: number[] | null | und
  * metamodel's patterns are used by the projects referencing it, so they see
  * its types the way those projects do.
  */
-async function knownTypeIds(project: Project) {
+async function typesOf(project: Project) {
   const resolved =
     project.projectType === "metamodel"
       ? await resolveMetamodel({
@@ -87,7 +97,21 @@ async function knownTypeIds(project: Project) {
           referencedMetamodels: [project.id],
         })
       : await resolveMetamodel(project);
-  return new Set(resolved.typeNodes.map((type) => type.id));
+  const parentMap = mergeParentMaps(
+    buildParentMap(
+      resolved.relationEdges.map((edge) => ({
+        edgeType: edge.edgeType || "association",
+        sourceTypeId: edge.sourceTypeId || "",
+        targetTypeId: edge.targetTypeId || "",
+      })),
+    ),
+    buildParentMapFromNodes(resolved.typeParents),
+  );
+  return { known: new Set(resolved.typeNodes.map((type) => type.id)), parentMap };
+}
+
+async function knownTypeIds(project: Project) {
+  return (await typesOf(project)).known;
 }
 
 function assertTypesKnown(
@@ -202,7 +226,10 @@ async function summarize(patternId: number) {
       textOf(node.data, "label").includes(PATTERN_NAME_PLACEHOLDER) ||
       textOf(node.data, "description").includes(PATTERN_NAME_PLACEHOLDER),
   );
-  return { elementCount: flow.nodes.length, elementLabels: labels, asksForName };
+  const slots = flow.nodes
+    .map((node) => summarizeSlot(node))
+    .filter((slot): slot is PatternSlotSummary => slot !== null);
+  return { elementCount: flow.nodes.length, elementLabels: labels, asksForName, slots };
 }
 
 /** Fills `{name}` in a copy's name and description; without a name they are left as they are. */
@@ -236,6 +263,14 @@ export async function listPatterns(projectId: number): Promise<PatternListing[]>
   return result;
 }
 
+/** An existing element of the open diagram that takes a slot's place. */
+export interface SlotBinding {
+  slotId: string;
+  nodeId: string;
+  type: string;
+  data?: unknown;
+}
+
 /**
  * Builds a fresh copy of a pattern for a diagram, centred on `position`. The
  * copy is not saved: the editor adds it to the open diagram (keeping unsaved
@@ -246,7 +281,13 @@ export async function instantiatePattern(
   patternId: number,
   position: { x: number; y: number },
   name?: string,
-): Promise<{ nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }> {
+  options: { bindings?: SlotBinding[]; anchor?: string } = {},
+): Promise<{
+  nodes: FlowNodeWithPosition[];
+  edges: FlowEdge[];
+  bound: { slotId: string; nodeId: string }[];
+  filled: { id: string; data: unknown }[];
+}> {
   const view = await storage.getView(viewId);
   if (!view || view.viewType !== "view") throw new PatternError("View not found", 404);
   const pattern = await storage.getView(patternId);
@@ -262,7 +303,35 @@ export async function instantiatePattern(
   }
 
   const flow = await storage.getFlow(pattern.id);
-  assertTypesKnown(flow.nodes, await knownTypeIds(project), "in this project");
+  const types = await typesOf(project);
+  assertTypesKnown(flow.nodes, types.known, "in this project");
+
+  // Bound slots are not copied: their place is taken by an existing element.
+  const boundTo = new Map<string, string>();
+  const filled: { id: string; data: unknown }[] = [];
+  for (const binding of options.bindings ?? []) {
+    const slotElement = flow.nodes.find((node) => node.id === binding.slotId);
+    const slot = slotElement ? summarizeSlot(slotElement) : null;
+    if (!slotElement || !slot) throw new PatternError("Only slots of the pattern can be bound", 400);
+    if (boundTo.has(binding.slotId)) throw new PatternError(`Slot "${slot.label}" is bound twice`, 400);
+    if ([...boundTo.values()].includes(binding.nodeId)) {
+      throw new PatternError("One element can take the place of one slot only", 400);
+    }
+    if (!fitsSlot(slot, binding, types.parentMap)) {
+      const label = (binding.data as { label?: unknown } | null)?.label;
+      throw new PatternError(
+        `${typeof label === "string" ? `"${label}"` : "The element"} does not fit slot "${slot.label}"` +
+          (slot.typeLabel ? ` (needs a ${slot.typeLabel})` : ""),
+        400,
+      );
+    }
+    boundTo.set(binding.slotId, binding.nodeId);
+    const data = fillEmptyValues(binding.data, slotElement.data);
+    if (data) filled.push({ id: binding.nodeId, data });
+  }
+  if (options.anchor && !boundTo.has(options.anchor)) {
+    throw new PatternError("The anchor must be a bound slot", 400);
+  }
 
   const insertionId = randomUUID();
   const origin = (elementId: string): PatternOrigin => ({
@@ -271,16 +340,22 @@ export async function instantiatePattern(
     elementId,
     insertionId,
   });
-  const idMap = new Map(flow.nodes.map((node) => [node.id, `node_${randomUUID()}`]));
+  const idMap = new Map(
+    flow.nodes.map((node) => [node.id, boundTo.get(node.id) ?? `node_${randomUUID()}`]),
+  );
   const topLevel = flow.nodes.filter((node) => !node.parentId || !idMap.has(node.parentId));
   const xs = topLevel.map((node) => node.position.x);
   const ys = topLevel.map((node) => node.position.y);
-  const center = {
-    x: (Math.min(...xs) + Math.max(...xs)) / 2,
-    y: (Math.min(...ys) + Math.max(...ys)) / 2,
-  };
+  const anchorElement = options.anchor ? flow.nodes.find((node) => node.id === options.anchor) : undefined;
+  // The pattern point that lands on `position`: its centre, or the anchor slot.
+  const center = anchorElement
+    ? anchorElement.position
+    : {
+        x: (Math.min(...xs) + Math.max(...xs)) / 2,
+        y: (Math.min(...ys) + Math.max(...ys)) / 2,
+      };
 
-  const copiedNodes = flow.nodes.map((node) => {
+  const copiedNodes = flow.nodes.filter((node) => !boundTo.has(node.id)).map((node) => {
     const parentId = node.parentId ? idMap.get(node.parentId) : undefined;
     return {
       ...node,
@@ -294,7 +369,8 @@ export async function instantiatePattern(
             y: Math.round(position.y + node.position.y - center.y),
           },
       parentId: parentId ?? null,
-      data: { ...withName((node.data ?? {}) as Record<string, unknown>, name?.trim()), pattern: origin(node.id) },
+      // A copy is a model element; only the pattern's element is a slot.
+      data: { ...withName(withoutSlot(node.data), name?.trim()), pattern: origin(node.id) },
     };
   });
   const copiedEdges = flow.edges.map((edge) => ({
@@ -305,5 +381,6 @@ export async function instantiatePattern(
     target: idMap.get(edge.target)!,
     data: { ...((edge.data ?? {}) as Record<string, unknown>), pattern: origin(edge.id) },
   }));
-  return { nodes: copiedNodes, edges: copiedEdges };
+  const bound = [...boundTo].map(([slotId, nodeId]) => ({ slotId, nodeId }));
+  return { nodes: copiedNodes, edges: copiedEdges, bound, filled };
 }

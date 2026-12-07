@@ -48,6 +48,7 @@ export function registerPatternRoutes(app: Express) {
           Number(req.params.patternId),
           input.position,
           input.name,
+          { bindings: input.bindings, anchor: input.anchor },
         ),
       );
     } catch (err) {

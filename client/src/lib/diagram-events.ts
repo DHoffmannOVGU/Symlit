@@ -36,9 +36,10 @@ export type InsertNodeIntoViewDetail = SidebarNodeTransfer & {
 export type InsertPatternIntoViewDetail = {
   patternId: number;
   viewId: number;
-  /** Fills `{name}` in the inserted elements' names. */
-  name?: string;
 };
+
+/** Drag payload of a pattern dragged from the sidebar onto the canvas (JSON: `{ patternId, viewId }`). */
+export const PATTERN_DRAG_MIME = "application/x-symlit-pattern";
 
 export type CreateMetamodelNodeRequestDetail =
   SidebarCreateMetamodelNodeDetail & {

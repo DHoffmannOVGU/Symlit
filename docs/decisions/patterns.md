@@ -68,8 +68,33 @@ Libraries written in a metamodel (tested in `server/patterns.test.ts`,
 - **A4** The pattern list gives each pattern's element names
   (`elementLabels`, `elementCount`) for the tooltip and the search box.
 
+Slots (tested in `server/patterns.test.ts`, `e2e/pattern-slots.spec.ts`;
+rules in `shared/patterns.ts`)
+- **S1** A pattern element can be marked as a **slot** (`data.slot`, with an
+  optional label such as "Input product"): it is usually there already. The
+  pattern list names each pattern's slots and the type they need.
+- **S2** Inserting can bind elements of the open diagram to slots
+  (`bindings`). A bound slot is not copied; the pattern's relationships to it
+  end at the bound element. Unbound slots are copied like other elements,
+  without the slot mark. One element takes one slot.
+- **S3** An element fits a slot when it has the slot's type or a type that
+  specializes it (Generalization, or a type built on it). A slot without a
+  type takes any element of its kind. Anything else is refused.
+- **S4** The bound element's values win; only its empty attribute values are
+  filled from the slot (attributes it does not have are not added).
+- **S5** With an `anchor` slot, the copy is laid out around the bound
+  element instead of around the drop point.
+- **S6** In the editor: dropping a pattern onto an element binds it to the
+  first slot it fits ("fits no slot" is said, and the pattern goes in next
+  to it); "Complete with pattern" (toolbar, one element selected) lists the
+  patterns with a slot it fits. A dialog asks for the name and for each other
+  slot (an element of the diagram that fits, or a new copy) when there is
+  something to choose. The insert is one undo step.
+
 ## Not done yet
 - **Re-applying a pattern** to its copies (uses the recorded origin).
-- Slots (dropping a pattern onto existing elements), companion patterns on
-  types, and variability in patterns: planned, in this order.
+- **Partial match**: completing from elements that are already connected
+  (Housing already has a Screwing process) adds everything again; slots are
+  bound one by one.
+- Companion patterns on types and variability in patterns: planned, in this order.
 - **Import** of exported patterns (P1).
