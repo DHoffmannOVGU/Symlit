@@ -9,6 +9,7 @@ import {
   BadgeCheck,
   Boxes,
   Diamond,
+  Equal,
   GitBranch,
   Link2,
   Sparkles,
@@ -40,6 +41,8 @@ import {
   magicRelationTypeCatalog,
   type MagicRelationType,
 } from "@shared/metamodel-setup";
+import { readCorrespondences, type AttributeCorrespondence } from "@shared/equivalence";
+import { CorrespondenceEditor, conceptSideOf } from "./equivalence/CorrespondenceEditor";
 import { missingRelationAttributes, type RelationWithAttributes } from "@/lib/type-attributes";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
@@ -103,6 +106,7 @@ export function EdgeAttributePanel({
   const [targetArrow, setTargetArrow] = useState<"none" | "arrow" | "arrowclosed">("arrowclosed");
   const [pathType, setPathType] = useState<"default" | "straight" | "step" | "smoothstep">("straight");
   const [animated, setAnimated] = useState(false);
+  const [correspondences, setCorrespondences] = useState<AttributeCorrespondence[]>([]);
 
   useEffect(() => {
     if (edge) {
@@ -130,6 +134,7 @@ export function EdgeAttributePanel({
       );
       setPathType(data?.pathType || "straight");
       setAnimated(data?.animated || false);
+      setCorrespondences(readCorrespondences(data));
     }
     resetAttributes(((edge?.data as CustomEdgeData | undefined)?.attributes ?? []));
   }, [edge, nodes, resetAttributes]);
@@ -161,7 +166,11 @@ export function EdgeAttributePanel({
       targetArrow,
       pathType,
       animated,
-      attributes: savedAttributes.length ? savedAttributes : undefined,
+      correspondences:
+        edgeType === "equivalence" && correspondences.length > 0
+          ? correspondences.map((item) => ({ ...item, note: item.note?.trim() || undefined }))
+          : undefined,
+      attributes: edgeType !== "equivalence" && savedAttributes.length ? savedAttributes : undefined,
     };
 
     onSave(edge.id, data);
@@ -270,6 +279,7 @@ export function EdgeAttributePanel({
                     const isComposition = type === "composition";
                     const isDependency = type === "dependency";
                     const isGeneralization = type === "generalization";
+                    const isEquivalence = type === "equivalence";
                     const relation = getMagicRelationTypeDefinition(type);
                     const Icon = isAssociation
                       ? Link2
@@ -281,7 +291,9 @@ export function EdgeAttributePanel({
                             ? ArrowDownRight
                             : isGeneralization
                               ? GitBranch
-                              : BadgeCheck;
+                              : isEquivalence
+                                ? Equal
+                                : BadgeCheck;
                     return (
                       <ToggleGroupItem
                         key={type}
@@ -311,6 +323,15 @@ export function EdgeAttributePanel({
                 {getMagicRelationTypeDefinition(edgeType).description}
               </p>
             </div>
+
+            {edgeType === "equivalence" && (
+              <CorrespondenceEditor
+                source={conceptSideOf(nodes.find((node) => node.id === edge.source), "Source")}
+                target={conceptSideOf(nodes.find((node) => node.id === edge.target), "Target")}
+                value={correspondences}
+                onChange={setCorrespondences}
+              />
+            )}
 
             {edgeType === "association" && (
               <div className="space-y-2">
@@ -392,43 +413,45 @@ export function EdgeAttributePanel({
               </div>
             )}
 
-            <AttributeListSection
-              list={attributeList}
-              ownerId={edge.id}
-              ownerLabel={label ? `the "${label}" relationship` : "this relationship"}
-              ownerNoun="relationship"
-              valueEditable={isModel}
-              valueLabel={isModel ? "Value" : "Default value"}
-              typeOptions={RELATIONSHIP_ATTRIBUTE_TYPES}
-              emptyText={
-                isModel
-                  ? "No attributes. Data that belongs to the link itself, such as a cost or a distance, goes here."
-                  : "No attributes yet. Relationships made from this one get them, for data that belongs to the link, such as a cost or a distance."
-              }
-              notice={
-                missingFromRelation.length > 0 ? (
-                  <div
-                    className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
-                    data-testid="attributes-missing-from-relation"
-                  >
-                    <span>
-                      {relation?.label ? `"${relation.label}"` : "Its metamodel relationship"} defines{" "}
-                      {missingFromRelation.length === 1 ? "an attribute" : `${missingFromRelation.length} attributes`} this
-                      relationship does not have: {missingFromRelation.map((attr) => attr.name).join(", ")}.
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => updateAttributes((previous) => [...previous, ...missingFromRelation])}
-                      data-testid="button-add-missing-relation-attributes"
+            {edgeType !== "equivalence" && (
+              <AttributeListSection
+                list={attributeList}
+                ownerId={edge.id}
+                ownerLabel={label ? `the "${label}" relationship` : "this relationship"}
+                ownerNoun="relationship"
+                valueEditable={isModel}
+                valueLabel={isModel ? "Value" : "Default value"}
+                typeOptions={RELATIONSHIP_ATTRIBUTE_TYPES}
+                emptyText={
+                  isModel
+                    ? "No attributes. Data that belongs to the link itself, such as a cost or a distance, goes here."
+                    : "No attributes yet. Relationships made from this one get them, for data that belongs to the link, such as a cost or a distance."
+                }
+                notice={
+                  missingFromRelation.length > 0 ? (
+                    <div
+                      className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+                      data-testid="attributes-missing-from-relation"
                     >
-                      Add
-                    </Button>
-                  </div>
-                ) : null
-              }
-            />
+                      <span>
+                        {relation?.label ? `"${relation.label}"` : "Its metamodel relationship"} defines{" "}
+                        {missingFromRelation.length === 1 ? "an attribute" : `${missingFromRelation.length} attributes`} this
+                        relationship does not have: {missingFromRelation.map((attr) => attr.name).join(", ")}.
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => updateAttributes((previous) => [...previous, ...missingFromRelation])}
+                        data-testid="button-add-missing-relation-attributes"
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  ) : null
+                }
+              />
+            )}
 
           </TabsContent>
 

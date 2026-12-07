@@ -3,6 +3,7 @@ import { insertProjectSchema, insertViewSchema } from './contracts';
 import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
 import { handleInputSchema, relationshipDataSchema } from './relationships';
+import { equivalentConceptSchema } from './equivalence';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
 
@@ -508,6 +509,15 @@ export const api = {
       path: '/api/nodes/:nodeId',
       responses: {
         200: z.custom<typeof nodes.$inferSelect>().nullable(),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** The concepts this metamodel concept is "Same as", from every metamodel of the user. */
+    equivalents: {
+      method: 'GET' as const,
+      path: '/api/nodes/:nodeId/equivalents',
+      responses: {
+        200: z.array(equivalentConceptSchema),
         404: errorSchemas.notFound,
       },
     },

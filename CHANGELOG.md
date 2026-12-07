@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Same as** relationship type for metamodels: says that two concepts, usually
+  from metamodels that grew up independently, mean the same thing. It has no
+  direction and is offered in every metamodel, whatever its setup. Its editor
+  pairs the two concepts' attributes as "same" or "similar" (with a note), by
+  hand or by name. Both concepts list it in their panel, also when the
+  relationship is drawn in another metamodel that shows the concept as a
+  reference (`GET /api/nodes/:nodeId/equivalents`). Like Generalization, it is
+  about types: formulas, rules, validation and relationship suggestions in
+  models leave it out.
+
 ## v0.1.0 – first local edition
 
 Symlit runs entirely on your machine: one Node.js process serves the app and
