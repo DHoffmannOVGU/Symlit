@@ -70,6 +70,15 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --trace retain-on-failure
+      # What each failed test's page showed, readable in the log without downloading the report.
+      - name: Show the pages of failed tests
+        if: failure()
+        run: |
+          find test-results -name error-context.md | sort | while read -r file; do
+            echo "::group::$file"
+            sed -n '/^# Error details/,$p' "$file" | head -n 400
+            echo "::endgroup::"
+          done
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -22,6 +22,11 @@ export async function createApp(
 ): Promise<CreatedApp> {
   const app = express();
   const httpServer = createServer(app);
+  // Idle connections stay open longer than clients keep them (Node's default is 5 s): a client
+  // that sends a request on a connection the server is just closing gets a reset, which a
+  // browser retries but a script or a test's request does not.
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
   const localAuth = createLocalAuth(config.localUserName);
 
   app.disable("x-powered-by");
