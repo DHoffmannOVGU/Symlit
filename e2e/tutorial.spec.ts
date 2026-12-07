@@ -434,7 +434,7 @@ test("skipping is not doing, the coach stays out of the way, and the tutorial ca
   });
   expect(overlap).toBe(false);
   await page.getByTestId("button-tutorial-hint").click();
-  await expect(coach).toContainText("seven built-in kinds");
+  await expect(coach).toContainText("eight built-in kinds");
   await expect(editor).toBeVisible();
   // Opening another type than the one asked for completes nothing.
   await expectProgress(page, 0);

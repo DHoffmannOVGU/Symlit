@@ -120,7 +120,7 @@ metamodel that does not hold the relationship lists it too. Generalization and S
 (`isTypeLevelRelationType`): formulas, rules, validation and relationship suggestions skip them.
 
 Metamodel vocabulary: built-in node types (Object, Behavior, Concern, Performer, Need,
-Event, Capability) and relation types (Association, Aggregation, Composition,
+Event, Capability, Measure) and relation types (Association, Aggregation, Composition,
 Generalization, Dependency, Realization, Same as) live in `shared/metamodel-setup.ts`. Projects without
 setup metadata expose the full palette. Adding a type means updating that catalog, the recommendation
 presets, the renderers/editors, and this document together.

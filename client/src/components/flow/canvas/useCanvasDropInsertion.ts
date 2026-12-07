@@ -11,7 +11,7 @@ import {
 } from "./diagramCanvasTypes";
 
 export interface UseCanvasDropInsertionParams {
-  handleAddNode: (options?: { nodeType?: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef"; typeId?: string; typeLabel?: string; icon?: string; color?: string; position?: { x: number; y: number; }; }) => void;
+  handleAddNode: (options?: { nodeType?: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef" | "measuredef"; typeId?: string; typeLabel?: string; icon?: string; color?: string; position?: { x: number; y: number; }; }) => void;
   insertNodeIntoView: (nodeId: string, position?: { x: number; y: number; }) => Promise<void>;
   toggleModelRules: () => void;
   clearDragPreview: () => void;
@@ -96,7 +96,9 @@ export function useCanvasDropInsertion({
                       ? "Event"
                       : detail.nodeType === "capabilitydef"
                         ? "Capability"
-                        : "Object"),
+                        : detail.nodeType === "measuredef"
+                          ? "Measure"
+                          : "Object"),
           icon: detail.icon,
           color: detail.color,
         });
@@ -151,7 +153,9 @@ export function useCanvasDropInsertion({
                       ? "Event"
                       : payload.nodeType === "capabilitydef"
                         ? "Capability"
-                        : "Object"),
+                        : payload.nodeType === "measuredef"
+                          ? "Measure"
+                          : "Object"),
             icon: payload.icon,
             color: payload.color,
             position,

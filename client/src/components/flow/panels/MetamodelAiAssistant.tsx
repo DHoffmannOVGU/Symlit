@@ -76,6 +76,7 @@ const nodeKindByType: Record<string, AiMetamodelNodeKind> = {
   requirementdef: "requirement",
   eventdef: "event",
   capabilitydef: "capability",
+  measuredef: "measure",
 };
 
 const nodeKindByLabel: Record<string, AiMetamodelNodeKind> = {
@@ -86,6 +87,7 @@ const nodeKindByLabel: Record<string, AiMetamodelNodeKind> = {
   requirement: "requirement",
   event: "event",
   capability: "capability",
+  measure: "measure",
 };
 
 const kindForNode = (node: DiagramNode) => {
@@ -105,6 +107,7 @@ const kindForConfiguredType: Record<string, AiMetamodelNodeKind> = {
   requirementdef: "requirement",
   eventdef: "event",
   capabilitydef: "capability",
+  measuredef: "measure",
 };
 
 const statusLabel: Record<AiProposalReviewStatus, string> = {
