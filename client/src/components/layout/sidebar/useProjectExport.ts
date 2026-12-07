@@ -28,7 +28,8 @@ export function useProjectExport(projectId: number): UseProjectExportResult {
       const blob = await res.blob();
       const contentDisposition = res.headers.get("Content-Disposition") || "";
       const match = /filename="([^"]+)"/.exec(contentDisposition);
-      const extension = options.format === "json" ? "json" : "csv";
+      const extension =
+        options.format === "json" ? "json" : options.format === "ecore" ? "ecore" : options.format === "xmi" ? "xmi" : "csv";
       const filename = match?.[1] || `project-${projectId}-export.${extension}`;
       const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement("a");

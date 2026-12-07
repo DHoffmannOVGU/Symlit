@@ -5,6 +5,7 @@ import { GeneralizationEdge } from "./GeneralizationEdge";
 import { CompositionEdge } from "./CompositionEdge";
 import { DependencyEdge } from "./DependencyEdge";
 import { RealizationEdge } from "./RealizationEdge";
+import { EquivalenceEdge } from "./EquivalenceEdge";
 import {
   getEdgeMarkers,
   getEdgeSemanticDefaults,
@@ -27,6 +28,7 @@ export const MemoizedGeneralizationEdge = memo(GeneralizationEdge);
 export const MemoizedCompositionEdge = memo(CompositionEdge);
 export const MemoizedDependencyEdge = memo(DependencyEdge);
 export const MemoizedRealizationEdge = memo(RealizationEdge);
+export const MemoizedEquivalenceEdge = memo(EquivalenceEdge);
 
 export const edgeTypes = {
   association: MemoizedAssociationEdge,
@@ -35,4 +37,5 @@ export const edgeTypes = {
   generalization: MemoizedGeneralizationEdge,
   dependency: MemoizedDependencyEdge,
   realization: MemoizedRealizationEdge,
+  equivalence: MemoizedEquivalenceEdge,
 };

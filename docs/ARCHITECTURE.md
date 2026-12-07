@@ -79,7 +79,7 @@ Defined in `shared/schema.ts`:
 Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges.
 
 Relationships (`edges`) are defined in `shared/relationships.ts`. Every server write goes through
-`normalizeRelationship()`, so stored relationships always have one of the six known types in
+`normalizeRelationship()`, so stored relationships always have one of the seven known types in
 `edge_type`, the same type in `data.edgeType`, a side handle (`top`/`right`/`bottom`/`left`) at each
 end, and an object as `data`. Saving checks `data` with `relationshipDataSchema`: known fields must
 have the right type, other fields are kept. Reading stays lenient (`flowEdgeSchema`) so unexpected
@@ -92,6 +92,14 @@ The editor calculates them live over the saved project and the open diagram (`Re
 server for exports and `GET /api/projects/:id/graph`. Calculated values are left out of the unsaved-changes
 signature and of the diagram revision, so they never count as an edit or a conflict. Formulas store references
 by id (`[attr:<id>]`, relationships `"rel:<id>"`) where a name stands for one, and show them by name.
+
+Relationships have attributes too (`data.attributes`, the same shape as an element's, edited with the same
+`useAttributeList` / `AttributeListSection` as the element panel). A metamodel relationship's attributes are
+definitions; a model relationship drawn from it gets copies that keep the definition's ids
+(`attributesFromRelation`, `client/src/lib/type-attributes.ts`), as an element gets its type's. In the calculator,
+`related()` returns each related element with the relationship that reached it (`RelatedElement.via`), and a
+reference in an aggregate or a `where` reads the element's attribute, or else the relationship's
+(`resolveRelatedAttribute`), so formulas and rules see link data without new syntax.
 
 A model relationship drawn with Symlit's suggestion records which metamodel relationship it is
 (`data.relationId`); older ones get it recorded at start (`server/services/relationship-links.ts`). Formulas,
@@ -106,9 +114,16 @@ panel's lists (`builderFromRule` / `ruleFromBuilder`) and storing names as ids (
 Related Formula calculator, so rules and formulas see the same relationships. Rules saved with the older
 `condition` structure are converted on reading.
 
+Same as (`equivalence`, `shared/equivalence.ts`) links two metamodel concepts that mean the same thing,
+typically from independent metamodels: one metamodel places the other's concept as a reference and draws it.
+It has no direction; `data.correspondences` pairs their attributes by id (`same` / `similar`, with a note).
+`GET /api/nodes/:nodeId/equivalents` finds it from either end across the user's projects, so the concept in the
+metamodel that does not hold the relationship lists it too. Generalization and Same as are type-level
+(`isTypeLevelRelationType`): formulas, rules, validation and relationship suggestions skip them.
+
 Metamodel vocabulary: built-in node types (Object, Behavior, Concern, Performer, Need,
 Event, Capability) and relation types (Association, Aggregation, Composition,
-Generalization, Dependency, Realization) live in `shared/metamodel-setup.ts`. Projects without
+Generalization, Dependency, Realization, Same as) live in `shared/metamodel-setup.ts`. Projects without
 setup metadata expose the full palette. Adding a type means updating that catalog, the recommendation
 presets, the renderers/editors, and this document together.
 
@@ -212,6 +227,34 @@ SQL migration to `migrations/`. Commit both. CI fails if the schema and migratio
 | Database and services | `server/services/*.test.ts` (uses `withTestDatabase()`) | fresh in-memory PGlite per file, or a throwaway database on `TEST_DATABASE_URL` |
 | API | `server/app.test.ts` (real app on a random port) | same as above |
 | Browser | `e2e/*.spec.ts` (Playwright) | real server with an in-memory database. Some specs mock the API to cover edge cases |
+
+## Large models
+
+`shared/perf/large-model.ts` generates project files of any size (a metamodel and a model with
+attributes, Derived and Related Formulas and model rules). `npx tsx script/perf-large-model.ts 500 2000`
+times the server side (import, loading, saving, calculating); `server/services/large-model.test.ts`
+and `e2e/large-model.spec.ts` keep a 1000-1500 element model working and record browser timings.
+
+What keeps the editor usable with large diagrams (keep it that way):
+- Formulas, rules and the types a metamodel offers depend on what the elements are, not where they
+  are: they read `useNodeContent(nodes)` (`flow/state/node-content.ts`), which stays the same list while
+  elements are only moved or selected.
+- `useCanvasDisplayGraph` keeps the displayed copy of every element that did not change, so React Flow
+  re-renders only the elements that did.
+- The referenced metamodels are loaded once per set of references (and on window focus), not on every edit.
+- Element text is fitted for all elements together (`lib/fit-text.ts`, one layout instead of one per element).
+- Edge labels use `edges/EdgeLabelPortal.tsx`, not React Flow's `EdgeLabelRenderer` (that one searches
+  the DOM in a store selector, once per label per store change).
+- From 300 elements on, the canvas renders only what is in view (`onlyRenderVisibleElements`).
+- Overview: such a diagram zoomed out below 30% (until zoomed in past 40%) shows every element as a plain
+  box of the same size (`OverviewNode` in `nodes/BasePartNode.tsx`, `data.overview`) and draws the
+  relationships as lines on one canvas (`canvas/OverviewEdges.tsx`); React Flow then only gets the selected
+  relationships. Full cards (icons, handles, fitted text, store subscriptions) and one edge component per
+  relationship cost about 300 ms of script and 250 ms of drawing per drag step with 2000 elements in view.
+  Relationships are edited zoomed in. Dashed lines are drawn solid and fainter there (stroking thousands of
+  dashed curves was the largest remaining cost).
+- The unsaved-changes signature reuses each element's serialized data while it is only moved.
+- Saving and importing write rows in batches of 1000, not one statement per element.
 
 ## Project templates and project files
 

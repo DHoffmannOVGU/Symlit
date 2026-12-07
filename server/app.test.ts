@@ -8,6 +8,8 @@ import type { DatabaseHandle } from "./db";
 import { createTestDatabase } from "./testing/test-db";
 import { seedDemoProject } from "./seed";
 import { storage } from "./storage";
+import { metamodelToEcore, modelToXmi } from "@shared/ecore-export";
+import { baseMetamodel, metamodel as ecoreMetamodel, model as ecoreModel } from "@shared/ecore-export.fixture";
 
 const config: AppConfig = {
   env: "test",
@@ -280,6 +282,25 @@ describe("views and diagrams", () => {
         viewId: first.id,
       },
     ]);
+  });
+
+  test("a relationship keeps its attributes, and the graph gives them to formulas and rules", async () => {
+    const project = await createProject({ projectType: "instance" });
+    const view = await createView(project.id, "Links");
+    const flow = sampleFlow(`linkattr${project.id}`);
+    const cost = { id: "cost", name: "cost", type: "number", value: "4", unit: "EUR" };
+    flow.edges[0] = { ...flow.edges[0], data: { label: "comesFrom", attributes: [cost] } } as typeof flow.edges[0];
+    const saved = await request("POST", `/api/views/${view.id}/sync`, flow);
+    assert.equal(saved.status, 200, saved.text);
+
+    const loaded = (await request("GET", `/api/views/${view.id}/flow`)).json;
+    assert.deepEqual(loaded.edges[0].data.attributes, [cost]);
+    const graph = (await request("GET", `/api/projects/${project.id}/graph`)).json;
+    assert.deepEqual(graph.relationships[0].attributes, [cost]);
+
+    // An attribute without an id is refused, as other malformed relationship data is.
+    const broken = { ...flow, edges: [{ ...flow.edges[0], data: { label: "comesFrom", attributes: [{ name: "cost" }] } }] };
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, broken)).status, 400);
   });
 
   test("a calculated value is not a change: saving one does not make the other diagram's save a conflict", async () => {
@@ -938,6 +959,65 @@ describe("requests from other websites", () => {
       JSON.stringify({ name: "Same origin", projectType: "metamodel" }),
     );
     assert.equal(res.status, 201);
+  });
+});
+
+describe("Ecore and XMI import", () => {
+  /** Ids are new after an import: they are numbered in order of appearance on both sides. */
+  const normalize = (xml: string) => {
+    const ids = new Map<string, string>();
+    const number = (id: string) => {
+      if (!ids.has(id)) ids.set(id, `#${ids.size + 1}`);
+      return ids.get(id)!;
+    };
+    return xml
+      .replace(/^\s*<details key="(id|project|relationship|definedIn|correspondences)" value="[^"]*"\/>\n/gm, "")
+      .replace(/^\s*<eAnnotations source="urn:symlit:same-as"[\s\S]*?<\/eAnnotations>\n/gm, "")
+      .replace(/<!--.*-->\n/g, "")
+      .replace(/xmi:id="([^"]+)"/g, (_match, id: string) => `xmi:id="${number(id)}"`)
+      .replace(/ (\w+)="([^"]+)"/g, (match, name: string, value: string) =>
+        value.split(" ").every((token) => ids.has(token)) ? ` ${name}="${value.split(" ").map(number).join(" ")}"` : match,
+      );
+  };
+
+  test("an exported metamodel and model import and export again the same", async () => {
+    const ecore = metamodelToEcore(ecoreMetamodel, [baseMetamodel]);
+    const metamodelImport = await request("POST", "/api/projects/import-ecore", { ecore });
+    assert.equal(metamodelImport.status, 201, metamodelImport.text);
+    assert.equal(metamodelImport.json.createdProjects, 2);
+    const again = await request("POST", `/api/projects/${metamodelImport.json.project.id}/export`, { format: "ecore" });
+    assert.equal(again.status, 200, again.text);
+    assert.equal(normalize(again.text), normalize(ecore));
+
+    const xmi = modelToXmi(ecoreModel, [ecoreMetamodel, baseMetamodel]);
+    const modelImport = await request("POST", "/api/projects/import-ecore", { ecore, xmi, name: "Line from XMI" });
+    assert.equal(modelImport.status, 201, modelImport.text);
+    assert.equal(modelImport.json.project.name, "Line from XMI");
+    assert.equal(modelImport.json.project.projectType, "instance");
+    // The workspace has the metamodel the XMI names: the model uses it, no copy is made.
+    assert.equal(modelImport.json.createdProjects, 1);
+    assert.deepEqual(modelImport.json.project.referencedMetamodels, [metamodelImport.json.project.id]);
+    // Without the Ecore file too.
+    const xmiOnly = await request("POST", "/api/projects/import-ecore", { xmi });
+    assert.equal(xmiOnly.status, 201, xmiOnly.text);
+    assert.equal(xmiOnly.json.createdProjects, 1);
+    const modelAgain = await request("POST", `/api/projects/${modelImport.json.project.id}/export`, { format: "xmi" });
+    assert.equal(modelAgain.status, 200, modelAgain.text);
+    assert.equal(normalize(modelAgain.text), normalize(xmi));
+  });
+
+  test("a file that is not Ecore is refused, saving nothing", async () => {
+    const before = (await request("GET", "/api/projects")).json.length;
+    const res = await request("POST", "/api/projects/import-ecore", { ecore: "<html></html>" });
+    assert.equal(res.status, 400);
+    assert.match(res.json.message, /Not an Ecore model/);
+    // An XMI file whose metamodel is not here, without its Ecore file.
+    const orphan = await request("POST", "/api/projects/import-ecore", {
+      xmi: '<xmi:XMI xmlns:xmi="http://www.omg.org/XMI" xmlns:x="urn:elsewhere"><x:Thing xmi:id="a"/></xmi:XMI>',
+    });
+    assert.equal(orphan.status, 400);
+    assert.match(orphan.json.message, /Choose its Ecore file/);
+    assert.equal((await request("GET", "/api/projects")).json.length, before);
   });
 });
 
@@ -1727,5 +1807,109 @@ describe("modeling timeline", () => {
     assert.equal(copy.status, 201, copy.text);
     assert.deepEqual((await timelineOf(copy.json.project.id)).steps, []);
     assert.equal((await timelineOf(project.id)).steps.length, 5, "the original keeps its own");
+  });
+});
+
+describe("Same as between metamodels", () => {
+  test("both concepts list the other, with the attribute pairs seen from their side", async () => {
+    const lineage = await createProject({ name: "Lineage B", projectType: "metamodel" });
+    const lineageView = await createView(lineage.id, "B types");
+    const resource = {
+      id: `res-${lineage.id}`,
+      type: "partdef",
+      position: { x: 0, y: 0 },
+      data: { label: "Resource", attributes: [{ id: "b-power", name: "Power" }, { id: "b-weight", name: "weight" }] },
+    };
+    assert.equal((await request("POST", `/api/views/${lineageView.id}/sync`, { nodes: [resource], edges: [] })).status, 200);
+
+    const other = await createProject({ name: "Lineage A", projectType: "metamodel", referencedMetamodels: [lineage.id] });
+    const otherView = await createView(other.id, "Mapping");
+    const machine = {
+      id: `mach-${other.id}`,
+      type: "partdef",
+      position: { x: 300, y: 0 },
+      data: { label: "Machine", attributes: [{ id: "a-power", name: "power" }, { id: "a-mass", name: "mass" }] },
+    };
+    // B's Resource is placed in A's diagram as a reference, and A says Machine is the same as it.
+    const insert = await request("POST", `/api/views/${otherView.id}/nodes/${resource.id}/insert`, { position: { x: 0, y: 0 } });
+    assert.ok(insert.status >= 200 && insert.status < 300, insert.text);
+    const placed = (await request("GET", `/api/views/${otherView.id}/flow`)).json;
+    const sync = await request("POST", `/api/views/${otherView.id}/sync`, {
+      nodes: [
+        ...placed.nodes.map((node: any) => ({ id: node.id, type: node.type, position: node.position, data: node.data })),
+        machine,
+      ],
+      edges: [
+        {
+          id: `same-${other.id}`,
+          source: machine.id,
+          target: resource.id,
+          edgeType: "equivalence",
+          data: {
+            edgeType: "equivalence",
+            correspondences: [
+              { sourceAttributeId: "a-power", targetAttributeId: "b-power", match: "same" },
+              { sourceAttributeId: "a-mass", targetAttributeId: "b-weight", match: "similar", note: "kg vs. t" },
+            ],
+          },
+        },
+      ],
+    });
+    assert.equal(sync.status, 200, sync.text);
+
+    const fromResource = await request("GET", `/api/nodes/${resource.id}/equivalents`);
+    assert.equal(fromResource.status, 200, fromResource.text);
+    assert.equal(fromResource.json.length, 1);
+    assert.equal(fromResource.json[0].counterpart.label, "Machine");
+    assert.equal(fromResource.json[0].counterpart.projectName, "Lineage A");
+    assert.equal(fromResource.json[0].viewName, "Mapping");
+    assert.deepEqual(fromResource.json[0].correspondences, [
+      { ownAttributeId: "b-power", otherAttributeId: "a-power", match: "same" },
+      { ownAttributeId: "b-weight", otherAttributeId: "a-mass", match: "similar", note: "kg vs. t" },
+    ]);
+
+    const fromMachine = await request("GET", `/api/nodes/${machine.id}/equivalents`);
+    assert.equal(fromMachine.json[0].counterpart.label, "Resource");
+    assert.equal(fromMachine.json[0].counterpart.projectName, "Lineage B");
+    assert.deepEqual(fromMachine.json[0].counterpart.attributes, [
+      { id: "b-power", name: "Power" },
+      { id: "b-weight", name: "weight" },
+    ]);
+    assert.equal(fromMachine.json[0].correspondences[1].ownAttributeId, "a-mass");
+
+    // Malformed pairs are refused on save.
+    const bad = await request("POST", `/api/views/${otherView.id}/sync`, {
+      nodes: [machine],
+      edges: [{ id: "bad", source: machine.id, target: machine.id, edgeType: "equivalence", data: { correspondences: [{ match: "maybe" }] } }],
+    });
+    assert.equal(bad.status, 400, bad.text);
+  });
+
+  test("a Same as drawn in another user's metamodel is not shown", async () => {
+    const mine = await createProject({ name: "Mine", projectType: "metamodel" });
+    const view = await createView(mine.id);
+    const concept = { id: `mine-${mine.id}`, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Product" } };
+    await request("POST", `/api/views/${view.id}/sync`, { nodes: [concept], edges: [] });
+
+    const stranger = await storage.getOrCreateUser("someone-else");
+    const foreign = await storage.createProject({ userId: stranger.id, name: "Theirs", projectType: "metamodel" });
+    const foreignView = await storage.createView({ projectId: foreign.id, name: "Hidden" });
+    await storage.syncFlow(
+      foreignView.id,
+      [{ id: `theirs-${foreign.id}`, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Item" } }] as any,
+      [],
+    );
+    const { db } = await import("./db");
+    const { edges: edgeTable } = await import("@shared/schema");
+    await db.insert(edgeTable).values({
+      id: `foreign-same-${foreign.id}`,
+      viewId: foreignView.id,
+      source: `theirs-${foreign.id}`,
+      target: concept.id,
+      edgeType: "equivalence",
+      data: { edgeType: "equivalence" },
+    });
+
+    assert.deepEqual((await request("GET", `/api/nodes/${concept.id}/equivalents`)).json, []);
   });
 });

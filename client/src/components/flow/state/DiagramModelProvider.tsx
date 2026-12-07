@@ -3,6 +3,8 @@ import type { ProjectType } from "@shared/schema";
 import {
   getConfiguredMagicNodeTypes,
   getConfiguredMagicRelationTypes,
+  getMetamodelRelationTypes,
+  isTypeLevelRelationType,
   magicNodeTypeCatalog,
   type MagicRelationType,
   type MetamodelSetup,
@@ -135,14 +137,16 @@ function useDiagramModelValue({
     [availablePartDefEdges, availablePartDefNodes],
   );
   const relationEdges = useMemo(
-    () => availablePartDefEdges.filter((edge) => edge.edgeType !== "generalization"),
+    () => availablePartDefEdges.filter((edge) => !isTypeLevelRelationType(edge.edgeType)),
     [availablePartDefEdges],
   );
 
   /** Relationship types allowed here; undefined means "all". */
   const configuredRelationTypes = useMemo<MagicRelationType[] | undefined>(() => {
-    if (projectType === "metamodel") return getConfiguredMagicRelationTypes(metamodelSetup);
-    if (projectType === "instance" && referencedMetamodelIds.length > 0) return referencedRelationTypes;
+    if (projectType === "metamodel") return getMetamodelRelationTypes(metamodelSetup);
+    // Same as lines up metamodel concepts; model elements do not draw it.
+    if (projectType === "instance" && referencedMetamodelIds.length > 0)
+      return referencedRelationTypes.filter((type) => type !== "equivalence");
     return undefined;
   }, [metamodelSetup, projectType, referencedMetamodelIds.length, referencedRelationTypes]);
   const edgeTypeCycle = useMemo(

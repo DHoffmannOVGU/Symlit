@@ -133,8 +133,11 @@ export function ReferencedNodePalette({
     for (const { node, meta, project, view, duplicateCount } of referencedPaletteItems) {
       const typeId = getCanonicalTypeId(node);
       const alreadyInView = currentViewId ? currentViewNodeIds.has(node.id) : false;
-      const data = (node.data ?? {}) as { description?: unknown };
-      const kind = currentKindLabel(meta.typeLabel, { nodeType: node.type }) || "Type";
+      const data = (node.data ?? {}) as { description?: unknown; abstract?: unknown };
+      // An abstract type is listed, but models use the types that specialize it.
+      const isAbstract = data.abstract === true;
+      const kindLabel = currentKindLabel(meta.typeLabel, { nodeType: node.type }) || "Type";
+      const kind = isAbstract ? `${kindLabel} · abstract` : kindLabel;
       const entries = byProject.get(project.id) ?? [];
       entries.push({
         key: typeId,
@@ -144,9 +147,11 @@ export function ReferencedNodePalette({
         description: typeof data.description === "string" ? data.description.trim() : "",
         iconName: meta.iconName,
         color: meta.color,
-        origin: duplicateCount > 1 ? `In ${duplicateCount} diagrams of ${project.name}` : `From ${project.name} · ${view.name}`,
+        origin: isAbstract
+          ? "Abstract: place one of the types that specialize it."
+          : duplicateCount > 1 ? `In ${duplicateCount} diagrams of ${project.name}` : `From ${project.name} · ${view.name}`,
         payload:
-          currentViewId && !alreadyInView
+          currentViewId && !alreadyInView && !isAbstract
             ? {
                 nodeId: node.id,
                 typeId,

@@ -1,3 +1,4 @@
+import { attributesFromRelation } from "@/lib/type-attributes";
 import { useCallback } from "react";
 import { addEdge, type Connection } from "@xyflow/react";
 import type { MagicRelationType } from "@shared/metamodel-setup";
@@ -86,6 +87,7 @@ export function useConnectElements({
           label: suggested?.label,
           flowType: suggested?.flowType ?? inferredFlow,
           relationId: suggested?.id,
+          attributes: attributesFromRelation(suggested),
         }),
       );
       if (added) takeSnapshot(before.nodes, before.edges);

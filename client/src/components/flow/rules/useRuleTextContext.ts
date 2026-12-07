@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
 import { metaRelationIdOf, metamodelRelationsOf, type MetaRelation } from "@shared/related-formula";
 import type { RuleTextContext } from "@shared/rule-text";
@@ -51,6 +52,10 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
       ...nodes.flatMap((node) => attributesOf(node.data)),
       ...graph.elements.flatMap((element) => element.attributes),
       ...availablePartDefNodes.flatMap((type) => attributesOf(type.data)),
+      // A related element's relationship can be read too: `where [cost] > 3` may name the link's attribute.
+      ...edges.flatMap((edge) => attributesOf(edge.data)),
+      ...graph.relationships.flatMap((relationship) => relationship.attributes ?? []),
+      ...relationEdges.flatMap((relation) => relation.attributes ?? []),
     ];
 
     return (targetType: string): RuleTextContext => {
@@ -74,7 +79,7 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
         relationCandidates: (name, direction) => {
           const ids = new Set<string>();
           for (const relation of relations) {
-            if (relation.edgeType === "generalization" || !sameName(relation.label ?? "", name)) continue;
+            if (isTypeLevelRelationType(relation.edgeType) || !sameName(relation.label ?? "", name)) continue;
             if (
               (direction !== "incoming" && relationTouches(relation, "sourceTypeId")) ||
               (direction !== "outgoing" && relationTouches(relation, "targetTypeId"))
@@ -117,7 +122,7 @@ export function useRuleRelationshipNames(): (targetType: string) => Array<{ name
         if (trimmed) found.set(`${direction}\u0000${trimmed.toLowerCase()}`, { name: trimmed, direction });
       };
       for (const relation of relations) {
-        if (relation.edgeType === "generalization") continue;
+        if (isTypeLevelRelationType(relation.edgeType)) continue;
         if (!ancestors || ancestors.has(relation.sourceTypeId)) add(relation.label ?? "", "outgoing");
         if (!ancestors || ancestors.has(relation.targetTypeId)) add(relation.label ?? "", "incoming");
       }

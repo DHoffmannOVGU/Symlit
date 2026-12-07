@@ -3,6 +3,36 @@ import { metamodelKnowledge } from "./relationship-links";
 import type { ProjectExportOptions } from "@shared/routes";
 import { withCalculatedValues } from "@shared/related-formula";
 import { storage } from "../storage";
+import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
+import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile } from "@shared/ecore-import";
+import type { ProjectFileInput } from "@shared/project-file";
+
+/** An export that cannot be made from this project, such as a model as XMI without a metamodel. */
+export class ProjectExportError extends Error {}
+
+/**
+ * The metamodels behind `ids`, each once, the ones named first: a metamodel
+ * can build on another. Deleted or unreadable ones are left out.
+ */
+async function collectMetamodels(
+  ids: number[],
+  canRead: (project: Project) => Promise<boolean>,
+  skip: number[] = [],
+): Promise<EcoreSourceProject[]> {
+  const visited = new Set<number>(skip);
+  const collected: EcoreSourceProject[] = [];
+  const queue = [...ids];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const project = await storage.getProject(id);
+    if (!project || project.projectType !== "metamodel" || !(await canRead(project))) continue;
+    collected.push(await storage.getProjectExportData(id));
+    queue.push(...((project.referencedMetamodels ?? []) as number[]));
+  }
+  return collected;
+}
 
 /**
  * Quotes a CSV cell. Cells that a spreadsheet would evaluate as a formula
@@ -40,6 +70,25 @@ export async function buildProjectExport(
   canRead: (project: Project) => Promise<boolean>,
 ): Promise<ProjectExportFile> {
   const stored = await storage.getProjectExportData(projectId);
+  const fileSafeName = stored.project.name.replace(/[^a-z0-9-_]+/gi, "_");
+
+  if (options.format === "ecore" || options.format === "xmi") {
+    const referenced = (stored.project.referencedMetamodels as number[] | null) ?? [];
+    if (stored.project.projectType === "metamodel") {
+      if (options.format === "xmi") throw new ProjectExportError("A metamodel is exported as Ecore; XMI is for models.");
+      const body = metamodelToEcore(stored, await collectMetamodels(referenced, canRead, [projectId]));
+      return { filename: `${fileSafeName}.ecore`, contentType: "application/xml; charset=utf-8", body };
+    }
+    const metamodels = await collectMetamodels(referenced, canRead, [projectId]);
+    if (metamodels.length === 0) throw new ProjectExportError("This model uses no metamodel, so there is no Ecore model for it.");
+    if (options.format === "ecore") {
+      const [first, ...rest] = metamodels;
+      const body = metamodelToEcore(first, rest);
+      return { filename: `${first.project.name.replace(/[^a-z0-9-_]+/gi, "_")}.ecore`, contentType: "application/xml; charset=utf-8", body };
+    }
+    const body = modelToXmi(stored, metamodels);
+    return { filename: `${fileSafeName}.xmi`, contentType: "application/xml; charset=utf-8", body };
+  }
   // A model's calculated values are worked out over the whole project, as the editor shows
   // them, with its relationships linked to the metamodel relationships they stand for.
   // A metamodel's types only define the formulas.
@@ -222,4 +271,36 @@ export async function buildProjectExport(
   );
   const filename = `${modelKind}-${safeName}-${Date.now()}.json`;
   return { filename, contentType: "application/json; charset=utf-8", body: payload };
+}
+
+/**
+ * What an Ecore/XMI import creates. A model as XMI uses a metamodel the
+ * workspace has when its namespace names it and it defines every class the
+ * model uses (a model exported from here, imported again); otherwise the
+ * metamodels come from the Ecore file, as new projects.
+ */
+export async function readEcoreImport(
+  input: { ecore?: string; xmi?: string; name?: string },
+  userId: number,
+  canRead: (project: Project) => Promise<boolean>,
+): Promise<{ file: ProjectFileInput; notes: string[]; existingMetamodels?: number[] }> {
+  if (!input.xmi) return ecoreToProjectFile(input.ecore!);
+  const namespaces = new Set(xmiNamespaces(input.xmi));
+  const candidates = (await storage.getProjectsByUser(userId)).filter(
+    (project) => project.projectType === "metamodel" && namespaces.has(metamodelNsURI(project.name)),
+  );
+  for (const candidate of candidates) {
+    if (!(await canRead(candidate))) continue;
+    const metamodels = await collectMetamodels([candidate.id], canRead);
+    const [first, ...rest] = metamodels;
+    if (!first) continue;
+    const imported = xmiToProjectFile(input.xmi, metamodelToEcore(first, rest), input.name, { metamodelsExist: true });
+    if (imported.untyped === 0) {
+      return { file: imported.file, notes: imported.notes, existingMetamodels: metamodels.map((entry) => entry.project.id) };
+    }
+  }
+  if (!input.ecore) {
+    throw new EcoreImportError("No metamodel here fits this model. Choose its Ecore file together with the XMI file.");
+  }
+  return xmiToProjectFile(input.xmi, input.ecore, input.name);
 }

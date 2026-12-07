@@ -27,6 +27,7 @@ import {
   useProjectTemplates,
   useDeleteProject,
   useImportProject,
+  useImportEcore,
   useProjects,
   useUpdateProject,
 } from "@/hooks/use-projects";
@@ -483,6 +484,7 @@ export default function ProjectList() {
     }
   };
   const importProject = useImportProject();
+  const importEcore = useImportEcore();
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const [search, setSearch] = useState("");
@@ -522,6 +524,41 @@ export default function ProjectList() {
 
   if (authLoading) return null;
   if (!user) return <WorkspaceUnavailable onRetry={() => void refreshSession()} />;
+
+  /** An Ecore model, a model as XMI, or both (the XMI's metamodel). */
+  const handleEcoreImport = async (files: File[]) => {
+    const ecoreFile = files.find((file) => /\.ecore$/i.test(file.name));
+    const xmiFile = files.find((file) => /\.xmi$/i.test(file.name));
+    try {
+      const result = await importEcore.mutateAsync({
+        ecore: ecoreFile ? await ecoreFile.text() : undefined,
+        xmi: xmiFile ? await xmiFile.text() : undefined,
+        name: xmiFile ? xmiFile.name.replace(/\.xmi$/i, "").replace(/_/g, " ") : undefined,
+      });
+      const extra = result.createdProjects - 1;
+      toast({
+        title: `Imported "${result.project.name}"`,
+        description: [
+          extra > 0 ? `With ${extra} more metamodel${extra === 1 ? "" : "s"}.` : "",
+          ...result.notes.slice(0, 3),
+          result.notes.length > 3 ? `And ${result.notes.length - 3} more notes.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      });
+      setLocation(
+        result.firstViewId
+          ? `/project/${result.project.id}/view/${result.firstViewId}`
+          : `/project/${result.project.id}`,
+      );
+    } catch (error) {
+      toast({
+        title: "Import failed",
+        description: error instanceof Error ? error.message : "The file could not be imported.",
+        variant: "destructive",
+      });
+    }
+  };
 
   const handleImport = async (file: File) => {
     let content: unknown;
@@ -664,26 +701,28 @@ export default function ProjectList() {
             <input
               ref={importInputRef}
               type="file"
-              accept="application/json,.json"
+              accept="application/json,.json,.ecore,.xmi"
+              multiple
               className="hidden"
               aria-label="Project file to import"
               data-testid="input-import-project"
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const files = Array.from(event.target.files ?? []);
                 event.target.value = "";
-                if (file) void handleImport(file);
+                if (files.some((file) => /\.(ecore|xmi)$/i.test(file.name))) void handleEcoreImport(files);
+                else if (files[0]) void handleImport(files[0]);
               }}
             />
             <Button
               variant="outline"
               className="w-full sm:w-auto"
-              disabled={importProject.isPending}
+              disabled={importProject.isPending || importEcore.isPending}
               onClick={() => importInputRef.current?.click()}
-              title="Open a project file (a JSON export) as a new project"
+              title="Open a project file (a JSON export), an Ecore model, or a model as XMI (with its .ecore) as a new project"
               data-testid="button-import-project"
             >
               <Upload className="mr-2 h-4 w-4" />
-              {importProject.isPending ? "Importing…" : "Import"}
+              {importProject.isPending || importEcore.isPending ? "Importing…" : "Import"}
             </Button>
             <Button onClick={() => openCreateDialog()} className="w-full sm:w-auto" data-testid="button-new-project">
               <Plus className="mr-2 h-4 w-4" />

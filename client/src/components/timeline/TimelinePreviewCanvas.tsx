@@ -35,6 +35,7 @@ const DISPLAY_ONLY = {
   isFlowRunning: false,
   flowCompleted: false,
   dragPreviewNode: null,
+  overview: false,
 } as const;
 
 function PreviewInner({ projectId, viewId, marker, latestStepId, title }: TimelinePreviewCanvasProps) {

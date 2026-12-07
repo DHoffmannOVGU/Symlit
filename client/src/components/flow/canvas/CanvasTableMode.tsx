@@ -30,7 +30,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { getNodeIcon } from "@/lib/node-icons";
-import { ArrowDownRight as ArrowDownRightIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
+import { ArrowDownRight as ArrowDownRightIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ProjectType } from "@shared/schema";
 import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
@@ -515,6 +515,8 @@ export function CanvasTableMode({
                               ? GitBranchPlusIcon
                               : row.type === "dependency"
                                 ? ArrowDownRightIcon
+                                : row.type === "equivalence"
+                                  ? EqualIcon
                             : Link2Icon;
                       const isSelected = selectedEdgeId === row.id;
                       return (

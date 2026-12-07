@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { storage } from "../storage";
 import { withTestDatabase } from "../testing/test-db";
-import { buildProjectExport, csvCell, toCsv } from "./project-export";
+import { buildProjectExport, csvCell, ProjectExportError, toCsv } from "./project-export";
 
 withTestDatabase();
 
@@ -84,4 +84,34 @@ test("CSV exports neutralise formulas in element names", async () => {
   assert.match(file.body, /"'=cmd\(\)"/);
   const rels = await buildProjectExport(instance.id, { ...defaults, format: "relationships-csv" }, async () => true);
   assert.equal(rels.body.split("\n").length, 2);
+});
+
+test("a metamodel exports as Ecore and a model as XMI of its classes", async () => {
+  const { metamodel, instance, view } = await seedProjectWithReference();
+  await storage.syncFlow(
+    view.id,
+    [{ id: `s-${instance.id}`, type: "part", position: { x: 0, y: 0 }, data: { label: "Probe", typeId: `mm-${metamodel.id}` } }],
+    [],
+  );
+  const ecore = await buildProjectExport(metamodel.id, { ...defaults, format: "ecore" }, async () => true);
+  assert.equal(ecore.filename, "Types.ecore");
+  assert.match(ecore.contentType, /^application\/xml/);
+  assert.match(ecore.body, /<ecore:EPackage [^>]*name="types" nsURI="urn:symlit:metamodel:types"/);
+  assert.match(ecore.body, /<eClassifiers xsi:type="ecore:EClass" name="Sensor" eSuperTypes="#\/\/Element">/);
+
+  // From a model: its metamodel as Ecore, and the model as XMI.
+  const fromModel = await buildProjectExport(instance.id, { ...defaults, format: "ecore" }, async () => true);
+  assert.equal(fromModel.body, ecore.body);
+  const xmi = await buildProjectExport(instance.id, { ...defaults, format: "xmi" }, async () => true);
+  assert.equal(xmi.filename, "Fleet_2026.xmi");
+  assert.match(xmi.body, /<types:Sensor xmi:id="s-\d+" name="Probe"\/>/);
+});
+
+test("an Ecore export leaves out metamodels the user cannot read; XMI needs a metamodel", async () => {
+  const { metamodel, instance } = await seedProjectWithReference();
+  await assert.rejects(
+    buildProjectExport(instance.id, { ...defaults, format: "xmi" }, async (project) => project.id !== metamodel.id),
+    ProjectExportError,
+  );
+  await assert.rejects(buildProjectExport(metamodel.id, { ...defaults, format: "xmi" }, async () => true), ProjectExportError);
 });

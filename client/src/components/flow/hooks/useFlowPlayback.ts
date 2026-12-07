@@ -1,4 +1,5 @@
 import { useToast } from "@/hooks/use-toast";
+import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -102,7 +103,7 @@ export function useFlowPlayback() {
       const edgeType =
         (edge.type as CustomEdgeData["edgeType"] | undefined) ||
         (edge.data as CustomEdgeData | undefined)?.edgeType;
-      if (edgeType === "generalization") return;
+      if (isTypeLevelRelationType(edgeType)) return;
 
       const sourceNode = nodes.find((node) => node.id === edge.source);
       const targetNode = nodes.find((node) => node.id === edge.target);

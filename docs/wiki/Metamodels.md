@@ -19,6 +19,8 @@ Double-click a type to edit it:
   Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border.
+- **Abstract:** models use the types that specialize this type, never the type itself. The palette
+  lists it but does not place it, and Validate reports an element that has it as its type.
 
 A new element of the type gets copies of its attributes and follows its style. Later changes to
 the type's attributes do not reach existing elements; their editor offers to add attributes the
@@ -95,11 +97,33 @@ Association · Aggregation · Composition · Generalization · Dependency · Rea
 A relationship between two types defines which relationships are **allowed between their
 elements** in a model.
 
+On its **Multiplicity** tab, a relationship between types can also name its two ends (**Role
+names**), for example *whole* and *parts*: what each end is called, seen from the other one. The
+[Ecore export](Import-and-Export) names its references after them.
+
 **Generalization** is inheritance, drawn from the specialised type to the general one. A
 specialised type inherits the general type's **allowed relationships** (an element of it may be
 used wherever the general type is allowed) and its **attributes** (a new element gets them as
 well as the specialised type's own; an attribute the specialised type defines itself wins). The
 style is not inherited: each type has its own.
+
+### Attributes on relationships
+
+A relationship can carry data of its own, such as the cost of where a process's input comes from, the
+distance between a sprayer and a cake, or how well a resource fulfils a skill. Open the relationship
+(double-click its line) and add attributes as on a type: any kind except Related Formula; a Derived
+Formula calculates from the relationship's own attributes. The value given here is the default.
+
+In a model, a relationship drawn with Symlit's suggestion gets these attributes, and you enter the
+values in its panel. A relationship drawn before an attribute was added is offered the missing ones.
+
+Related Formulas and rules read them: inside an aggregate or a `where`, a name is looked up on the
+related element and, if it has no attribute of that name, on the relationship that leads to it.
+
+- `sum([cost] of "comesFrom")` adds up the cost on each `comesFrom` relationship.
+- `sum([quantity] * [mass] of "consists of")` takes the quantity from each relationship and the mass
+  from each part.
+- `any of "is provided by" where [fulfilment degree] >= 0.8` (a rule) checks the relationships' values.
 
 ## Model rules and pattern libraries
 

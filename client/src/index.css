@@ -113,6 +113,12 @@
   @apply shadow-lg border-2 border-transparent rounded-lg transition-colors duration-200;
 }
 
+/* A large diagram zoomed far out (overview): plain boxes without shadows, cheap to draw by the thousand. */
+.flow-overview .react-flow__node {
+  box-shadow: none;
+  transition: none;
+}
+
 
 /*
  * Side handles: one per side, usable as start and end of a connection.

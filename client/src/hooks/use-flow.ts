@@ -99,3 +99,15 @@ export function useSyncFlow() {
     },
   });
 }
+
+/** The concepts a metamodel concept is "Same as", from every metamodel of the user (saved state). */
+export function useEquivalents(nodeId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [api.nodes.equivalents.path, nodeId],
+    queryFn: async () => {
+      if (!nodeId) return [];
+      return (await apiCall(api.nodes.equivalents, { params: { nodeId }, allowNotFound: true })) ?? [];
+    },
+    enabled: !!nodeId && enabled,
+  });
+}

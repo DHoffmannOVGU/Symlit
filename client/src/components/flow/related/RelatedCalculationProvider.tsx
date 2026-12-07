@@ -23,6 +23,7 @@ import { apiCall } from "@/lib/api-client";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import type { NodeAttribute } from "../types";
+import { useNodeContent } from "../state/node-content";
 
 /** A relationship an element takes part in, for the editor to suggest. */
 export interface RelationshipSummary {
@@ -79,7 +80,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
   const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, activeModelRules } = useDiagramModel();
   // Types define the formula; their elements, in models, calculate it.
   const calculates = projectType === "instance";
-  const nodes = useDiagramStore((state) => state.nodes);
+  // Formulas and rules depend on what the elements are, not where they are: moving one recalculates nothing.
+  const nodes = useNodeContent(useDiagramStore((state) => state.nodes));
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
 
@@ -118,7 +120,7 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     );
     for (const node of nodes) elements.set(node.id, graphElementOf(node));
     const relationships: ProjectGraphRelationship[] = [
-      ...graphQuery.data.relationships.filter((relationship) => relationship.viewId !== viewId),
+      ...(graphQuery.data.relationships as ProjectGraphRelationship[]).filter((relationship) => relationship.viewId !== viewId),
       ...edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.type })),
     ];
     // Which metamodel relationship each one is, where it does not say: worked out as validation does.

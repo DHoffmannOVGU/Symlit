@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Edge, Node } from "@xyflow/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import {
   BadgeCheck,
   Boxes,
   Diamond,
+  Equal,
   GitBranch,
   Link2,
   Sparkles,
@@ -40,6 +41,15 @@ import {
   magicRelationTypeCatalog,
   type MagicRelationType,
 } from "@shared/metamodel-setup";
+import { readCorrespondences, type AttributeCorrespondence } from "@shared/equivalence";
+import { CorrespondenceEditor, conceptSideOf } from "./equivalence/CorrespondenceEditor";
+import { missingRelationAttributes, type RelationWithAttributes } from "@/lib/type-attributes";
+import { AttributeListSection } from "./node-attribute/AttributeListSection";
+import { useAttributeList } from "./node-attribute/useAttributeList";
+import { attributeTypes } from "./node-attribute/style-presets";
+
+/** Relationships calculate Derived Formulas over their own attributes; Related Formulas belong to elements. */
+const RELATIONSHIP_ATTRIBUTE_TYPES = attributeTypes.filter((type) => type.value !== "related");
 
 interface EdgeAttributePanelProps {
   edge: Edge | null;
@@ -49,6 +59,10 @@ interface EdgeAttributePanelProps {
   onSave: (edgeId: string, data: CustomEdgeData) => void;
   onDelete: (edgeId: string) => void;
   allowedEdgeTypes?: MagicRelationType[];
+  /** A relationship of a model: its attributes hold values, not defaults. */
+  isModel?: boolean;
+  /** In a model: the metamodel relationship this one is made from, with the attributes it defines. */
+  relation?: (RelationWithAttributes & { label?: string }) | null;
 }
 
 import { Slider } from "@/components/ui/slider";
@@ -73,12 +87,19 @@ export function EdgeAttributePanel({
   onSave,
   onDelete,
   allowedEdgeTypes,
+  isModel = false,
+  relation = null,
 }: EdgeAttributePanelProps) {
+  const attributeList = useAttributeList();
+  const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const [edgeType, setEdgeType] =
     useState<CustomEdgeData["edgeType"]>("association");
   const [flowType, setFlowType] = useState<FlowType>("partflow");
   const [label, setLabel] = useState("");
   const [multiplicity, setMultiplicity] = useState("");
+  /** Role names of the two ends (what the end is called seen from the other side). */
+  const [sourceRole, setSourceRole] = useState("");
+  const [targetRole, setTargetRole] = useState("");
   const [variability, setVariability] = useState<"mandatory" | "optional" | "">("");
   const [description, setDescription] = useState("");
   const [strokeWidth, setStrokeWidth] = useState(2);
@@ -88,6 +109,7 @@ export function EdgeAttributePanel({
   const [targetArrow, setTargetArrow] = useState<"none" | "arrow" | "arrowclosed">("arrowclosed");
   const [pathType, setPathType] = useState<"default" | "straight" | "step" | "smoothstep">("straight");
   const [animated, setAnimated] = useState(false);
+  const [correspondences, setCorrespondences] = useState<AttributeCorrespondence[]>([]);
 
   useEffect(() => {
     if (edge) {
@@ -103,6 +125,8 @@ export function EdgeAttributePanel({
       setFlowType((data?.flowType as FlowType | undefined) || inferredFlowType);
       setLabel(data?.label || "");
       setMultiplicity(data?.multiplicity || "");
+      setSourceRole(typeof data?.sourceRole === "string" ? data.sourceRole : "");
+      setTargetRole(typeof data?.targetRole === "string" ? data.targetRole : "");
       setVariability((data?.variability as "mandatory" | "optional" | undefined) || "");
       setDescription(data?.description || "");
       setStrokeWidth(data?.strokeWidth || 2);
@@ -115,17 +139,28 @@ export function EdgeAttributePanel({
       );
       setPathType(data?.pathType || "straight");
       setAnimated(data?.animated || false);
+      setCorrespondences(readCorrespondences(data));
     }
-  }, [edge, nodes]);
+    resetAttributes(((edge?.data as CustomEdgeData | undefined)?.attributes ?? []));
+  }, [edge, nodes, resetAttributes]);
+
+  /** Attributes the metamodel relationship defines that this one does not have (drawn before they were added). */
+  const missingFromRelation = useMemo(
+    () => (isModel ? missingRelationAttributes(attributes, relation ?? undefined) : []),
+    [attributes, isModel, relation],
+  );
 
   const handleSave = () => {
     if (!edge) return;
+    const savedAttributes = attributeList.getAttributesForSave();
 
     const data: CustomEdgeData = {
       edgeType,
       flowType: edgeType === "association" ? flowType : undefined,
       label: label.trim() || undefined,
       multiplicity: multiplicity.trim() || undefined,
+      sourceRole: sourceRole.trim() || undefined,
+      targetRole: targetRole.trim() || undefined,
       variability:
         edgeType === "aggregation" || edgeType === "composition"
           ? variability || undefined
@@ -138,6 +173,11 @@ export function EdgeAttributePanel({
       targetArrow,
       pathType,
       animated,
+      correspondences:
+        edgeType === "equivalence" && correspondences.length > 0
+          ? correspondences.map((item) => ({ ...item, note: item.note?.trim() || undefined }))
+          : undefined,
+      attributes: edgeType !== "equivalence" && savedAttributes.length ? savedAttributes : undefined,
     };
 
     onSave(edge.id, data);
@@ -167,7 +207,7 @@ export function EdgeAttributePanel({
             <div>
               <SheetTitle>Edit relationship</SheetTitle>
               <SheetDescription>
-                Label, kind, multiplicity and appearance of this relationship.
+                Label, kind, attributes, multiplicity and appearance of this relationship.
               </SheetDescription>
             </div>
             <Button 
@@ -246,6 +286,7 @@ export function EdgeAttributePanel({
                     const isComposition = type === "composition";
                     const isDependency = type === "dependency";
                     const isGeneralization = type === "generalization";
+                    const isEquivalence = type === "equivalence";
                     const relation = getMagicRelationTypeDefinition(type);
                     const Icon = isAssociation
                       ? Link2
@@ -257,7 +298,9 @@ export function EdgeAttributePanel({
                             ? ArrowDownRight
                             : isGeneralization
                               ? GitBranch
-                              : BadgeCheck;
+                              : isEquivalence
+                                ? Equal
+                                : BadgeCheck;
                     return (
                       <ToggleGroupItem
                         key={type}
@@ -287,6 +330,15 @@ export function EdgeAttributePanel({
                 {getMagicRelationTypeDefinition(edgeType).description}
               </p>
             </div>
+
+            {edgeType === "equivalence" && (
+              <CorrespondenceEditor
+                source={conceptSideOf(nodes.find((node) => node.id === edge.source), "Source")}
+                target={conceptSideOf(nodes.find((node) => node.id === edge.target), "Target")}
+                value={correspondences}
+                onChange={setCorrespondences}
+              />
+            )}
 
             {edgeType === "association" && (
               <div className="space-y-2">
@@ -368,6 +420,46 @@ export function EdgeAttributePanel({
               </div>
             )}
 
+            {edgeType !== "equivalence" && (
+              <AttributeListSection
+                list={attributeList}
+                ownerId={edge.id}
+                ownerLabel={label ? `the "${label}" relationship` : "this relationship"}
+                ownerNoun="relationship"
+                valueEditable={isModel}
+                valueLabel={isModel ? "Value" : "Default value"}
+                typeOptions={RELATIONSHIP_ATTRIBUTE_TYPES}
+                emptyText={
+                  isModel
+                    ? "No attributes. Data that belongs to the link itself, such as a cost or a distance, goes here."
+                    : "No attributes yet. Relationships made from this one get them, for data that belongs to the link, such as a cost or a distance."
+                }
+                notice={
+                  missingFromRelation.length > 0 ? (
+                    <div
+                      className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+                      data-testid="attributes-missing-from-relation"
+                    >
+                      <span>
+                        {relation?.label ? `"${relation.label}"` : "Its metamodel relationship"} defines{" "}
+                        {missingFromRelation.length === 1 ? "an attribute" : `${missingFromRelation.length} attributes`} this
+                        relationship does not have: {missingFromRelation.map((attr) => attr.name).join(", ")}.
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => updateAttributes((previous) => [...previous, ...missingFromRelation])}
+                        data-testid="button-add-missing-relation-attributes"
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  ) : null
+                }
+              />
+            )}
+
           </TabsContent>
 
           <TabsContent value="cardinality" className="space-y-6 py-4">
@@ -377,13 +469,40 @@ export function EdgeAttributePanel({
                 id="edge-multiplicity"
                 value={multiplicity}
                 onChange={(e) => setMultiplicity(e.target.value)}
-                placeholder="e.g., 1, 0..*, 1..12"
+                placeholder="e.g., 1..*, 0..1, or 2..* : 1..2"
                 data-testid="input-edge-multiplicity"
               />
               <p className="text-xs text-muted-foreground">
-                Define how many target elements can participate in this relationship.
+                How many target elements one source element has, such as 1..*. To set both ends, write
+                source end : target end, such as 2..* : 1..2 (each target has 2 or more sources). In a
+                metamodel, Validate checks the models against it.
               </p>
             </div>
+
+            {edge && nodes.find((node) => node.id === edge.source)?.type !== "part" && (
+              <div className="space-y-2" data-testid="edge-role-names">
+                <Label>Role names</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    aria-label="Role of the source end"
+                    value={sourceRole}
+                    onChange={(e) => setSourceRole(e.target.value)}
+                    placeholder="Source end, e.g. whole"
+                    data-testid="input-edge-source-role"
+                  />
+                  <Input
+                    aria-label="Role of the target end"
+                    value={targetRole}
+                    onChange={(e) => setTargetRole(e.target.value)}
+                    placeholder="Target end, e.g. parts"
+                    data-testid="input-edge-target-role"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  What each end is called, seen from the other one. The Ecore export names its references after them.
+                </p>
+              </div>
+            )}
 
             {(edgeType === "aggregation" || edgeType === "composition") && (
               <div className="space-y-2">
@@ -567,7 +686,11 @@ export function EdgeAttributePanel({
           <Button variant="outline" onClick={onClose} data-testid="button-cancel-edge">
             Cancel
           </Button>
-          <Button onClick={handleSave} data-testid="button-save-edge">
+          <Button
+            onClick={handleSave}
+            disabled={attributeList.hasFormulaErrors || attributeList.hasDuplicateNames}
+            data-testid="button-save-edge"
+          >
             Apply
           </Button>
         </div>

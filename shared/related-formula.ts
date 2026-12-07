@@ -23,6 +23,7 @@ import {
   type ScopedReference,
 } from "./formula";
 import { buildParentMap, getTypeAncestors } from "./metamodel-inheritance";
+import { isTypeLevelRelationType } from "./metamodel-setup";
 
 export interface GraphAttribute {
   id: string;
@@ -98,6 +99,21 @@ export interface GraphRelationship {
    * Recorded when Symlit's suggestion is used; worked out for older ones.
    */
   relationId?: string;
+  /**
+   * The relationship's own attributes (a model relationship's values, or a
+   * metamodel relationship's definitions), such as the cost of a link.
+   */
+  attributes?: GraphAttribute[];
+}
+
+/**
+ * A related element as an aggregate or a rule sees it: with the relationship
+ * that reaches it (`via`), whose attributes it can read as well. The
+ * element's own attribute comes first; the relationship's is read when the
+ * element has no attribute of that name (or id).
+ */
+export interface RelatedElement extends GraphElement {
+  via?: GraphElement;
 }
 
 /** A relationship a metamodel defines, between two types. */
@@ -145,7 +161,7 @@ export function deriveRelationId(
   const targets = getTypeAncestors(targetTypeId, parentMap);
   const fitting = relations.filter(
     (relation) =>
-      relation.edgeType !== "generalization" &&
+      !isTypeLevelRelationType(relation.edgeType) &&
       (relation.label ?? "").trim() === relationship.name.trim() &&
       (!relationship.kind || relation.edgeType === relationship.kind) &&
       sources.has(relation.sourceTypeId) &&
@@ -196,6 +212,45 @@ export const isCalculatedAttribute = (attribute: { type?: string }) =>
   attribute.type === "derived" || attribute.type === "related";
 
 const ATTRIBUTE_REFERENCE_PREFIX = "attr:";
+
+/** Whether a reference names one of these attributes (by stored id or by name), never the formula's own. */
+function namesAnAttribute(reference: string, attributes: GraphAttribute[], currentAttributeId?: string): boolean {
+  const trimmed = reference.trim();
+  const candidates = attributes.filter((candidate) => candidate.id !== currentAttributeId);
+  if (trimmed.startsWith(ATTRIBUTE_REFERENCE_PREFIX)) {
+    const id = trimmed.slice(ATTRIBUTE_REFERENCE_PREFIX.length);
+    return candidates.some((candidate) => candidate.id === id);
+  }
+  const key = trimmed.toLowerCase();
+  return candidates.some((candidate) => candidate.name.trim().toLowerCase() === key);
+}
+
+/** A relationship as an element whose attributes a related element can read (`RelatedElement.via`). */
+function linkElementOf(relationship: GraphRelationship): GraphElement {
+  const name = relationship.name.trim();
+  return {
+    id: `link:${relationship.id ?? `${relationship.source}\u0000${relationship.target}\u0000${name.toLowerCase()}`}`,
+    name: name ? `the "${name}" relationship` : "a relationship",
+    type: "",
+    kind: "relationship",
+    attributes: relationship.attributes ?? [],
+  };
+}
+
+/**
+ * The attribute a reference names on a related element: its own, or else
+ * the relationship's that reaches it. Throws as resolveAttributeReference does.
+ */
+export function resolveRelatedAttribute(
+  reference: string,
+  candidate: RelatedElement,
+): { owner: GraphElement; attribute: GraphAttribute } {
+  const via = candidate.via;
+  if (via && !namesAnAttribute(reference, candidate.attributes) && namesAnAttribute(reference, via.attributes)) {
+    return { owner: via, attribute: resolveAttributeReference(reference, via.attributes) };
+  }
+  return { owner: candidate, attribute: resolveAttributeReference(reference, candidate.attributes) };
+}
 
 /**
  * The attribute a formula's reference names: by its stored id
@@ -274,17 +329,41 @@ export class RelatedCalculator {
     }
   }
 
-  /** The elements a selector reaches from an element, each once. */
-  related(elementId: string, selector: RelatedSelector): GraphElement[] {
+  /**
+   * The elements a selector reaches from an element, each once, with the
+   * relationship that reaches it (the first, when several do).
+   */
+  related(elementId: string, selector: RelatedSelector): RelatedElement[] {
     const matches = (relationship: GraphRelationship) => selectorMatches(relationship, selector.relationship);
-    const ids = new Set<string>();
+    const reached = new Map<string, GraphRelationship>();
     if (selector.direction !== "incoming") {
-      for (const relationship of this.outgoing.get(elementId) ?? []) if (matches(relationship)) ids.add(relationship.target);
+      for (const relationship of this.outgoing.get(elementId) ?? []) {
+        if (matches(relationship) && !reached.has(relationship.target)) reached.set(relationship.target, relationship);
+      }
     }
     if (selector.direction !== "outgoing") {
-      for (const relationship of this.incoming.get(elementId) ?? []) if (matches(relationship)) ids.add(relationship.source);
+      for (const relationship of this.incoming.get(elementId) ?? []) {
+        if (matches(relationship) && !reached.has(relationship.source)) reached.set(relationship.source, relationship);
+      }
     }
-    return Array.from(ids, (id) => this.elements.get(id)).filter((element): element is GraphElement => !!element);
+    const result: RelatedElement[] = [];
+    for (const [id, relationship] of Array.from(reached.entries())) {
+      const element = this.elements.get(id);
+      if (!element) continue;
+      result.push(relationship.attributes?.length ? { ...element, via: this.linkElement(relationship) } : element);
+    }
+    return result;
+  }
+
+  private readonly links = new Map<GraphRelationship, GraphElement>();
+  /** A relationship as an element, one per relationship, so its calculated attributes are remembered apart. */
+  private linkElement(relationship: GraphRelationship): GraphElement {
+    let link = this.links.get(relationship);
+    if (!link) {
+      link = linkElementOf(relationship);
+      this.links.set(relationship, link);
+    }
+    return link;
   }
 
   /** The value of an attribute of an element: entered, or calculated. Throws when there is none. */
@@ -404,17 +483,22 @@ export class RelatedCalculator {
     }
     const values: number[] = [];
     for (const candidate of matching) {
-      // A related element without the attribute added up does not take part.
-      let references: Map<string, GraphAttribute>;
+      // A related element without the attribute added up (nor its relationship) does not take part.
+      let references: Map<string, { owner: GraphElement; attribute: GraphAttribute }>;
       try {
         references = new Map(
-          formulaReferenceNames(node.value!).map((name) => [name, resolveAttributeReference(name, candidate.attributes)]),
+          formulaReferenceNames(node.value!).map((name) => [name, resolveRelatedAttribute(name, candidate)]),
         );
       } catch {
         explanation.without += 1;
         continue;
       }
-      values.push(evaluateFormula(node.value!, (name) => this.attributeValue(candidate, references.get(name)!)));
+      values.push(
+        evaluateFormula(node.value!, (name) => {
+          const { owner, attribute } = references.get(name)!;
+          return this.attributeValue(owner, attribute);
+        }),
+      );
       explanation.used.push(candidate.name);
     }
     if (node.fn === "sum") return { value: values.reduce((total, value) => total + value, 0), explanation };
@@ -471,7 +555,7 @@ export class RelatedCalculator {
   }
 
   /** Whether a related element meets a `where`. */
-  private holds(candidate: GraphElement, condition: ConditionNode, emptyIsPending = true): boolean {
+  private holds(candidate: RelatedElement, condition: ConditionNode, emptyIsPending = true): boolean {
     if (condition.kind !== "compare") {
       return condition.kind === "and"
         ? this.holds(candidate, condition.left, emptyIsPending) && this.holds(candidate, condition.right, emptyIsPending)
@@ -482,8 +566,9 @@ export class RelatedCalculator {
     if (field.kind === "name") return compareValue(candidate.name, operator, value);
     if (field.kind === "description") return compareValue(candidate.description ?? "", operator, value);
     let attribute: GraphAttribute;
+    let owner: GraphElement;
     try {
-      attribute = resolveAttributeReference(field.name, candidate.attributes);
+      ({ owner, attribute } = resolveRelatedAttribute(field.name, candidate));
     } catch {
       // Without the attribute, only "is not set" holds, as in model rules.
       return operator === "missing";
@@ -491,15 +576,15 @@ export class RelatedCalculator {
     let current: unknown = attribute.value;
     if (isCalculatedAttribute(attribute)) {
       current = emptyIsPending
-        ? formatCalculatedValue(this.attributeValue(candidate, attribute))
-        : this.currentValue(candidate, attribute);
+        ? formatCalculatedValue(this.attributeValue(owner, attribute))
+        : this.currentValue(owner, attribute);
     } else if (
       emptyIsPending &&
       ["less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal"].includes(operator) &&
       String(current ?? "").trim() === ""
     ) {
       // A number compared with nothing is not known yet.
-      throw new FormulaPendingError(`"${attribute.name}" of ${candidate.name || "a related element"} has no value yet.`);
+      throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);
     }
     return compareValue(current, operator, value, attribute.type);
   }
@@ -552,6 +637,7 @@ export function graphRelationshipOf(edge: {
     name: relationshipNameOf(edge.data),
     ...(kind ? { kind } : {}),
     ...(typeof data.relationId === "string" && data.relationId ? { relationId: data.relationId } : {}),
+    ...(Array.isArray(data.attributes) && data.attributes.length ? { attributes: data.attributes as GraphAttribute[] } : {}),
   };
 }
 
@@ -854,25 +940,34 @@ export function relatedFormulaContext(
   // roll-up is defined.
   const elements = new Map((linked?.elements ?? []).map((element) => [element.id, element]));
   elements.set(elementId, { id: elementId, name: "", type: "", attributes });
-  const reached = (selector: RelatedSelector) => {
+  // The attributes an aggregate can read: the reached elements', and their relationships'.
+  const reachedAttributes = (selector: RelatedSelector) => {
     const ids = new Set<string>();
+    const linkAttributes: GraphAttribute[] = [];
     for (const relationship of linked?.relationships ?? []) {
       if (!selectorMatches(relationship, selector.relationship)) continue;
-      if (selector.direction !== "incoming" && relationship.source === elementId) ids.add(relationship.target);
-      if (selector.direction !== "outgoing" && relationship.target === elementId) ids.add(relationship.source);
+      const outgoing = selector.direction !== "incoming" && relationship.source === elementId;
+      const incoming = selector.direction !== "outgoing" && relationship.target === elementId;
+      if (outgoing) ids.add(relationship.target);
+      if (incoming) ids.add(relationship.source);
+      if (outgoing || incoming) linkAttributes.push(...(relationship.attributes ?? []));
     }
-    return Array.from(ids, (id) => elements.get(id)).filter((element): element is GraphElement => !!element);
+    const reachedElements = Array.from(ids, (id) => elements.get(id)).filter((element): element is GraphElement => !!element);
+    return [...reachedElements.flatMap((element) => element.attributes), ...linkAttributes];
   };
   const everywhere = new Map<string, GraphAttribute>();
   for (const attribute of knownAttributes) everywhere.set(attribute.id, attribute);
   for (const element of linked?.elements ?? []) {
     for (const attribute of element.attributes) if (!everywhere.has(attribute.id)) everywhere.set(attribute.id, attribute);
   }
+  for (const relationship of linked?.relationships ?? []) {
+    for (const attribute of relationship.attributes ?? []) if (!everywhere.has(attribute.id)) everywhere.set(attribute.id, attribute);
+  }
   const typeAncestors = getTypeAncestors(knowledge?.typeId ?? elementId, parentMap);
   return {
     attributes,
     attributeId,
-    relatedAttributes: (selector) => reached(selector).flatMap((element) => element.attributes),
+    relatedAttributes: reachedAttributes,
     attributeById: (id) => everywhere.get(id),
     relationCandidates: (name, direction) => {
       const ids = new Set<string>();
@@ -885,7 +980,7 @@ export function relatedFormulaContext(
       }
       // ...and those the metamodel defines for its type, in that direction.
       for (const relation of relations) {
-        if (relation.edgeType === "generalization" || !sameName(relation.label ?? "", name)) continue;
+        if (isTypeLevelRelationType(relation.edgeType) || !sameName(relation.label ?? "", name)) continue;
         const from = typeAncestors.has(relation.sourceTypeId);
         const to = typeAncestors.has(relation.targetTypeId);
         if ((direction !== "incoming" && from) || (direction !== "outgoing" && to)) ids.add(metaRelationIdOf(relation.id));
@@ -897,7 +992,7 @@ export function relatedFormulaContext(
       if (relation) return (relation.label ?? "").trim() || undefined;
       return linked?.relationships.find((relationship) => relationship.relationId === id)?.name || undefined;
     },
-    linksRelationships: relations.some((relation) => relation.edgeType !== "generalization"),
+    linksRelationships: relations.some((relation) => !isTypeLevelRelationType(relation.edgeType)),
   };
 }
 
@@ -916,7 +1011,7 @@ export function metamodelRelationsOf(graph: RelatedGraph): Pick<RelationKnowledg
       targetTypeId: relationship.target,
     }));
   return {
-    relations: relations.filter((relation) => relation.edgeType !== "generalization"),
+    relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: buildParentMap(relations),
   };
 }

@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import type { Project, FlowNodeWithPosition, FlowEdge } from "@shared/schema";
 import {
   buildParentMap,
@@ -42,11 +43,16 @@ function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {
   partDefNodes.forEach((n) => {
     const data = (n.data ?? {}) as Record<string, unknown>;
     const label = typeof data.label === "string" ? data.label : undefined;
-    if (label) typeNodes.push({ id: n.id, label });
+    if (label) typeNodes.push({ id: n.id, label, ...(data.abstract === true ? { abstract: true } : {}) });
     typeParents.push({ id: n.id, data: { typeId: data.typeId as string | undefined } });
   });
   return { partDefNodes, typeNodes, typeParents };
 }
+
+const multiplicityOf = (data: unknown) => {
+  const value = ((data ?? {}) as Record<string, unknown>).multiplicity;
+  return typeof value === "string" ? value : undefined;
+};
 
 function localRelationEdges(
   edges: FlowEdge[],
@@ -60,6 +66,7 @@ function localRelationEdges(
       targetTypeId: e.target,
       edgeType: e.edgeType || "association",
       label: ((e.data ?? {}) as Record<string, unknown>).label as string | undefined,
+      multiplicity: multiplicityOf(e.data),
     }));
 }
 
@@ -166,6 +173,7 @@ export async function resolveMetamodel(
             targetTypeId: `mm:${targetProjectId}:${e.target}`,
             edgeType: e.edgeType || "association",
             label: ((e.data ?? {}) as Record<string, unknown>).label as string | undefined,
+            multiplicity: multiplicityOf(e.data),
           };
         });
       allRelationEdges.push(...mmRelationEdges);
@@ -194,7 +202,7 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
     ),
     buildParentMapFromNodes(typeParents),
   );
-  const nonGeneralizationEdges = relationEdges.filter((e) => e.edgeType !== "generalization");
+  const nonGeneralizationEdges = relationEdges.filter((e) => !isTypeLevelRelationType(e.edgeType));
 
   return validateInstanceModel(
     {
