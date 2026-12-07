@@ -252,19 +252,43 @@ export async function expectFinished(page: Page, tutorial: TutorialDefinition) {
   await expect(page.getByTestId("tutorial-skipped-list")).toHaveCount(0);
 }
 
-/** Double-clicks the middle of a relationship's line: the one drawn last unless an index is given. */
-export async function openRelationship(page: Page, index?: number) {
+/**
+ * Double-clicks the middle of a relationship's line: the one drawn last unless an index or the
+ * relationship's id (from openRelationshipLabelled) is given.
+ */
+export async function openRelationship(page: Page, which?: number | { id: string }) {
   await waitForStillCanvas(page);
   const paths = page.locator(".react-flow__edge .react-flow__edge-path");
-  const count = await paths.count();
-  const point = await paths.nth(index ?? count - 1).evaluate((path) => {
-    const line = path as SVGPathElement;
+  const path =
+    typeof which === "object"
+      ? page.locator(`.react-flow__edge[data-id="${which.id}"] .react-flow__edge-path`)
+      : paths.nth(which ?? (await paths.count()) - 1);
+  const point = await path.evaluate((element) => {
+    const line = element as SVGPathElement;
     const at = line.getPointAtLength(line.getTotalLength() / 2);
     const matrix = line.getScreenCTM()!;
     return { x: at.x * matrix.a + at.y * matrix.c + matrix.e, y: at.x * matrix.b + at.y * matrix.d + matrix.f };
   });
   await page.mouse.dblclick(point.x, point.y);
   await expect(page.getByTestId("edge-attribute-panel")).toBeVisible();
+}
+
+/**
+ * Opens a relationship by its label ("" for one without) and returns its id, to open the same one
+ * again. The order of the lines on the page is not the order they were drawn in (a selected line
+ * or element raises its lines), so a relationship is found by what its editor shows.
+ */
+export async function openRelationshipLabelled(page: Page, label: string) {
+  await waitForStillCanvas(page);
+  const edges = page.locator(".react-flow__edge");
+  const ids = await edges.evaluateAll((all) => all.map((edge) => edge.getAttribute("data-id") ?? ""));
+  for (const id of ids.filter(Boolean).reverse()) {
+    await openRelationship(page, { id });
+    if ((await page.getByTestId("input-edge-label").inputValue()) === label) return { id };
+    await page.getByTestId("button-cancel-edge").click();
+    await expect(page.getByTestId("edge-attribute-panel")).toBeHidden();
+  }
+  throw new Error(`No relationship labelled "${label}" could be opened.`);
 }
 
 /** Applies the open relationship editor. */

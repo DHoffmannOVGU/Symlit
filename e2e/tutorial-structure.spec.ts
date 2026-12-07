@@ -15,6 +15,7 @@ import {
   openEditor,
   openOtherProject,
   openRelationship,
+  openRelationshipLabelled,
   saveDiagram,
   saveEditor,
   setValues,
@@ -50,16 +51,15 @@ test("Structure and views: what a relationship says, Generalization, one element
   await connect(page, "Boiler", "bottom", "Brew group", "bottom");
   await expectDone(page, "draw-feeds");
   // Naming heats instead of the new relationship does not count: heats has to stay.
-  const edgeCount = await page.locator(".react-flow__edge .react-flow__edge-path").count();
-  await openRelationship(page, edgeCount - 2);
-  await expect(page.getByTestId("input-edge-label")).toHaveValue("heats");
+  const heats = await openRelationshipLabelled(page, "heats");
   await page.getByTestId("input-edge-label").fill("feeds");
   await saveRelationship(page);
   await expectNotDone(page, "name-feeds");
-  await openRelationship(page, edgeCount - 2);
+  await openRelationship(page, heats);
   await page.getByTestId("input-edge-label").fill("heats");
   await saveRelationship(page);
-  await openRelationship(page);
+  // The relationship just drawn is the one without a name.
+  await openRelationshipLabelled(page, "");
   await page.getByTestId("input-edge-label").fill("feeds");
   await saveRelationship(page);
   await expectDone(page, "name-feeds");
