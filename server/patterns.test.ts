@@ -971,3 +971,126 @@ describe("companions and shared elements", () => {
     assert.equal((await request("POST", `/api/nodes/plain-k5/companions/${pattern.id}`, { diagram: "Security" })).status, 400);
   });
 });
+
+describe("options in patterns (variability)", () => {
+  const option = (id: string, label: string, link: string, x: number) => ({
+    nodeId: id,
+    type: "part",
+    position: { x, y: -400 },
+    data: { label, type: "Object", feature: { link } },
+  });
+  const content = (id: string, label: string, presence?: string, x = 0) => ({
+    ...element(id, x, 0, { label }),
+    ...(presence ? { data: { label, type: "Object", presence } } : {}),
+  });
+
+  /** "Joint": screwing or welding, optional quality check, manual screwing excludes the check. */
+  async function joint(extraNodes: Json[] = []) {
+    const project = await createProject(uid("Joint"));
+    const view = await createView(project.id);
+    const saved = await savePattern(project.id, {
+      name: "Joint",
+      nodes: [
+        option("o-screw", "Screwing", "alternative", 0),
+        option("o-weld", "Welding", "alternative", 200),
+        option("o-check", "Quality check", "optional", 400),
+        option("o-manual", "Manual", "optional", 0),
+        content("housing", "Housing"),
+        content("screwing", "Screwing step", "Screwing", 200),
+        content("driver", "Electric screwdriver", "Screwing and not Manual", 400),
+        content("welding", "Welding step", "Welding", 600),
+        content("station", "Check station", '"Quality check"', 800),
+        ...extraNodes,
+      ],
+      edges: [
+        { source: "o-screw", target: "o-manual", edgeType: "association", data: {} },
+        { source: "o-manual", target: "o-check", edgeType: "association", data: { label: "excludes" } },
+        { source: "housing", target: "screwing", edgeType: "association", data: { label: "input" } },
+        { source: "housing", target: "welding", edgeType: "association", data: { label: "input" } },
+        { source: "station", target: "housing", edgeType: "association", data: { label: "checks", presence: "Welding" } },
+      ],
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const pattern = (await patternsOf(project.id)).find((p: Json) => p.name === "Joint");
+    return { project, view, pattern };
+  }
+
+  const insert = (viewId: number, patternId: number, configuration?: string[]) =>
+    request("POST", `/api/views/${viewId}/patterns/${patternId}/instantiate`, { position: { x: 0, y: 0 }, configuration });
+  const labels = (copy: Json) => copy.nodes.map((n: Json) => n.data.label).sort();
+
+  test("V1: options are drawn in the pattern; the list shows its feature model; options are never copied", async () => {
+    const { view, pattern } = await joint();
+    assert.deepEqual(
+      pattern.featureModel.features.map((f: Json) => [f.name, f.link, f.parent]).sort(),
+      [
+        ["Manual", "optional", "Screwing"],
+        ["Quality check", "optional", null],
+        ["Screwing", "alternative", null],
+        ["Welding", "alternative", null],
+      ],
+    );
+    assert.deepEqual(pattern.featureModel.constraints, [{ kind: "excludes", from: "Manual", to: "Quality check" }]);
+    const res = await insert(view.id, pattern.id);
+    assert.equal(res.status, 200, res.text);
+    assert.ok(res.json.nodes.every((n: Json) => n.data.feature === undefined));
+  });
+
+  test("V2: without a choice, the starting configuration is used", async () => {
+    const { view, pattern } = await joint();
+    const res = await insert(view.id, pattern.id);
+    assert.deepEqual(labels(res.json), ["Electric screwdriver", "Housing", "Screwing step"]);
+  });
+
+  test("V3: only what the chosen options keep is copied, with its relationships; copies carry no conditions", async () => {
+    const { view, pattern } = await joint();
+    const res = await insert(view.id, pattern.id, ["Welding", "Quality check"]);
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(labels(res.json), ["Check station", "Housing", "Welding step"]);
+    assert.deepEqual(res.json.edges.map((e: Json) => e.data.label).sort(), ["checks", "input"]);
+    assert.ok([...res.json.nodes, ...res.json.edges].every((item: Json) => item.data.presence === undefined));
+    assert.deepEqual(res.json.nodes[0].data.pattern.configuration, ["Welding", "Quality check"]);
+
+    const manual = await insert(view.id, pattern.id, ["Screwing", "Manual"]);
+    assert.deepEqual(labels(manual.json), ["Housing", "Screwing step"]);
+  });
+
+  test("V4: choices the feature model does not allow are refused", async () => {
+    const { view, pattern } = await joint();
+    const both = await insert(view.id, pattern.id, ["Screwing", "Welding"]);
+    assert.equal(both.status, 400);
+    assert.match(both.json.message, /exactly one of "Screwing", "Welding"/);
+    const excluded = await insert(view.id, pattern.id, ["Screwing", "Manual", "Quality check"]);
+    assert.match(excluded.json.message, /"Manual" excludes "Quality check"/);
+    const orphan = await insert(view.id, pattern.id, ["Welding", "Manual"]);
+    assert.match(orphan.json.message, /"Manual" needs "Screwing"/);
+  });
+
+  test("V5: a broken condition is named", async () => {
+    const { view, pattern } = await joint([content("broken", "Fixture", "Welding and")]);
+    const res = await insert(view.id, pattern.id, ["Welding"]);
+    assert.equal(res.status, 400);
+    assert.match(res.json.message, /Condition of "Fixture"/);
+  });
+
+  test("V6: update from pattern compares each insert with the pattern as configured for it", async () => {
+    const { view, pattern } = await joint();
+    const welded = (await insert(view.id, pattern.id, ["Welding"])).json;
+    const screwed = (await insert(view.id, pattern.id, ["Screwing"])).json;
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    flow.nodes.find((n: Json) => n.data.label === "Welding step").data.label = "Laser welding step";
+    flow.nodes.push({ id: "p-torque", type: "part", position: { x: 200, y: 200 }, data: { label: "Torque check", type: "Object", presence: "Screwing" } });
+    await ok("POST", `/api/views/${pattern.id}/sync`, {
+      nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, data: n.data })),
+      edges: flow.edges,
+    });
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/changes`, {
+      nodes: [...welded.nodes, ...screwed.nodes],
+      edges: [...welded.edges, ...screwed.edges],
+    });
+    assert.equal(res.status, 200, res.text);
+    const byInsertion = new Map(res.json.insertions.map((i: Json) => [i.insertionId, i.changes.map((c: Json) => `${c.action} ${c.label}`)]));
+    assert.deepEqual(byInsertion.get(welded.nodes[0].data.pattern.insertionId), ["update Laser welding step"]);
+    assert.deepEqual(byInsertion.get(screwed.nodes[0].data.pattern.insertionId), ["add Torque check"]);
+  });
+});

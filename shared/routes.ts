@@ -6,6 +6,7 @@ import { handleInputSchema, relationshipDataSchema } from './relationships';
 import { equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
+import type { FeatureModel } from './variability';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
 
@@ -260,6 +261,8 @@ export type PatternListing = typeof views.$inferSelect & {
   asksForName: boolean;
   /** Its elements that existing elements can take the place of (shared/patterns.ts). */
   slots: PatternSlotSummary[];
+  /** Its options (drawn in the pattern), or null when it has none (shared/variability.ts). */
+  featureModel: FeatureModel | null;
 };
 
 /**
@@ -768,6 +771,8 @@ export const api = {
           .optional(),
         /** A bound slot whose element stays where it is; the copy is laid out around it. Else `position` is the copy's centre. */
         anchor: z.string().min(1).optional(),
+        /** The options chosen, for a pattern that has some; else its starting configuration. */
+        configuration: z.array(z.string()).optional(),
       }),
       responses: {
         200: patternInsertResponseSchema,

@@ -19,6 +19,8 @@ export interface PatternInsertOptions {
   bindings?: { slotId: string; nodeId: string }[];
   /** A bound slot; the copy is laid out around its element (then `position` is that element's position). */
   anchor?: string;
+  /** The options chosen, for a pattern that has some. */
+  configuration?: string[];
 }
 
 export function useCanvasInsertion() {
@@ -129,6 +131,7 @@ export function useCanvasInsertion() {
           name: options.name,
           bindings: bindings.length > 0 ? bindings : undefined,
           anchor: options.anchor,
+          configuration: options.configuration,
         });
         const response = api.flow.instantiatePattern.responses[200].parse(await res.json());
         const graph = toCanvasGraph(response);

@@ -33,6 +33,8 @@ export interface PatternOrigin {
   bound?: Record<string, string>;
   /** A shared element: one per model, linked from every insert of the pattern. */
   shared?: boolean;
+  /** The options chosen on insert, for a pattern that has some. */
+  configuration?: string[];
 }
 
 export const patternOriginSchema = z
@@ -46,6 +48,7 @@ export const patternOriginSchema = z
     members: z.array(z.string()).optional(),
     bound: z.record(z.string()).optional(),
     shared: z.boolean().optional(),
+    configuration: z.array(z.string()).optional(),
   })
   .passthrough();
 

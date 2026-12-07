@@ -100,6 +100,7 @@ export function useDiagramHelpContent(
         "Drag a pattern from the sidebar onto an element to use that element for the pattern's slot it fits; with one element selected, Complete with pattern does the same.",
         "Update from pattern reviews what changed in a pattern since its copies here were inserted; your own edits to a copy stay unless you tick a change.",
         "When an element's type brings content along (for example a PLC its security requirements), its panel offers Add …; the content goes into the diagram the type names.",
+        "Patterns with options ask which options to take when inserted; only the matching elements are copied.",
       ],
       formulas: FORMULAS,
     };
