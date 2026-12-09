@@ -1,8 +1,12 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import {
   EQUIVALENCE_EDGE_TYPE,
+  conceptRelationshipsOf,
   correspondencesFrom,
   counterpartOf,
+  equivalencePairsOf,
+  relationCorrespondencesFrom,
+  type ConceptRelationships,
   type EquivalentConcept,
 } from "@shared/equivalence";
 import { edges, nodes, projects, views } from "@shared/schema";
@@ -74,8 +78,33 @@ export async function findEquivalents(nodeId: string, userId: number): Promise<E
             attributes: attributesOf(other.node.data),
           },
           correspondences: correspondencesFrom(edge, nodeId),
+          relationCorrespondences: relationCorrespondencesFrom(edge, nodeId),
         },
       ];
     })
     .sort((a, b) => a.counterpart.projectName.localeCompare(b.counterpart.projectName) || a.counterpart.label.localeCompare(b.counterpart.label));
+}
+
+/**
+ * The metamodel relationships of a concept (its own and its supertypes'),
+ * from every diagram of the user's metamodels, and which concepts are said
+ * to be the same: what pairing relationships on a Same as needs to know
+ * about the concept at the other end, whose metamodel is not the open one.
+ */
+export async function findConceptRelationships(nodeId: string, userId: number): Promise<ConceptRelationships> {
+  const metamodel = and(eq(projects.userId, userId), eq(projects.projectType, "metamodel"));
+  const [edgeRows, nodeRows] = await Promise.all([
+    db
+      .select({ edge: edges })
+      .from(edges)
+      .innerJoin(views, eq(edges.viewId, views.id))
+      .innerJoin(projects, eq(views.projectId, projects.id))
+      .where(and(metamodel, eq(views.viewType, "view"))),
+    db.select({ node: nodes }).from(nodes).innerJoin(projects, eq(nodes.projectId, projects.id)).where(metamodel),
+  ]);
+  const allEdges = edgeRows.map(({ edge }) => edge);
+  return {
+    relationships: conceptRelationshipsOf(nodeId, nodeRows.map(({ node }) => node), allEdges),
+    sameAs: equivalencePairsOf(allEdges),
+  };
 }

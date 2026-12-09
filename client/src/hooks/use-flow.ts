@@ -71,6 +71,9 @@ export function useSyncFlow() {
       void queryClient.invalidateQueries({ queryKey: [api.projects.graph.path] });
       // The project list shows and sorts by when a project was last edited.
       void queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      // What a concept is Same as, and its relationships, are read from the saved diagrams.
+      void queryClient.invalidateQueries({ queryKey: [api.nodes.equivalents.path] });
+      void queryClient.invalidateQueries({ queryKey: [api.nodes.relationships.path] });
       const relabeled = result?.relabeled ?? 0;
       if (variables.quiet && relabeled === 0) return;
       toast({
@@ -105,6 +108,19 @@ export function useEquivalents(nodeId: string | null | undefined, enabled = true
     queryFn: async () => {
       if (!nodeId) return [];
       return (await apiCall(api.nodes.equivalents, { params: { nodeId }, allowNotFound: true })) ?? [];
+    },
+    enabled: !!nodeId && enabled,
+  });
+}
+
+/** A metamodel concept's saved relationships in all the user's metamodels, and the saved Same as pairs. */
+export function useConceptRelationships(nodeId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [api.nodes.relationships.path, nodeId],
+    queryFn: async () => {
+      const empty = { relationships: [], sameAs: [] };
+      if (!nodeId) return empty;
+      return (await apiCall(api.nodes.relationships, { params: { nodeId }, allowNotFound: true })) ?? empty;
     },
     enabled: !!nodeId && enabled,
   });

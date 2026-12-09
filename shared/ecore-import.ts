@@ -500,6 +500,13 @@ function build(ecore: string): Built {
           model.notes.push(`The attribute pairs of "${info.label}" Same as "${target.label}" cannot be read.`);
         }
       }
+      if (details.relationCorrespondences) {
+        try {
+          data.relationCorrespondences = JSON.parse(details.relationCorrespondences);
+        } catch {
+          model.notes.push(`The relationship pairs of "${info.label}" Same as "${target.label}" cannot be read.`);
+        }
+      }
       const definedIn = Number(details.definedIn);
       addEdge(projects.has(definedIn) ? definedIn : info.pkg.key, details.diagram || info.diagram, {
         id: details.id || `same_${info.nodeId}_${target.nodeId}`,

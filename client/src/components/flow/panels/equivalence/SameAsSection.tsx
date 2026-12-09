@@ -2,7 +2,14 @@ import { useMemo } from "react";
 import { Equal } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { useEquivalents, useFlow } from "@/hooks/use-flow";
-import { correspondencesFrom, counterpartOf, type EquivalentConcept } from "@shared/equivalence";
+import {
+  correspondencesFrom,
+  counterpartOf,
+  describeConceptRelationship,
+  relationCorrespondencesFrom,
+  type EquivalentConcept,
+} from "@shared/equivalence";
+import { useConceptRelations } from "./useConceptRelations";
 import { useDiagramModel } from "../../state/DiagramModelProvider";
 import { useDiagramStore } from "../../state/DiagramStoreProvider";
 import { conceptSideOf } from "./CorrespondenceEditor";
@@ -61,6 +68,7 @@ export function SameAsSection({
               attributes: side.attributes,
             },
             correspondences: correspondencesFrom(edge, nodeId),
+            relationCorrespondences: relationCorrespondencesFrom(edge, nodeId),
           },
         ];
       });
@@ -116,10 +124,45 @@ export function SameAsSection({
                   ))}
                 </ul>
               )}
+              {entry.relationCorrespondences.length > 0 && (
+                <RelationPairs nodeId={nodeId} counterpartId={entry.counterpart.id} pairs={entry.relationCorrespondences} />
+              )}
             </li>
           );
         })}
       </ul>
     </div>
+  );
+}
+
+/** The paired relationships of one Same as, by name, own relationship first. */
+function RelationPairs({
+  nodeId,
+  counterpartId,
+  pairs,
+}: {
+  nodeId: string;
+  counterpartId: string;
+  pairs: EquivalentConcept["relationCorrespondences"];
+}) {
+  const own = useConceptRelations(nodeId);
+  const other = useConceptRelations(counterpartId);
+  const describe = (relationships: typeof own.relationships, id: string) => {
+    const relationship = relationships.find((candidate) => candidate.id === id);
+    return relationship ? describeConceptRelationship(relationship) : own.isLoading || other.isLoading ? "…" : "(removed relationship)";
+  };
+  return (
+    <ul className="mt-1 space-y-0.5 border-t pt-1 text-xs" data-testid="same-as-relation-correspondences">
+      {pairs.map((item, index) => (
+        <li key={index}>
+          <span className="font-medium">{describe(own.relationships, item.ownRelationId)}</span>{" "}
+          <span className="text-muted-foreground">{item.match === "same" ? "=" : "≈"}</span>{" "}
+          <span className="font-medium">{describe(other.relationships, item.otherRelationId)}</span>{" "}
+          <span className="text-muted-foreground">
+            ({item.match}{item.note ? `: ${item.note}` : ""})
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
