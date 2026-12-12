@@ -22,6 +22,8 @@ import {
   flowSyncInputSchema,
 } from "@shared/routes";
 import { and, eq, inArray, ne, notExists, sql } from "drizzle-orm";
+import { canonical } from "./timeline-engine";
+import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
 /**
  * Validate flow identity and geometry before any records are written or
@@ -103,17 +105,6 @@ export function flowRevision(flow: { nodes: FlowNodeWithPosition[]; edges: FlowE
     ]),
   };
   return createHash("sha1").update(JSON.stringify(content)).digest("hex").slice(0, 16);
-}
-
-/** Object keys in a fixed order, so equal values always serialise the same. */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort()
-      .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-  );
 }
 
 /** A relationship id of the save already belongs to a relationship in another diagram. */
@@ -413,6 +404,9 @@ export async function syncFlow(
       .select({ nodeId: nodeViews.nodeId })
       .from(nodeViews)
       .where(eq(nodeViews.viewId, viewId));
+    // The modeling timeline records what the save changes: the diagram is read before and after it.
+    const labels = new Map<string, string>();
+    const before = isTimelineView(view) ? await readViewSnapshot(tx, view, nodeIds, labels) : null;
     await tx.delete(nodeViews).where(eq(nodeViews.viewId, viewId));
     await tx.delete(edges).where(eq(edges.viewId, viewId));
 
@@ -473,6 +467,10 @@ export async function syncFlow(
     );
     await tx.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, view.projectId));
     if (renamed.size > 0) relabeled = await relabelModelRelationships(tx, renamed);
+    if (before) {
+      const touched = [...previouslyPlaced.map((row) => row.nodeId), ...nodeIds];
+      await recordViewChanges(tx, view, before, await readViewSnapshot(tx, view, touched, labels), labels);
+    }
   });
   return { revision: await currentRevision(viewId), relabeled };
 }
@@ -505,8 +503,15 @@ export async function insertNodeIntoView(
     );
   }
 
-  await db
-    .insert(nodeViews)
-    .values({ nodeId, viewId, position })
-    .onConflictDoNothing();
+  await db.transaction(async (tx) => {
+    const placed = await tx
+      .insert(nodeViews)
+      .values({ nodeId, viewId, position })
+      .onConflictDoNothing()
+      .returning({ nodeId: nodeViews.nodeId });
+    // Already in the diagram: nothing happened, so nothing is recorded.
+    if (placed.length > 0 && isTimelineView(view)) {
+      await recordPlacement(tx, view, node, { position, parentId: null });
+    }
+  });
 }

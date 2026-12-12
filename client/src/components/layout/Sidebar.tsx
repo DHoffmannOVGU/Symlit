@@ -319,7 +319,7 @@ export function Sidebar({
         const flowQuery = referencedFlowByViewId.get(view.id);
         const nodes = ((flowQuery?.data?.nodes ?? []) as FlowNode[])
           .filter((node) =>
-            ["partdef", "actiondef", "concerndef", "agentdef", "requirementdef", "eventdef", "capabilitydef"].includes(node.type || ""),
+            ["partdef", "actiondef", "concerndef", "agentdef", "requirementdef", "eventdef", "capabilitydef", "measuredef"].includes(node.type || ""),
           )
           .slice()
           .sort((a, b) => getNodeMeta(a).label.localeCompare(getNodeMeta(b).label));

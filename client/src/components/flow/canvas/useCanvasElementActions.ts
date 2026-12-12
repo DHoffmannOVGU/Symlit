@@ -65,6 +65,8 @@ export function useCanvasElementActions({
                         ? "eventdef"
                         : data.type === "Capability"
                           ? "capabilitydef"
+                        : data.type === "Measure"
+                          ? "measuredef"
                       : (data.type === "Object" || data.type === "Part") &&
                           [
                             "partdef",
@@ -74,6 +76,7 @@ export function useCanvasElementActions({
                             "requirementdef",
                             "eventdef",
                             "capabilitydef",
+                            "measuredef",
                           ].includes(n.type || "")
                         ? "partdef"
                         : n.type,
@@ -90,6 +93,7 @@ export function useCanvasElementActions({
                   : {}),
                 ...(data.type === "Event" ? { icon: data.icon || "Radio" } : {}),
                 ...(data.type === "Capability" ? { icon: data.icon || "Gem" } : {}),
+                ...(data.type === "Measure" ? { icon: data.icon || "Gauge" } : {}),
               }),
             }
           : n,
@@ -148,6 +152,7 @@ export function useCanvasElementActions({
       { value: "Need", label: "Need" },
       { value: "Event", label: "Event" },
       { value: "Capability", label: "Capability" },
+      { value: "Measure", label: "Measure" },
     ],
     [],
   );

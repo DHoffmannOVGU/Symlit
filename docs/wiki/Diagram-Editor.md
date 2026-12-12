@@ -25,6 +25,11 @@ tags get a column too, and the filter finds elements by tag.
   not overwrite it silently: a dialog lets you choose which version to keep.
 - Leaving a diagram with unsaved changes asks first.
 
+## Timeline
+
+Below the canvas, the [modeling timeline](Timeline) lists every saved change as a step. Move its
+marker back to see the diagram as it was, and restore an earlier state from there.
+
 ## Shortcuts
 
 | Key | Action |

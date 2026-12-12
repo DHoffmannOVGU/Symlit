@@ -42,7 +42,7 @@ the summary above is from established, widely published material.*
 One word per concept in everything a user reads (labels, tooltips, help, tutorial):
 
 - **element**: anything placed on a diagram. In a metamodel its elements are **types**; built-in kinds are Object,
-  Behavior, Concern, Performer, Need, Event and Capability.
+  Behavior, Concern, Performer, Need, Event, Capability and Measure.
 - **relationship**: a connection between two elements.
 - **diagram**: never "view" (the code and API still say view).
 - Sidebar, the same in both project kinds: **Add elements** and **Diagrams** tabs, **Model rules** and

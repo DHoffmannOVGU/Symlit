@@ -49,7 +49,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Look inside a type",
         instruction:
           "You are in the metamodel Drone types. Double-click the Drone card to open it and look at its attributes: mass and range are listed, each without a value.",
-        hint: "The grey label on a card, such as OBJECT or BEHAVIOR, is the kind of the type. Symlit has seven built-in kinds; a Delivery is a Behavior because it is something that happens, not a thing.",
+        hint: "The grey label on a card, such as OBJECT or BEHAVIOR, is the kind of the type. Symlit has eight built-in kinds; a Delivery is a Behavior because it is something that happens, not a thing.",
         done: "Drone is a type. It says what every drone has (a mass and a range), not how much. Press Cancel to close the editor.",
         scope: "metamodel",
         check: (state) => editing(state, "Drone"),
