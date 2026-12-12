@@ -78,10 +78,14 @@
   models leave it out.
 
 ### Changed
+- Exporting a model includes its metamodels by default, in the export dialog
+  and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
 ### Fixed
+- Dates compare in rules and in a Related Formula's `where`: `[commissioned] >
+  "2022-01-01"` was always false; two ISO dates now compare in time (#50).
 - A loop of Related Formulas no longer empties values silently: Validate
   reports every attribute in the loop and every one that depends on it, with
   the loop's path, which the attribute's editor shows too (#63).

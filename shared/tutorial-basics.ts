@@ -416,7 +416,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Export the model",
         instruction:
           "Save the diagram, then press Export Project at the bottom of the sidebar and download the Structured model package (JSON), the format it offers first.",
-        hint: "The JSON package holds the model's diagrams. Tick Referenced metamodel definitions to include Drone types, and Reusable patterns to include Drone with battery. The two CSV formats list either the elements or the relationships, for spreadsheets.",
+        hint: "The JSON package holds the model's diagrams. Referenced metamodels (ticked by default) includes Drone types, and Reusable patterns to include Drone with battery. The two CSV formats list either the elements or the relationships, for spreadsheets.",
         done: "The model is a file now: something you can share, archive or load into another tool.",
         signal: "exported",
         scope: "instance",
