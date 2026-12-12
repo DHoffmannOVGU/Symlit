@@ -30,7 +30,7 @@ const responseSchema = {
         type: "OBJECT",
         properties: {
           id: { type: "STRING", description: "Unique temporary id using letters, numbers, underscore or dash." },
-          kind: { type: "STRING", enum: ["object", "behavior", "concern", "performer", "requirement", "event", "capability"] },
+          kind: { type: "STRING", enum: ["object", "behavior", "concern", "performer", "requirement", "event", "capability", "measure"] },
           name: { type: "STRING" },
           description: { type: "STRING" },
           attributes: {

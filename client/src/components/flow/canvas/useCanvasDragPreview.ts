@@ -21,6 +21,7 @@ const NODE_TYPE_DEFAULT_LABEL: Record<DragPreviewState["nodeType"], string> = {
   requirementdef: "Need",
   eventdef: "Event",
   capabilitydef: "Capability",
+  measuredef: "Measure",
 };
 
 function buildDragPreviewNode(dragPreview: DragPreviewState): Node {

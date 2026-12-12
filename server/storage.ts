@@ -4,7 +4,6 @@ import {
   projects,
   views,
   nodes,
-  nodeViews,
   type User,
   type Project,
   type InsertProject,
@@ -23,9 +22,12 @@ import {
   getFlow as getFlowService,
   getFlowRecovery as getFlowRecoveryService,
   insertNodeIntoView as insertNodeIntoViewService,
-  deleteUnplacedNodes,
   syncFlow as syncFlowService,
 } from "./services/flow-mutations";
+import {
+  createView as createViewService,
+  deleteView as deleteViewService,
+} from "./services/view-mutations";
 
 /**
  * `IStorage` is intentionally thin: it exposes simple CRUD over the persistence
@@ -192,10 +194,8 @@ export class DatabaseStorage implements IStorage {
     return view;
   }
 
-  async createView(insertView: InsertView): Promise<View> {
-    const [view] = await db.insert(views).values(insertView).returning();
-    await this.touchProject(view.projectId);
-    return view;
+  createView(insertView: InsertView): Promise<View> {
+    return createViewService(insertView);
   }
 
   async updateView(id: number, update: Partial<InsertView>): Promise<View> {
@@ -214,21 +214,8 @@ export class DatabaseStorage implements IStorage {
     await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, id));
   }
 
-  async deleteView(id: number): Promise<void> {
-    const existing = await this.getView(id);
-    if (existing) await this.touchProject(existing.projectId);
-    await db.transaction(async (tx) => {
-      const placed = await tx
-        .select({ nodeId: nodeViews.nodeId })
-        .from(nodeViews)
-        .where(eq(nodeViews.viewId, id));
-      // Placements and relationships of the view cascade in the database.
-      await tx.delete(views).where(eq(views.id, id));
-      await deleteUnplacedNodes(
-        tx,
-        placed.map((row) => row.nodeId),
-      );
-    });
+  deleteView(id: number): Promise<void> {
+    return deleteViewService(id);
   }
 
   // Patterns

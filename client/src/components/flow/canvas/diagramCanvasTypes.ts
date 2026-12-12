@@ -20,7 +20,7 @@ export type SidebarNodeTransfer = {
 
 export type SidebarCreateMetamodelNodeDetail = {
   viewId: number;
-  nodeType: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef";
+  nodeType: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef" | "measuredef";
   parentTypeId?: string;
   typeLabel?: string;
   icon?: string;
