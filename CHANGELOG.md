@@ -41,6 +41,11 @@
   the type's panel), such as a PLC's security requirements or a process's failure modes, and the
   diagram they go into. In a model, the element's panel offers **Add …**; the content lands in
   that concern diagram (created when missing) with the element placed there too.
+- **Options in patterns:** mark pattern elements as options (mandatory, optional, alternative,
+  or) and connect them into a small feature model right in the pattern, with "requires" and
+  "excludes" between them. Give other elements and relationships a condition such as
+  `Welding and not Manual`. Inserting asks which options to take and copies only that branch;
+  choices the options don't allow are refused.
 - **Shared pattern elements:** mark a pattern element as shared (for example a standard
   requirement) and a model holds it once; later inserts link to it instead of copying it.
 

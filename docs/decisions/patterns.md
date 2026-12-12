@@ -147,7 +147,43 @@ Companions and shared elements (tested in `server/patterns.test.ts`,
 - **K7** Update from pattern treats a shared element as part of every insert
   that links to it: it is not offered again as missing.
 
+Options in patterns (tested in `shared/variability.test.ts`,
+`server/patterns.test.ts`, `e2e/pattern-options.spec.ts`; rules in
+`shared/variability.ts`)
+- **V1** A pattern's feature model is drawn in the pattern itself (decision
+  4a, as ordinary elements): an element marked as an **option**
+  (`data.feature = { link }`, link mandatory, optional, alternative or or) is
+  a feature named by its label. A relationship from one option to another
+  makes the second refine the first; relationships named "requires" or
+  "excludes" are constraints. Options without a parent hang below the pattern
+  itself. Options and the relationships between them are never copied. The
+  pattern list carries the feature model.
+- **V2** Elements and relationships may carry a **condition** over option
+  names (`data.presence`): `and`, `or`, `not`, parentheses, names with spaces
+  in quotes, case ignored. Without one they are always copied. A broken
+  condition is refused, naming the element.
+- **V3** Inserting takes a configuration (the chosen options); without one,
+  the starting configuration: mandatory options and the first of each
+  alternative or or group. Only what the configuration keeps is copied:
+  relationships to left-out elements and elements nested in them go too.
+  Copies carry no conditions; their origin records the configuration.
+- **V4** Configurations the feature model does not allow are refused: an
+  option without its parent, a missing mandatory option, not exactly one
+  alternative, no member of an or group, a broken requires or excludes.
+- **V5** Update from pattern compares each insert with the pattern as
+  configured for it (decision 5a: configure on insert; no 150% models).
+- **V6** In the editor: the pattern element panel marks an option and how it
+  is chosen, or sets the element's condition (checked as it is typed); the
+  relationship panel sets a relationship's condition. Badges show options
+  and conditions. Inserting a pattern with options always asks: options as a
+  tree, alternatives exclude each other, unticking an option unticks what
+  refines it, and the problems are listed before Insert is allowed. Slots the
+  chosen options leave out take no element.
+
 ## Not done yet
+- **Choosing options again** for an insert that exists (today: insert again).
+- **Relationship "mandatory/optional" field**: to be folded into
+  multiplicity (decision 6), separately.
 - **Companions on create**: adding a type's companions automatically when an
   element is created (on demand only for now, K2).
 - **Companions from other metamodels**: a security metamodel attaching a

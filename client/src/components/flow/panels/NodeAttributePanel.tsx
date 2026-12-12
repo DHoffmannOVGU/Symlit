@@ -60,6 +60,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SameAsSection } from "./equivalence/SameAsSection";
 import { ElementCompanionsSection, TypeCompanionsEditor } from "./node-attribute/CompanionSections";
 import { companionsOf, type Companion } from "@shared/patterns";
+import { FEATURE_LINKS, featureOf, parsePresence, type FeatureLink } from "@shared/variability";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 
 export function NodeAttributePanel({ 
@@ -84,6 +85,10 @@ export function NodeAttributePanel({
   const [isShared, setIsShared] = useState(false);
   /** On a metamodel type: the patterns its elements bring along. */
   const [companions, setCompanions] = useState<Companion[]>([]);
+  /** In a pattern: the element is an option of the pattern (part of its feature model), and how it hangs. */
+  const [optionLink, setOptionLink] = useState<FeatureLink | null>(null);
+  /** In a pattern: the options this element belongs to ("Welding and not Manual"). */
+  const [presence, setPresence] = useState("");
   const [slotLabel, setSlotLabel] = useState("");
   const [nodeTypeLabel, setNodeTypeLabel] = useState("Object");
   const [nodeTypeId, setNodeTypeId] = useState<string | undefined>(undefined);
@@ -154,6 +159,8 @@ export function NodeAttributePanel({
       setSlotLabel(slot?.label ?? "");
       setIsShared(data?.shared === true);
       setCompanions(companionsOf(data));
+      setOptionLink(featureOf(data)?.link ?? null);
+      setPresence(typeof data?.presence === "string" ? data.presence : "");
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
@@ -286,7 +293,9 @@ export function NodeAttributePanel({
       abstract: node.type !== "part" && isAbstract ? true : undefined,
       // Only a pattern's elements are slots.
       slot: isPatternView && node.type === "part" && isSlot ? { label: slotLabel.trim() || undefined } : undefined,
-      shared: isPatternView && node.type === "part" && !isSlot && isShared ? true : undefined,
+      shared: isPatternView && node.type === "part" && !isSlot && !optionLink && isShared ? true : undefined,
+      feature: isPatternView && optionLink && !isSlot ? { link: optionLink } : undefined,
+      presence: isPatternView && !optionLink && presence.trim() ? presence.trim() : undefined,
       companions: node.type !== "part" && companions.length > 0 ? companions : undefined,
       rule: undefined,
     });
@@ -590,6 +599,48 @@ export function NodeAttributePanel({
                   />
                 )}
                 {!isSlot && (
+                  <div className="space-y-2">
+                    <label className="flex items-start gap-2 text-sm">
+                      <Checkbox
+                        checked={!!optionLink}
+                        onCheckedChange={(checked) => setOptionLink(checked === true ? "optional" : null)}
+                        data-testid="checkbox-pattern-option"
+                      />
+                      <span>
+                        <span className="font-medium">Option</span>
+                        <span className="block text-xs text-muted-foreground">
+                          Part of the pattern&apos;s options, chosen on insert; never copied. Draw a relationship from
+                          an option to the ones that refine it, or name it &quot;requires&quot; or &quot;excludes&quot;.
+                        </span>
+                      </span>
+                    </label>
+                    {optionLink && (
+                      <select
+                        className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                        value={optionLink}
+                        onChange={(event) => setOptionLink(event.target.value as FeatureLink)}
+                        aria-label="How the option is chosen"
+                        data-testid="select-pattern-option-link"
+                      >
+                        {FEATURE_LINKS.map((link) => (
+                          <option key={link} value={link}>
+                            {link === "mandatory"
+                              ? "Mandatory (always)"
+                              : link === "optional"
+                                ? "Optional"
+                                : link === "alternative"
+                                  ? "Alternative (exactly one of its siblings)"
+                                  : "Or (at least one of its siblings)"}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {!optionLink && (
+                      <PresenceInput value={presence} onChange={setPresence} />
+                    )}
+                  </div>
+                )}
+                {!isSlot && !optionLink && (
                   <label className="flex items-start gap-2 text-sm">
                     <Checkbox
                       checked={isShared}
@@ -720,5 +771,29 @@ export function NodeAttributePanel({
         onConfirm={handleConfirmInheritance}
       />
     </>
+  );
+}
+
+/** A presence condition with its syntax checked as it is typed. */
+export function PresenceInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  let problem: string | null = null;
+  try {
+    parsePresence(value);
+  } catch (error) {
+    problem = error instanceof Error ? error.message : "Invalid condition";
+  }
+  return (
+    <div className="space-y-1">
+      <Input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder='Only with options, e.g. Welding and not Manual'
+        aria-label="Condition"
+        data-testid="input-pattern-presence"
+      />
+      <p className={`text-xs ${problem ? "text-destructive" : "text-muted-foreground"}`}>
+        {problem ?? "Empty: always copied. Names with spaces go in quotes."}
+      </p>
+    </div>
   );
 }

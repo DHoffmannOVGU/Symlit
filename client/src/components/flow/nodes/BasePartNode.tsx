@@ -17,6 +17,10 @@ interface PartNodeData {
   slot?: { label?: string };
   /** In a pattern: one element per model, linked from every insert. */
   shared?: boolean;
+  /** In a pattern: an option of the pattern's feature model. */
+  feature?: { link?: string };
+  /** In a pattern: the options the element belongs to. */
+  presence?: string;
   type?: string;
   icon?: string;
   color?: string;
@@ -465,7 +469,18 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
             </span>
           </div>
         )}
-        {!nodeData.slot && nodeData.shared === true && (
+        {!nodeData.slot && (nodeData.feature || nodeData.presence) && (
+          <div className="pointer-events-none absolute left-0 top-0 -translate-x-1 -translate-y-[calc(100%+4px)]">
+            <span
+              className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-amber-800 shadow-sm"
+              title={nodeData.feature ? "Option of the pattern: chosen on insert, never copied" : "Copied only with these options"}
+              data-testid={nodeData.feature ? "element-option-badge" : "element-presence-badge"}
+            >
+              {nodeData.feature ? `OPTION · ${nodeData.feature.link ?? "optional"}` : `if ${nodeData.presence}`}
+            </span>
+          </div>
+        )}
+        {!nodeData.slot && !nodeData.feature && !nodeData.presence && nodeData.shared === true && (
           <div className="pointer-events-none absolute left-0 top-0 -translate-x-1 -translate-y-[calc(100%+4px)]">
             <span
               className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 shadow-sm"

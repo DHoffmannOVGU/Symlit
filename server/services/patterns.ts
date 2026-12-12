@@ -4,6 +4,14 @@ import type { PatternEdgeInput, PatternNodeInput } from "@shared/flow-inputs";
 import type { FlowEdge, FlowNodeWithPosition, Project } from "@shared/schema";
 import { PATTERN_NAME_PLACEHOLDER, type PatternListing } from "@shared/routes";
 import { eq } from "drizzle-orm";
+import {
+  configurationProblems,
+  configurePattern,
+  defaultConfiguration,
+  featureModelOf,
+  PresenceSyntaxError,
+  withoutFeatureModel,
+} from "@shared/variability";
 import { db } from "../db";
 import { edges, nodes, nodeViews, views } from "@shared/schema";
 import { storage } from "../storage";
@@ -72,8 +80,53 @@ function withoutOrigin(data: unknown) {
 }
 
 function withoutSlot(data: unknown): Record<string, unknown> {
-  const { slot: _slot, shared: _shared, ...rest } = (data ?? {}) as Record<string, unknown>;
+  const { slot: _slot, shared: _shared, presence: _presence, ...rest } = (data ?? {}) as Record<string, unknown>;
   return rest;
+}
+
+function withoutPresence(data: unknown): Record<string, unknown> {
+  const { presence: _presence, ...rest } = (data ?? {}) as Record<string, unknown>;
+  return rest;
+}
+
+/**
+ * The pattern as one configuration of its options (V2, V3): without its
+ * feature model, and without what the chosen options leave out. Without
+ * options, the pattern as it is. Refuses configurations the feature model
+ * does not allow.
+ */
+function configured<N extends { id: string; parentId?: string | null; data?: unknown }, E extends { source: string; target: string; data?: unknown }>(
+  flow: { nodes: N[]; edges: E[] },
+  requested: string[] | undefined,
+): { flow: { nodes: N[]; edges: E[] }; configuration: string[] | null } {
+  const model = featureModelOf(flow);
+  const content = withoutFeatureModel(flow);
+  const configuration = model ? (requested ?? defaultConfiguration(model)) : null;
+  if (model) {
+    const problems = configurationProblems(model, configuration!);
+    if (problems.length > 0) throw new PatternError(`This choice of options is not allowed: ${problems.join("; ")}`, 400);
+  }
+  try {
+    return { flow: configurePattern(content, configuration ?? []), configuration };
+  } catch (error) {
+    if (error instanceof PresenceSyntaxError) throw new PatternError(error.message, 400);
+    throw error;
+  }
+}
+
+/** The pattern in a configuration, also when the feature model changed since and no longer allows it. */
+function configuredLeniently<N extends { id: string; parentId?: string | null; data?: unknown }, E extends { source: string; target: string; data?: unknown }>(
+  flow: { nodes: N[]; edges: E[] },
+  configuration: string[] | undefined,
+) {
+  const model = featureModelOf(flow);
+  const content = withoutFeatureModel(flow);
+  try {
+    return configurePattern(content, configuration ?? (model ? defaultConfiguration(model) : []));
+  } catch (error) {
+    if (error instanceof PresenceSyntaxError) throw new PatternError(error.message, 400);
+    throw error;
+  }
 }
 
 const originIn = (data: unknown) => (data as { pattern?: PatternOrigin } | null)?.pattern;
@@ -254,7 +307,7 @@ async function summarize(patternId: number) {
   const slots = flow.nodes
     .map((node) => summarizeSlot(node))
     .filter((slot): slot is PatternSlotSummary => slot !== null);
-  return { elementCount: flow.nodes.length, elementLabels: labels, asksForName, slots };
+  return { elementCount: flow.nodes.length, elementLabels: labels, asksForName, slots, featureModel: featureModelOf(flow) };
 }
 
 /** The project's own patterns, then those of its referenced metamodels. */
@@ -295,7 +348,7 @@ export async function instantiatePattern(
   patternId: number,
   position: { x: number; y: number },
   name?: string,
-  options: { bindings?: SlotBinding[]; anchor?: string } = {},
+  options: { bindings?: SlotBinding[]; anchor?: string; configuration?: string[] } = {},
 ): Promise<{
   nodes: FlowNodeWithPosition[];
   edges: FlowEdge[];
@@ -317,14 +370,17 @@ export async function instantiatePattern(
     throw new PatternError("Pattern is not available in this project", 400);
   }
 
-  const flow = await storage.getFlow(pattern.id);
+  const stored = await storage.getFlow(pattern.id);
   const types = await typesOf(project);
-  assertTypesKnown(flow.nodes, types.known, "in this project");
+  assertTypesKnown(stored.nodes, types.known, "in this project");
+  const { flow, configuration } = configured(stored, options.configuration);
 
   // Bound slots are not copied: their place is taken by an existing element.
   const boundTo = new Map<string, string>();
   const filled: { id: string; data: unknown }[] = [];
   for (const binding of options.bindings ?? []) {
+    // A slot the chosen options leave out takes no element.
+    if (!flow.nodes.some((node) => node.id === binding.slotId) && stored.nodes.some((node) => node.id === binding.slotId)) continue;
     const slotElement = flow.nodes.find((node) => node.id === binding.slotId);
     const slot = slotElement ? summarizeSlot(slotElement) : null;
     if (!slotElement || !slot) throw new PatternError("Only slots of the pattern can be bound", 400);
@@ -369,6 +425,7 @@ export async function instantiatePattern(
     fingerprint,
     members,
     ...(boundTo.size > 0 ? { bound: Object.fromEntries(boundTo) } : {}),
+    ...(configuration ? { configuration } : {}),
   });
   const idMap = new Map(
     flow.nodes.map((node) => [
@@ -422,7 +479,7 @@ export async function instantiatePattern(
     source: idMap.get(edge.source)!,
     target: idMap.get(edge.target)!,
     data: {
-      ...((edge.data ?? {}) as Record<string, unknown>),
+      ...withoutPresence(edge.data),
       pattern: origin(edge.id, relationshipFingerprint(edge.edgeType, edge.data)),
     },
   }));
@@ -444,7 +501,7 @@ export async function instantiatePattern(
 export async function reviewPatternUpdate(
   viewId: number,
   patternId: number,
-  diagram: { nodes: PlanNode[]; edges: PlanEdge[] },
+  diagram: { nodes: PlanNode[]; edges: PlanEdge[]; insertionIds?: string[] },
 ) {
   const view = await storage.getView(viewId);
   if (!view || view.viewType !== "view") throw new PatternError("View not found", 404);
@@ -458,15 +515,38 @@ export async function reviewPatternUpdate(
   }
   const flow = await storage.getFlow(pattern.id);
   assertTypesKnown(flow.nodes, await knownTypeIds(project), "in this project");
-  const insertions = planPatternUpdate(
-    {
-      id: pattern.id,
-      nodes: flow.nodes.map((node) => ({ ...node, parentId: node.parentId ?? null })),
-      edges: flow.edges,
-    },
-    diagram,
-    (kind) => `${kind}_${randomUUID()}`,
-  );
+  // Each insert is compared with the pattern as configured when it was inserted (V5).
+  const byConfiguration = new Map<string, string[] | undefined>();
+  for (const item of [...diagram.nodes, ...diagram.edges]) {
+    const origin = originIn(item.data);
+    if (!origin || origin.patternId !== pattern.id) continue;
+    byConfiguration.set(JSON.stringify(origin.configuration ?? null), origin.configuration);
+  }
+  const insertions = [];
+  for (const [configurationKey, configuration] of byConfiguration) {
+    const asConfigured = configuredLeniently(flow, configuration);
+    const inThisConfiguration = (item: { data?: unknown }) => {
+      const origin = originIn(item.data);
+      return !origin || origin.patternId !== pattern.id || JSON.stringify(origin.configuration ?? null) === configurationKey;
+    };
+    insertions.push(
+      ...planPatternUpdate(
+        {
+          id: pattern.id,
+          nodes: asConfigured.nodes.map((node) => ({ ...node, parentId: node.parentId ?? null })),
+          edges: asConfigured.edges,
+        },
+        {
+          ...diagram,
+          // Shared elements help placing whatever insert they came from.
+          nodes: diagram.nodes.filter((node) => inThisConfiguration(node) || originIn(node.data)?.shared),
+          edges: diagram.edges.filter(inThisConfiguration),
+          insertionIds: diagram.insertionIds,
+        },
+        (kind) => `${kind}_${randomUUID()}`,
+      ),
+    );
+  }
   return { patternName: pattern.name, insertions };
 }
 

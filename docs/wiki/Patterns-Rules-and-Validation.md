@@ -29,6 +29,13 @@ A pattern is a reusable snippet of elements and relationships.
   **Brings along**, with the diagram it goes into ("Security"). In a model, the panel of every
   element of that type (or of a type that specializes it) offers **Add ICS requirements**. The
   content goes into the Security diagram, created if needed, where the PLC is placed as well.
+- **Options:** a pattern can hold variants, for example screwing or welding, with an optional
+  quality check. Draw the options as elements in the pattern and mark them as **Option** in their
+  panel, choosing how each is picked (mandatory, optional, alternative, or). A relationship from
+  one option to another makes the second a refinement of the first; name it *requires* or
+  *excludes* for a constraint. Then give the other elements a **condition**, such as
+  `Welding and not Manual` (names with spaces in quotes). When the pattern is inserted, you tick
+  the options; only the matching elements are copied, and options are never copied themselves.
 - **Shared elements:** in a pattern, mark an element as **shared** when it is the same wherever
   the pattern is used, such as a standard requirement. A model then holds it once: the first
   insert copies it, later ones draw their relationships to it. Elements not marked shared, such

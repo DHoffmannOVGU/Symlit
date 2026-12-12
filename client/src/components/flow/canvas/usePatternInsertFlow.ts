@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useReactFlow } from "@xyflow/react";
 import { api, type PatternListing } from "@shared/routes";
 import { fitsSlot, type PatternSlotSummary } from "@shared/patterns";
+import { configurationProblems, defaultConfiguration } from "@shared/variability";
 import { apiCall } from "@/lib/api-client";
 import { PATTERN_DRAG_MIME, subscribeDiagramEvent } from "@/lib/diagram-events";
 import { useToast } from "@/hooks/use-toast";
@@ -47,6 +48,8 @@ export function usePatternInsertFlow(
   const { toast } = useToast();
   const [request, setRequest] = useState<PatternInsertRequest | null>(null);
   const [name, setName] = useState("");
+  /** The options chosen for a pattern that has some (docs/decisions/patterns.md, V3). */
+  const [configuration, setConfiguration] = useState<string[]>([]);
 
   const patternsQuery = useQuery({
     queryKey: [api.patterns.list.path, projectId],
@@ -90,7 +93,12 @@ export function usePatternInsertFlow(
   );
 
   const insert = useCallback(
-    async (pattern: PatternListing, next: Omit<PatternInsertRequest, "patternId" | "choices">, copyName?: string) => {
+    async (
+      pattern: PatternListing,
+      next: Omit<PatternInsertRequest, "patternId" | "choices">,
+      copyName?: string,
+      chosen?: string[],
+    ) => {
       const bindings = Object.entries(next.bindings)
         .filter(([, nodeId]) => nodeId !== NEW_FOR_SLOT)
         .map(([slotId, nodeId]) => ({ slotId, nodeId }));
@@ -100,6 +108,7 @@ export function usePatternInsertFlow(
         bindings,
         anchor,
         position: anchor ? absolutePosition(next.bindings[anchor]) : next.position,
+        configuration: pattern.featureModel ? chosen : undefined,
       });
     },
     [absolutePosition, insertPatternIntoView],
@@ -109,12 +118,14 @@ export function usePatternInsertFlow(
   const start = useCallback(
     (pattern: PatternListing, next: Omit<PatternInsertRequest, "patternId" | "choices">) => {
       const openSlots = pattern.slots.filter((slot) => !(slot.elementId in next.bindings));
-      const somethingToChoose = pattern.asksForName || openSlots.some((slot) => candidatesFor(slot).length > 0);
+      const somethingToChoose =
+        pattern.asksForName || !!pattern.featureModel || openSlots.some((slot) => candidatesFor(slot).length > 0);
       if (!somethingToChoose) {
         void insert(pattern, next);
         return;
       }
       setName("");
+      setConfiguration(pattern.featureModel ? defaultConfiguration(pattern.featureModel) : []);
       setRequest({ patternId: pattern.id, choices: [], ...next });
     },
     [candidatesFor, insert],
@@ -195,9 +206,10 @@ export function usePatternInsertFlow(
 
   const choosePattern = useCallback(
     (patternId: number) => {
+      const chosen = patterns.find((candidate) => candidate.id === patternId);
+      setConfiguration(chosen?.featureModel ? defaultConfiguration(chosen.featureModel) : []);
       setRequest((current) => {
         if (!current) return current;
-        const chosen = patterns.find((candidate) => candidate.id === patternId);
         const node = modelElements().find((candidate) => candidate.id === current.startNodeId);
         const bound = chosen ? bindStart(chosen, node) : null;
         return { ...current, patternId, bindings: bound?.bindings ?? {}, anchor: bound?.anchor, position: bound?.position };
@@ -217,8 +229,52 @@ export function usePatternInsertFlow(
       toast({ variant: "destructive", title: "One element can take one slot only" });
       return;
     }
-    if (await insert(pattern, request, name)) setRequest(null);
-  }, [insert, name, pattern, request, toast]);
+    if (await insert(pattern, request, name, configuration)) setRequest(null);
+  }, [configuration, insert, name, pattern, request, toast]);
+
+  const problems = useMemo(
+    () => (pattern?.featureModel ? configurationProblems(pattern.featureModel, configuration) : []),
+    [configuration, pattern],
+  );
+
+  /** Ticks or unticks an option, keeping the choice tidy: parents come along, children go with it, alternatives exclude each other. */
+  const toggleOption = useCallback(
+    (optionName: string, on: boolean) => {
+      const model = pattern?.featureModel;
+      if (!model) return;
+      const same = (a: string | null, b: string | null) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
+      const find = (name: string | null) => model.features.find((feature) => same(feature.name, name));
+      const descendants = (name: string): string[] =>
+        model.features.filter((feature) => same(feature.parent, name)).flatMap((feature) => [feature.name, ...descendants(feature.name)]);
+      setConfiguration((current) => {
+        const next = new Set(current);
+        const feature = find(optionName);
+        if (!feature) return current;
+        if (!on) {
+          [feature.name, ...descendants(feature.name)].forEach((name) => next.delete(name));
+          return [...next];
+        }
+        if (feature.link === "alternative") {
+          model.features
+            .filter((other) => other !== feature && other.link === "alternative" && same(other.parent, feature.parent))
+            .forEach((other) => [other.name, ...descendants(other.name)].forEach((name) => next.delete(name)));
+        }
+        for (let current: typeof feature | undefined = feature; current; current = find(current.parent)) {
+          next.add(current.name);
+        }
+        const addMandatory = (name: string) =>
+          model.features
+            .filter((child) => same(child.parent, name) && child.link === "mandatory")
+            .forEach((child) => {
+              next.add(child.name);
+              addMandatory(child.name);
+            });
+        addMandatory(feature.name);
+        return [...next];
+      });
+    },
+    [pattern],
+  );
 
   return {
     canInsert,
@@ -235,6 +291,9 @@ export function usePatternInsertFlow(
       candidatesFor,
       elementLabel: label,
       confirm,
+      configuration,
+      toggleOption,
+      problems,
       close: () => setRequest(null),
     },
   };

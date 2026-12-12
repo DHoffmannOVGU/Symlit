@@ -10,6 +10,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import type { Feature, FeatureLink, FeatureModel } from "@shared/variability";
 import { NEW_FOR_SLOT, type usePatternInsertFlow } from "./usePatternInsertFlow";
 
 const selectClass =
@@ -21,7 +23,21 @@ const selectClass =
  * diagram to take its place, or a new copy.
  */
 export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof usePatternInsertFlow>["dialog"] }) {
-  const { request, pattern, name, setName, choosePattern, setBinding, candidatesFor, elementLabel, confirm, close } = dialog;
+  const {
+    request,
+    pattern,
+    name,
+    setName,
+    choosePattern,
+    setBinding,
+    candidatesFor,
+    elementLabel,
+    confirm,
+    close,
+    configuration,
+    toggleOption,
+    problems,
+  } = dialog;
   const choosing = !!request && request.patternId === null;
   return (
     <Dialog open={!!request} onOpenChange={(open) => !open && close()}>
@@ -85,6 +101,15 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
               </div>
             )}
 
+            {pattern?.featureModel && (
+              <PatternOptions
+                model={pattern.featureModel}
+                chosen={configuration}
+                problems={problems}
+                onToggle={toggleOption}
+              />
+            )}
+
             {pattern && pattern.slots.length > 0 && (
               <div className="space-y-3">
                 {pattern.slots.map((slot) => {
@@ -121,12 +146,77 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
             <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!pattern} data-testid="button-insert-named-pattern">
+            <Button type="submit" disabled={!pattern || problems.length > 0} data-testid="button-insert-named-pattern">
               Insert
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const linkHint: Record<FeatureLink, string> = {
+  mandatory: "always",
+  optional: "optional",
+  alternative: "one of",
+  or: "at least one of",
+};
+
+/** The pattern's options as a tree; mandatory ones are fixed, alternatives exclude each other. */
+function PatternOptions({
+  model,
+  chosen,
+  problems,
+  onToggle,
+}: {
+  model: FeatureModel;
+  chosen: string[];
+  problems: string[];
+  onToggle: (name: string, on: boolean) => void;
+}) {
+  const isChosen = (name: string) => chosen.some((entry) => entry.toLowerCase() === name.toLowerCase());
+  const rows: { feature: Feature; depth: number }[] = [];
+  const visit = (parent: string | null, depth: number) => {
+    model.features
+      .filter((feature) => (feature.parent ?? "").toLowerCase() === (parent ?? "").toLowerCase())
+      .forEach((feature) => {
+        rows.push({ feature, depth });
+        if (depth < 20) visit(feature.name, depth + 1);
+      });
+  };
+  visit(null, 0);
+  return (
+    <div className="space-y-2" data-testid="pattern-options">
+      <Label>Options</Label>
+      <ul className="space-y-1">
+        {rows.map(({ feature, depth }) => (
+          <li key={feature.name} style={{ paddingLeft: depth * 16 }}>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={isChosen(feature.name)}
+                disabled={feature.link === "mandatory"}
+                onCheckedChange={(value) => onToggle(feature.name, value === true)}
+                data-testid={`checkbox-option-${feature.name}`}
+              />
+              <span>{feature.name}</span>
+              <span className="text-xs text-muted-foreground">{linkHint[feature.link]}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {model.constraints.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {model.constraints.map((constraint) => `${constraint.from} ${constraint.kind} ${constraint.to}`).join("; ")}
+        </p>
+      )}
+      {problems.length > 0 && (
+        <ul className="space-y-0.5 text-xs text-destructive" data-testid="pattern-option-problems">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

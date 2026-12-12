@@ -52,7 +52,8 @@ account, no cloud service, and no external requests unless you turn on the optio
   pattern libraries, drawn in the metamodel as models of it; `{name}` in an element's name is
   filled in on insert. Dropped onto an element, a pattern uses it for the slot it fits. When a
   pattern changes, **Update from pattern** reviews the changes for its copies. Types can bring
-  patterns along (a PLC its security requirements) into their own concern diagram.
+  patterns along (a PLC its security requirements) into their own concern diagram. Patterns can
+  hold options (a small feature model with conditions on elements), chosen on insert.
 - **Projects.** Start empty, from a metamodel, or from a template (a template can bring its
   metamodel along). Projects can be duplicated, exported and imported as JSON files, and exported
   as CSV tables.
