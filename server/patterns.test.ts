@@ -653,3 +653,188 @@ describe("slots: dropping a pattern onto existing elements", () => {
     assert.equal(refused.status, 400, "the anchor must be bound");
   });
 });
+
+describe("update from pattern", () => {
+  /** A model with a pattern "Station" (Robot -> Weld, with a Robot attribute) inserted once as "A". */
+  async function inserted() {
+    const project = await createProject(uid("Update"));
+    const view = await createView(project.id);
+    const [robot, weld] = [uid("robot"), uid("weld")];
+    const saved = await savePattern(project.id, {
+      name: uid("Station"),
+      nodes: [
+        element(robot, -100, 0, { label: "Robot {name}", attributes: [{ id: "r1", name: "Payload", value: "10" }] }),
+        element(weld, 100, 0, { label: "Weld" }),
+      ],
+      edges: [{ source: robot, target: weld, edgeType: "association", data: { label: "performs" } }],
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const pattern = (await patternsOf(project.id)).at(-1);
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, {
+      position: { x: 500, y: 300 },
+      name: "A",
+    });
+    assert.equal(res.status, 200, res.text);
+    return { project, view, pattern, copy: res.json as { nodes: Json[]; edges: Json[] } };
+  }
+
+  const patternFlow = async (patternId: number) => (await ok("GET", `/api/views/${patternId}/flow`)) as Json;
+
+  /** Saves the pattern diagram with `change` applied to its flow. */
+  async function editPattern(patternId: number, change: (flow: { nodes: Json[]; edges: Json[] }) => void) {
+    const flow = await patternFlow(patternId);
+    change(flow);
+    await ok("POST", `/api/views/${patternId}/sync`, {
+      nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, parentId: n.parentId ?? null, data: n.data })),
+      edges: flow.edges.map((e: Json) => ({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        edgeType: e.edgeType,
+        sourceHandle: e.sourceHandle,
+        targetHandle: e.targetHandle,
+        data: e.data,
+      })),
+    });
+  }
+
+  const review = async (viewId: number, patternId: number, copy: { nodes: Json[]; edges: Json[] }) => {
+    const res = await request("POST", `/api/views/${viewId}/patterns/${patternId}/changes`, copy);
+    assert.equal(res.status, 200, res.text);
+    return res.json as { patternName: string; insertions: Json[] };
+  };
+
+  const robotOf = (copy: { nodes: Json[] }) => copy.nodes.find((n: Json) => String(n.data.label).startsWith("Robot"));
+
+  test("U1: a copy remembers what it was made from; an unchanged pattern offers nothing", async () => {
+    const { view, pattern, copy } = await inserted();
+    const origin = robotOf(copy).data.pattern;
+    assert.equal(origin.name, "A");
+    assert.match(origin.fingerprint, /^[0-9a-f]{8}$/);
+    assert.equal(origin.members.length, 3);
+    const result = await review(view.id, pattern.id, copy);
+    assert.equal(result.insertions.length, 1);
+    assert.equal(result.insertions[0].name, "A");
+    assert.deepEqual(result.insertions[0].changes, []);
+  });
+
+  test("U2: a change made only in the pattern is offered and ticked; layout and style stay the copy's", async () => {
+    const { view, pattern, copy } = await inserted();
+    await editPattern(pattern.id, (flow) => {
+      const robot = flow.nodes.find((n: Json) => n.data.label === "Robot {name}");
+      robot.data.label = "Welding robot {name}";
+      robot.data.attributes[0].value = "16";
+      robot.position = { x: -400, y: 90 }; // moving in the pattern is not a change
+    });
+    robotOf(copy).data._nodeStyle = { width: 300 };
+    const [insertion] = (await review(view.id, pattern.id, copy)).insertions;
+    assert.equal(insertion.changes.length, 1);
+    const [change] = insertion.changes;
+    assert.equal(change.action, "update");
+    assert.equal(change.recommended, true);
+    assert.equal(change.label, "Welding robot A");
+    assert.equal(change.data.attributes[0].value, "16");
+    assert.deepEqual(change.data._nodeStyle, { width: 300 });
+  });
+
+  test("U3: a copy changed in the model wins: alone it offers nothing, with a pattern change it is a conflict", async () => {
+    const { view, pattern, copy } = await inserted();
+    robotOf(copy).data.attributes = [{ id: "r1", name: "Payload", value: "12" }];
+    assert.deepEqual((await review(view.id, pattern.id, copy)).insertions[0].changes, []);
+
+    await editPattern(pattern.id, (flow) => {
+      flow.nodes.find((n: Json) => n.data.label === "Robot {name}").data.attributes[0].value = "16";
+    });
+    const [change] = (await review(view.id, pattern.id, copy)).insertions[0].changes;
+    assert.equal(change.action, "update");
+    assert.equal(change.recommended, false);
+    assert.match(change.note, /in this copy/);
+  });
+
+  test("U4: elements and relationships new in the pattern are added next to the copy; ones the modeller deleted are not ticked", async () => {
+    const { view, pattern, copy } = await inserted();
+    await editPattern(pattern.id, (flow) => {
+      const weld = flow.nodes.find((n: Json) => n.data.label === "Weld");
+      flow.nodes.push({ id: "pattern-seam", type: "part", position: { x: weld.position.x + 200, y: weld.position.y }, data: { label: "Seam {name}", type: "Object" } });
+      flow.edges.push({ id: "pattern-produces", source: weld.id, target: "pattern-seam", edgeType: "association", data: { label: "produces" } });
+    });
+    // The modeller deleted the Weld's "performs" relationship from the copy.
+    const trimmed = { nodes: copy.nodes, edges: [] as Json[] };
+    const [insertion] = (await review(view.id, pattern.id, trimmed)).insertions;
+    const seam = insertion.changes.find((c: Json) => c.target === "element" && c.action === "add");
+    assert.equal(seam.label, "Seam A");
+    assert.equal(seam.recommended, true);
+    const weldCopy = copy.nodes.find((n: Json) => n.data.label === "Weld");
+    assert.deepEqual(seam.node.position, { x: weldCopy.position.x + 200, y: weldCopy.position.y });
+    assert.equal(seam.node.data.pattern.insertionId, weldCopy.data.pattern.insertionId);
+
+    const produces = insertion.changes.find((c: Json) => c.target === "relationship" && c.edge?.data.label === "produces");
+    assert.equal(produces.recommended, true);
+    assert.equal(produces.edge.source, weldCopy.id);
+    assert.equal(produces.edge.target, seam.node.id);
+    const performs = insertion.changes.find((c: Json) => c.target === "relationship" && c.edge?.data.label === "performs");
+    assert.equal(performs.recommended, false, "deleted on purpose: offered, not ticked");
+  });
+
+  test("U5: elements removed from the pattern are offered for removal, ticked only when the copy is unchanged", async () => {
+    const { view, pattern, copy } = await inserted();
+    await editPattern(pattern.id, (flow) => {
+      flow.nodes = flow.nodes.filter((n: Json) => n.data.label !== "Weld");
+      flow.edges = [];
+    });
+    const edited = structuredClone(copy);
+    edited.nodes.find((n: Json) => n.data.label === "Weld").data.description = "Spot weld";
+    const plain = (await review(view.id, pattern.id, copy)).insertions[0].changes;
+    assert.deepEqual(plain.map((c: Json) => [c.action, c.target, c.recommended]).sort(), [
+      ["remove", "element", true],
+      ["remove", "relationship", true],
+    ]);
+    const kept = (await review(view.id, pattern.id, edited)).insertions[0].changes.find((c: Json) => c.target === "element");
+    assert.equal(kept.recommended, false);
+  });
+
+  test("U6: after a review is applied, declined changes are not offered again", async () => {
+    const { view, pattern, copy } = await inserted();
+    await editPattern(pattern.id, (flow) => {
+      flow.nodes.find((n: Json) => n.data.label === "Weld").data.label = "Spot weld";
+    });
+    const [insertion] = (await review(view.id, pattern.id, copy)).insertions;
+    assert.equal(insertion.changes.length, 1);
+    // Declined: nothing applied, but every copy takes the pattern as it is now as its base.
+    const { syncedOrigin } = await import("@shared/pattern-updates");
+    const synced = {
+      nodes: copy.nodes.map((n: Json) => ({ ...n, data: syncedOrigin(n.data, insertion, n.id) })),
+      edges: copy.edges.map((e: Json) => ({ ...e, data: syncedOrigin(e.data, insertion, e.id) })),
+    };
+    assert.deepEqual((await review(view.id, pattern.id, synced)).insertions[0].changes, []);
+  });
+
+  test("U7: relationships new in the pattern reach the element bound to a slot, which is never changed", async () => {
+    const project = await createProject(uid("Bound"));
+    const view = await createView(project.id);
+    const [part, step] = [uid("part"), uid("step")];
+    await savePattern(project.id, {
+      name: "Drill",
+      nodes: [element(part, -100, 0, { label: "Part", slot: { label: "Input" } }), element(step, 100, 0, { label: "Drilling" })],
+      edges: [],
+    });
+    const pattern = (await patternsOf(project.id)).find((p: Json) => p.name === "Drill");
+    const slotId = pattern.slots[0].elementId;
+    const housing = { id: "housing-u7", type: "part", position: { x: 0, y: 0 }, data: { label: "Housing", type: "Object" } };
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, {
+      position: { x: 0, y: 0 },
+      bindings: [{ slotId, nodeId: housing.id, type: "part", data: housing.data }],
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.nodes[0].data.pattern.bound, { [slotId]: housing.id });
+
+    await editPattern(pattern.id, (flow) => {
+      const drilling = flow.nodes.find((n: Json) => n.data.label === "Drilling");
+      flow.nodes.find((n: Json) => n.id === slotId).data.label = "Workpiece";
+      flow.edges.push({ id: "pattern-input", source: slotId, target: drilling.id, edgeType: "association", data: { label: "input" } });
+    });
+    const [insertion] = (await review(view.id, pattern.id, { nodes: [housing, ...res.json.nodes], edges: [] })).insertions;
+    assert.equal(insertion.changes.length, 1);
+    assert.equal(insertion.changes[0].edge.source, housing.id);
+  });
+});

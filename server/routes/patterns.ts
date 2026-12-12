@@ -1,7 +1,13 @@
 import type { Express, NextFunction, Response } from "express";
 import { z } from "zod";
 import { api } from "@shared/routes";
-import { createEmptyPattern, createPattern, instantiatePattern, listPatterns } from "../services/patterns";
+import {
+  createEmptyPattern,
+  createPattern,
+  instantiatePattern,
+  listPatterns,
+  reviewPatternUpdate,
+} from "../services/patterns";
 
 export function registerPatternRoutes(app: Express) {
   app.get(api.patterns.list.path, async (req, res, next: NextFunction) => {
@@ -51,6 +57,19 @@ export function registerPatternRoutes(app: Express) {
           { bindings: input.bindings, anchor: input.anchor },
         ),
       );
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ message: err.errors[0].message });
+      } else {
+        fail(err, res);
+      }
+    }
+  });
+
+  app.post(api.flow.reviewPatternUpdate.path, async (req, res) => {
+    try {
+      const input = api.flow.reviewPatternUpdate.input.parse(req.body);
+      res.json(await reviewPatternUpdate(Number(req.params.viewId), Number(req.params.patternId), input));
     } catch (err) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ message: err.errors[0].message });

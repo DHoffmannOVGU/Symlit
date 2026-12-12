@@ -1,0 +1,481 @@
+import { z } from "zod";
+import { PATTERN_NAME_PLACEHOLDER } from "./patterns";
+
+/*
+ * Update from pattern: copies of a pattern stay independent (clone and own),
+ * but can take over what changed in the pattern since they were inserted or
+ * last updated. Rules U1 to U7 are in docs/decisions/patterns.md.
+ *
+ * Every copy remembers, in `data.pattern`, a fingerprint of its content as
+ * the pattern had it (the base). Comparing base, the copy now (mine) and the
+ * pattern now (theirs) tells which side changed:
+ * - only the pattern: the change is offered and ticked;
+ * - both: a conflict, offered but not ticked (the copy's edits win unless chosen);
+ * - only the copy: nothing to offer.
+ * Layout is never compared: where copies sit stays the modeller's.
+ */
+
+/** Where an element or relationship copied from a pattern came from (`data.pattern`). */
+export interface PatternOrigin {
+  patternId: number;
+  projectId: number;
+  /** The element (or relationship) in the pattern this one is a copy of. */
+  elementId: string;
+  /** Shared by everything one insert created. */
+  insertionId: string;
+  /** What `{name}` was filled with on insert. */
+  name?: string;
+  /** Fingerprint of the content the pattern had when this was inserted or last updated. */
+  fingerprint?: string;
+  /** Ids of the pattern's elements and relationships at that time; ones added later are new. */
+  members?: string[];
+  /** Slots bound on insert: slot id to the existing element that took its place. */
+  bound?: Record<string, string>;
+}
+
+export const patternOriginSchema = z
+  .object({
+    patternId: z.number(),
+    projectId: z.number(),
+    elementId: z.string(),
+    insertionId: z.string(),
+    name: z.string().optional(),
+    fingerprint: z.string().optional(),
+    members: z.array(z.string()).optional(),
+    bound: z.record(z.string()).optional(),
+  })
+  .passthrough();
+
+export function originOf(data: unknown): PatternOrigin | null {
+  const parsed = patternOriginSchema.safeParse((data as { pattern?: unknown } | null | undefined)?.pattern);
+  return parsed.success ? (parsed.data as PatternOrigin) : null;
+}
+
+type Data = Record<string, unknown>;
+const asData = (value: unknown): Data => (typeof value === "object" && value !== null ? (value as Data) : {});
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** What an element's content is: its name, description, type and attribute values. */
+const ELEMENT_CONTENT_KEYS = ["label", "description", "typeId", "attributes"] as const;
+/** What a relationship's content is; its look (line, arrows, anchors) is layout. */
+const RELATIONSHIP_CONTENT_KEYS = [
+  "relationId",
+  "label",
+  "description",
+  "multiplicity",
+  "sourceRole",
+  "targetRole",
+  "variability",
+  "flowType",
+  "attributes",
+] as const;
+
+/** JSON with sorted keys and without empty values, so equal content reads the same. */
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value as Data)
+      .filter(([, entry]) => entry !== undefined && entry !== null && entry !== "")
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stable(entry)}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** FNV-1a, 32 bit: short and good enough to tell whether content changed. */
+function hash(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+function pick(data: unknown, keys: readonly string[]): Data {
+  const source = asData(data);
+  const picked: Data = {};
+  for (const key of keys) {
+    if (key === "attributes") {
+      // Attribute ids are bookkeeping; compare names, values, formulas and units.
+      const attributes = Array.isArray(source.attributes) ? source.attributes : [];
+      if (attributes.length > 0) {
+        picked.attributes = attributes.map((attribute) => {
+          const { id: _id, ...rest } = asData(attribute);
+          return rest;
+        });
+      }
+    } else if (source[key] !== undefined) {
+      picked[key] = source[key];
+    }
+  }
+  return picked;
+}
+
+export function elementFingerprint(kind: string, data: unknown): string {
+  return hash(stable({ kind, ...pick(data, ELEMENT_CONTENT_KEYS) }));
+}
+
+export function relationshipFingerprint(edgeType: string | null | undefined, data: unknown): string {
+  return hash(stable({ edgeType: edgeType || text(asData(data).edgeType) || "association", ...pick(data, RELATIONSHIP_CONTENT_KEYS) }));
+}
+
+/** The copy's data with the pattern's content taken over; everything else (layout, style, rules) stays. */
+function withContent(own: unknown, from: unknown, keys: readonly string[], extra: readonly string[] = []): Data {
+  const result: Data = { ...asData(own) };
+  const source = asData(from);
+  for (const key of [...keys, ...extra]) {
+    if (source[key] === undefined) delete result[key];
+    else result[key] = source[key];
+  }
+  return result;
+}
+
+/** Fills `{name}` in a name or description. */
+export function fillName<T>(data: T, name: string | undefined): T {
+  if (!name || typeof data !== "object" || data === null) return data;
+  const filled = { ...(data as Data) };
+  for (const key of ["label", "description"] as const) {
+    const value = filled[key];
+    if (typeof value === "string") filled[key] = value.split(PATTERN_NAME_PLACEHOLDER).join(name);
+  }
+  return filled as T;
+}
+
+/** A pattern element as the copy would have it: name filled, not a slot, no origin. */
+function asCopied(data: unknown, name: string | undefined): Data {
+  const { slot: _slot, pattern: _pattern, ...rest } = asData(data);
+  return fillName(rest, name);
+}
+
+export interface PlanNode {
+  id: string;
+  type: string;
+  position: { x: number; y: number };
+  parentId?: string | null;
+  data?: unknown;
+}
+
+export interface PlanEdge {
+  id: string;
+  source: string;
+  target: string;
+  edgeType?: string | null;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+  data?: unknown;
+}
+
+export const patternChangeSchema = z.object({
+  /** Unique within one review. */
+  id: z.string(),
+  action: z.enum(["add", "update", "remove"]),
+  target: z.enum(["element", "relationship"]),
+  /** What the review shows, e.g. the element's name. */
+  label: z.string(),
+  /** Why it is (not) ticked, e.g. "You changed this copy too". */
+  note: z.string().optional(),
+  /** Whether the review ticks it to begin with. */
+  recommended: z.boolean(),
+  /** The copy in the diagram (update, remove). */
+  copyId: z.string().optional(),
+  /** Update: the copy's new data. Add: the new element or relationship. */
+  data: z.unknown().optional(),
+  edgeType: z.string().optional(),
+  node: z
+    .object({
+      id: z.string(),
+      type: z.string(),
+      position: z.object({ x: z.number(), y: z.number() }),
+      parentId: z.string().nullable().optional(),
+      data: z.unknown(),
+    })
+    .optional(),
+  edge: z
+    .object({
+      id: z.string(),
+      source: z.string(),
+      target: z.string(),
+      edgeType: z.string().optional(),
+      sourceHandle: z.string().nullable().optional(),
+      targetHandle: z.string().nullable().optional(),
+      data: z.unknown(),
+    })
+    .optional(),
+});
+export type PatternChange = z.infer<typeof patternChangeSchema>;
+
+export const patternInsertionReviewSchema = z.object({
+  insertionId: z.string(),
+  patternId: z.number(),
+  /** What `{name}` was filled with, to tell several copies of one pattern apart. */
+  name: z.string().optional(),
+  changes: z.array(patternChangeSchema),
+  /**
+   * The origin every copy of this insertion gets once the review is applied,
+   * whichever changes were ticked: the pattern as it is now becomes the base,
+   * so declined changes are not offered again.
+   */
+  sync: z.object({
+    members: z.array(z.string()),
+    fingerprints: z.record(z.string()),
+  }),
+});
+export type PatternInsertionReview = z.infer<typeof patternInsertionReviewSchema>;
+
+const labelOf = (data: unknown, fallback: string) => text(asData(data).label).trim() || fallback;
+
+/**
+ * What would change in a diagram's copies of one pattern. `copies` are the
+ * diagram's elements and relationships copied from the pattern; `diagramNodes`
+ * are all elements of the diagram (to place new ones next to bound slots).
+ */
+export function planPatternUpdate(
+  pattern: { id: number; nodes: PlanNode[]; edges: PlanEdge[] },
+  diagram: { nodes: PlanNode[]; edges: PlanEdge[] },
+  newId: (kind: "node" | "edge") => string,
+): PatternInsertionReview[] {
+  const patternNodes = new Map(pattern.nodes.map((node) => [node.id, node]));
+  const patternEdges = new Map(pattern.edges.map((edge) => [edge.id, edge]));
+  const diagramNodes = new Map(diagram.nodes.map((node) => [node.id, node]));
+
+  type Insertion = { nodes: PlanNode[]; edges: PlanEdge[]; origin: PatternOrigin };
+  const insertions = new Map<string, Insertion>();
+  const add = (item: PlanNode | PlanEdge, list: "nodes" | "edges") => {
+    const origin = originOf(item.data);
+    if (!origin || origin.patternId !== pattern.id) return;
+    const entry = insertions.get(origin.insertionId) ?? { nodes: [], edges: [], origin };
+    if (list === "nodes") entry.nodes.push(item as PlanNode);
+    else entry.edges.push(item as PlanEdge);
+    // Later copies may know more (members, bound) than older ones.
+    if (!entry.origin.members && origin.members) entry.origin = origin;
+    insertions.set(origin.insertionId, entry);
+  };
+  diagram.nodes.forEach((node) => add(node, "nodes"));
+  diagram.edges.forEach((edge) => add(edge, "edges"));
+
+  const reviews: PatternInsertionReview[] = [];
+  for (const [insertionId, insertion] of insertions) {
+    const name = insertion.origin.name;
+    const bound = insertion.origin.bound ?? {};
+    const members = insertion.origin.members ? new Set(insertion.origin.members) : null;
+    const changes: PatternChange[] = [];
+    const fingerprints: Record<string, string> = {};
+    let counter = 0;
+    const changeId = () => `${insertionId}:${counter++}`;
+
+    // Pattern element id -> element in the diagram (copy or bound element).
+    const placed = new Map<string, string>();
+    for (const [slotId, nodeId] of Object.entries(bound)) {
+      if (diagramNodes.has(nodeId)) placed.set(slotId, nodeId);
+    }
+    const copyOf = new Map<string, PlanNode>();
+    for (const copy of insertion.nodes) {
+      const origin = originOf(copy.data)!;
+      copyOf.set(origin.elementId, copy);
+      placed.set(origin.elementId, copy.id);
+    }
+
+    // Elements: updated or removed.
+    for (const copy of insertion.nodes) {
+      const origin = originOf(copy.data)!;
+      const source = patternNodes.get(origin.elementId);
+      const label = labelOf(copy.data, "Element");
+      if (!source) {
+        const edited = origin.fingerprint !== elementFingerprint(copy.type, copy.data);
+        changes.push({
+          id: changeId(),
+          action: "remove",
+          target: "element",
+          label,
+          copyId: copy.id,
+          recommended: !edited,
+          note: edited ? "Removed from the pattern, but you changed this copy" : "Removed from the pattern",
+        });
+        continue;
+      }
+      const theirs = elementFingerprint(source.type, asCopied(source.data, name));
+      const mine = elementFingerprint(copy.type, copy.data);
+      fingerprints[copy.id] = theirs;
+      if (theirs === mine) continue;
+      if (origin.fingerprint === theirs) continue; // Only the copy changed.
+      const conflict = origin.fingerprint !== mine;
+      changes.push({
+        id: changeId(),
+        action: "update",
+        target: "element",
+        label: labelOf(asCopied(source.data, name), label),
+        copyId: copy.id,
+        data: withContent(copy.data, asCopied(source.data, name), ELEMENT_CONTENT_KEYS, ["type"]),
+        recommended: !conflict,
+        note: conflict
+          ? origin.fingerprint
+            ? "Changed in the pattern and in this copy; ticking it replaces your changes"
+            : "Differs from the pattern; ticking it replaces this copy's content"
+          : `Changed in the pattern${label !== labelOf(asCopied(source.data, name), label) ? ` (was "${label}")` : ""}`,
+      });
+    }
+
+    // Elements: new in the pattern, or removed from this copy by the modeller.
+    const reference = pattern.nodes.find((node) => !node.parentId && placed.has(node.id) && diagramNodes.has(placed.get(node.id)!));
+    const pending: PlanNode[] = [];
+    for (const source of pattern.nodes) {
+      if (placed.has(source.id)) continue;
+      if (bound[source.id] !== undefined) continue; // Its bound element was deleted.
+      pending.push(source);
+    }
+    // Parents first, so a nested element finds its parent's new id.
+    pending.sort((a, b) => depth(a, patternNodes) - depth(b, patternNodes));
+    for (const source of pending) {
+      const known = members?.has(source.id) ?? false;
+      const id = newId("node");
+      const parent = source.parentId ? placed.get(source.parentId) : undefined;
+      let position = source.position;
+      if (!parent && reference) {
+        const anchor = diagramNodes.get(placed.get(reference.id)!)!;
+        position = {
+          x: Math.round(anchor.position.x + source.position.x - reference.position.x),
+          y: Math.round(anchor.position.y + source.position.y - reference.position.y),
+        };
+      }
+      const data = asCopied(source.data, name);
+      const fingerprint = elementFingerprint(source.type, data);
+      changes.push({
+        id: changeId(),
+        action: "add",
+        target: "element",
+        label: labelOf(data, "Element"),
+        recommended: !known,
+        note: known ? "You removed it from this copy" : "New in the pattern",
+        node: {
+          id,
+          type: source.type,
+          position,
+          parentId: parent ?? null,
+          data: {
+            ...data,
+            pattern: {
+              ...insertion.origin,
+              elementId: source.id,
+              fingerprint,
+            } satisfies PatternOrigin,
+          },
+        },
+      });
+      fingerprints[id] = fingerprint;
+      placed.set(source.id, id);
+    }
+
+    // Relationships.
+    const edgeCopyOf = new Map<string, PlanEdge>();
+    for (const copy of insertion.edges) {
+      const origin = originOf(copy.data)!;
+      edgeCopyOf.set(origin.elementId, copy);
+      const source = patternEdges.get(origin.elementId);
+      const label = relationshipLabel(copy, diagramNodes);
+      if (!source) {
+        const edited = origin.fingerprint !== relationshipFingerprint(copy.edgeType, copy.data);
+        changes.push({
+          id: changeId(),
+          action: "remove",
+          target: "relationship",
+          label,
+          copyId: copy.id,
+          recommended: !edited,
+          note: edited ? "Removed from the pattern, but you changed this copy" : "Removed from the pattern",
+        });
+        continue;
+      }
+      const theirs = relationshipFingerprint(source.edgeType, source.data);
+      const mine = relationshipFingerprint(copy.edgeType, copy.data);
+      fingerprints[copy.id] = theirs;
+      if (theirs === mine || origin.fingerprint === theirs) continue;
+      const conflict = origin.fingerprint !== mine;
+      changes.push({
+        id: changeId(),
+        action: "update",
+        target: "relationship",
+        label,
+        copyId: copy.id,
+        edgeType: source.edgeType ?? undefined,
+        data: withContent(copy.data, source.data, RELATIONSHIP_CONTENT_KEYS, ["edgeType"]),
+        recommended: !conflict,
+        note: conflict
+          ? origin.fingerprint
+            ? "Changed in the pattern and in this copy; ticking it replaces your changes"
+            : "Differs from the pattern; ticking it replaces this copy's content"
+          : "Changed in the pattern",
+      });
+    }
+    for (const source of pattern.edges) {
+      if (edgeCopyOf.has(source.id)) continue;
+      const from = placed.get(source.source);
+      const to = placed.get(source.target);
+      if (!from || !to) continue; // An end is gone (a bound element was deleted).
+      const known = members?.has(source.id) ?? false;
+      const id = newId("edge");
+      const fingerprint = relationshipFingerprint(source.edgeType, source.data);
+      changes.push({
+        id: changeId(),
+        action: "add",
+        target: "relationship",
+        label: relationshipLabel({ ...source, source: from, target: to }, diagramNodes, changes),
+        recommended: !known,
+        note: known ? "You removed it from this copy" : "New in the pattern",
+        edge: {
+          id,
+          source: from,
+          target: to,
+          edgeType: source.edgeType ?? undefined,
+          sourceHandle: source.sourceHandle ?? null,
+          targetHandle: source.targetHandle ?? null,
+          data: {
+            ...asData(source.data),
+            pattern: { ...insertion.origin, elementId: source.id, fingerprint } satisfies PatternOrigin,
+          },
+        },
+      });
+      fingerprints[id] = fingerprint;
+    }
+
+    reviews.push({
+      insertionId,
+      patternId: pattern.id,
+      ...(name ? { name } : {}),
+      changes,
+      sync: {
+        members: [...pattern.nodes.map((node) => node.id), ...pattern.edges.map((edge) => edge.id)],
+        fingerprints,
+      },
+    });
+  }
+  return reviews;
+}
+
+function depth(node: PlanNode, all: Map<string, PlanNode>): number {
+  let level = 0;
+  let current = node;
+  while (current.parentId && all.has(current.parentId) && level < 50) {
+    current = all.get(current.parentId)!;
+    level++;
+  }
+  return level;
+}
+
+function relationshipLabel(edge: PlanEdge, nodes: Map<string, PlanNode>, added: PatternChange[] = []): string {
+  const nameOf = (id: string) =>
+    labelOf(nodes.get(id)?.data ?? added.find((change) => change.node?.id === id)?.node?.data, "?");
+  const kind = text(asData(edge.data).label) || edge.edgeType || "relationship";
+  return `${nameOf(edge.source)} → ${nameOf(edge.target)} (${kind})`;
+}
+
+/** The copy's origin after a review was applied: the pattern as it is now is the new base. */
+export function syncedOrigin(data: unknown, review: Pick<PatternInsertionReview, "sync">, id: string): Data | null {
+  const origin = originOf(data);
+  if (!origin) return null;
+  const fingerprint = review.sync.fingerprints[id] ?? origin.fingerprint;
+  return {
+    ...asData(data),
+    pattern: { ...origin, members: review.sync.members, ...(fingerprint ? { fingerprint } : {}) },
+  };
+}

@@ -9,6 +9,17 @@ import { storage } from "../storage";
 import { METAMODEL_NODE_TYPES, resolveMetamodel } from "./model-validation";
 import { buildParentMap, buildParentMapFromNodes, mergeParentMaps } from "@shared/metamodel-inheritance";
 import { fillEmptyValues, fitsSlot, summarizeSlot, type PatternSlotSummary } from "@shared/patterns";
+import {
+  elementFingerprint,
+  fillName,
+  planPatternUpdate,
+  relationshipFingerprint,
+  type PatternOrigin,
+  type PlanEdge,
+  type PlanNode,
+} from "@shared/pattern-updates";
+
+export type { PatternOrigin };
 
 /*
  * Patterns: reusable snippets of instance-level elements and the
@@ -36,16 +47,6 @@ export interface CreatePatternInput {
   description?: string;
   nodes: PatternNodeInput[];
   edges: PatternEdgeInput[];
-}
-
-/** Where an element or relationship copied from a pattern came from. */
-export interface PatternOrigin {
-  patternId: number;
-  projectId: number;
-  /** The element (or relationship) in the pattern this one is a copy of. */
-  elementId: string;
-  /** Shared by everything one insert created. */
-  insertionId: string;
 }
 
 function withoutOrigin(data: unknown) {
@@ -232,17 +233,6 @@ async function summarize(patternId: number) {
   return { elementCount: flow.nodes.length, elementLabels: labels, asksForName, slots };
 }
 
-/** Fills `{name}` in a copy's name and description; without a name they are left as they are. */
-function withName<T>(data: T, name: string | undefined): T {
-  if (!name || typeof data !== "object" || data === null) return data;
-  const filled = { ...(data as Record<string, unknown>) };
-  for (const key of ["label", "description"] as const) {
-    const value = filled[key];
-    if (typeof value === "string") filled[key] = value.split(PATTERN_NAME_PLACEHOLDER).join(name);
-  }
-  return filled as T;
-}
-
 /** The project's own patterns, then those of its referenced metamodels. */
 export async function listPatterns(projectId: number): Promise<PatternListing[]> {
   const project = await storage.getProject(projectId);
@@ -334,11 +324,17 @@ export async function instantiatePattern(
   }
 
   const insertionId = randomUUID();
-  const origin = (elementId: string): PatternOrigin => ({
+  const copyName = name?.trim() || undefined;
+  const members = [...flow.nodes.map((node) => node.id), ...flow.edges.map((edge) => edge.id)];
+  const origin = (elementId: string, fingerprint: string): PatternOrigin => ({
     patternId: pattern.id,
     projectId: pattern.projectId,
     elementId,
     insertionId,
+    ...(copyName ? { name: copyName } : {}),
+    fingerprint,
+    members,
+    ...(boundTo.size > 0 ? { bound: Object.fromEntries(boundTo) } : {}),
   });
   const idMap = new Map(
     flow.nodes.map((node) => [node.id, boundTo.get(node.id) ?? `node_${randomUUID()}`]),
@@ -357,6 +353,7 @@ export async function instantiatePattern(
 
   const copiedNodes = flow.nodes.filter((node) => !boundTo.has(node.id)).map((node) => {
     const parentId = node.parentId ? idMap.get(node.parentId) : undefined;
+    const data = fillName(withoutSlot(node.data), copyName);
     return {
       ...node,
       id: idMap.get(node.id)!,
@@ -370,7 +367,7 @@ export async function instantiatePattern(
           },
       parentId: parentId ?? null,
       // A copy is a model element; only the pattern's element is a slot.
-      data: { ...withName(withoutSlot(node.data), name?.trim()), pattern: origin(node.id) },
+      data: { ...data, pattern: origin(node.id, elementFingerprint(node.type, data)) },
     };
   });
   const copiedEdges = flow.edges.map((edge) => ({
@@ -379,8 +376,45 @@ export async function instantiatePattern(
     viewId,
     source: idMap.get(edge.source)!,
     target: idMap.get(edge.target)!,
-    data: { ...((edge.data ?? {}) as Record<string, unknown>), pattern: origin(edge.id) },
+    data: {
+      ...((edge.data ?? {}) as Record<string, unknown>),
+      pattern: origin(edge.id, relationshipFingerprint(edge.edgeType, edge.data)),
+    },
   }));
   const bound = [...boundTo].map(([slotId, nodeId]) => ({ slotId, nodeId }));
   return { nodes: copiedNodes, edges: copiedEdges, bound, filled };
+}
+
+/**
+ * What changed in a pattern since the diagram's copies of it were inserted or
+ * last updated, per insert. Nothing is changed: the editor shows the changes
+ * for review and applies the ticked ones to the open diagram.
+ */
+export async function reviewPatternUpdate(
+  viewId: number,
+  patternId: number,
+  diagram: { nodes: PlanNode[]; edges: PlanEdge[] },
+) {
+  const view = await storage.getView(viewId);
+  if (!view || view.viewType !== "view") throw new PatternError("View not found", 404);
+  const pattern = await storage.getView(patternId);
+  if (!pattern || pattern.viewType !== "pattern") throw new PatternError("Pattern not found", 404);
+  const project = await storage.getProject(view.projectId);
+  if (!project) throw new PatternError("Project not found", 404);
+  const usable = [project.id, ...(await referencedMetamodelChain(project.referencedMetamodels))];
+  if (!usable.includes(pattern.projectId)) {
+    throw new PatternError("Pattern is not available in this project", 400);
+  }
+  const flow = await storage.getFlow(pattern.id);
+  assertTypesKnown(flow.nodes, await knownTypeIds(project), "in this project");
+  const insertions = planPatternUpdate(
+    {
+      id: pattern.id,
+      nodes: flow.nodes.map((node) => ({ ...node, parentId: node.parentId ?? null })),
+      edges: flow.edges,
+    },
+    diagram,
+    (kind) => `${kind}_${randomUUID()}`,
+  );
+  return { patternName: pattern.name, insertions };
 }
