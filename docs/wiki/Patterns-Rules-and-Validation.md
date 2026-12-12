@@ -63,7 +63,9 @@ for Print job where [price] < [total cost]
 for Machine where count(of "consists of") < 2
 ```
 
-- `for` a type, or `for all elements`. Without `where`, the rule applies to every element of the type.
+- `for` a type, or `for all elements`. Without `where`, the rule applies to every element of the type,
+  including elements of types that specialize it (Generalization): a rule `for Offshore platform` also
+  looks at an Offshore substation. `type = "…"` naming a type matches its specializations the same way.
 - Attributes go in square brackets, texts in quotes; `name`, `description` and `type` are the element's own.
 - Compare with `=`, `!=`, `<`, `>`, `<=`, `>=` or `contains`; check with `is set`, `is not set`,
   `is true`, `is false`. Combine with `and`, `or`, `not` and parentheses.

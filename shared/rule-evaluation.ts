@@ -96,7 +96,7 @@ function holdsComparison(
     if (other && otherValue === undefined) return false;
     if (subject.kind === "literal") return compareValue(subject.value, effective, otherValue);
     if (subject.kind === "field") {
-      if (subject.field === "type") return typeMatches(element, effective, otherValue ?? "");
+      if (subject.field === "type") return typeMatches(element, effective, otherValue ?? "", calculator.typeParents);
       return compareValue(subject.field === "name" ? element.name : (element.description ?? ""), effective, otherValue);
     }
     const attribute = attributeOf(element, subject.name);
