@@ -1,3 +1,4 @@
+import { isConstraining, parseRelationshipMultiplicity } from "@shared/multiplicity";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@shared/routes";
@@ -105,7 +106,17 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     [activeModelRules],
   );
   // In a metamodel the graph only serves to link a formula's references to the types' attributes.
-  const enabled = (calculates && liveHasRelated) || wanted || rulesNeedGraph;
+  // Validate counts multiplicities over all of a model's diagrams.
+  const multiplicitiesNeedGraph = useMemo(
+    () =>
+      calculates &&
+      relationEdges.some((edge) => {
+        const { source, target } = parseRelationshipMultiplicity(edge.multiplicity);
+        return isConstraining(source) || isConstraining(target);
+      }),
+    [calculates, relationEdges],
+  );
+  const enabled = (calculates && liveHasRelated) || wanted || rulesNeedGraph || multiplicitiesNeedGraph;
   const graphQuery = useQuery({
     queryKey: [api.projects.graph.path, projectId],
     queryFn: () => apiCall(api.projects.graph, { params: { id: projectId } }),

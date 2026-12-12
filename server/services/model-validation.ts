@@ -10,6 +10,7 @@ import {
   formulaLoopIssues,
   readAttributeKeys,
   validateInstanceModel,
+  wholeModelOf,
   type ValidationAttribute,
   type ValidationIssue,
   type ValidationTypeNode,
@@ -316,8 +317,11 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
         })),
       },
       { typeNodes, relationEdges: nonGeneralizationEdges, parentMap, readAttributes: readAttributeKeys(graph.elements, rules) },
+      // Multiplicities count the relationships of all the model's diagrams (a pattern only its own).
+      project.projectType === "instance" ? wholeModelOf(graph) : undefined,
     ),
   );
   issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
   return issues;
 }
+

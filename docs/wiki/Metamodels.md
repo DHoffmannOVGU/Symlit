@@ -108,6 +108,10 @@ On its **Multiplicity** tab, a relationship between types can also name its two 
 names**), for example *whole* and *parts*: what each end is called, seen from the other one. The
 [Ecore export](Import-and-Export) names its references after them.
 
+Validate checks the multiplicity for the elements of the open diagram, counting their
+relationships in all of the model's diagrams (a relationship drawn in two diagrams counts once).
+An element shown in a diagram without its relationships is not short of them.
+
 **Generalization** is inheritance, drawn from the specialised type to the general one. A
 specialised type inherits the general type's **allowed relationships** (an element of it may be
 used wherever the general type is allowed) and its **attributes** (a new element gets them as
