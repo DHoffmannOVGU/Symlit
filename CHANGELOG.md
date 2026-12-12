@@ -100,6 +100,10 @@
   attribute of its type which a Related Formula or a rule reads, and which
   they silently left out (#52). One that nothing reads is not reported, so a
   type can gain an attribute that older elements do without.
+- Multiplicities are counted over all of a model's diagrams, as formulas and
+  rules count relationships: an element shown in a second diagram no longer
+  gets "needs at least 1" there, and a relationship drawn in two diagrams
+  counts once (#61).
 - A rule whose target names its type by name (as project files often do), and
   `type = "<name>"` in a condition, also take in the types that specialize it,
   as a target stored by id does since #53 (#131).

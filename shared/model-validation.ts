@@ -1,6 +1,6 @@
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
-import type { RelatedCalculator } from "./related-formula";
+import type { RelatedCalculator, RelatedGraph } from "./related-formula";
 import {
   formatMultiplicityRange,
   isConstraining,
@@ -79,9 +79,24 @@ export interface ValidationMetamodel {
   readAttributes?: ReadonlySet<string>;
 }
 
+/** Elements and relationships: a diagram's, or the whole model's. */
+export interface ValidationModel {
+  nodes: ValidationModelNode[];
+  edges: ValidationModelEdge[];
+}
+
+/**
+ * What Validate reports for a diagram (`model`) against its metamodels.
+ * `wholeModel`, the model's elements and the relationships of all its
+ * diagrams, is what multiplicities count, as formulas and rules do: an
+ * element shown in several diagrams has its relationships wherever they are
+ * drawn, and a relationship drawn in two diagrams counts once. Without it,
+ * the diagram's own relationships are counted.
+ */
 export function validateInstanceModel(
-  model: { nodes: ValidationModelNode[]; edges: ValidationModelEdge[] },
+  model: ValidationModel,
   metamodel: ValidationMetamodel,
+  wholeModel?: ValidationModel,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const typeIdSet = new Set(metamodel.typeNodes.map((node) => node.id));
@@ -90,7 +105,6 @@ export function validateInstanceModel(
   );
   const abstractTypeIds = new Set(metamodel.typeNodes.filter((node) => node.abstract).map((node) => node.id));
   const attributesByType = new Map(metamodel.typeNodes.map((node) => [node.id, node.attributes ?? []]));
-  const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
   /** Model edge id -> the metamodel relationships it is an instance of. */
   const realizedBy = new Map<string, ValidationRelationEdge[]>();
 
@@ -135,6 +149,32 @@ export function validateInstanceModel(
     }
   });
 
+  issues.push(...realizeEdges(model, metamodel, typeLabelById, realizedBy));
+
+  if (wholeModel) {
+    // Counted over the whole model: each relationship once, wherever it is drawn.
+    const wholeRealizedBy = new Map<string, ValidationRelationEdge[]>();
+    realizeEdges(wholeModel, metamodel, typeLabelById, wholeRealizedBy);
+    issues.push(...checkMultiplicities(model, metamodel, wholeRealizedBy, typeLabelById, wholeModel.edges));
+  } else {
+    issues.push(...checkMultiplicities(model, metamodel, realizedBy, typeLabelById, model.edges));
+  }
+
+  return issues;
+}
+
+/**
+ * Checks each relationship against the metamodel relationships its ends'
+ * types allow, and records in `realizedBy` the ones it is an instance of.
+ */
+function realizeEdges(
+  model: ValidationModel,
+  metamodel: ValidationMetamodel,
+  typeLabelById: Map<string, string>,
+  realizedBy: Map<string, ValidationRelationEdge[]>,
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
   model.edges.forEach((edge) => {
     const sourceNode = nodeById.get(edge.source);
     const targetNode = nodeById.get(edge.target);
@@ -216,8 +256,6 @@ export function validateInstanceModel(
     }
   });
 
-  issues.push(...checkMultiplicities(model, metamodel, realizedBy, typeLabelById));
-
   return issues;
 }
 
@@ -267,10 +305,11 @@ const countPhrase = (count: number, range: MultiplicityRange) => {
  * instance of that metamodel relationship (kind, ends and label or relationId).
  */
 function checkMultiplicities(
-  model: { nodes: ValidationModelNode[]; edges: ValidationModelEdge[] },
+  model: ValidationModel,
   metamodel: ValidationMetamodel,
   realizedBy: Map<string, ValidationRelationEdge[]>,
   typeLabelById: Map<string, string>,
+  counted: ValidationModelEdge[],
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const constrained = metamodel.relationEdges
@@ -291,7 +330,15 @@ function checkMultiplicities(
     }));
 
   for (const { meta, source, target } of constrained) {
-    const instances = model.edges.filter((edge) => realizedBy.get(edge.id)?.includes(meta));
+    // A relationship drawn in several diagrams (the same ends) is one relationship.
+    const seen = new Set<string>();
+    const instances = counted.filter((edge) => {
+      if (!realizedBy.get(edge.id)?.includes(meta)) return false;
+      const key = `${edge.source}\u0000${edge.target}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     const name = (meta.label || "").trim() || meta.edgeType || "association";
     const typeLabel = (id: string) => typeLabelById.get(id) || id;
 
@@ -374,4 +421,22 @@ export function readAttributeKeys(
     addConditionAttributes(rule.condition);
   }
   return keys;
+}
+
+/** A project's graph (all its diagrams) as validation reads a model. */
+export function wholeModelOf(graph: RelatedGraph): ValidationModel {
+  return {
+    nodes: graph.elements.map((element) => ({
+      id: element.id,
+      type: element.kind,
+      data: { label: element.name, typeId: element.typeId },
+    })),
+    edges: graph.relationships.map((relationship, index) => ({
+      id: relationship.id ?? `relationship-${index}`,
+      source: relationship.source,
+      target: relationship.target,
+      edgeType: relationship.kind,
+      data: { label: relationship.name, ...(relationship.relationId ? { relationId: relationship.relationId } : {}) },
+    })),
+  };
 }
