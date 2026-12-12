@@ -30,6 +30,8 @@ export function useCreateView() {
       queryClient.invalidateQueries({
         queryKey: [api.views.list.path, variables.projectId],
       });
+      // A new diagram is a step of the modeling timeline.
+      queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
     },
   });
 }
@@ -50,6 +52,8 @@ export function useUpdateView() {
       queryClient.invalidateQueries({
         queryKey: [api.views.get.path, variables.id],
       });
+      // The timeline names each step's diagram.
+      queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
     },
   });
 }
@@ -67,6 +71,8 @@ export function useDeleteView() {
       queryClient.invalidateQueries({
         queryKey: [api.patterns.list.path, variables.projectId],
       });
+      // Deleting a diagram is a step of the modeling timeline (which also names diagrams).
+      queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
     },
   });
 }

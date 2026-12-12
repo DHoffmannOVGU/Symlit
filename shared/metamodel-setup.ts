@@ -8,6 +8,7 @@ export const magicNodeTypeEnum = [
   "requirementdef",
   "eventdef",
   "capabilitydef",
+  "measuredef",
 ] as const;
 
 export type MagicNodeType = (typeof magicNodeTypeEnum)[number];
@@ -130,6 +131,12 @@ export const magicNodeTypeCatalog: Array<{
     label: "Capability",
     description: "An ability the system or an element provides.",
     iconName: "Gem",
+  },
+  {
+    id: "measuredef",
+    label: "Measure",
+    description: "A quantity that is measured or assessed, e.g. a cost or a performance indicator.",
+    iconName: "Gauge",
   },
 ];
 

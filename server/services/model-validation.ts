@@ -24,6 +24,7 @@ export const METAMODEL_NODE_TYPES = new Set([
   "requirementdef",
   "eventdef",
   "capabilitydef",
+  "measuredef",
 ]);
 
 const DEFAULT_INSTANCE_TYPE_NODES: ValidationTypeNode[] = [
@@ -34,6 +35,7 @@ const DEFAULT_INSTANCE_TYPE_NODES: ValidationTypeNode[] = [
   { id: "__default_requirement__", label: "Need" },
   { id: "__default_event__", label: "Event" },
   { id: "__default_capability__", label: "Capability" },
+  { id: "__default_measure__", label: "Measure" },
 ];
 
 function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {
@@ -187,10 +189,18 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
   const view = await storage.getView(viewId);
   if (!view) return null;
   const project = await storage.getProject(view.projectId);
-  if (!project || project.projectType !== "instance") return [];
+  if (!project) return [];
+  // A metamodel's pattern is a model of that metamodel.
+  const modelOf =
+    project.projectType === "instance"
+      ? project
+      : view.viewType === "pattern"
+        ? { id: null, projectType: "instance", referencedMetamodels: [project.id] }
+        : null;
+  if (!modelOf) return [];
 
   const model = await storage.getFlow(viewId);
-  const { typeNodes, relationEdges, typeParents } = await resolveMetamodel(project);
+  const { typeNodes, relationEdges, typeParents } = await resolveMetamodel(modelOf);
   const parentMap = mergeParentMaps(
     buildParentMap(
       relationEdges.map((e) => ({

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useDiagramModel } from "../state/DiagramModelProvider";
 import { Edge, Node } from "@xyflow/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +36,7 @@ import {
   getEdgeSemanticDefaults,
 } from "../edges/CustomEdges";
 import { inferFlowTypeFromNodes, type FlowType } from "../utils/flow-type";
+import { PresenceInput } from "./NodeAttributePanel";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   getMagicRelationTypeDefinition,
@@ -117,6 +119,9 @@ export function EdgeAttributePanel({
   const [animated, setAnimated] = useState(false);
   const [correspondences, setCorrespondences] = useState<AttributeCorrespondence[]>([]);
   const [relationCorrespondences, setRelationCorrespondences] = useState<RelationCorrespondence[]>([]);
+  /** In a pattern: the options this relationship belongs to. */
+  const { isPatternView } = useDiagramModel();
+  const [presence, setPresence] = useState("");
 
   useEffect(() => {
     if (edge) {
@@ -148,6 +153,7 @@ export function EdgeAttributePanel({
       setAnimated(data?.animated || false);
       setCorrespondences(readCorrespondences(data));
       setRelationCorrespondences(readRelationCorrespondences(data));
+      setPresence(typeof data?.presence === "string" ? data.presence : "");
     }
     resetAttributes(((edge?.data as CustomEdgeData | undefined)?.attributes ?? []));
   }, [edge, nodes, resetAttributes]);
@@ -190,6 +196,7 @@ export function EdgeAttributePanel({
           ? relationCorrespondences.map((item) => ({ ...item, note: item.note?.trim() || undefined }))
           : undefined,
       attributes: edgeType !== "equivalence" && savedAttributes.length ? savedAttributes : undefined,
+      presence: isPatternView && presence.trim() ? presence.trim() : undefined,
     };
 
     onSave(edge.id, data);
@@ -253,6 +260,13 @@ export function EdgeAttributePanel({
                 data-testid="input-edge-label"
               />
             </div>
+
+            {isPatternView && (
+              <div className="space-y-2">
+                <Label>Condition</Label>
+                <PresenceInput value={presence} onChange={setPresence} />
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="edge-description">Description</Label>

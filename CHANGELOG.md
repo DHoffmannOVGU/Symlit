@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+### Added
+- Modeling timeline: along the bottom of a project, every saved change is a
+  step, for all its diagrams. Move the marker back to see a diagram as it was
+  after any step (read-only), and restore the project to that point; a
+  restore is a step itself, so it can be undone. A deleted diagram comes back
+  by restoring to before its deletion.
+- Session groups on the timeline: one per stretch of work. A new session
+  starts after a break of 30 minutes, or when you start and name one.
+- Steps can be moved to another session, or to a new one made for them: choose
+  them on the timeline and pick the session. Their place in the timeline and
+  the model stay as they are.
+- Sessions can be grouped under a name (a workshop week, a sprint) and shown
+  as a lane of their own; a group can be renamed and dissolved.
+- Domain groups on the timeline: phases such as Conceptual and Mechanical.
+  Starting a phase ends the one before; a phase can begin at an earlier step,
+  and be renamed, recoloured, ended or removed.
+- **Measure** kind: an eighth built-in kind (Gauge icon) for quantities that are first-class
+  elements rather than attributes, e.g. cost, performance parameters or key performance
+  indicators. It is in the palette, the type picker, setup, validation, the AI assistant and the
+  Ecore/XMI export like the other kinds.
+- Pattern libraries are written in the metamodel: **New pattern** (the + next to *Patterns*) creates
+  an empty pattern that opens as a model of the metamodel, with its types offered as elements.
+  Models that use the metamodel insert from it as before. In models, New pattern works the same way.
+- `{name}` in a pattern element's name or description is asked for on insert and filled in
+  ("Screwing {name}" becomes "Screwing Housing").
+- The pattern list shows each pattern's elements on hover and gets a search box once it is long.
+- **Slots:** a pattern element can be marked as a slot ("usually there already"). Drag a pattern
+  onto an element and that element takes the slot it fits (its type or a specialization); the
+  pattern's relationships end at it and its empty values are filled. **Complete with pattern**
+  (toolbar) does the same for a selected element. A dialog asks for the other slots and the name.
+- **Update from pattern** (toolbar): copies of a pattern take over what changed in it since they
+  were inserted, after a review. Changes made only in the pattern are ticked; where the copy was
+  changed too, its own content wins unless ticked. New elements are added next to the copy,
+  removed ones offered for removal. Declined changes are not offered again; **Detach** cuts copies
+  loose from their pattern. Layout is never touched.
+- **Companions:** a metamodel type can name patterns its elements bring along ("Brings along" in
+  the type's panel), such as a PLC's security requirements or a process's failure modes, and the
+  diagram they go into. In a model, the element's panel offers **Add …**; the content lands in
+  that concern diagram (created when missing) with the element placed there too.
+- **Options in patterns:** mark pattern elements as options (mandatory, optional, alternative,
+  or) and connect them into a small feature model right in the pattern, with "requires" and
+  "excludes" between them. Give other elements and relationships a condition such as
+  `Welding and not Manual`. Inserting asks which options to take and copies only that branch;
+  choices the options don't allow are refused.
+- **Shared pattern elements:** mark a pattern element as shared (for example a standard
+  requirement) and a model holds it once; later inserts link to it instead of copying it.
 - **Same as** also pairs relationships: its editor lists each concept's
   relationships (its own and inherited ones, also those defined in the other
   metamodel), outgoing first, then incoming, and pairs them as "same" or
@@ -11,6 +57,7 @@
   line up says why (other ends not the same concept, opposite direction,
   another relationship type). Both concepts list the pairs; copies, project
   files and Ecore keep them (`GET /api/nodes/:nodeId/relationships`).
+
 - Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
   MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,
   style, formulas, rules, Same as) are kept as annotations. `npm run check:ecore` validates the
@@ -29,6 +76,10 @@
   reference (`GET /api/nodes/:nodeId/equivalents`). Like Generalization, it is
   about types: formulas, rules, validation and relationship suggestions in
   models leave it out.
+
+### Changed
+- License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
+  available under Apache-2.0.
 
 ## v0.1.0 – first local edition
 

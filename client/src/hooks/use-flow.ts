@@ -74,6 +74,8 @@ export function useSyncFlow() {
       // What a concept is Same as, and its relationships, are read from the saved diagrams.
       void queryClient.invalidateQueries({ queryKey: [api.nodes.equivalents.path] });
       void queryClient.invalidateQueries({ queryKey: [api.nodes.relationships.path] });
+      // What the save changed is on the modeling timeline.
+      void queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
       const relabeled = result?.relabeled ?? 0;
       if (variables.quiet && relabeled === 0) return;
       toast({

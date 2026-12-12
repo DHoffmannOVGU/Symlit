@@ -1,6 +1,11 @@
 import { DiagramLoadError } from "./DiagramLoadError";
 import { RelatedCalculationProvider } from "../related/RelatedCalculationProvider";
 import { SavePatternDialog } from "./SavePatternDialog";
+import { PatternInsertDialog } from "./PatternInsertDialog";
+import { usePatternInsertFlow } from "./usePatternInsertFlow";
+import { PatternUpdateDialog } from "./PatternUpdateDialog";
+import { usePatternUpdateFlow } from "./usePatternUpdateFlow";
+import { useCompanionFlow } from "./useCompanionFlow";
 import { DiagramHelpDialog } from "./DiagramHelpDialog";
 import { ValidationResultsDialog } from "./ValidationResultsDialog";
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog";
@@ -196,7 +201,11 @@ function FlowInner({
 
   const {
     insertNodeIntoView,
+    insertPatternIntoView,
   } = useCanvasInsertion();
+  const patternInsert = usePatternInsertFlow(insertPatternIntoView);
+  const patternUpdate = usePatternUpdateFlow();
+  useCompanionFlow({ insertPatternIntoView, saveAsync: handleSaveAsync, isDirty });
 
   const {
     toggleModelRules,
@@ -304,8 +313,9 @@ function FlowInner({
   const selectedEdgeIds = useMemo(() => new Set(canvasEdges.map((edge) => edge.id)), [canvasEdges]);
 
   const { selectedNodes, selectedNodeIds } = useSelectedNodes();
-  // Patterns hold instance-level elements; metamodels get them once pattern
-  // editing in metamodels exists (docs/decisions/patterns.md).
+  // Patterns hold instance-level elements. A metamodel's pattern is opened as
+  // a model of it (projectType "instance"), so a selection there can be saved
+  // too (docs/decisions/patterns.md).
   const canSavePattern = projectType === "instance" && selectedNodes.length >= 1;
 
   const patternCreation = usePatternCreation({
@@ -436,8 +446,12 @@ function FlowInner({
           onConnectEnd={handleConnectEnd}
           onNodeDoubleClick={onNodeDoubleClick}
           onEdgeDoubleClick={onEdgeDoubleClick}
-          onDragOver={handleCanvasDragOver}
-          onDrop={handleCanvasDrop}
+          onDragOver={(event) => {
+            if (!patternInsert.handlePatternDragOver(event)) handleCanvasDragOver(event);
+          }}
+          onDrop={(event) => {
+            if (!patternInsert.handlePatternDrop(event)) handleCanvasDrop(event);
+          }}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           connectionLineType={ConnectionLineType.Straight}
@@ -485,6 +499,14 @@ function FlowInner({
             selectedNodeIds={selectedNodeIds}
             canSavePattern={canSavePattern}
             onSavePattern={patternCreation.openPatternDialog}
+            onCompleteWithPattern={
+              patternInsert.canInsert && selectedNodes.length === 1 && selectedNodes[0].type === "part"
+                ? () => patternInsert.completeWithPattern(selectedNodes[0].id)
+                : undefined
+            }
+            onUpdateFromPattern={
+              patternUpdate.hasCopies && !patternUpdate.loading ? () => void patternUpdate.start() : undefined
+            }
             onAutoLayout={autoLayout}
             onLayoutSelected={layoutSelected}
             onCenterSelected={centerSelected}
@@ -513,6 +535,8 @@ function FlowInner({
         )}
 
       <SavePatternDialog {...patternCreation} />
+      <PatternInsertDialog dialog={patternInsert.dialog} />
+      <PatternUpdateDialog dialog={patternUpdate.dialog} />
 
       <DiagramHelpDialog
         helpDialogOpen={helpDialogOpen}
