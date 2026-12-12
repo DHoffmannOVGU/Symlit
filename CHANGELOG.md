@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added
+- Modeling timeline: along the bottom of a project, every saved change is a
+  step, for all its diagrams. Move the marker back to see a diagram as it was
+  after any step (read-only), and restore the project to that point; a
+  restore is a step itself, so it can be undone. A deleted diagram comes back
+  by restoring to before its deletion.
+- Session groups on the timeline: one per stretch of work. A new session
+  starts after a break of 30 minutes, or when you start and name one.
+- Steps can be moved to another session, or to a new one made for them: choose
+  them on the timeline and pick the session. Their place in the timeline and
+  the model stay as they are.
+- Sessions can be grouped under a name (a workshop week, a sprint) and shown
+  as a lane of their own; a group can be renamed and dissolved.
+- Domain groups on the timeline: phases such as Conceptual and Mechanical.
+  Starting a phase ends the one before; a phase can begin at an earlier step,
+  and be renamed, recoloured, ended or removed.
 - Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
   MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,
   style, formulas, rules, Same as) are kept as annotations. `npm run check:ecore` validates the

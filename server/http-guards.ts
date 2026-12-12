@@ -34,7 +34,7 @@ export function catchAsyncRouteErrors(app: Express) {
 
 /** Numeric route parameters that are not database ids answer 404 before any query runs. */
 export function rejectInvalidIds(app: Express) {
-  app.param(["id", "projectId", "viewId", "patternId"], (_req, res, next, value) => {
+  app.param(["id", "projectId", "viewId", "patternId", "groupId"], (_req, res, next, value) => {
     if (isDatabaseId(String(value))) return next();
     res.status(404).json({ message: "Not Found" });
   });

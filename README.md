@@ -45,6 +45,9 @@ account, no cloud service, and no external requests unless you turn on the optio
   - You can take screenshots and turn on auto-save.
   - A diagram changed elsewhere is never overwritten unnoticed: you choose which version to keep.
   - Damaged diagrams open in a guided recovery dialog.
+- **Modeling timeline.** Every saved change is a step on a timeline along the bottom of the project.
+  - Move the marker back to see a diagram as it was, and restore the project to that point.
+  - Steps are grouped into sessions (stretches of work) and domain phases (Conceptual, Mechanical, …).
 - **Patterns.** Save a selection as a reusable pattern and insert it elsewhere. Metamodels can ship
   pattern libraries.
 - **Projects.** Start empty, from a metamodel, or from a template (a template can bring its
