@@ -99,6 +99,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- A rule that cannot be checked for an element, because a calculated value
+  it reads cannot be calculated, is no longer skipped silently: Validate says
+  the rule could not be checked for that element and names the value and
+  why ("box length" of Orientkaj has no value yet) (#151).
 - A loop of formulas that an empty value keeps from being calculated (a
   dead-end station whose travel time has no segment to come from) is no
   longer silent: Validate reports the loop's values once, with the value the
