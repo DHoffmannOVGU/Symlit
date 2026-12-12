@@ -75,7 +75,11 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   text in quotes or yes/no, with `=`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `is set` and `is not
   set`, combined with `and`, `or` and parentheses. It compares as a model rule does.
 - One step only. For a total over several levels, the related elements read their own Related
-  Formula, as in the last example; a circle is reported.
+  Formula, as in the last example.
+- A loop (a rework path back to an earlier step) has a value when what goes round is weighted below 1,
+  for example `[time] + sum([share] * [total] of "next")` with a 5 % share back: it is repeated until it
+  settles. A loop that never settles (everything goes round again, or a value just passed on) is
+  reported and stays empty.
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.

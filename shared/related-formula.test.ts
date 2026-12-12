@@ -335,3 +335,48 @@ test("relationships are linked to the metamodel relationship they stand for, and
   assert.equal(storeRelatedFormula('count(of "feeds")', context), 'count(of "feeds")');
   assert.deepEqual(unlinkedRelatedReferences('count(of "feeds")', context), ['"feeds"']);
 });
+
+test("a loop weighted by shares below 1 settles on its value; one that is not stays reported (#63)", () => {
+  // Arrive → Treat → Review; from Review 5 % go back to Treat, 95 % on to Discharge.
+  const share = (value: string) => [number("share", value)];
+  const total = related("total", '[time] + sum([share] * [total] of "next")');
+  const graph = (back: string, on: string): RelatedGraph => ({
+    elements: [
+      element("Arrive", "Step", [number("time", "1"), total, derived("hours", "[total] / 60")]),
+      element("Treat", "Step", [number("time", "2"), total]),
+      element("Review", "Step", [number("time", "3"), total]),
+      element("Discharge", "Step", [number("time", "4"), total]),
+    ],
+    relationships: [
+      { source: "Arrive", target: "Treat", name: "next", attributes: share("1") },
+      { source: "Treat", target: "Review", name: "next", attributes: share("1") },
+      { source: "Review", target: "Treat", name: "next", attributes: share(back) },
+      { source: "Review", target: "Discharge", name: "next", attributes: share(on) },
+    ],
+  });
+  const calculator = new RelatedCalculator(graph("0.05", "0.95"));
+  // Treat = 2 + Review, Review = 3 + 0.05 Treat + 0.95 × 4: Treat = 8.8 / 0.95.
+  const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} ≠ ${expected}`);
+  close(calculator.value("Treat", "total"), 8.8 / 0.95);
+  close(calculator.value("Review", "total"), 6.8 + 0.05 * (8.8 / 0.95));
+  close(calculator.value("Arrive", "total"), 1 + 8.8 / 0.95);
+  close(calculator.value("Arrive", "hours"), (1 + 8.8 / 0.95) / 60);
+  assert.equal(calculator.calculatedValues("Arrive").get("total"), "10.263158");
+  assert.deepEqual(calculator.formulaLoopProblems(["Arrive", "Treat", "Review", "Discharge"]), []);
+  // Asked for in another order, the same values.
+  const fromReview = new RelatedCalculator(graph("0.05", "0.95"));
+  close(fromReview.value("Review", "total"), 6.8 + 0.05 * (8.8 / 0.95));
+  close(fromReview.value("Treat", "total"), 8.8 / 0.95);
+
+  // Everything goes round again (a share of 1 back): no value, and Validate says why.
+  const endless = new RelatedCalculator(graph("1", "0"));
+  assert.throws(() => endless.value("Arrive", "total"), /does not settle/);
+  assert.deepEqual(
+    endless.formulaLoopProblems(["Arrive", "Treat", "Review"]).map((problem) => [problem.elementId, problem.attributeId, problem.inLoop]),
+    [["Arrive", "total", false], ["Arrive", "hours", false], ["Treat", "total", true], ["Review", "total", true]],
+  );
+  // An input of the loop with no value yet: not calculated yet, not a loop problem.
+  const waiting = graph("0.05", "0.95");
+  waiting.elements[2].attributes[0] = number("time", "");
+  assert.throws(() => new RelatedCalculator(waiting).value("Arrive", "total"), isFormulaPending);
+});
