@@ -184,7 +184,7 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.match(message('sum([a] of "x", 2)'), /one value/);
   assert.match(message("[a] = 3"), /only in a condition after where/);
   assert.match(message('count(of "x" where [a] ~ 3)'), /Unexpected token/);
-  assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, or yes\/no/);
+  assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, yes\/no, or own \[attribute\]/);
   assert.match(message('count(of "x" where [a] is)'), /is set/);
 });
 
@@ -379,4 +379,78 @@ test("a loop weighted by shares below 1 settles on its value; one that is not st
   const waiting = graph("0.05", "0.95");
   waiting.elements[2].attributes[0] = number("time", "");
   assert.throws(() => new RelatedCalculator(waiting).value("Arrive", "total"), isFormulaPending);
+});
+
+test("a date reads as days in a formula, so two dates give a duration (#50)", async () => {
+  const { ruleHolds } = await import("./rule-evaluation");
+  const { parseRuleCondition } = await import("./rule-text");
+  const date = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "date", value });
+  const graph: RelatedGraph = {
+    elements: [
+      element("Project", "Project", [
+        related("span", 'max([end] of "has") - min([start] of "has")'),
+      ]),
+      element("Build", "Phase", [date("start", "2022-01-01"), date("end", "2022-03-01"), derived("days", "[end] - [start]")]),
+      element("Commission", "Phase", [date("start", "2022-03-01T12:00"), date("end", "2023-01-01"), derived("days", "[end] - [start]")]),
+    ],
+    relationships: [link("Project", "Build", "has"), link("Project", "Commission", "has")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.value("Build", "days"), 59);
+  assert.equal(calculator.value("Commission", "days"), 305.5);
+  assert.equal(calculator.value("Project", "span"), 365);
+  assert.equal(ruleHolds(parseRuleCondition("[end] - [start] > 60"), graph.elements[2], calculator), true);
+  assert.equal(ruleHolds(parseRuleCondition("[days] > 60"), graph.elements[1], calculator), false);
+  // A date that is not one is not a number either.
+  graph.elements[1].attributes[0].value = "2022-02-30";
+  assert.throws(() => new RelatedCalculator(graph).value("Build", "days"), /"start" of Build holds "2022-02-30", which is not a date/);
+});
+
+test("a text in a number attribute is reported, and rules do not read the empty values as 0 (#133)", async () => {
+  const { ruleHolds } = await import("./rule-evaluation");
+  const { parseRuleCondition } = await import("./rule-text");
+  // A pack of cells; one cell's capacity was entered with its unit.
+  const pack = (capacity: string): RelatedGraph => ({
+    elements: [
+      element("Pack", "Pack", [
+        number("mass", "2"),
+        number("target", "300"),
+        related("energy", 'sum([energy] of "contains")'),
+        derived("specific energy", "[energy] / [mass]"),
+      ]),
+      element("Cell", "Cell", [number("capacity", capacity), number("voltage", "4"), derived("energy", "[capacity] * [voltage]")]),
+    ],
+    relationships: [link("Pack", "Cell", "contains")],
+  });
+  const good = new RelatedCalculator(pack("80"));
+  assert.equal(good.value("Pack", "specific energy"), 160);
+  assert.deepEqual(good.formulaLoopProblems(["Pack", "Cell"]), []);
+
+  const graph = pack("78 Ah");
+  const calculator = new RelatedCalculator(graph);
+  assert.throws(() => calculator.value("Pack", "energy"), /"capacity" of Cell holds "78 Ah", which is not a number/);
+  // Validate names the text and every value it leaves empty.
+  assert.deepEqual(
+    calculator.formulaLoopProblems(["Pack", "Cell"]).map((problem) => [problem.elementId, problem.attributeId]),
+    [
+      ["Pack", "energy"],
+      ["Pack", "specific energy"],
+      ["Cell", "capacity"],
+      ["Cell", "energy"],
+    ],
+  );
+  assert.match(
+    formulaLoopIssues(calculator, ["Cell"])[0].message,
+    /^"capacity" holds "78 Ah", which is not a number: formulas and rules cannot use it/,
+  );
+  // A rule against a constant no longer fires on the empty value (it used to read it as 0),
+  // nor does one against a calculation; only "is not set" holds.
+  const holds = (text: string) => ruleHolds(parseRuleCondition(text), graph.elements[0], calculator);
+  assert.equal(holds("[specific energy] < 160"), false);
+  assert.equal(holds("[specific energy] < [target]"), false);
+  assert.equal(holds("[target] > [specific energy]"), false);
+  assert.equal(holds("[specific energy] is not set"), true);
+  assert.equal(holds("[specific energy] is set"), false);
+  // In an "any of" over related elements too.
+  assert.equal(holds('any of "contains" has [energy] < 100'), false);
 });

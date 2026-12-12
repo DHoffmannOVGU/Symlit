@@ -42,6 +42,8 @@ element:
   `ceil`, `abs` and `sqrt`. For example `max([price], 10)` or `round([mass] / 7, 1)`;
 - other attributes in square brackets, by name: `[print time] * [machine rate]`. Typing `[`
   offers them. A formula can use another calculated attribute, but not itself.
+- a Date attribute counts in days, so the difference of two dates is a duration in days:
+  `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -74,6 +76,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - `where` keeps some related elements: an attribute, `type` or `name` compared with a number, a
   text in quotes or yes/no, with `=`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `is set` and `is not
   set`, combined with `and`, `or` and parentheses. It compares as a model rule does.
+- `own [attribute]` in a `where` is this element's value, not the related element's:
+  `count(of "includes" where [voltage rating] < own [max voltage])`.
 - One step only. For a total over several levels, the related elements read their own Related
   Formula, as in the last example.
 - A loop (a rework path back to an earlier step) has a value when what goes round is weighted below 1,
@@ -111,6 +115,10 @@ elements** in a model.
 On its **Multiplicity** tab, a relationship between types can also name its two ends (**Role
 names**), for example *whole* and *parts*: what each end is called, seen from the other one. The
 [Ecore export](Import-and-Export) names its references after them.
+
+Validate checks the multiplicity for the elements of the open diagram, counting their
+relationships in all of the model's diagrams (a relationship drawn in two diagrams counts once).
+An element shown in a diagram without its relationships is not short of them.
 
 **Generalization** is inheritance, drawn from the specialised type to the general one. A
 specialised type inherits the general type's **allowed relationships** (an element of it may be

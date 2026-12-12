@@ -1,3 +1,4 @@
+import { isConstraining, parseRelationshipMultiplicity } from "@shared/multiplicity";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@shared/routes";
@@ -105,7 +106,28 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     [activeModelRules],
   );
   // In a metamodel the graph only serves to link a formula's references to the types' attributes.
-  const enabled = (calculates && liveHasRelated) || wanted || rulesNeedGraph;
+  // Validate counts multiplicities over all of a model's diagrams.
+  const multiplicitiesNeedGraph = useMemo(
+    () =>
+      calculates &&
+      relationEdges.some((edge) => {
+        const { source, target } = parseRelationshipMultiplicity(edge.multiplicity);
+        return isConstraining(source) || isConstraining(target);
+      }),
+    [calculates, relationEdges],
+  );
+  const enabled = (calculates && liveHasRelated) || wanted || rulesNeedGraph || multiplicitiesNeedGraph;
+  // The types' names: a rule that names its type by name takes in its subtypes too.
+  const typeNames = useMemo(
+    () =>
+      new Map(
+        availablePartDefNodes.flatMap((type) => {
+          const label = (type.data as { label?: unknown } | undefined)?.label;
+          return typeof label === "string" && label.trim() ? [[type.id, label] as [string, string]] : [];
+        }),
+      ),
+    [availablePartDefNodes],
+  );
   const graphQuery = useQuery({
     queryKey: [api.projects.graph.path, projectId],
     queryFn: () => apiCall(api.projects.graph, { params: { id: projectId } }),
@@ -124,8 +146,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       ...edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.type })),
     ];
     // Which metamodel relationship each one is, where it does not say: worked out as validation does.
-    return linkRelationships({ elements: Array.from(elements.values()), relationships }, relationEdges, parentMap);
-  }, [edges, graphQuery.data, nodes, parentMap, relationEdges, viewId]);
+    return linkRelationships({ elements: Array.from(elements.values()), relationships }, relationEdges, parentMap, typeNames);
+  }, [edges, graphQuery.data, nodes, parentMap, relationEdges, typeNames, viewId]);
 
   const calculator = useMemo(() => (graph ? new RelatedCalculator(graph) : null), [graph]);
 
@@ -134,11 +156,11 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       elements: nodes.map(graphElementOf),
       relationships: edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.type })),
     };
-    if (calculates) return graph ?? linkRelationships(base, relationEdges, parentMap);
+    if (calculates) return graph ?? linkRelationships(base, relationEdges, parentMap, typeNames);
     // In a metamodel, a relationship between types is itself the metamodel relationship.
     const own = metamodelRelationsOf(base);
-    return linkRelationships(base, own.relations, own.parentMap);
-  }, [calculates, edges, graph, nodes, parentMap, relationEdges]);
+    return linkRelationships(base, own.relations, own.parentMap, own.typeNames);
+  }, [calculates, edges, graph, nodes, parentMap, relationEdges, typeNames]);
 
   // Write the calculated values into the open diagram's elements that have Related Formulas.
   useEffect(() => {

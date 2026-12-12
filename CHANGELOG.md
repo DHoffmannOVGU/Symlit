@@ -25,6 +25,9 @@
 - Pattern libraries are written in the metamodel: **New pattern** (the + next to *Patterns*) creates
   an empty pattern that opens as a model of the metamodel, with its types offered as elements.
   Models that use the metamodel insert from it as before. In models, New pattern works the same way.
+- `own [attribute]` in a rule's `where`/`has` or a Related Formula's `where` compares a related
+  element's value with the element's own: `any of "includes" has [voltage rating] < own [max voltage]`
+  (#135).
 - `{name}` in a pattern element's name or description is asked for on insert and filled in
   ("Screwing {name}" becomes "Screwing Housing").
 - The pattern list shows each pattern's elements on hover and gets a search box once it is long.
@@ -103,6 +106,23 @@
 - A loop of Related Formulas weighted below 1 (a 5 % rework path back) now has
   its value: the loop is repeated until it settles. Only a loop that never
   settles is reported and stays empty (#63).
+- Date arithmetic: a date attribute counts in days in a formula or a rule, so
+  `[end] - [start]` is a duration in days; it was "not numeric" (#50).
+- Multiplicities are counted over all of a model's diagrams, as formulas and
+  rules count relationships: an element shown in a second diagram no longer
+  gets "needs at least 1" there, and a relationship drawn in two diagrams
+  counts once (#61).
+- A rule whose target names its type by name (as project files often do), and
+  `type = "<name>"` in a condition, also take in the types that specialize it,
+  as a target stored by id does since #53 (#131).
+- Importing a project file fills an element that lacks attributes of its type
+  (or of a type its type specializes) with copies of them, as the editor does
+  for a new element, so formulas and rules no longer leave it out (#52).
+- A text in a number attribute (`capacity = "78 Ah"`, from an import) no
+  longer empties formulas silently: Validate names it and every value it
+  leaves empty, and the element's panel says what the field holds. Rules no
+  longer read a value that cannot be calculated as 0: only "is not set" holds
+  for it, as when it is compared with a calculation (#133).
 
 ## v0.1.0 – first local edition
 
