@@ -100,6 +100,9 @@
   attribute of its type which a Related Formula or a rule reads, and which
   they silently left out (#52). One that nothing reads is not reported, so a
   type can gain an attribute that older elements do without.
+- Importing a project file fills an element that lacks attributes of its type
+  (or of a type its type specializes) with copies of them, as the editor does
+  for a new element, so formulas and rules no longer leave it out (#52).
 
 ## v0.1.0 – first local edition
 
