@@ -334,8 +334,8 @@ const LESSONS: TutorialLesson[] = [
         id: "export",
         title: "Export S2 with its metamodels",
         instruction:
-          "Open Sensor node S2. Use Export Project at the bottom of the sidebar, keep the format Structured model package (JSON), tick Referenced metamodel definitions under Package contents, and download.",
-        hint: "Without the metamodel definitions the file holds the model alone. Importing it would fail, because its types would be missing. Ticking Reusable patterns as well would carry the metamodels' libraries along, with Solar supply.",
+          "Open Sensor node S2. Use Export Project at the bottom of the sidebar, keep the format Structured model package (JSON), keep Referenced metamodels ticked under Package contents, and download.",
+        hint: "Without the metamodels the file holds the model alone. Importing it would fail, because its types would be missing. Ticking Reusable patterns as well would carry the metamodels' libraries along, with Solar supply.",
         done: "The file holds S2 and both metamodels it uses.",
         signal: "exported-with-metamodels",
         scope: "variant",
@@ -346,7 +346,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Open the file as the integrator would",
         instruction:
           "First guess: will the import change your own Tutorial · Sensor node types, or add projects? Then go to All projects, press Import and choose the file you just downloaded. The imported model opens; come back to All projects afterwards.",
-        hint: "If the import reports a metamodel that is not in the file, export again with Referenced metamodel definitions ticked.",
+        hint: "If the import reports a metamodel that is not in the file, export again with Referenced metamodels ticked.",
         done: "The file arrived complete: the model and, as new projects, the two metamodels it needs. Their names are taken by yours, so Symlit marks all three (imported). On the integrator's computer they would keep their names.",
         scope: "projects",
         checkProjects: importedModel,

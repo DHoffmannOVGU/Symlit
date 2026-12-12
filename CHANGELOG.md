@@ -78,6 +78,8 @@
   models leave it out.
 
 ### Changed
+- Exporting a model includes its metamodels by default, in the export dialog
+  and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
