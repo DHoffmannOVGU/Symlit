@@ -682,9 +682,12 @@ describe("guided tutorial", () => {
       .map((node: Element) => node.data.label);
     assert.deepEqual(withoutCapacity, ["Pack B"]);
 
-    // Apart from that gap the model follows its metamodel.
+    // Apart from that gap, which the rule reports, the model follows its metamodel.
     const { issues } = (await request("POST", `/api/views/${instanceViewId}/validate`)).json;
-    assert.deepEqual(issues, []);
+    assert.deepEqual(
+      issues.map((issue: { message: string }) => issue.message),
+      ["Instance rule · Every battery needs a capacity: Pack B: No capacity entered."],
+    );
     await request("DELETE", "/api/tutorial");
   });
 
@@ -722,9 +725,12 @@ describe("guided tutorial", () => {
     assert.equal(view.modelRules[0].targetType, `mm:${metamodel.id}:${idOf("Requirement")}`);
 
     // The model follows its metamodel; what is missing is for the learner to find:
-    // nothing produces the Bracket, and no requirement is traced yet.
+    // nothing produces the Bracket, and no requirement is traced yet (which the rule reports).
     const { issues } = (await request("POST", `/api/views/${instanceViewId}/validate`)).json;
-    assert.deepEqual(issues, []);
+    assert.deepEqual(issues.map((issue: { message: string }) => issue.message).sort(), [
+      "Instance rule · Every requirement is satisfied: Carries 5 kg: Nothing satisfies this requirement yet.",
+      "Instance rule · Every requirement is satisfied: Corrosion protection: Nothing satisfies this requirement yet.",
+    ]);
     const model = (await request("GET", `/api/views/${instanceViewId}/flow`)).json;
     type Element = { id: string; data: { label: string; type: string } };
     const bracket = model.nodes.find((node: Element) => node.data.label === "Bracket");
@@ -744,10 +750,11 @@ describe("guided tutorial", () => {
       assert.equal(instance.templateId, tutorial.templateId, tutorial.id);
       assert.ok(instance.referencedMetamodels.includes(metamodel.id), tutorial.id);
       assert.ok(metamodelViewId && instanceViewId, tutorial.id);
-      // Whatever the model is meant to lack, it is typed by its metamodel and
-      // uses only relationships the metamodel allows.
+      // Whatever the model is meant to lack (which its rules may report), it is typed by its
+      // metamodel, uses only relationships the metamodel allows, and has its types' attributes.
       const { issues } = (await request("POST", `/api/views/${instanceViewId}/validate`)).json;
-      assert.deepEqual(issues, [], `${tutorial.id}: ${JSON.stringify(issues)}`);
+      const structural = (issues as Array<{ message: string }>).filter((issue) => !/^(Instance|Meta) rule · /.test(issue.message));
+      assert.deepEqual(structural, [], `${tutorial.id}: ${JSON.stringify(structural)}`);
       const removed = await request("DELETE", `/api/tutorial/${tutorial.id}`);
       assert.ok(removed.json.deletedProjects >= 2, tutorial.id);
     }
@@ -2000,5 +2007,120 @@ describe("export defaults", () => {
     const imported = await request("POST", "/api/projects/import", exported.json);
     assert.equal(imported.status, 201, imported.text);
     assert.equal(imported.json.createdProjects, 2);
+  });
+});
+
+describe("validating through the API (#51, #52)", () => {
+  const mass = (value: string) => ({ id: "attr-mass", name: "mass", type: "number", value, unit: "t" });
+
+  test("validate runs the metamodels' and the model's own rules, for subtypes too", async () => {
+    const metamodel = await createProject({ name: "Offshore types", projectType: "metamodel" });
+    const metaView = await createView(metamodel.id);
+    const platform = `platform-${metamodel.id}`;
+    const substation = `substation-${metamodel.id}`;
+    const types = await request("POST", `/api/views/${metaView.id}/sync`, {
+      nodes: [
+        { id: platform, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Offshore platform", attributes: [mass(""), { id: "attr-colour", name: "colour", type: "string", value: "" }] } },
+        { id: substation, type: "partdef", position: { x: 0, y: 200 }, data: { label: "Offshore substation", attributes: [] } },
+      ],
+      edges: [{ id: `spec-${metamodel.id}`, source: substation, target: platform, edgeType: "generalization", data: {} }],
+    });
+    assert.equal(types.status, 200, types.text);
+    const metaRules = await request("PATCH", `/api/views/${metaView.id}`, {
+      modelRules: [
+        {
+          id: "heavy-lift",
+          name: "Heavy lift",
+          enabled: true,
+          targetType: `node:${platform}`,
+          expression: "[mass] > 5000",
+          outcome: { kind: "issue", severity: "warning", message: "needs a heavy-lift vessel" },
+        },
+      ],
+    });
+    assert.equal(metaRules.status, 200, metaRules.text);
+
+    const model = await createProject({ name: "Hornsea", projectType: "instance", referencedMetamodels: [metamodel.id] });
+    const view = await createView(model.id);
+    const element = (id: string, label: string, typeId: string, attributes: unknown[]) => ({
+      id: `${id}-${model.id}`,
+      type: "part",
+      position: { x: 0, y: 0 },
+      data: { label, typeId: `mm:${metamodel.id}:${typeId}`, attributes },
+    });
+    const saved = await request("POST", `/api/views/${view.id}/sync`, {
+      nodes: [
+        element("p", "Topside A", platform, [mass("4000")]),
+        element("s", "Hornsea substation", substation, [mass("9000")]),
+        element("bare", "Imported platform", platform, []),
+      ],
+      edges: [],
+    });
+    assert.equal(saved.status, 200, saved.text);
+    const ownRules = await request("PATCH", `/api/views/${view.id}`, {
+      modelRules: [
+        {
+          id: "light",
+          name: "Light",
+          enabled: true,
+          targetType: "all",
+          expression: "[mass] < 5000",
+          outcome: { kind: "issue", severity: "warning", message: "is light" },
+        },
+      ],
+    });
+    assert.equal(ownRules.status, 200, ownRules.text);
+
+    const { issues } = (await request("POST", `/api/views/${view.id}/validate`)).json as {
+      issues: Array<{ id: string; message: string }>;
+    };
+    const messages = issues.map((issue) => `${issue.id.replace(`-${model.id}`, "")}: ${issue.message}`).sort();
+    assert.deepEqual(messages, [
+      // Its colour is missing too, but nothing reads it.
+      'bare: Node "Imported platform" lacks the attribute "mass" of its type "Offshore platform": a formula or rule reads it, and leaves this element out. Add it in the element\'s attributes.',
+      "p: Instance rule · Light: Topside A: is light",
+      "s: Meta rule · Heavy lift: Hornsea substation: needs a heavy-lift vessel",
+    ]);
+  });
+
+  test("validate reports a loop of formulas, and the graph carries calculated values", async () => {
+    const model = await createProject({ name: "Rework loop", projectType: "instance" });
+    const view = await createView(model.id);
+    const step = (id: string, formula: string) => ({
+      id: `${id}-${model.id}`,
+      type: "part",
+      position: { x: 0, y: 0 },
+      data: {
+        label: id,
+        typeId: "__default_action__",
+        attributes: [{ id: "total", name: "total", type: "related", formula, value: "" }],
+      },
+    });
+    const next = (from: string, to: string) => ({
+      id: `${from}-${to}-${model.id}`,
+      source: `${from}-${model.id}`,
+      target: `${to}-${model.id}`,
+      edgeType: "association",
+      data: { label: "next" },
+    });
+    const loop = 'sum([total] of "next") + 1';
+    const saved = await request("POST", `/api/views/${view.id}/sync`, {
+      nodes: [step("Treat", loop), step("Review", loop), step("Count", 'count(of "next")')],
+      edges: [next("Treat", "Review"), next("Review", "Treat"), next("Count", "Treat")],
+    });
+    assert.equal(saved.status, 200, saved.text);
+
+    const { issues } = (await request("POST", `/api/views/${view.id}/validate`)).json as {
+      issues: Array<{ id: string; message: string }>;
+    };
+    const loops = issues.filter((issue) => /Circular formula/.test(issue.message)).map((issue) => issue.id).sort();
+    assert.deepEqual(loops, [`Review-${model.id}`, `Treat-${model.id}`]);
+
+    const graph = (await request("GET", `/api/projects/${model.id}/graph`)).json as {
+      elements: Array<{ id: string; attributes: Array<{ id: string; value: string }> }>;
+    };
+    const total = (id: string) => graph.elements.find((element) => element.id === `${id}-${model.id}`)!.attributes[0].value;
+    assert.equal(total("Count"), "1");
+    assert.equal(total("Treat"), "");
   });
 });

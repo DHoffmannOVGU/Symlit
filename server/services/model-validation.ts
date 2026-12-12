@@ -1,17 +1,29 @@
 import { storage } from "../storage";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
-import type { Project, FlowNodeWithPosition, FlowEdge } from "@shared/schema";
+import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
 import {
   buildParentMap,
   buildParentMapFromNodes,
   mergeParentMaps,
 } from "@shared/metamodel-inheritance";
 import {
+  formulaLoopIssues,
+  readAttributeKeys,
   validateInstanceModel,
+  type ValidationAttribute,
   type ValidationIssue,
   type ValidationTypeNode,
   type ValidationRelationEdge,
 } from "@shared/model-validation";
+import { canonicalizeReferencedModelRule, modelRuleIssues } from "@shared/model-rules";
+import {
+  graphFromFlows,
+  linkRelationships,
+  metamodelRelationsOf,
+  RelatedCalculator,
+  type RelatedGraph,
+} from "@shared/related-formula";
+import { metamodelKnowledge } from "./relationship-links";
 
 // Mirrors client/src/components/flow/hooks/useMetamodelParts.ts's node-type
 // filter and default-type fallback for "instance" projects with no
@@ -38,6 +50,9 @@ const DEFAULT_INSTANCE_TYPE_NODES: ValidationTypeNode[] = [
   { id: "__default_measure__", label: "Measure" },
 ];
 
+const attributesOf = (data: Record<string, unknown>): ValidationAttribute[] =>
+  Array.isArray(data.attributes) ? (data.attributes as ValidationAttribute[]) : [];
+
 function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {
   const partDefNodes = nodes.filter((n) => METAMODEL_NODE_TYPES.has(n.type));
   const typeNodes: ValidationTypeNode[] = [];
@@ -45,7 +60,14 @@ function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {
   partDefNodes.forEach((n) => {
     const data = (n.data ?? {}) as Record<string, unknown>;
     const label = typeof data.label === "string" ? data.label : undefined;
-    if (label) typeNodes.push({ id: n.id, label, ...(data.abstract === true ? { abstract: true } : {}) });
+    if (label) {
+      typeNodes.push({
+        id: n.id,
+        label,
+        ...(data.abstract === true ? { abstract: true } : {}),
+        attributes: attributesOf(data),
+      });
+    }
     typeParents.push({ id: n.id, data: { typeId: data.typeId as string | undefined } });
   });
   return { partDefNodes, typeNodes, typeParents };
@@ -88,6 +110,8 @@ export async function resolveMetamodel(
   typeNodes: ValidationTypeNode[];
   relationEdges: ValidationRelationEdge[];
   typeParents: { id: string; data?: { typeId?: string | null } }[];
+  /** The rules of the referenced metamodels' diagrams, as a model refers to their types. */
+  modelRules: ModelRule[];
 }> {
   const referencedMetamodelIds = Array.isArray(project.referencedMetamodels)
     ? project.referencedMetamodels
@@ -112,7 +136,7 @@ export async function resolveMetamodel(
       project.projectType === "instance"
         ? [...DEFAULT_INSTANCE_TYPE_NODES, ...typeNodes]
         : typeNodes;
-    return { typeNodes: withDefaults, relationEdges, typeParents };
+    return { typeNodes: withDefaults, relationEdges, typeParents, modelRules: [] };
   }
 
   const metamodelIdsToLoad = new Set<number>();
@@ -134,10 +158,15 @@ export async function resolveMetamodel(
   const allTypeNodes = [...typeNodes];
   const allTypeParents = [...typeParents];
   const allRelationEdges = [...relationEdges];
+  const modelRules: ModelRule[] = [];
 
   for (const mmId of Array.from(metamodelIdsToLoad)) {
     const mmViews = await storage.getViews(mmId);
     for (const view of mmViews) {
+      for (const candidate of Array.isArray(view.modelRules) ? view.modelRules : []) {
+        const parsed = modelRuleSchema.safeParse(candidate);
+        if (parsed.success) modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id));
+      }
       const flow = await storage.getFlow(view.id);
       const canonicalIdByRawId = new Map<string, string>();
       const nodeProjectIdByRawId = new Map<string, number>();
@@ -155,11 +184,11 @@ export async function resolveMetamodel(
           const mappedTypeId = rawTypeId ? `mm:${ownerProjectId}:${rawTypeId}` : undefined;
           const label = rawData.label as string | undefined;
           if (!label) return null;
-          return { id, label, typeId: mappedTypeId };
+          return { id, label, typeId: mappedTypeId, attributes: attributesOf(rawData) };
         })
         .filter((def) => def !== null);
 
-      allTypeNodes.push(...mmPartDefs.map((d) => ({ id: d.id, label: d.label })));
+      allTypeNodes.push(...mmPartDefs.map((d) => ({ id: d.id, label: d.label, attributes: d.attributes })));
       allTypeParents.push(
         ...mmPartDefs.map((d) => ({ id: d.id, data: { typeId: d.typeId } })),
       );
@@ -182,14 +211,52 @@ export async function resolveMetamodel(
     }
   }
 
-  return { typeNodes: allTypeNodes, relationEdges: allRelationEdges, typeParents: allTypeParents };
+  return { typeNodes: allTypeNodes, relationEdges: allRelationEdges, typeParents: allTypeParents, modelRules };
 }
 
+/**
+ * A project's elements and the relationships of all its diagrams, as rules and
+ * Related Formulas see them in the editor: in a model, linked to the
+ * metamodel relationships they stand for and with the metamodels'
+ * Generalizations; in a metamodel, its own.
+ */
+export async function projectRuleGraph(
+  project: Pick<Project, "id" | "projectType" | "referencedMetamodels">,
+): Promise<RelatedGraph> {
+  const data = await storage.getProjectExportData(project.id);
+  const graph = graphFromFlows(data.views);
+  if (project.projectType === "instance") {
+    const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
+    return linkRelationships(graph, knowledge.relations, knowledge.parentMap);
+  }
+  const own = metamodelRelationsOf(graph);
+  return linkRelationships(graph, own.relations, own.parentMap);
+}
+
+/**
+ * What Validate reports for a diagram, as the editor does: for a model, the
+ * metamodels' and its own rules, its elements and relationships against the
+ * metamodels (types, relationships, multiplicities, attributes of the type),
+ * and values a loop of formulas leaves empty; for a metamodel, its rules.
+ */
 export async function validateView(viewId: number): Promise<ValidationIssue[] | null> {
   const view = await storage.getView(viewId);
   if (!view) return null;
   const project = await storage.getProject(view.projectId);
   if (!project) return [];
+  const model = await storage.getFlow(viewId);
+  const ownRules = (Array.isArray(view.modelRules) ? view.modelRules : []).flatMap((candidate) => {
+    const parsed = modelRuleSchema.safeParse(candidate);
+    return parsed.success ? [parsed.data] : [];
+  });
+
+  if (project.projectType === "metamodel" && view.viewType !== "pattern") {
+    if (ownRules.length === 0) return [];
+    return modelRuleIssues(ownRules, model.nodes, model.edges, await projectRuleGraph(project), {
+      projectType: "metamodel",
+    });
+  }
+
   // A metamodel's pattern is a model of that metamodel.
   const modelOf =
     project.projectType === "instance"
@@ -199,8 +266,7 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
         : null;
   if (!modelOf) return [];
 
-  const model = await storage.getFlow(viewId);
-  const { typeNodes, relationEdges, typeParents } = await resolveMetamodel(modelOf);
+  const { typeNodes, relationEdges, typeParents, modelRules } = await resolveMetamodel(modelOf);
   const parentMap = mergeParentMaps(
     buildParentMap(
       relationEdges.map((e) => ({
@@ -214,21 +280,44 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
   );
   const nonGeneralizationEdges = relationEdges.filter((e) => !isTypeLevelRelationType(e.edgeType));
 
-  return validateInstanceModel(
-    {
-      nodes: model.nodes.map((n) => ({
-        id: n.id,
-        type: n.type,
-        data: (n.data ?? {}) as { label?: string; typeId?: string },
-      })),
-      edges: model.edges.map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        edgeType: e.edgeType,
-        data: (e.data ?? {}) as { label?: string },
-      })),
-    },
-    { typeNodes, relationEdges: nonGeneralizationEdges, parentMap },
+  const issues: ValidationIssue[] = [];
+  // Rules and formulas read the whole project, as in the editor (a pattern only itself).
+  const graph =
+    project.projectType === "instance"
+      ? await projectRuleGraph(project)
+      : await (async () => {
+          const knowledge = await metamodelKnowledge([project.id]);
+          return linkRelationships(graphFromFlows([{ id: viewId, ...model }]), knowledge.relations, knowledge.parentMap);
+        })();
+  const rules = project.projectType === "instance" ? [...modelRules, ...ownRules] : modelRules;
+  if (rules.length > 0) {
+    issues.push(
+      ...modelRuleIssues(rules, model.nodes, model.edges, graph, {
+        projectType: "instance",
+        inheritedRuleIds: new Set(modelRules.map((rule) => rule.id)),
+      }),
+    );
+  }
+
+  issues.push(
+    ...validateInstanceModel(
+      {
+        nodes: model.nodes.map((n) => ({
+          id: n.id,
+          type: n.type,
+          data: (n.data ?? {}) as { label?: string; typeId?: string; attributes?: ValidationAttribute[] },
+        })),
+        edges: model.edges.map((e) => ({
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          edgeType: e.edgeType,
+          data: (e.data ?? {}) as { label?: string },
+        })),
+      },
+      { typeNodes, relationEdges: nonGeneralizationEdges, parentMap, readAttributes: readAttributeKeys(graph.elements, rules) },
+    ),
   );
+  issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
+  return issues;
 }

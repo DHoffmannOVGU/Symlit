@@ -15,10 +15,18 @@ export interface ValidationIssue {
   relatedNodeIds?: string[];
 }
 
+/** An attribute as validation reads it, of a type or of an element. */
+export interface ValidationAttribute {
+  id?: string;
+  name?: string;
+  /** On an element: the type attribute it was copied from. */
+  inheritedFrom?: { attrId?: string } | null;
+}
+
 export interface ValidationModelNode {
   id: string;
   type?: string | null;
-  data?: { label?: string; typeId?: string } | null;
+  data?: { label?: string; typeId?: string; attributes?: ValidationAttribute[] } | null;
 }
 
 export interface ValidationModelEdge {
@@ -35,6 +43,8 @@ export interface ValidationTypeNode {
   label: string;
   /** Models use the types that specialize an abstract type, never it directly. */
   abstract?: boolean;
+  /** The attributes the type defines; its elements are expected to have them. */
+  attributes?: ValidationAttribute[];
 }
 
 export interface ValidationRelationEdge {
@@ -59,6 +69,14 @@ export interface ValidationMetamodel {
   typeNodes: ValidationTypeNode[];
   relationEdges: ValidationRelationEdge[];
   parentMap: Map<string, Set<string>>;
+  /**
+   * The attributes that Related Formulas and rules read from other elements
+   * (see readAttributeKeys). An element missing one of its type's attributes
+   * is reported only when it is one of these, since only then is it silently
+   * left out; a type may gain an attribute that older elements do without.
+   * Without it, every missing attribute is reported.
+   */
+  readAttributes?: ReadonlySet<string>;
 }
 
 export function validateInstanceModel(
@@ -71,6 +89,7 @@ export function validateInstanceModel(
     metamodel.typeNodes.map((node) => [node.id, node.label]),
   );
   const abstractTypeIds = new Set(metamodel.typeNodes.filter((node) => node.abstract).map((node) => node.id));
+  const attributesByType = new Map(metamodel.typeNodes.map((node) => [node.id, node.attributes ?? []]));
   const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
   /** Model edge id -> the metamodel relationships it is an instance of. */
   const realizedBy = new Map<string, ValidationRelationEdge[]>();
@@ -102,6 +121,16 @@ export function validateInstanceModel(
         type: "node",
         id: node.id,
         message: `Node "${nodeLabel}" has the abstract type "${typeLabelById.get(data.typeId) || data.typeId}". Choose a type that specializes it.`,
+      });
+    }
+
+    const missing = missingTypeAttributeNames(data.attributes, data.typeId, attributesByType, metamodel.parentMap, metamodel.readAttributes);
+    if (missing.length > 0) {
+      const typeLabel = typeLabelById.get(data.typeId) || data.typeId;
+      issues.push({
+        type: "node",
+        id: node.id,
+        message: `Node "${nodeLabel}" lacks ${missing.length === 1 ? "the attribute" : "the attributes"} ${missing.map((name) => `"${name}"`).join(", ")} of its type "${typeLabel}": a formula or rule reads ${missing.length === 1 ? "it" : "them"}, and leaves this element out. Add ${missing.length === 1 ? "it" : "them"} in the element's attributes.`,
       });
     }
   });
@@ -192,6 +221,38 @@ export function validateInstanceModel(
   return issues;
 }
 
+/**
+ * The names of the attributes an element's type (or a type it specializes)
+ * defines that the element does not have, matched by id, by the type
+ * attribute it was copied from, or by name (ignoring case), as the element
+ * panel's "Add" offers them.
+ */
+function missingTypeAttributeNames(
+  own: ValidationAttribute[] | undefined,
+  typeId: string,
+  attributesByType: Map<string, ValidationAttribute[]>,
+  parentMap: Map<string, Set<string>>,
+  read?: ReadonlySet<string>,
+): string[] {
+  const attributes = Array.isArray(own) ? own.filter((attribute) => !!attribute && typeof attribute === "object") : [];
+  const ids = new Set(attributes.flatMap((attribute) => [attribute.id, attribute.inheritedFrom?.attrId]).filter(Boolean));
+  const names = new Set(attributes.map((attribute) => (attribute.name ?? "").trim().toLowerCase()).filter(Boolean));
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  for (const ancestor of Array.from(getTypeAncestors(typeId, parentMap))) {
+    for (const attribute of attributesByType.get(ancestor) ?? []) {
+      const name = (attribute.name ?? "").trim();
+      const key = name.toLowerCase();
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      if ((attribute.id && ids.has(attribute.id)) || names.has(key)) continue;
+      if (read && !read.has(`name:${key}`) && !(attribute.id && read.has(`id:${attribute.id}`))) continue;
+      missing.push(name);
+    }
+  }
+  return missing;
+}
+
 const countPhrase = (count: number, range: MultiplicityRange) => {
   if (range.max !== null && range.min === range.max) return `needs exactly ${range.min}`;
   if (count < range.min) return `needs at least ${range.min}`;
@@ -276,4 +337,41 @@ export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Ite
     id: problem.elementId,
     message: problem.message,
   }));
+}
+
+/**
+ * The attributes that Related Formulas and rules read, as `name:<lowercase
+ * name>` or `id:<attribute id>` (references stored as `[attr:<id>]`): the
+ * ones an element is silently left out of when it lacks them.
+ */
+export function readAttributeKeys(
+  elements: Array<{ attributes?: Array<{ type?: string; formula?: string }> }>,
+  rules: Array<{ expression?: string; condition?: unknown }>,
+): Set<string> {
+  const keys = new Set<string>();
+  const addReferences = (text: string | undefined) => {
+    for (const match of (text ?? "").matchAll(/\[([^\]]+)\]/g)) {
+      const reference = match[1].trim();
+      if (reference.startsWith("attr:")) keys.add(`id:${reference.slice("attr:".length)}`);
+      else if (reference) keys.add(`name:${reference.toLowerCase()}`);
+    }
+  };
+  for (const element of elements) {
+    for (const attribute of element.attributes ?? []) {
+      if (attribute?.type === "related") addReferences(attribute.formula);
+    }
+  }
+  const addConditionAttributes = (value: unknown) => {
+    if (Array.isArray(value)) return value.forEach(addConditionAttributes);
+    if (!value || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "attribute" && typeof child === "string" && child.trim()) keys.add(`name:${child.trim().toLowerCase()}`);
+      else addConditionAttributes(child);
+    }
+  };
+  for (const rule of rules) {
+    addReferences(rule.expression);
+    addConditionAttributes(rule.condition);
+  }
+  return keys;
 }
