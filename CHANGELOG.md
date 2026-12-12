@@ -99,6 +99,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- A list value that is not one of its options, a multiselect option that
+  does not exist and an impossible date (2030-13-45), as a project file can
+  hold them, are no longer silent: Validate reports each one, and the
+  elements table shows the stored value with a warning instead of the first
+  option or an empty field. An empty list value shows as "–" (#150).
 - Dates compare in rules and in a Related Formula's `where`: `[commissioned] >
   "2022-01-01"` was always false; two ISO dates now compare in time (#50).
 - A loop of Related Formulas no longer empties values silently: Validate
