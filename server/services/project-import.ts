@@ -7,6 +7,8 @@ import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
 import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
+import { buildParentMap, buildParentMapFromNodes, mergeParentMaps } from "@shared/metamodel-inheritance";
+import { missingTypeAttributeCopies } from "@shared/type-attributes";
 import { db } from "../db";
 import { chunks } from "./flow-mutations";
 
@@ -135,6 +137,40 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     }
   }
 
+  // The types of the file's metamodels, by `mm:<project>:<element>` as a
+  // model's element names its type, with their attributes and supertypes:
+  // an element imported without its type's attributes gets them (#52).
+  const typeAttributes = new Map<string, unknown>();
+  const typeEdges: Array<{ edgeType: string; sourceTypeId: string; targetTypeId: string }> = [];
+  const typeNodes: Array<{ id: string; data: { typeId?: string | null } }> = [];
+  for (const entry of bundle) {
+    if (entry.project.projectType !== "metamodel") continue;
+    const key = (id: string) => `mm:${entry.project.id}:${id}`;
+    for (const view of entry.views) {
+      for (const node of view.nodes) {
+        if ((node.projectId ?? entry.project.id) !== entry.project.id) continue;
+        const data = (node.data ?? {}) as { attributes?: unknown; typeId?: unknown };
+        if (!typeAttributes.has(key(node.id))) typeAttributes.set(key(node.id), data.attributes);
+        if (typeof data.typeId === "string" && data.typeId) {
+          typeNodes.push({ id: key(node.id), data: { typeId: data.typeId.startsWith("mm:") ? data.typeId : key(data.typeId) } });
+        }
+      }
+      for (const edge of view.edges) {
+        typeEdges.push({ edgeType: edge.edgeType ?? "", sourceTypeId: key(edge.source), targetTypeId: key(edge.target) });
+      }
+    }
+  }
+  const typeParents = mergeParentMaps(buildParentMap(typeEdges), buildParentMapFromNodes(typeNodes));
+  for (const [fileId, record] of Array.from(elementRecord)) {
+    if (kindOf.get(elementOwner.get(fileId)!) !== "instance") continue;
+    const typeId = record.data.typeId;
+    if (typeof typeId !== "string" || !typeAttributes.has(typeId)) continue;
+    const copies = missingTypeAttributeCopies(record.data.attributes, typeId, typeAttributes, typeParents);
+    if (copies.length === 0) continue;
+    const own = Array.isArray(record.data.attributes) ? record.data.attributes : [];
+    record.data = { ...record.data, attributes: [...own, ...copies] };
+  }
+
   // Relationships get new ids too. What names one by its id (a Related
   // Formula's or a rule's `"rel:<id>"`, the metamodel relationship a model's
   // relationship records) follows it; an id outside the file stays.
@@ -243,6 +279,20 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       };
     };
 
+    /** The type an attribute was copied from is a type of the file too. */
+    const remapInheritedFrom = (data: Record<string, unknown>): Record<string, unknown> =>
+      Array.isArray(data.attributes)
+        ? {
+            ...data,
+            attributes: data.attributes.map((attribute: Record<string, unknown>) => {
+              const from = attribute?.inheritedFrom as { nodeId?: unknown } | undefined;
+              return from && typeof from.nodeId === "string"
+                ? { ...attribute, inheritedFrom: { ...from, nodeId: remapType(from.nodeId) } }
+                : attribute;
+            }),
+          }
+        : data;
+
     // Elements, once each, in the project that owns them.
     const elementRows: Array<typeof nodes.$inferInsert> = [];
     for (const [fileId, newId] of Array.from(elementIds)) {
@@ -253,7 +303,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         id: newId,
         projectId: newProjectId(elementOwner.get(fileId)!),
         type: record.type,
-        data: { ...remapFormulas(data), ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}) },
+        data: { ...remapFormulas(remapInheritedFrom(data)), ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}) },
       });
     }
     // In chunks, not one statement per element: large files took seconds.
