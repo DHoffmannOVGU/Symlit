@@ -86,6 +86,9 @@
 ### Fixed
 - Dates compare in rules and in a Related Formula's `where`: `[commissioned] >
   "2022-01-01"` was always false; two ISO dates now compare in time (#50).
+- A loop of Related Formulas no longer empties values silently: Validate
+  reports every attribute in the loop and every one that depends on it, with
+  the loop's path, which the attribute's editor shows too (#63).
 
 ## v0.1.0 – first local edition
 

@@ -92,6 +92,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   aggregate reaches, including a type related to itself ("Part consists of Part").
 - The editor shows which related elements it used and how many a `where` left out, and offers this
   element's relationships to insert. A Derived Formula can use a Related Formula of its element.
+- A loop (a rework path that leads back, so that a total reads itself) has no value: the attribute stays
+  empty, and its editor and Validate name the loop.
 
 ## Relationships between types
 
