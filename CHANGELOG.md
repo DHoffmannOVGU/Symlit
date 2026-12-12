@@ -99,6 +99,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- A loop of formulas that an empty value keeps from being calculated (a
+  dead-end station whose travel time has no segment to come from) is no
+  longer silent: Validate reports the loop's values once, with the value the
+  loop waits for. Before, the empty value hid the loop and every value round
+  it stayed empty without a message (#63).
 - Dates compare in rules and in a Related Formula's `where`: `[commissioned] >
   "2022-01-01"` was always false; two ISO dates now compare in time (#50).
 - A loop of Related Formulas no longer empties values silently: Validate

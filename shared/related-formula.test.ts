@@ -475,3 +475,62 @@ test("a text in a number attribute is reported, and rules do not read the empty 
   // In an "any of" over related elements too.
   assert.equal(holds('any of "contains" has [energy] < 100'), false);
 });
+
+test("a loop that an empty value keeps from being calculated is reported, with what it waits for (#63)", () => {
+  // Travel time to a hub round a ring: a station takes the shortest of its segments, a segment
+  // its run time plus the next station's. A dead-end segment leads to a station with no segment.
+  const station = related("minutes", 'min([minutes] of incoming "starts at")');
+  const segment = related("minutes", '[run] + max([minutes] of "ends at")');
+  const ring = ["A", "B", "C"];
+  const graph = (deadEnd: boolean): RelatedGraph => ({
+    elements: [
+      ...ring.map((id) => element(id, "Station", [station])),
+      ...ring.map((id) => element(`${id}-seg`, "Segment", [number("run", "2"), segment])),
+      ...(deadEnd ? [element("Dead end", "Station", [station]), element("A-dead", "Segment", [number("run", "1"), segment])] : []),
+    ],
+    relationships: [
+      ...ring.flatMap((id, index) => [
+        { source: `${id}-seg`, target: id, name: "starts at" },
+        { source: `${id}-seg`, target: ring[(index + 1) % ring.length], name: "ends at" },
+      ]),
+      ...(deadEnd
+        ? [
+            // Met first, so that the calculation stops at the dead end before it meets the loop.
+            { source: "A-dead", target: "A", name: "starts at" },
+            { source: "A-dead", target: "Dead end", name: "ends at" },
+          ]
+        : []),
+    ],
+  });
+  const ids = (g: RelatedGraph) => g.elements.map((e) => e.id);
+
+  // The ring alone: the loop does not settle, and is named.
+  const alone = graph(false);
+  const aloneIssues = formulaLoopIssues(new RelatedCalculator(alone), ids(alone));
+  assert.equal(aloneIssues.length, 1);
+  assert.match(aloneIssues[0].message, /^6 values cannot be calculated\. Circular formula:/);
+
+  // With the dead end, every value is not calculated yet, and Validate still says why.
+  const dead = graph(true);
+  const calculator = new RelatedCalculator(dead);
+  assert.throws(() => calculator.value("A", "minutes"), isFormulaPending);
+  const problems = calculator.formulaLoopProblems(ids(dead));
+  assert.deepEqual(
+    problems.map((problem) => problem.elementId).sort(),
+    ["A", "A-seg", "B", "B-seg", "C", "C-seg"],
+  );
+  const issues = formulaLoopIssues(new RelatedCalculator(dead), ids(dead));
+  assert.equal(issues.length, 1);
+  assert.match(
+    issues[0].message,
+    /^6 values cannot be calculated: they are in a loop of formulas that waits for "minutes" of Dead end \(no related elements to take it from\)\. Give it a value, or change the formulas, to calculate the loop\. Loop: "minutes" of /,
+  );
+  assert.deepEqual([...(issues[0].relatedNodeIds ?? [])].sort(), ["A", "A-seg", "B", "B-seg", "C", "C-seg"]);
+
+  // A value waiting for an input outside any loop is still not reported.
+  const chain: RelatedGraph = {
+    elements: [element("X", "Step", [number("time", ""), derived("double", "[time] * 2")])],
+    relationships: [],
+  };
+  assert.deepEqual(new RelatedCalculator(chain).formulaLoopProblems(["X"]), []);
+});
