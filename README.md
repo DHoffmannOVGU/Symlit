@@ -13,7 +13,7 @@ account, no cloud service, and no external requests unless you turn on the optio
 ## Features
 
 - **Your own metamodel.**
-  - Types come in seven kinds: Object, Behavior, Concern, Performer, Need, Event and Capability.
+  - Types come in eight kinds: Object, Behavior, Concern, Performer, Need, Event, Capability and Measure.
   - Six relationship kinds connect them: Association, Aggregation, Composition, Generalization,
     Dependency and Realization.
   - Attributes come in eight kinds: text, number with a unit, yes/no, date, list, multiselect,
@@ -45,6 +45,9 @@ account, no cloud service, and no external requests unless you turn on the optio
   - You can take screenshots and turn on auto-save.
   - A diagram changed elsewhere is never overwritten unnoticed: you choose which version to keep.
   - Damaged diagrams open in a guided recovery dialog.
+- **Modeling timeline.** Every saved change is a step on a timeline along the bottom of the project.
+  - Move the marker back to see a diagram as it was, and restore the project to that point.
+  - Steps are grouped into sessions (stretches of work) and domain phases (Conceptual, Mechanical, …).
 - **Patterns.** Save a selection as a reusable pattern and insert it elsewhere. Metamodels can ship
   pattern libraries, drawn in the metamodel as models of it; `{name}` in an element's name is
   filled in on insert. Dropped onto an element, a pattern uses it for the slot it fits.
@@ -146,4 +149,5 @@ known and planned (among others: saving your own templates and a SysML v2 textua
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). Versions up to and including
+v0.1.0 were released under the Apache License 2.0.
