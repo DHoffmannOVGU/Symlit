@@ -1993,6 +1993,23 @@ describe("Same as between metamodels", () => {
   });
 });
 
+describe("export defaults", () => {
+  test("a model's default JSON export brings its metamodels and can be imported", async () => {
+    const metamodel = await createProject({ name: "Default export types", projectType: "metamodel" });
+    const model = await createProject({
+      name: "Default export model",
+      projectType: "instance",
+      referencedMetamodels: [metamodel.id],
+    });
+    const exported = await request("POST", `/api/projects/${model.id}/export`, { format: "json" });
+    assert.equal(exported.status, 200, exported.text);
+    assert.equal(exported.json.referencedMetamodels.length, 1);
+    const imported = await request("POST", "/api/projects/import", exported.json);
+    assert.equal(imported.status, 201, imported.text);
+    assert.equal(imported.json.createdProjects, 2);
+  });
+});
+
 describe("validating through the API (#51, #52)", () => {
   const mass = (value: string) => ({ id: "attr-mass", name: "mass", type: "number", value, unit: "t" });
 

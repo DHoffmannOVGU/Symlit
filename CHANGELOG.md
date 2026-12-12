@@ -78,16 +78,20 @@
   models leave it out.
 
 ### Changed
+- Exporting a model includes its metamodels by default, in the export dialog
+  and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
 ### Fixed
-- A rule `for` a type also looks at elements of the types that specialize it
-  (Generalization), and `type = "…"` naming a type matches them too: a rule for
-  Offshore platform no longer misses an Offshore substation (#53).
+- Dates compare in rules and in a Related Formula's `where`: `[commissioned] >
+  "2022-01-01"` was always false; two ISO dates now compare in time (#50).
 - A loop of Related Formulas no longer empties values silently: Validate
   reports every attribute in the loop and every one that depends on it, with
   the loop's path, which the attribute's editor shows too (#63).
+- A rule `for` a type also looks at elements of the types that specialize it
+  (Generalization), and `type = "…"` naming a type matches them too: a rule for
+  Offshore platform no longer misses an Offshore substation (#53).
 - `POST /api/views/:id/validate` reports what the editor's Validate does: the
   metamodels' and the model's own rules (they were skipped), loops of
   formulas, and a metamodel's rules for its own diagrams. `GET

@@ -69,6 +69,9 @@ for Machine where count(of "consists of") < 2
 - Attributes go in square brackets, texts in quotes; `name`, `description` and `type` are the element's own.
 - Compare with `=`, `!=`, `<`, `>`, `<=`, `>=` or `contains`; check with `is set`, `is not set`,
   `is true`, `is false`. Combine with `and`, `or`, `not` and parentheses.
+- Dates compare in time when both sides are ISO dates, as a date attribute stores them:
+  `[commissioned] > "2022-01-01"`, `[end] >= [start]`. A time may follow (`2022-01-01T08:30`; UTC
+  unless it says otherwise).
 - Both sides of a comparison can be values or calculations in the formula language, including
   aggregates over related elements as in a Related Formula: `[mass] + sum([mass] of "consists of") > [max mass]`.
 - Related elements are checked with `any of`, `all of` or `none of`, then the relationship as in a
