@@ -335,3 +335,52 @@ test("relationships are linked to the metamodel relationship they stand for, and
   assert.equal(storeRelatedFormula('count(of "feeds")', context), 'count(of "feeds")');
   assert.deepEqual(unlinkedRelatedReferences('count(of "feeds")', context), ['"feeds"']);
 });
+
+test("a text in a number attribute is reported, and rules do not read the empty values as 0 (#133)", async () => {
+  const { ruleHolds } = await import("./rule-evaluation");
+  const { parseRuleCondition } = await import("./rule-text");
+  // A pack of cells; one cell's capacity was entered with its unit.
+  const pack = (capacity: string): RelatedGraph => ({
+    elements: [
+      element("Pack", "Pack", [
+        number("mass", "2"),
+        number("target", "300"),
+        related("energy", 'sum([energy] of "contains")'),
+        derived("specific energy", "[energy] / [mass]"),
+      ]),
+      element("Cell", "Cell", [number("capacity", capacity), number("voltage", "4"), derived("energy", "[capacity] * [voltage]")]),
+    ],
+    relationships: [link("Pack", "Cell", "contains")],
+  });
+  const good = new RelatedCalculator(pack("80"));
+  assert.equal(good.value("Pack", "specific energy"), 160);
+  assert.deepEqual(good.formulaLoopProblems(["Pack", "Cell"]), []);
+
+  const graph = pack("78 Ah");
+  const calculator = new RelatedCalculator(graph);
+  assert.throws(() => calculator.value("Pack", "energy"), /"capacity" of Cell holds "78 Ah", which is not a number/);
+  // Validate names the text and every value it leaves empty.
+  assert.deepEqual(
+    calculator.formulaLoopProblems(["Pack", "Cell"]).map((problem) => [problem.elementId, problem.attributeId]),
+    [
+      ["Pack", "energy"],
+      ["Pack", "specific energy"],
+      ["Cell", "capacity"],
+      ["Cell", "energy"],
+    ],
+  );
+  assert.match(
+    formulaLoopIssues(calculator, ["Cell"])[0].message,
+    /^"capacity" holds "78 Ah", which is not a number: formulas and rules cannot use it/,
+  );
+  // A rule against a constant no longer fires on the empty value (it used to read it as 0),
+  // nor does one against a calculation; only "is not set" holds.
+  const holds = (text: string) => ruleHolds(parseRuleCondition(text), graph.elements[0], calculator);
+  assert.equal(holds("[specific energy] < 160"), false);
+  assert.equal(holds("[specific energy] < [target]"), false);
+  assert.equal(holds("[target] > [specific energy]"), false);
+  assert.equal(holds("[specific energy] is not set"), true);
+  assert.equal(holds("[specific energy] is set"), false);
+  // In an "any of" over related elements too.
+  assert.equal(holds('any of "contains" has [energy] < 100'), false);
+});
