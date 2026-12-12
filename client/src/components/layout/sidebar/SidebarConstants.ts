@@ -6,6 +6,7 @@ import { AGENTDEF_DEFAULT_ACCENT_COLOR } from "@/components/flow/nodes/AgentDefN
 import { REQUIREMENTDEF_DEFAULT_ACCENT_COLOR } from "@/components/flow/nodes/RequirementDefNode";
 import { EVENTDEF_DEFAULT_ACCENT_COLOR } from "@/components/flow/nodes/EventDefNode";
 import { CAPABILITYDEF_DEFAULT_ACCENT_COLOR } from "@/components/flow/nodes/CapabilityDefNode";
+import { MEASUREDEF_DEFAULT_ACCENT_COLOR } from "@/components/flow/nodes/MeasureDefNode";
 import {
   magicNodeTypeCatalog,
   type MagicNodeType,
@@ -64,6 +65,13 @@ export const BASE_INSTANCE_TYPE_ITEMS = [
     iconName: "Gem",
     color: CAPABILITYDEF_DEFAULT_ACCENT_COLOR,
   },
+  {
+    id: "__default_measure__",
+    label: "Measure",
+    description: "Generic measure type.",
+    iconName: "Gauge",
+    color: MEASUREDEF_DEFAULT_ACCENT_COLOR,
+  },
 ] as const;
 
 export type SidebarNodeInsertMode =
@@ -117,6 +125,9 @@ export const getDefaultNodeStyle = (
   if (nodeType === "capabilitydef" || dataType === "Capability") {
     return { iconName: "Gem", color: CAPABILITYDEF_DEFAULT_ACCENT_COLOR };
   }
+  if (nodeType === "measuredef" || dataType === "Measure") {
+    return { iconName: "Gauge", color: MEASUREDEF_DEFAULT_ACCENT_COLOR };
+  }
   return { iconName: "Box", color: PARTDEF_DEFAULT_ACCENT_COLOR };
 };
 
@@ -128,6 +139,7 @@ const MAGIC_NODE_TYPE_COLORS: Record<MagicNodeType, string> = {
   requirementdef: REQUIREMENTDEF_DEFAULT_ACCENT_COLOR,
   eventdef: EVENTDEF_DEFAULT_ACCENT_COLOR,
   capabilitydef: CAPABILITYDEF_DEFAULT_ACCENT_COLOR,
+  measuredef: MEASUREDEF_DEFAULT_ACCENT_COLOR,
 };
 
 export const METAMODEL_NODE_TYPE_ITEMS = magicNodeTypeCatalog.map((item) => ({

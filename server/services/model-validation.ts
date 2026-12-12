@@ -24,6 +24,7 @@ export const METAMODEL_NODE_TYPES = new Set([
   "requirementdef",
   "eventdef",
   "capabilitydef",
+  "measuredef",
 ]);
 
 const DEFAULT_INSTANCE_TYPE_NODES: ValidationTypeNode[] = [
@@ -34,6 +35,7 @@ const DEFAULT_INSTANCE_TYPE_NODES: ValidationTypeNode[] = [
   { id: "__default_requirement__", label: "Need" },
   { id: "__default_event__", label: "Event" },
   { id: "__default_capability__", label: "Capability" },
+  { id: "__default_measure__", label: "Measure" },
 ];
 
 function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {

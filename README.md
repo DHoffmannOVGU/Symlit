@@ -13,7 +13,7 @@ account, no cloud service, and no external requests unless you turn on the optio
 ## Features
 
 - **Your own metamodel.**
-  - Types come in seven kinds: Object, Behavior, Concern, Performer, Need, Event and Capability.
+  - Types come in eight kinds: Object, Behavior, Concern, Performer, Need, Event, Capability and Measure.
   - Six relationship kinds connect them: Association, Aggregation, Composition, Generalization,
     Dependency and Realization.
   - Attributes come in eight kinds: text, number with a unit, yes/no, date, list, multiselect,

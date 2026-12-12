@@ -29,7 +29,7 @@ export type ReferencedViewGroup = { project: Project; views: View[]; isLoading: 
 export type ViewDropTarget = { id: number; position: "before" | "after" };
 
 export type MetamodelNodeTypeOption = {
-  type: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef";
+  type: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef" | "measuredef";
   label: string;
   description: string;
   iconName: string;
