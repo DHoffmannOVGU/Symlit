@@ -7,7 +7,7 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import type {
 } from "../types";
-import { formulaLoopIssues, readAttributeKeys, validateInstanceModel, type ValidationIssue } from "@shared/model-validation";
+import { formulaLoopIssues, readAttributeKeys, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
 import { RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
@@ -152,6 +152,8 @@ export function useDiagramValidation({
         parentMap,
         readAttributes: readAttributeKeys(ruleGraph?.elements ?? nodes.map((node) => ({ attributes: node.data?.attributes })), modelRules),
       },
+      // Multiplicities count the relationships of all the model's diagrams, as formulas and rules do.
+      ruleGraph ? wholeModelOf(ruleGraph) : undefined,
     );
     issues.push(...structuralIssues);
     // A loop of formulas leaves values empty: say so, rather than let them be blank.

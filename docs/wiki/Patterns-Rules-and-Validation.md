@@ -79,6 +79,9 @@ for Machine where count(of "consists of") < 2
   them, and `has` (or `have`) for what they must meet. `where` and `has` take one comparison; several go
   in parentheses: `has ([capacity] < 100 and [mass] > 1)`. An `and` after them is about the element itself
   again. `all of` needs at least one related element.
+- In `where` and `has`, `own [attribute]` is the element's own value, to compare a related element's with:
+  `any of "includes" where type = "HV component" has [voltage rating] < own [max voltage]`. When the element
+  has no such value, the comparison does not hold.
 
 The rules panel builds the common cases with lists: a comparison of the element's own field with a value,
 or "Incoming from · none · Resource · exists" for related elements, optionally by one relationship
@@ -110,10 +113,13 @@ that diagram.
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),
 - your model rules,
-- that no calculated value is left empty by a loop of formulas (a Related Formula that, through its
+- that no calculated value is left empty by a loop of formulas that does not settle (a Related Formula that, through its
   relationships, ends up reading itself). Each attribute in the loop, and each one that depends on it,
   is reported with the loop's path. The loop is one entry naming the values in it; what depends on it
   is one more entry listing those values.
+- that no number attribute holds text (`78 Ah`; the unit goes in the attribute's unit), and which
+  calculated values that leaves empty. A rule treats a value that cannot be calculated as not set:
+  only "is not set" holds for it.
 
 A relationship drawn with Symlit's suggestion records which metamodel relationship it is. When that
 relationship is renamed in the metamodel, saving the metamodel renames the models' relationships made

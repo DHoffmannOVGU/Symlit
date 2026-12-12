@@ -35,6 +35,21 @@ export function parseIsoDate(text: string): number | null {
 }
 const FALSE_WORDS = ["false", "no", "0"];
 
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * An entered value as a formula reads it: a number, or for a date attribute
+ * the days since 1970-01-01, so that `[end] - [start]` is a duration in days.
+ * NaN when it is neither.
+ */
+export function formulaNumberOf(raw: string, type?: string): number {
+  if (type === "date") {
+    const time = parseIsoDate(raw);
+    return time === null ? Number.NaN : time / DAY;
+  }
+  return Number(raw);
+}
+
 /**
  * A multiselect value is compared option by option: equals means "one of
  * them is", contains "one of them contains", is set "at least one is chosen".
