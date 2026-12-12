@@ -103,6 +103,23 @@
   attribute of its type which a Related Formula or a rule reads, and which
   they silently left out (#52). One that nothing reads is not reported, so a
   type can gain an attribute that older elements do without.
+- Date arithmetic: a date attribute counts in days in a formula or a rule, so
+  `[end] - [start]` is a duration in days; it was "not numeric" (#50).
+- Multiplicities are counted over all of a model's diagrams, as formulas and
+  rules count relationships: an element shown in a second diagram no longer
+  gets "needs at least 1" there, and a relationship drawn in two diagrams
+  counts once (#61).
+- A rule whose target names its type by name (as project files often do), and
+  `type = "<name>"` in a condition, also take in the types that specialize it,
+  as a target stored by id does since #53 (#131).
+- Importing a project file fills an element that lacks attributes of its type
+  (or of a type its type specializes) with copies of them, as the editor does
+  for a new element, so formulas and rules no longer leave it out (#52).
+- A text in a number attribute (`capacity = "78 Ah"`, from an import) no
+  longer empties formulas silently: Validate names it and every value it
+  leaves empty, and the element's panel says what the field holds. Rules no
+  longer read a value that cannot be calculated as 0: only "is not set" holds
+  for it, as when it is compared with a calculation (#133).
 
 ## v0.1.0 – first local edition
 

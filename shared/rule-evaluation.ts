@@ -91,17 +91,22 @@ function holdsComparison(
         return other.field === "name" ? element.name : other.field === "description" ? (element.description ?? "") : element.type;
       }
       const attribute = attributeOf(element, other.name);
-      return attribute ? String(calculator.currentValue(element, attribute) ?? "") : undefined;
+      // A value that cannot be calculated compares with nothing.
+      if (!attribute || !calculator.hasValue(element, attribute)) return undefined;
+      return String(calculator.currentValue(element, attribute) ?? "");
     })();
     if (other && otherValue === undefined) return false;
     if (subject.kind === "literal") return compareValue(subject.value, effective, otherValue);
     if (subject.kind === "field") {
-      if (subject.field === "type") return typeMatches(element, effective, otherValue ?? "", calculator.typeParents);
+      if (subject.field === "type") return typeMatches(element, effective, otherValue ?? "", calculator.typeParents, calculator.typeNames);
       return compareValue(subject.field === "name" ? element.name : (element.description ?? ""), effective, otherValue);
     }
     const attribute = attributeOf(element, subject.name);
     // Without the attribute, only "is not set" holds.
     if (!attribute) return effective === "missing";
+    // A calculated value that cannot be calculated is not set, as when a calculation is
+    // compared: it never reads as 0 (a text in a number it builds on would flip rules).
+    if (!calculator.hasValue(element, attribute)) return effective === "missing";
     return compareValue(calculator.currentValue(element, attribute), effective, otherValue, attribute.type);
   }
   // A calculation on at least one side: numbers, or a text in quotes.

@@ -260,6 +260,31 @@ describe("importing a project file", () => {
     assert.equal(pack.data.pattern, undefined, "origins outside the file are dropped");
   });
 
+  test("an element imported without its type's attributes gets them, from supertypes too (#52)", async () => {
+    const file = bundleFile() as Json;
+    const types = file.referencedMetamodels[0].views[0];
+    types.nodes.push({ id: "t-vehicle", type: "partdef", position: { x: 0, y: 300 }, data: { label: "Vehicle", attributes: [
+      { id: "a-mass", name: "mass", type: "number", value: "", unit: "kg" },
+      { id: "a-colour", name: "colour", type: "string", value: "white" },
+    ] } });
+    types.nodes[0].data.attributes = [{ id: "a-range", name: "range", type: "number", value: "", unit: "km" }];
+    types.edges.push({ id: "spec", source: "t-drone", target: "t-vehicle", edgeType: "generalization" });
+    // The courier has its mass (under its own id) but neither range nor colour.
+    file.views[0].nodes[0].data.attributes = [{ id: "own-mass", name: "Mass", type: "number", value: "4", unit: "kg" }];
+    const result = await importProjectFile(file, { userId });
+    const metamodel = result.projects.get(10)!;
+    const typeIds = new Map((await flowOf(result.firstViewIds.get(10)!)).nodes.map((n: Json) => [n.data.label, `mm:${metamodel.id}:${n.id}`]));
+    const courier = (await flowOf(result.firstViewId!)).nodes.find((n: Json) => n.data.label === "Courier");
+    assert.deepEqual(
+      courier.data.attributes.map((a: Json) => [a.name, a.value, a.inheritedFrom?.nodeId ?? null]),
+      [
+        ["Mass", "4", null],
+        ["range", "", typeIds.get("Drone")],
+        ["colour", "white", typeIds.get("Vehicle")],
+      ],
+    );
+  });
+
   test("F7: a broken file is refused as a whole", async () => {
     const before = await projectCount();
     const missingMetamodel = bundleFile() as Json;

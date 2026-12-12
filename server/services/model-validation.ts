@@ -10,6 +10,7 @@ import {
   formulaLoopIssues,
   readAttributeKeys,
   validateInstanceModel,
+  wholeModelOf,
   type ValidationAttribute,
   type ValidationIssue,
   type ValidationTypeNode,
@@ -227,10 +228,10 @@ export async function projectRuleGraph(
   const graph = graphFromFlows(data.views);
   if (project.projectType === "instance") {
     const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
-    return linkRelationships(graph, knowledge.relations, knowledge.parentMap);
+    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames);
   }
   const own = metamodelRelationsOf(graph);
-  return linkRelationships(graph, own.relations, own.parentMap);
+  return linkRelationships(graph, own.relations, own.parentMap, own.typeNames);
 }
 
 /**
@@ -287,7 +288,12 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
       ? await projectRuleGraph(project)
       : await (async () => {
           const knowledge = await metamodelKnowledge([project.id]);
-          return linkRelationships(graphFromFlows([{ id: viewId, ...model }]), knowledge.relations, knowledge.parentMap);
+          return linkRelationships(
+            graphFromFlows([{ id: viewId, ...model }]),
+            knowledge.relations,
+            knowledge.parentMap,
+            knowledge.typeNames,
+          );
         })();
   const rules = project.projectType === "instance" ? [...modelRules, ...ownRules] : modelRules;
   if (rules.length > 0) {
@@ -316,8 +322,11 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
         })),
       },
       { typeNodes, relationEdges: nonGeneralizationEdges, parentMap, readAttributes: readAttributeKeys(graph.elements, rules) },
+      // Multiplicities count the relationships of all the model's diagrams (a pattern only its own).
+      project.projectType === "instance" ? wholeModelOf(graph) : undefined,
     ),
   );
   issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
   return issues;
 }
+
