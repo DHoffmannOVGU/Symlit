@@ -99,6 +99,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- The editor's Validate no longer reports false multiplicity errors for
+  relationships to elements that are not in the open diagram ("M3 has 0
+  serves to Station" while 17 are drawn in the line's diagram). The project
+  graph the editor reads dropped its elements' type ids, so they matched no
+  type; it now agrees with `POST /api/views/:id/validate` (#61).
 - Dates compare in rules and in a Related Formula's `where`: `[commissioned] >
   "2022-01-01"` was always false; two ISO dates now compare in time (#50).
 - A loop of Related Formulas no longer empties values silently: Validate
