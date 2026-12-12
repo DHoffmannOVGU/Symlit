@@ -8,7 +8,7 @@
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
 import { metaRelationIdOf } from "./relationships";
-import { compareValue, type ComparisonOperator } from "./value-comparison";
+import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
 import {
   evaluateFormula,
   FormulaPendingError,
@@ -52,6 +52,9 @@ export const TYPE_REFERENCE_PREFIX = "type:";
 /** Which types specialize which (Generalization): a type id → the ids of its direct supertypes. */
 export type TypeParents = ReadonlyMap<string, ReadonlySet<string>>;
 
+/** The names of the metamodels' types: a type id → its name. */
+export type TypeNames = ReadonlyMap<string, string>;
+
 /** The element's type and every type it specializes, through Generalization. */
 function typesOf(element: Pick<GraphElement, "id" | "typeId">, parents?: TypeParents): Set<string> {
   const own = element.typeId ?? element.id;
@@ -70,13 +73,32 @@ export function isOfTargetType(
   element: Pick<GraphElement, "id" | "type" | "typeId" | "kind">,
   target: string,
   parents?: TypeParents,
+  typeNames?: TypeNames,
 ): boolean {
   if (!target || target === "all") return true;
   if (target.startsWith("node:")) {
     const id = target.slice("node:".length);
     return element.id === id || element.typeId === id || typesOf(element, parents).has(id);
   }
-  return element.type === target || element.typeId === target || (!!element.typeId && typesOf(element, parents).has(target));
+  if (element.type === target || element.typeId === target) return true;
+  if (!element.typeId) return false;
+  const types = typesOf(element, parents);
+  // A type named by its name (a project file, an older rule): its subtypes too, as by id.
+  return types.has(target) || namesOf(types, typeNames).has(normalName(target));
+}
+
+/** A type's name as a rule compares it: trimmed, ignoring case. */
+const normalName = (name: string) => name.trim().toLocaleLowerCase();
+
+/** The names of these types, where known. */
+function namesOf(types: Set<string>, typeNames?: TypeNames): Set<string> {
+  const names = new Set<string>();
+  if (!typeNames) return names;
+  types.forEach((id) => {
+    const name = typeNames.get(id);
+    if (name?.trim()) names.add(normalName(name));
+  });
+  return names;
 }
 
 /**
@@ -89,15 +111,18 @@ export function typeMatches(
   operator: ComparisonOperator,
   value: string,
   parents?: TypeParents,
+  typeNames?: TypeNames,
 ): boolean {
   const trimmed = value.trim();
   if (trimmed.startsWith(TYPE_REFERENCE_PREFIX)) {
-    const matches = isOfTargetType(element, trimmed.slice(TYPE_REFERENCE_PREFIX.length), parents);
+    const matches = isOfTargetType(element, trimmed.slice(TYPE_REFERENCE_PREFIX.length), parents, typeNames);
     if (operator === "equals") return matches;
     if (operator === "not-equals") return !matches;
     return compareValue(element.type, operator, value);
   }
-  const names = [element.type, element.typeId ?? "", element.kind ?? ""].filter(Boolean);
+  // The names of the types it specializes count too: `type = "Zone"` holds for a Majors zone.
+  const supertypeNames = element.typeId && typeNames ? Array.from(namesOf(typesOf(element, parents), typeNames)) : [];
+  const names = [element.type, element.typeId ?? "", element.kind ?? "", ...supertypeNames].filter(Boolean);
   if (operator === "equals") return names.some((name) => compareValue(name, "equals", value));
   if (operator === "not-equals") return !names.some((name) => compareValue(name, "equals", value));
   return compareValue(element.type, operator, value);
@@ -198,8 +223,10 @@ export function linkRelationships<G extends RelatedGraph>(
   graph: G,
   relations: MetaRelation[],
   parentMap: Map<string, Set<string>>,
+  typeNames?: TypeNames,
 ): G {
-  const withParents = parentMap.size > 0 && !graph.typeParents ? { ...graph, typeParents: parentMap } : graph;
+  const named = typeNames && typeNames.size > 0 && !graph.typeNames ? { ...graph, typeNames } : graph;
+  const withParents = parentMap.size > 0 && !named.typeParents ? { ...named, typeParents: parentMap } : named;
   if (relations.length === 0) return withParents;
   const ownIds = new Set(relations.map((relation) => metaRelationIdOf(relation.id)));
   const typeOf = new Map(graph.elements.map((element) => [element.id, element.typeId ?? element.id]));
@@ -229,6 +256,8 @@ export interface RelatedGraph {
    * `type = "type:…"`, then take in elements of its subtypes.
    */
   typeParents?: TypeParents;
+  /** The types' names, so that a rule naming a type by name takes in its subtypes too. */
+  typeNames?: TypeNames;
 }
 
 /** The kinds of attribute whose value is calculated, not entered. */
@@ -380,15 +409,23 @@ export class RelatedCalculator {
   private readonly inProgress = new Set<string>();
   /** The attributes being calculated, outermost first: where a loop is found. */
   private readonly stack: Array<{ key: string; label: string; place: FormulaPlace }> = [];
+  /**
+   * While a loop of formulas is solved by repeating it (see solveLoop): the
+   * value each attribute met again inside the loop is taken to have for this
+   * round, and the stack position the loop starts at.
+   */
+  private solving: { guesses: Map<string, number>; from: number; written: string[] } | null = null;
   private readonly parsed = new Map<string, FormulaNode | Error>();
   /** Set while the attribute being explained is calculated. */
   private explaining: AggregateExplanation[] | null = null;
 
   /** Which types specialize which, as the graph says. */
   readonly typeParents: TypeParents | undefined;
+  readonly typeNames: TypeNames | undefined;
 
   constructor(graph: RelatedGraph) {
     this.typeParents = graph.typeParents;
+    this.typeNames = graph.typeNames;
     for (const element of graph.elements) this.elements.set(element.id, element);
     // The same relationship drawn in several diagrams counts once.
     const seen = new Set<string>();
@@ -572,10 +609,11 @@ export class RelatedCalculator {
       const raw = attribute.value == null ? "" : String(attribute.value).trim();
       // An empty input is "not known yet", not zero.
       if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${element.name || "an element"} has no value yet.`);
-      const number = Number(raw);
+      // A date reads as days, so that the difference of two dates is a duration.
+      const number = formulaNumberOf(raw, attribute.type);
       if (!Number.isFinite(number)) {
         throw new NotANumberError(
-          `"${attribute.name}" of ${element.name || "an element"} holds ${quotedValue(raw)}, which is not a number.`,
+          `"${attribute.name}" of ${element.name || "an element"} holds ${quotedValue(raw)}, which is not ${attribute.type === "date" ? "a date" : "a number"}.`,
           { elementId: element.id, attributeId: attribute.id },
         );
       }
@@ -588,6 +626,15 @@ export class RelatedCalculator {
       throw known.error;
     }
     const label = `"${attribute.name}" of ${element.name || "an element"}`;
+    if (this.inProgress.has(key) && this.solving) {
+      // Inside the loop being solved: its value from the round before (0 at first).
+      const guess = this.solving.guesses.get(key);
+      if (guess !== undefined) return guess;
+      if (this.stack.findIndex((entry) => entry.key === key) >= this.solving.from) {
+        this.solving.guesses.set(key, 0);
+        return 0;
+      }
+    }
     if (this.inProgress.has(key)) {
       const start = this.stack.findIndex((entry) => entry.key === key);
       const loop = this.stack.slice(start);
@@ -595,7 +642,7 @@ export class RelatedCalculator {
       throw new CircularFormulaError(
         loop.length === 1
           ? `Circular formula: ${label} depends on itself.`
-          : `Circular formula: ${path}. A loop has no value; break it to calculate these.`,
+          : `Circular formula: ${path}. This loop does not settle on a value (what goes round is not weighted below 1, for example by a share); break it to calculate these.`,
         loop.map((entry) => entry.place),
       );
     }
@@ -620,10 +667,15 @@ export class RelatedCalculator {
           return result.value;
         },
       );
-      this.memo.set(key, { value });
+      this.remember(key, { value });
       return value;
     } catch (error) {
-      this.memo.set(key, { error });
+      // A loop that starts here: solved by repeating it, when it settles.
+      if (error instanceof CircularFormulaError && !this.solving && this.startsLoop(error, element, attribute)) {
+        const solved = this.solveLoop(element, attribute, key, error);
+        if (solved !== null) return solved;
+      }
+      this.remember(key, { error });
       throw error;
     } finally {
       this.inProgress.delete(key);
@@ -632,9 +684,100 @@ export class RelatedCalculator {
     }
   }
 
+  private remember(key: string, memo: Memo) {
+    this.memo.set(key, memo);
+    this.solving?.written.push(key);
+  }
+
+  private startsLoop(error: CircularFormulaError, element: GraphElement, attribute: GraphAttribute) {
+    const head = error.loop[0];
+    return !!head && head.elementId === element.id && head.attributeId === attribute.id;
+  }
+
+  /**
+   * The value of an attribute whose formula leads back to itself (a rework
+   * path: Treat → Review → 5 % back to Treat), found by repeating the loop:
+   * each round, an attribute met again inside the loop takes its value from
+   * the round before, starting at 0, until no value changes any more. Such a
+   * loop settles when what goes round is weighted by less than 1 (a share);
+   * one that grows or swings for ever has no value: null, and the loop is
+   * reported as before. Runs inside attributeValue's frame for the attribute.
+   */
+  private solveLoop(element: GraphElement, attribute: GraphAttribute, key: string, loop: CircularFormulaError): number | null {
+    const ROUNDS = 1000;
+    // What the failed first try remembered is the loop's error: forget it.
+    for (const [memoKey, memo] of Array.from(this.memo)) {
+      if ("error" in memo && memo.error instanceof CircularFormulaError) this.memo.delete(memoKey);
+    }
+    const from = this.stack.length - 1;
+    const guesses = new Map<string, number>([[key, 0]]);
+    const node = this.parse(attribute.formula!.trim(), attribute.type === "related");
+    const references = new Map(
+      formulaReferenceNames(node).map((name) => [name, resolveAttributeReference(name, element.attributes, attribute.id)]),
+    );
+    let written: string[] = [];
+    /** One round: the loop calculated from the guesses; the values it gives, or null when one is not a number. */
+    const round = (): Map<string, number> | null => {
+      for (const stale of written) this.memo.delete(stale);
+      this.solving = { guesses, from, written: [] };
+      let value: number;
+      try {
+        value = evaluateFormula(
+          node,
+          (name) => this.attributeValue(element, references.get(name)!),
+          (aggregate) => this.aggregate(element, aggregate).value,
+        );
+      } finally {
+        written = this.solving.written;
+        this.solving = null;
+      }
+      if (!Number.isFinite(value)) return null;
+      const next = new Map<string, number>([[key, value]]);
+      for (const guessed of Array.from(guesses.keys())) {
+        if (guessed === key) continue;
+        const memo = this.memo.get(guessed);
+        if (!memo || !("value" in memo) || !Number.isFinite(memo.value)) return null;
+        next.set(guessed, memo.value);
+      }
+      return next;
+    };
+    const distance = (a: Map<string, number>, b: Map<string, number>) =>
+      Math.max(...Array.from(a, ([guessed, value]) => Math.abs(value - (b.get(guessed) ?? 0))));
+    try {
+      for (let count = 0; count < ROUNDS; count += 1) {
+        const before = new Map(guesses);
+        const next = round();
+        if (!next) break;
+        next.forEach((value, guessed) => guesses.set(guessed, value));
+        const settled = count > 0 && distance(next, before) <= 1e-9 * Math.max(1, ...Array.from(next.values(), Math.abs));
+        if (!settled) continue;
+        // Settled. A loop that only passes its value on (x = x) settles anywhere and has no value:
+        // moved off by 1, the values must come back towards where they settled.
+        const settledAt = new Map(guesses);
+        settledAt.forEach((value, guessed) => guesses.set(guessed, value + 1));
+        const moved = round();
+        if (!moved || distance(moved, settledAt) > 1 - 1e-6) break;
+        // The settled values are the result.
+        settledAt.forEach((value, guessed) => guesses.set(guessed, value));
+        const last = round();
+        if (!last) break;
+        this.memo.set(key, { value: last.get(key)! });
+        return last.get(key)!;
+      }
+    } catch (error) {
+      // Not calculable for another reason (an input with no value yet): that, not the loop.
+      for (const stale of written) this.memo.delete(stale);
+      if (!(error instanceof CircularFormulaError)) throw error;
+    }
+    // It does not settle: every attribute in it has the loop's error, without trying again.
+    for (const stale of written) this.memo.delete(stale);
+    for (const guessed of Array.from(guesses.keys())) this.memo.set(guessed, { error: loop });
+    return null;
+  }
+
   private aggregate(element: GraphElement, node: AggregateNode): { value: number; explanation: AggregateExplanation } {
     const related = this.related(element.id, node.selector);
-    const matching = node.where ? related.filter((candidate) => this.holds(candidate, node.where!)) : related;
+    const matching = node.where ? related.filter((candidate) => this.holds(candidate, node.where!, true, element)) : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };
     if (node.fn === "count") {
       explanation.used = matching.map((candidate) => candidate.name);
@@ -709,19 +852,29 @@ export class RelatedCalculator {
    * an empty number reads as 0, as rules always have; in a formula's
    * aggregate (`emptyIsPending`), it makes the result not calculated yet.
    */
-  meets(element: GraphElement, condition: ConditionNode, emptyIsPending = false): boolean {
-    return this.holds(element, condition, emptyIsPending);
+  meets(element: GraphElement, condition: ConditionNode, emptyIsPending = false, self?: GraphElement): boolean {
+    return this.holds(element, condition, emptyIsPending, self);
   }
 
-  /** Whether a related element meets a `where`. */
-  private holds(candidate: RelatedElement, condition: ConditionNode, emptyIsPending = true): boolean {
+  /**
+   * Whether a related element meets a `where`. `self` is the element the
+   * formula or rule belongs to, whose values `own [attribute]` reads.
+   */
+  private holds(candidate: RelatedElement, condition: ConditionNode, emptyIsPending = true, self?: GraphElement): boolean {
     if (condition.kind !== "compare") {
       return condition.kind === "and"
-        ? this.holds(candidate, condition.left, emptyIsPending) && this.holds(candidate, condition.right, emptyIsPending)
-        : this.holds(candidate, condition.left, emptyIsPending) || this.holds(candidate, condition.right, emptyIsPending);
+        ? this.holds(candidate, condition.left, emptyIsPending, self) && this.holds(candidate, condition.right, emptyIsPending, self)
+        : this.holds(candidate, condition.left, emptyIsPending, self) || this.holds(candidate, condition.right, emptyIsPending, self);
     }
-    const { field, operator, value } = condition;
-    if (field.kind === "type") return typeMatches(candidate, operator, value);
+    const { field, operator } = condition;
+    let { value } = condition;
+    if (condition.own) {
+      const ownValue = this.ownValue(condition.own.name, self, emptyIsPending);
+      // An own value that is not there: no comparison holds (in a formula: not calculated yet).
+      if (ownValue === null) return false;
+      value = ownValue;
+    }
+    if (field.kind === "type") return typeMatches(candidate, operator, value, this.typeParents, this.typeNames);
     if (field.kind === "name") return compareValue(candidate.name, operator, value);
     if (field.kind === "description") return compareValue(candidate.description ?? "", operator, value);
     let attribute: GraphAttribute;
@@ -748,6 +901,33 @@ export class RelatedCalculator {
       throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);
     }
     return compareValue(current, operator, value, attribute.type);
+  }
+
+  /** The value of `own [name]`: the element's own attribute, entered or calculated; null when it has none. */
+  private ownValue(name: string, self: GraphElement | undefined, emptyIsPending: boolean): string | null {
+    if (!self) throw new Error("own [attribute] reads the element a formula or rule belongs to; here there is none.");
+    let attribute: GraphAttribute;
+    try {
+      attribute = resolveAttributeReference(name, self.attributes);
+    } catch (error) {
+      // In a formula a mistake is shown; in a rule, as for any missing attribute, nothing holds.
+      if (emptyIsPending) throw error;
+      return null;
+    }
+    let raw: string;
+    if (isCalculatedAttribute(attribute)) {
+      try {
+        raw = formatCalculatedValue(this.attributeValue(self, attribute));
+      } catch (error) {
+        if (emptyIsPending) throw error;
+        return null;
+      }
+    } else {
+      raw = attribute.value == null ? "" : String(attribute.value).trim();
+    }
+    if (raw.trim() !== "") return raw;
+    if (emptyIsPending) throw new FormulaPendingError(`"${attribute.name}" of ${self.name || "this element"} has no value yet.`);
+    return null;
   }
 }
 
@@ -851,12 +1031,12 @@ export function withoutCalculatedValues(data: unknown): unknown {
  */
 export function withCalculatedValues<F extends FlowLike>(
   flows: F[],
-  knowledge?: Pick<RelationKnowledge, "relations" | "parentMap">,
+  knowledge?: Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames">,
 ): F[] {
   const graph = graphFromFlows(flows);
   if (!hasRelatedFormulas(graph.elements)) return flows;
   const calculator = new RelatedCalculator(
-    knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap) : graph,
+    knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames) : graph,
   );
   const valuesOf = new Map<string, Map<string, string>>();
   const calculated = (id: string) => {
@@ -1075,6 +1255,8 @@ export function remapOwnReferences(formula: string, ids: Map<string, string>): s
 export interface RelationKnowledge {
   relations: MetaRelation[];
   parentMap: Map<string, Set<string>>;
+  /** The types' names (see RelatedGraph.typeNames). */
+  typeNames?: Map<string, string>;
   /** The element's type (a model's element); a metamodel's type is its own. */
   typeId?: string;
 }
@@ -1095,7 +1277,7 @@ export function relatedFormulaContext(
 ): RelatedFormulaContext {
   const relations = knowledge?.relations ?? [];
   const parentMap = knowledge?.parentMap ?? new Map<string, Set<string>>();
-  const linked = graph ? linkRelationships(graph, relations, parentMap) : null;
+  const linked = graph ? linkRelationships(graph, relations, parentMap, knowledge?.typeNames) : null;
   // Which elements an aggregate reaches. Unlike in a calculation, an element
   // related to itself counts: in a metamodel, "Part consists of Part" is how a
   // roll-up is defined.
@@ -1161,7 +1343,9 @@ export function relatedFormulaContext(
  * A metamodel's own relationships and Generalizations, from its graph (its
  * types and the relationships between them), for linking a type's formula.
  */
-export function metamodelRelationsOf(graph: RelatedGraph): Pick<RelationKnowledge, "relations" | "parentMap"> {
+export function metamodelRelationsOf(
+  graph: RelatedGraph,
+): Pick<RelationKnowledge, "relations" | "parentMap"> & { typeNames: Map<string, string> } {
   const relations: MetaRelation[] = graph.relationships
     .filter((relationship) => relationship.id)
     .map((relationship) => ({
@@ -1174,5 +1358,7 @@ export function metamodelRelationsOf(graph: RelatedGraph): Pick<RelationKnowledg
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: buildParentMap(relations),
+    // In a metamodel its elements are the types.
+    typeNames: new Map(graph.elements.map((element) => [element.id, element.name])),
   };
 }

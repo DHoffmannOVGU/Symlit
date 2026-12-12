@@ -276,3 +276,36 @@ test("reports elements of an abstract type", () => {
   assert.deepEqual(issues.map((issue) => issue.id), ["d"]);
   assert.match(issues[0].message, /abstract type "Device"/);
 });
+
+test("multiplicities count the relationships of all the model's diagrams, each once (#61)", () => {
+  // The diagram shows "extra" and "final" but none of their relationships; another diagram does.
+  const diagram = { nodes: [part("extra", "product"), part("final", "product"), part("glossing", "process")], edges: [] };
+  const whole = {
+    nodes: [
+      part("extra", "product"),
+      part("final", "product"),
+      part("glossing", "process"),
+      part("baking", "process"),
+    ],
+    edges: [
+      pp("d", "final", "glossing"),
+      pp("e", "final", "baking"),
+      pp("f", "extra", "glossing"),
+      // The same relationship drawn again in a third diagram counts once.
+      pp("f-copy", "extra", "glossing"),
+    ],
+  };
+  // Per diagram, every element was short of relationships.
+  assert.equal(validateInstanceModel(diagram, ppMetamodel).length, 3);
+  // Over the whole model they have them: glossing has 2 products, the copy of "f" counting once.
+  assert.deepEqual(validateInstanceModel(diagram, ppMetamodel, whole), []);
+  // Without "d", glossing is short; it is reported once, naming the one product it has.
+  const short = validateInstanceModel(diagram, ppMetamodel, { ...whole, edges: whole.edges.filter((edge) => edge.id !== "d") });
+  assert.deepEqual(
+    short.map((issue) => [issue.id, issue.message]),
+    [["glossing", `Node "glossing" has 1 "PP' relation" from Product, needs at least 2 (multiplicity 2..*).`]],
+  );
+  assert.deepEqual(short[0].relatedNodeIds, ["extra"]);
+  // Only elements of the open diagram are reported: "baking" (1 product) is not shown here.
+  assert.ok(!short.some((issue) => issue.id === "baking"));
+});

@@ -21,8 +21,9 @@ const recordOf = (value: unknown): Record<string, unknown> =>
  * The relationships and Generalizations of metamodels (and of the metamodels
  * they build on), with type ids as models refer to them (`mm:<project>:<type>`).
  */
-export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap">>> {
+export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames">>> {
   const relations: MetaRelation[] = [];
+  const typeNames = new Map<string, string>();
   const specializations: Array<{ id: string; data: { typeId: string } }> = [];
   const queue = [...metamodelIds];
   const seen = new Set<number>();
@@ -38,6 +39,8 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
       const ownerOf = new Map(view.nodes.map((node) => [node.id, (node as { projectId?: number }).projectId ?? metamodelId]));
       const typeIdOf = (nodeId: string) => `mm:${ownerOf.get(nodeId) ?? metamodelId}:${nodeId}`;
       for (const node of view.nodes) {
+        const label = recordOf(node.data).label;
+        if (typeof label === "string" && label.trim() && !typeNames.has(typeIdOf(node.id))) typeNames.set(typeIdOf(node.id), label);
         const parent = recordOf(node.data).typeId;
         if (typeof parent === "string" && parent) {
           const owner = ownerOf.get(node.id) ?? metamodelId;
@@ -60,6 +63,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: mergeParentMaps(buildParentMap(relations), buildParentMapFromNodes(specializations)),
+    typeNames,
   };
 }
 

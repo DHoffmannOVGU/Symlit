@@ -403,6 +403,21 @@ export const api = {
      * Every element of the project and the relationships of all its
      * diagrams, as saved: what Related Formulas calculate over.
      */
+    validate: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/validate',
+      responses: {
+        200: z.object({
+          issues: z.array(z.object({
+            type: z.enum(["node", "edge"]),
+            id: z.string(),
+            message: z.string(),
+            relatedNodeIds: z.array(z.string()).optional(),
+          })),
+        }),
+        404: errorSchemas.notFound,
+      },
+    },
     graph: {
       method: 'GET' as const,
       path: '/api/projects/:id/graph',

@@ -1,6 +1,6 @@
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
-import type { RelatedCalculator } from "./related-formula";
+import type { RelatedCalculator, RelatedGraph } from "./related-formula";
 import {
   formatMultiplicityRange,
   isConstraining,
@@ -79,9 +79,24 @@ export interface ValidationMetamodel {
   readAttributes?: ReadonlySet<string>;
 }
 
+/** Elements and relationships: a diagram's, or the whole model's. */
+export interface ValidationModel {
+  nodes: ValidationModelNode[];
+  edges: ValidationModelEdge[];
+}
+
+/**
+ * What Validate reports for a diagram (`model`) against its metamodels.
+ * `wholeModel`, the model's elements and the relationships of all its
+ * diagrams, is what multiplicities count, as formulas and rules do: an
+ * element shown in several diagrams has its relationships wherever they are
+ * drawn, and a relationship drawn in two diagrams counts once. Without it,
+ * the diagram's own relationships are counted.
+ */
 export function validateInstanceModel(
-  model: { nodes: ValidationModelNode[]; edges: ValidationModelEdge[] },
+  model: ValidationModel,
   metamodel: ValidationMetamodel,
+  wholeModel?: ValidationModel,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const typeIdSet = new Set(metamodel.typeNodes.map((node) => node.id));
@@ -90,7 +105,6 @@ export function validateInstanceModel(
   );
   const abstractTypeIds = new Set(metamodel.typeNodes.filter((node) => node.abstract).map((node) => node.id));
   const attributesByType = new Map(metamodel.typeNodes.map((node) => [node.id, node.attributes ?? []]));
-  const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
   /** Model edge id -> the metamodel relationships it is an instance of. */
   const realizedBy = new Map<string, ValidationRelationEdge[]>();
 
@@ -135,6 +149,32 @@ export function validateInstanceModel(
     }
   });
 
+  issues.push(...realizeEdges(model, metamodel, typeLabelById, realizedBy));
+
+  if (wholeModel) {
+    // Counted over the whole model: each relationship once, wherever it is drawn.
+    const wholeRealizedBy = new Map<string, ValidationRelationEdge[]>();
+    realizeEdges(wholeModel, metamodel, typeLabelById, wholeRealizedBy);
+    issues.push(...checkMultiplicities(model, metamodel, wholeRealizedBy, typeLabelById, wholeModel.edges));
+  } else {
+    issues.push(...checkMultiplicities(model, metamodel, realizedBy, typeLabelById, model.edges));
+  }
+
+  return issues;
+}
+
+/**
+ * Checks each relationship against the metamodel relationships its ends'
+ * types allow, and records in `realizedBy` the ones it is an instance of.
+ */
+function realizeEdges(
+  model: ValidationModel,
+  metamodel: ValidationMetamodel,
+  typeLabelById: Map<string, string>,
+  realizedBy: Map<string, ValidationRelationEdge[]>,
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
   model.edges.forEach((edge) => {
     const sourceNode = nodeById.get(edge.source);
     const targetNode = nodeById.get(edge.target);
@@ -216,8 +256,6 @@ export function validateInstanceModel(
     }
   });
 
-  issues.push(...checkMultiplicities(model, metamodel, realizedBy, typeLabelById));
-
   return issues;
 }
 
@@ -267,10 +305,11 @@ const countPhrase = (count: number, range: MultiplicityRange) => {
  * instance of that metamodel relationship (kind, ends and label or relationId).
  */
 function checkMultiplicities(
-  model: { nodes: ValidationModelNode[]; edges: ValidationModelEdge[] },
+  model: ValidationModel,
   metamodel: ValidationMetamodel,
   realizedBy: Map<string, ValidationRelationEdge[]>,
   typeLabelById: Map<string, string>,
+  counted: ValidationModelEdge[],
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const constrained = metamodel.relationEdges
@@ -291,7 +330,15 @@ function checkMultiplicities(
     }));
 
   for (const { meta, source, target } of constrained) {
-    const instances = model.edges.filter((edge) => realizedBy.get(edge.id)?.includes(meta));
+    // A relationship drawn in several diagrams (the same ends) is one relationship.
+    const seen = new Set<string>();
+    const instances = counted.filter((edge) => {
+      if (!realizedBy.get(edge.id)?.includes(meta)) return false;
+      const key = `${edge.source}\u0000${edge.target}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     const name = (meta.label || "").trim() || meta.edgeType || "association";
     const typeLabel = (id: string) => typeLabelById.get(id) || id;
 
@@ -329,14 +376,76 @@ function checkMultiplicities(
 /**
  * Calculated attributes that a loop of formulas leaves empty, as issues on
  * their elements. Without these, such a value is simply blank and rules on
- * it never fire.
+ * it never fire. Each loop is reported once, on an element in it, naming
+ * the loop; what depends on it is one more issue listing those values (#132),
+ * rather than one issue per value each repeating the loop.
  */
 export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
-  return calculator.formulaLoopProblems(elementIds).map((problem) => ({
-    type: "node",
-    id: problem.elementId,
-    message: problem.message,
-  }));
+  const problems = calculator.formulaLoopProblems(elementIds);
+  const names = new Map<string, string>();
+  const nameOf = (id: string) => {
+    if (!names.has(id)) names.set(id, calculator.element(id)?.name || "an element");
+    return names.get(id)!;
+  };
+  // Problems of one loop share its description ("Circular formula: … → …").
+  const loops = new Map<string, typeof problems>();
+  const others: ValidationIssue[] = [];
+  const causes = new Map<string, typeof problems>();
+  for (const problem of problems) {
+    const at = problem.message.indexOf("Circular formula:");
+    if (at < 0) {
+      // A value left empty by a text in a number: grouped by that text, as loops are.
+      const cause = problem.message.match(/^"[^"]*" cannot be calculated: (.*)$/s)?.[1];
+      if (cause) causes.set(cause, [...(causes.get(cause) ?? []), problem]);
+      else others.push({ type: "node", id: problem.elementId, message: problem.message });
+      continue;
+    }
+    const loop = problem.message.slice(at);
+    loops.set(loop, [...(loops.get(loop) ?? []), problem]);
+  }
+  const unique = (ids: string[]) => Array.from(new Set(ids));
+  const issues: ValidationIssue[] = [];
+  for (const [loop, members] of Array.from(loops)) {
+    const inLoop = members.filter((problem) => problem.inLoop);
+    const depending = members.filter((problem) => !problem.inLoop);
+    const loopIds = unique(inLoop.map((problem) => problem.elementId));
+    const dependingIds = unique(depending.map((problem) => problem.elementId));
+    if (inLoop.length > 0) {
+      issues.push({
+        type: "node",
+        id: inLoop[0].elementId,
+        message: `${inLoop.length === 1 ? `"${inLoop[0].attributeName}" cannot be calculated` : `${inLoop.length} values cannot be calculated`}. ${loop}`,
+        relatedNodeIds: loopIds,
+      });
+    }
+    if (depending.length > 0) {
+      const LISTED = 5;
+      const listed = depending.slice(0, LISTED).map((problem) => `"${problem.attributeName}" of ${nameOf(problem.elementId)}`);
+      const more = depending.length - listed.length;
+      issues.push({
+        type: "node",
+        id: depending[0].elementId,
+        message: `${depending.length === 1 ? "1 value depends" : `${depending.length} values depend`} on a loop of formulas and ${depending.length === 1 ? "stays" : "stay"} empty: ${listed.join(", ")}${more > 0 ? ` and ${more} more` : ""}.${inLoop.length === 0 ? ` ${loop}` : ""}`,
+        relatedNodeIds: dependingIds,
+      });
+    }
+  }
+  for (const [cause, members] of Array.from(causes)) {
+    const LISTED = 5;
+    const listed = members.slice(0, LISTED).map((problem) => `"${problem.attributeName}" of ${nameOf(problem.elementId)}`);
+    const more = members.length - listed.length;
+    issues.push({
+      type: "node",
+      id: members[0].elementId,
+      message:
+        members.length === 1
+          ? members[0].message
+          : `${members.length} values cannot be calculated: ${cause.replace(/\.$/, "")}. They are ${listed.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+      relatedNodeIds: unique(members.map((problem) => problem.elementId)),
+    });
+  }
+  // The root causes (a text in a number) first.
+  return [...others, ...issues];
 }
 
 /**
@@ -374,4 +483,22 @@ export function readAttributeKeys(
     addConditionAttributes(rule.condition);
   }
   return keys;
+}
+
+/** A project's graph (all its diagrams) as validation reads a model. */
+export function wholeModelOf(graph: RelatedGraph): ValidationModel {
+  return {
+    nodes: graph.elements.map((element) => ({
+      id: element.id,
+      type: element.kind,
+      data: { label: element.name, typeId: element.typeId },
+    })),
+    edges: graph.relationships.map((relationship, index) => ({
+      id: relationship.id ?? `relationship-${index}`,
+      source: relationship.source,
+      target: relationship.target,
+      edgeType: relationship.kind,
+      data: { label: relationship.name, ...(relationship.relationId ? { relationId: relationship.relationId } : {}) },
+    })),
+  };
 }

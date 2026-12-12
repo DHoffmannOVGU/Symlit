@@ -132,6 +132,20 @@ test("a loop of formulas is reported for every value it leaves empty, upstream t
     formulaLoopIssues(calculator, ["Arrive"]).map((issue) => [issue.type, issue.id]),
     [["node", "Arrive"]],
   );
+  // Over the whole diagram: the loop once, and one line for what depends on it (#132).
+  const issues = formulaLoopIssues(calculator, graph.elements.map((e) => e.id));
+  assert.deepEqual(
+    issues.map((issue) => [issue.id, issue.relatedNodeIds]),
+    [
+      ["Treat", ["Treat", "Review"]],
+      ["Arrive", ["Arrive", "Review"]],
+    ],
+  );
+  assert.match(issues[0].message, /^2 values cannot be calculated\. Circular formula: "total" of Treat → "total" of Review → "total" of Treat/);
+  assert.equal(
+    issues[1].message,
+    '2 values depend on a loop of formulas and stay empty: "total" of Arrive, "hours" of Review.',
+  );
   // Downstream of the loop is unaffected.
   assert.equal(calculator.value("Discharge", "total"), 4);
   // Without a loop there is nothing to report.
@@ -184,7 +198,7 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.match(message('sum([a] of "x", 2)'), /one value/);
   assert.match(message("[a] = 3"), /only in a condition after where/);
   assert.match(message('count(of "x" where [a] ~ 3)'), /Unexpected token/);
-  assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, or yes\/no/);
+  assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, yes\/no, or own \[attribute\]/);
   assert.match(message('count(of "x" where [a] is)'), /is set/);
 });
 
@@ -336,6 +350,76 @@ test("relationships are linked to the metamodel relationship they stand for, and
   assert.deepEqual(unlinkedRelatedReferences('count(of "feeds")', context), ['"feeds"']);
 });
 
+test("a loop weighted by shares below 1 settles on its value; one that is not stays reported (#63)", () => {
+  // Arrive → Treat → Review; from Review 5 % go back to Treat, 95 % on to Discharge.
+  const share = (value: string) => [number("share", value)];
+  const total = related("total", '[time] + sum([share] * [total] of "next")');
+  const graph = (back: string, on: string): RelatedGraph => ({
+    elements: [
+      element("Arrive", "Step", [number("time", "1"), total, derived("hours", "[total] / 60")]),
+      element("Treat", "Step", [number("time", "2"), total]),
+      element("Review", "Step", [number("time", "3"), total]),
+      element("Discharge", "Step", [number("time", "4"), total]),
+    ],
+    relationships: [
+      { source: "Arrive", target: "Treat", name: "next", attributes: share("1") },
+      { source: "Treat", target: "Review", name: "next", attributes: share("1") },
+      { source: "Review", target: "Treat", name: "next", attributes: share(back) },
+      { source: "Review", target: "Discharge", name: "next", attributes: share(on) },
+    ],
+  });
+  const calculator = new RelatedCalculator(graph("0.05", "0.95"));
+  // Treat = 2 + Review, Review = 3 + 0.05 Treat + 0.95 × 4: Treat = 8.8 / 0.95.
+  const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} ≠ ${expected}`);
+  close(calculator.value("Treat", "total"), 8.8 / 0.95);
+  close(calculator.value("Review", "total"), 6.8 + 0.05 * (8.8 / 0.95));
+  close(calculator.value("Arrive", "total"), 1 + 8.8 / 0.95);
+  close(calculator.value("Arrive", "hours"), (1 + 8.8 / 0.95) / 60);
+  assert.equal(calculator.calculatedValues("Arrive").get("total"), "10.263158");
+  assert.deepEqual(calculator.formulaLoopProblems(["Arrive", "Treat", "Review", "Discharge"]), []);
+  // Asked for in another order, the same values.
+  const fromReview = new RelatedCalculator(graph("0.05", "0.95"));
+  close(fromReview.value("Review", "total"), 6.8 + 0.05 * (8.8 / 0.95));
+  close(fromReview.value("Treat", "total"), 8.8 / 0.95);
+
+  // Everything goes round again (a share of 1 back): no value, and Validate says why.
+  const endless = new RelatedCalculator(graph("1", "0"));
+  assert.throws(() => endless.value("Arrive", "total"), /does not settle/);
+  assert.deepEqual(
+    endless.formulaLoopProblems(["Arrive", "Treat", "Review"]).map((problem) => [problem.elementId, problem.attributeId, problem.inLoop]),
+    [["Arrive", "total", false], ["Arrive", "hours", false], ["Treat", "total", true], ["Review", "total", true]],
+  );
+  // An input of the loop with no value yet: not calculated yet, not a loop problem.
+  const waiting = graph("0.05", "0.95");
+  waiting.elements[2].attributes[0] = number("time", "");
+  assert.throws(() => new RelatedCalculator(waiting).value("Arrive", "total"), isFormulaPending);
+});
+
+test("a date reads as days in a formula, so two dates give a duration (#50)", async () => {
+  const { ruleHolds } = await import("./rule-evaluation");
+  const { parseRuleCondition } = await import("./rule-text");
+  const date = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "date", value });
+  const graph: RelatedGraph = {
+    elements: [
+      element("Project", "Project", [
+        related("span", 'max([end] of "has") - min([start] of "has")'),
+      ]),
+      element("Build", "Phase", [date("start", "2022-01-01"), date("end", "2022-03-01"), derived("days", "[end] - [start]")]),
+      element("Commission", "Phase", [date("start", "2022-03-01T12:00"), date("end", "2023-01-01"), derived("days", "[end] - [start]")]),
+    ],
+    relationships: [link("Project", "Build", "has"), link("Project", "Commission", "has")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.value("Build", "days"), 59);
+  assert.equal(calculator.value("Commission", "days"), 305.5);
+  assert.equal(calculator.value("Project", "span"), 365);
+  assert.equal(ruleHolds(parseRuleCondition("[end] - [start] > 60"), graph.elements[2], calculator), true);
+  assert.equal(ruleHolds(parseRuleCondition("[days] > 60"), graph.elements[1], calculator), false);
+  // A date that is not one is not a number either.
+  graph.elements[1].attributes[0].value = "2022-02-30";
+  assert.throws(() => new RelatedCalculator(graph).value("Build", "days"), /"start" of Build holds "2022-02-30", which is not a date/);
+});
+
 test("a text in a number attribute is reported, and rules do not read the empty values as 0 (#133)", async () => {
   const { ruleHolds } = await import("./rule-evaluation");
   const { parseRuleCondition } = await import("./rule-text");
@@ -372,6 +456,13 @@ test("a text in a number attribute is reported, and rules do not read the empty 
   assert.match(
     formulaLoopIssues(calculator, ["Cell"])[0].message,
     /^"capacity" holds "78 Ah", which is not a number: formulas and rules cannot use it/,
+  );
+  // Validate: the text, then one line for the values it leaves empty (#132).
+  const grouped = formulaLoopIssues(calculator, ["Pack", "Cell"]);
+  assert.deepEqual(grouped.map((issue) => issue.id), ["Cell", "Pack"]);
+  assert.equal(
+    grouped[1].message,
+    '3 values cannot be calculated: "capacity" of Cell holds "78 Ah", which is not a number. They are "energy" of Pack, "specific energy" of Pack, "energy" of Cell.',
   );
   // A rule against a constant no longer fires on the empty value (it used to read it as 0),
   // nor does one against a calculation; only "is not set" holds.

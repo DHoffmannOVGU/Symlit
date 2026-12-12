@@ -10,7 +10,7 @@ import {
   renamedRelationships,
 } from "../services/flow-mutations";
 import { recordRelationshipLinks } from "../services/relationship-links";
-import { validateView } from "../services/model-validation";
+import { validateProject, validateView } from "../services/model-validation";
 
 export function registerFlowRoutes(app: Express) {
   // Flow
@@ -38,6 +38,12 @@ export function registerFlowRoutes(app: Express) {
     const recovery = await storage.getFlowRecovery(viewId);
     if (!recovery) return res.status(404).json({ message: "View not found" });
     res.json(recovery);
+  });
+
+  app.post(api.projects.validate.path, async (req, res) => {
+    const issues = await validateProject(Number(req.params.id));
+    if (issues === null) return res.status(404).json({ message: "Project not found" });
+    res.json({ issues });
   });
 
   app.post(api.flow.validate.path, async (req, res) => {
