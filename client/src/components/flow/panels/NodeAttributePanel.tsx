@@ -58,6 +58,10 @@ const NO_TYPE_PARENTS = new Map<string, Set<string>>();
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SameAsSection } from "./equivalence/SameAsSection";
+import { ElementCompanionsSection, TypeCompanionsEditor } from "./node-attribute/CompanionSections";
+import { companionsOf, type Companion } from "@shared/patterns";
+import { FEATURE_LINKS, featureOf, parsePresence, type FeatureLink } from "@shared/variability";
+import { useDiagramModel } from "../state/DiagramModelProvider";
 
 export function NodeAttributePanel({ 
   node, 
@@ -74,6 +78,18 @@ export function NodeAttributePanel({
   const [description, setDescription] = useState("");
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
+  /** In a pattern: whether the element is a slot, and what the slot stands for. */
+  const { isPatternView, projectType } = useDiagramModel();
+  const [isSlot, setIsSlot] = useState(false);
+  /** In a pattern: one element per model, linked from every insert (catalog content). */
+  const [isShared, setIsShared] = useState(false);
+  /** On a metamodel type: the patterns its elements bring along. */
+  const [companions, setCompanions] = useState<Companion[]>([]);
+  /** In a pattern: the element is an option of the pattern (part of its feature model), and how it hangs. */
+  const [optionLink, setOptionLink] = useState<FeatureLink | null>(null);
+  /** In a pattern: the options this element belongs to ("Welding and not Manual"). */
+  const [presence, setPresence] = useState("");
+  const [slotLabel, setSlotLabel] = useState("");
   const [nodeTypeLabel, setNodeTypeLabel] = useState("Object");
   const [nodeTypeId, setNodeTypeId] = useState<string | undefined>(undefined);
   /** The element's own style (used when it does not match its type). */
@@ -92,6 +108,7 @@ export function NodeAttributePanel({
   const requirementTypeValue = "__default_requirement__";
   const eventTypeValue = "__default_event__";
   const capabilityTypeValue = "__default_capability__";
+  const measureTypeValue = "__default_measure__";
   const attributeValueLabel = node?.type === "part" ? "Value" : "Default value";
 
   const { preview: previewRelated, formulaContext } = useRelatedCalculation();
@@ -137,6 +154,13 @@ export function NodeAttributePanel({
       setLabel(String(data?.label || ""));
       setDescription(String(data?.description || ""));
       setIsAbstract(data?.abstract === true);
+      const slot = data?.slot && typeof data.slot === "object" ? (data.slot as { label?: string }) : null;
+      setIsSlot(!!slot);
+      setSlotLabel(slot?.label ?? "");
+      setIsShared(data?.shared === true);
+      setCompanions(companionsOf(data));
+      setOptionLink(featureOf(data)?.link ?? null);
+      setPresence(typeof data?.presence === "string" ? data.presence : "");
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
@@ -158,7 +182,8 @@ export function NodeAttributePanel({
       nodeTypeLabel === "Performer" ||
       isNeedKindLabel(nodeTypeLabel) ||
       nodeTypeLabel === "Event" ||
-      nodeTypeLabel === "Capability"
+      nodeTypeLabel === "Capability" ||
+      nodeTypeLabel === "Measure"
     ) {
       return;
     }
@@ -266,6 +291,12 @@ export function NodeAttributePanel({
       ...(inheritStyle && nodeTypeId ? {} : ownStyle),
       inheritStyle: inheritStyle && !!nodeTypeId,
       abstract: node.type !== "part" && isAbstract ? true : undefined,
+      // Only a pattern's elements are slots.
+      slot: isPatternView && node.type === "part" && isSlot ? { label: slotLabel.trim() || undefined } : undefined,
+      shared: isPatternView && node.type === "part" && !isSlot && !optionLink && isShared ? true : undefined,
+      feature: isPatternView && optionLink && !isSlot ? { link: optionLink } : undefined,
+      presence: isPatternView && !optionLink && presence.trim() ? presence.trim() : undefined,
+      companions: node.type !== "part" && companions.length > 0 ? companions : undefined,
       rule: undefined,
     });
     onClose();
@@ -431,6 +462,8 @@ export function NodeAttributePanel({
                                 ? eventTypeValue
                                 : nodeTypeLabel === "Capability"
                                   ? capabilityTypeValue
+                                : nodeTypeLabel === "Measure"
+                                  ? measureTypeValue
                       : availablePartDefs.find((def) => def.label === nodeTypeLabel)?.id ||
                         defaultTypeValue)
                   }
@@ -477,6 +510,12 @@ export function NodeAttributePanel({
                       setInheritStyle(false);
                       return;
                     }
+                    if (value === measureTypeValue) {
+                      setNodeTypeLabel("Measure");
+                      setNodeTypeId(undefined);
+                      setInheritStyle(false);
+                      return;
+                    }
 
                     const match = availablePartDefs.find((def) => def.id === value);
                     setNodeTypeLabel(match?.label || "Object");
@@ -495,6 +534,7 @@ export function NodeAttributePanel({
                     <SelectItem value={requirementTypeValue}>Need (Default)</SelectItem>
                     <SelectItem value={eventTypeValue}>Event (Default)</SelectItem>
                     <SelectItem value={capabilityTypeValue}>Capability (Default)</SelectItem>
+                    <SelectItem value={measureTypeValue}>Measure (Default)</SelectItem>
                     {metamodelTypes.map((def) => (
                       <SelectItem key={def.id} value={def.id}>
                         {def.label}
@@ -532,6 +572,97 @@ export function NodeAttributePanel({
                 </span>
               </label>
             )}
+
+            {isPatternView && node.type === "part" && (
+              <div className="space-y-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3" data-testid="pattern-slot-section">
+                <label className="flex items-start gap-2 text-sm">
+                  <Checkbox
+                    checked={isSlot}
+                    onCheckedChange={(checked) => setIsSlot(checked === true)}
+                    data-testid="checkbox-pattern-slot"
+                  />
+                  <span>
+                    <span className="font-medium">Slot</span>
+                    <span className="block text-xs text-muted-foreground">
+                      Usually there already. Dropping the pattern onto an element of this type (or one that
+                      specializes it) uses that element instead of a copy; its empty values are filled from here.
+                    </span>
+                  </span>
+                </label>
+                {isSlot && (
+                  <Input
+                    value={slotLabel}
+                    onChange={(event) => setSlotLabel(event.target.value)}
+                    placeholder={`What it stands for, e.g. Input ${nodeTypeLabel.toLowerCase()}`}
+                    aria-label="Slot name"
+                    data-testid="input-pattern-slot-label"
+                  />
+                )}
+                {!isSlot && (
+                  <div className="space-y-2">
+                    <label className="flex items-start gap-2 text-sm">
+                      <Checkbox
+                        checked={!!optionLink}
+                        onCheckedChange={(checked) => setOptionLink(checked === true ? "optional" : null)}
+                        data-testid="checkbox-pattern-option"
+                      />
+                      <span>
+                        <span className="font-medium">Option</span>
+                        <span className="block text-xs text-muted-foreground">
+                          Part of the pattern&apos;s options, chosen on insert; never copied. Draw a relationship from
+                          an option to the ones that refine it, or name it &quot;requires&quot; or &quot;excludes&quot;.
+                        </span>
+                      </span>
+                    </label>
+                    {optionLink && (
+                      <select
+                        className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                        value={optionLink}
+                        onChange={(event) => setOptionLink(event.target.value as FeatureLink)}
+                        aria-label="How the option is chosen"
+                        data-testid="select-pattern-option-link"
+                      >
+                        {FEATURE_LINKS.map((link) => (
+                          <option key={link} value={link}>
+                            {link === "mandatory"
+                              ? "Mandatory (always)"
+                              : link === "optional"
+                                ? "Optional"
+                                : link === "alternative"
+                                  ? "Alternative (exactly one of its siblings)"
+                                  : "Or (at least one of its siblings)"}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {!optionLink && (
+                      <PresenceInput value={presence} onChange={setPresence} />
+                    )}
+                  </div>
+                )}
+                {!isSlot && !optionLink && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <Checkbox
+                      checked={isShared}
+                      onCheckedChange={(checked) => setIsShared(checked === true)}
+                      data-testid="checkbox-pattern-shared"
+                    />
+                    <span>
+                      <span className="font-medium">Shared</span>
+                      <span className="block text-xs text-muted-foreground">
+                        One element per model, such as a standard requirement: the first insert copies it, later
+                        inserts link to it.
+                      </span>
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
+
+            {projectType === "metamodel" && !isPatternView && node.type !== "part" && (
+              <TypeCompanionsEditor typeNodeId={node.id} value={companions} onChange={setCompanions} />
+            )}
+            {node.type === "part" && <ElementCompanionsSection nodeId={node.id} typeId={nodeTypeId} />}
 
             <AttributeListSection
               list={attributeList}
@@ -640,5 +771,29 @@ export function NodeAttributePanel({
         onConfirm={handleConfirmInheritance}
       />
     </>
+  );
+}
+
+/** A presence condition with its syntax checked as it is typed. */
+export function PresenceInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  let problem: string | null = null;
+  try {
+    parsePresence(value);
+  } catch (error) {
+    problem = error instanceof Error ? error.message : "Invalid condition";
+  }
+  return (
+    <div className="space-y-1">
+      <Input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder='Only with options, e.g. Welding and not Manual'
+        aria-label="Condition"
+        data-testid="input-pattern-presence"
+      />
+      <p className={`text-xs ${problem ? "text-destructive" : "text-muted-foreground"}`}>
+        {problem ?? "Empty: always copied. Names with spaces go in quotes."}
+      </p>
+    </div>
   );
 }

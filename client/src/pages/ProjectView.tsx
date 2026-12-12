@@ -1,6 +1,6 @@
 import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useRoute, Redirect, Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -42,6 +42,12 @@ import { rememberRecentProject } from "@/lib/recent-projects";
 import { TutorialCoach } from "@/components/tutorial/TutorialCoach";
 import { useTutorialCoach } from "@/components/tutorial/useTutorialCoach";
 import { WorkspaceUnavailable } from "@/components/WorkspaceUnavailable";
+import { ModelingTimeline } from "@/components/timeline/ModelingTimeline";
+import { useTimeline } from "@/hooks/use-timeline";
+import type { TimelineMarker } from "@shared/timeline";
+
+// Loads when the timeline's marker is first moved back.
+const TimelinePreviewCanvas = lazyNamed(() => import("@/components/timeline/TimelinePreviewCanvas"), "TimelinePreviewCanvas");
 
 /** Leaves a page that cannot be shown, saying why instead of silently landing elsewhere. */
 function RedirectWithNotice({ to, title, description }: { to: string; title: string; description: string }) {
@@ -86,6 +92,9 @@ export default function ProjectView() {
   >("graph");
   const [activeDiagramDirtyState, setActiveDiagramDirtyState] = useState(false);
   const [activeDiagramSaveState, setActiveDiagramSaveState] = useState(false);
+  // The modeling timeline's marker: null in the present, a step (or 0, the start) while looking back.
+  const [timelineMarker, setTimelineMarker] = useState<TimelineMarker>(null);
+  const { data: timeline } = useTimeline(projectId);
   const tutorialCoach = useTutorialCoach({
     project: project ?? undefined,
     allProjects,
@@ -147,6 +156,30 @@ export default function ProjectView() {
   };
 
 
+  // Another project has its own timeline: looking back ends when leaving this one.
+  useEffect(() => {
+    setTimelineMarker(null);
+  }, [projectId]);
+
+  /**
+   * Moves the timeline's marker. Looking back replaces the editor with a
+   * read-only view of the diagram, so unsaved changes have to be saved first:
+   * they would otherwise be gone when coming back to now.
+   */
+  const handleTimelineMarkerChange = useCallback(
+    (marker: TimelineMarker) => {
+      if (marker !== null && viewId && (activeDiagramDirtyState || activeDiagramSaveState)) {
+        toast({
+          title: "Save your changes first",
+          description: "The timeline shows saved states. Save the diagram, then look back.",
+        });
+        return;
+      }
+      setTimelineMarker(marker);
+    },
+    [activeDiagramDirtyState, activeDiagramSaveState, toast, viewId],
+  );
+
   const handleSaveDiagram = () => {
     if (!viewId) return;
     dispatchDiagramEvent("diagram-save-request", { viewId });
@@ -195,6 +228,12 @@ export default function ProjectView() {
     );
   }
 
+  const timelineMarkerIndex = timeline?.steps.findIndex((step) => step.id === timelineMarker) ?? -1;
+  const timelineMarkerTitle =
+    timelineMarker === 0 || timelineMarkerIndex === -1 || !timeline
+      ? "The model before the first step."
+      : `The model after step ${timelineMarkerIndex + 1 + timeline.totalSteps - timeline.steps.length}: ${timeline.steps[timelineMarkerIndex].title}.`;
+
   const availableMetamodels = (
     allProjects?.filter(
       (p) => p.projectType === "metamodel" && p.id !== projectId,
@@ -229,6 +268,13 @@ export default function ProjectView() {
   const referencedMetamodels = availableMetamodels.filter((project) =>
     selectedMetamodelIds.includes(project.id),
   );
+  // A metamodel's pattern is drawn as a model of that metamodel: elements of
+  // its types (docs/decisions/patterns.md).
+  const editingMetamodelPattern =
+    project.projectType === "metamodel" &&
+    currentView?.viewType === "pattern" &&
+    currentView.id === viewId;
+  const canvasProjectType = (editingMetamodelPattern ? "instance" : project.projectType) as ProjectType;
 
   return (
     <SidebarProvider>
@@ -253,6 +299,8 @@ export default function ProjectView() {
               ? (project.metamodelSetup as MetamodelSetup | null)
               : null
           }
+          selfProject={project}
+          editingMetamodelPattern={editingMetamodelPattern}
         />
 
         <SidebarInset className="flex flex-col flex-1 overflow-hidden">
@@ -338,18 +386,37 @@ export default function ProjectView() {
           </header>
 
           <main className="flex-1 relative flex flex-col overflow-hidden">
-            {viewId ? (
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            {viewId && timelineMarker !== null ? (
+              <MountWhenOpened open>
+                <TimelinePreviewCanvas
+                  viewId={viewId}
+                  projectId={projectId}
+                  projectType={project.projectType as ProjectType}
+                  metamodelSetup={
+                    project.projectType === "metamodel"
+                      ? (project.metamodelSetup as MetamodelSetup | null)
+                      : null
+                  }
+                  referencedMetamodelIds={selectedMetamodelIds}
+                  referencedMetamodels={referencedMetamodels}
+                  marker={timelineMarker}
+                  latestStepId={timeline?.steps.at(-1)?.id ?? 0}
+                  title={timelineMarkerTitle}
+                />
+              </MountWhenOpened>
+            ) : viewId ? (
               <DiagramCanvas
                 viewId={viewId}
                 projectId={projectId}
-                projectType={project.projectType as ProjectType}
+                projectType={canvasProjectType}
                 metamodelSetup={
-                  project.projectType === "metamodel"
+                  canvasProjectType === "metamodel"
                     ? (project.metamodelSetup as MetamodelSetup | null)
                     : null
                 }
-                referencedMetamodelIds={selectedMetamodelIds}
-                referencedMetamodels={referencedMetamodels}
+                referencedMetamodelIds={editingMetamodelPattern ? [project.id] : selectedMetamodelIds}
+                referencedMetamodels={editingMetamodelPattern ? [project, ...referencedMetamodels] : referencedMetamodels}
                 viewMode="build"
                 displayMode={diagramDisplayMode}
                 onDisplayModeChange={(mode) => {
@@ -450,6 +517,23 @@ export default function ProjectView() {
                   )}
                 </div>
               </div>
+            )}
+            </div>
+            {/*
+              Patterns are edited apart from the model and have no timeline. In a guided tutorial's
+              own projects the screen belongs to the lesson (the coach already takes part of the
+              canvas), so the timeline stays out of the way until the tutorial is over; its steps
+              are recorded all the same.
+            */}
+            {currentView?.viewType !== "pattern" && !(tutorialCoach.active && tutorialCoach.place !== "elsewhere") && (
+              <ModelingTimeline
+                projectId={projectId}
+                viewId={viewId}
+                marker={timelineMarker}
+                onMarkerChange={handleTimelineMarkerChange}
+                views={views ?? []}
+                onOpenView={(id) => setLocation(`/project/${projectId}/view/${id}`)}
+              />
             )}
           </main>
         </SidebarInset>

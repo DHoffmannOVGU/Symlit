@@ -37,6 +37,12 @@ export interface NodeData {
   inheritStyle?: boolean;
   /** On a metamodel type: models use the types that specialize it, never it directly. */
   abstract?: boolean;
+  /** In a pattern: an element that is usually there already; inserting can bind an existing element to it. */
+  slot?: { label?: string };
+  /** In a pattern: one element per model, linked from every insert (catalog content). */
+  shared?: boolean;
+  /** On a metamodel type: patterns its elements bring along. */
+  companions?: { patternId: number; diagram?: string }[];
   isDraft?: boolean;
   flowStart?: boolean;
   flowEnd?: boolean;

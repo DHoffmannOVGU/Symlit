@@ -8,6 +8,7 @@ export const magicNodeTypeEnum = [
   "requirementdef",
   "eventdef",
   "capabilitydef",
+  "measuredef",
 ] as const;
 
 export type MagicNodeType = (typeof magicNodeTypeEnum)[number];
@@ -131,6 +132,12 @@ export const magicNodeTypeCatalog: Array<{
     description: "An ability the system or an element provides.",
     iconName: "Gem",
   },
+  {
+    id: "measuredef",
+    label: "Measure",
+    description: "A quantity that is measured or assessed, e.g. a cost or a performance indicator.",
+    iconName: "Gauge",
+  },
 ];
 
 export const magicRelationTypeCatalog: Array<{
@@ -207,7 +214,7 @@ export const magicRelationTypeCatalog: Array<{
     id: "equivalence",
     label: "Same as",
     description:
-      "The two concepts mean the same thing, e.g. when independent metamodels each define it. It works both ways and can say which attributes correspond.",
+      "The two concepts mean the same thing, e.g. when independent metamodels each define it. It works both ways and can say which attributes and relationships correspond.",
     semantics: {
       lineStyle: "dotted",
       sourceMarker: "none",

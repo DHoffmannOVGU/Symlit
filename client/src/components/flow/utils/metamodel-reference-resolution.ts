@@ -10,6 +10,7 @@ export const METAMODEL_NODE_TYPES = new Set([
   "requirementdef",
   "eventdef",
   "capabilitydef",
+  "measuredef",
 ]);
 
 export type ReferencedFlowNode = {

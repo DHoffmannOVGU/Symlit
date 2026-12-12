@@ -16,6 +16,7 @@ const kindMeta = {
   requirement: { nodeType: "requirementdef", typeLabel: "Need" },
   event: { nodeType: "eventdef", typeLabel: "Event" },
   capability: { nodeType: "capabilitydef", typeLabel: "Capability" },
+  measure: { nodeType: "measuredef", typeLabel: "Measure" },
 } as const;
 
 export type MetamodelLayoutDirection = "TB" | "LR";

@@ -111,3 +111,25 @@ test("files that are not Ecore are refused with a reason", () => {
   assert.throws(() => ecoreToProjectFile("<a><b></a>"), /cannot be read/);
   assert.throws(() => ecoreToProjectFile('<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><x/>'), /Document type declarations/);
 });
+
+test("a Measure type keeps its kind through Ecore export and import", () => {
+  const withMeasure: EcoreSourceProject = {
+    project: { id: 9, name: "Measures", projectType: "metamodel" },
+    views: [{
+      name: "Types",
+      nodes: [
+        { id: "process", type: "actiondef", position: { x: 0, y: 0 }, data: { label: "Process", type: "Behavior" } },
+        { id: "cost", type: "measuredef", position: { x: 200, y: 0 }, data: { label: "Cost", type: "Measure", icon: "Gauge", attributes: [{ id: "amount", name: "amount", type: "number", unit: "EUR", value: "" }] } },
+      ],
+      edges: [{ id: "process-cost", source: "process", target: "cost", edgeType: "association", data: { label: "costs" } }],
+    }],
+  } as EcoreSourceProject;
+  const first = metamodelToEcore(withMeasure, []);
+  assert.match(first, /<details key="kind" value="Measure"\/>/);
+  assert.match(first, /<details key="nodeType" value="measuredef"\/>/);
+  const { main } = sources(ecoreToProjectFile(first).file);
+  const cost = (main.views[0].nodes as Array<{ id: string; type: string; data: { type?: string } }>).find((node) => node.id === "cost");
+  assert.equal(cost?.type, "measuredef");
+  assert.equal(cost?.data.type, "Measure");
+  assert.equal(metamodelToEcore(main, []), first);
+});

@@ -71,6 +71,7 @@ export const BaseCustomEdge = ({
   // Diagram state is typed as DiagramEdge, so this is the renderer boundary.
   const edgeData = data as CustomEdgeData | undefined;
   const correspondenceCount = Array.isArray(edgeData?.correspondences) ? edgeData.correspondences.length : 0;
+  const relationCorrespondenceCount = Array.isArray(edgeData?.relationCorrespondences) ? edgeData.relationCorrespondences.length : 0;
   const nodeLookup = useStore((state) => state?.nodeLookup) || new Map();
   const sourceRect = getNodeRect(nodeLookup.get(source));
   const targetRect = getNodeRect(nodeLookup.get(target));
@@ -193,6 +194,11 @@ export const BaseCustomEdge = ({
                 {correspondenceCount > 0 && (
                   <span className="ml-1 text-muted-foreground" data-testid="edge-correspondence-count">
                     · {correspondenceCount} {correspondenceCount === 1 ? "attribute" : "attributes"}
+                  </span>
+                )}
+                {relationCorrespondenceCount > 0 && (
+                  <span className="ml-1 text-muted-foreground" data-testid="edge-relation-correspondence-count">
+                    · {relationCorrespondenceCount} {relationCorrespondenceCount === 1 ? "relationship" : "relationships"}
                   </span>
                 )}
                 {edgeData?.label && edgeData?.multiplicity && (

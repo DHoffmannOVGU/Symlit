@@ -7,7 +7,12 @@ A metamodel defines the types and relationships that models can be built from.
 On the **Add elements** tab, click a kind to place a new type in a free spot, or drag it to
 where you want it. The kinds are:
 
-Object · Behavior · Concern · Performer · Need · Event · Capability
+Object · Behavior · Concern · Performer · Need · Event · Capability · Measure
+
+A **Measure** is a quantity in its own right, such as a cost, a performance parameter or a key
+performance indicator, rather than an attribute of something else. Give it a Number attribute with
+a unit for its value; formulas and rules use it like any other type's attributes, and a Related
+Formula on, say, a Process can sum the measures linked to it.
 
 When you create the metamodel you choose its purpose, which decides the kinds and
 relationships offered in the palette.
@@ -128,7 +133,9 @@ related element and, if it has no attribute of that name, on the relationship th
 ## Model rules and pattern libraries
 
 A metamodel can carry [model rules](Patterns-Rules-and-Validation) and a library of
-[patterns](Patterns-Rules-and-Validation) for the models that use it.
+[patterns](Patterns-Rules-and-Validation) for the models that use it. Create a pattern with the +
+next to *Patterns* in the *Diagrams* tab; it opens as a model of the metamodel, so you draw
+elements of its types, not new types.
 
 ## The AI assistant
 

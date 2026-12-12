@@ -12,6 +12,7 @@ import { AGENTDEF_DEFAULT_ACCENT_COLOR } from "../nodes/AgentDefNode";
 import { REQUIREMENTDEF_DEFAULT_ACCENT_COLOR } from "../nodes/RequirementDefNode";
 import { EVENTDEF_DEFAULT_ACCENT_COLOR } from "../nodes/EventDefNode";
 import { CAPABILITYDEF_DEFAULT_ACCENT_COLOR } from "../nodes/CapabilityDefNode";
+import { MEASUREDEF_DEFAULT_ACCENT_COLOR } from "../nodes/MeasureDefNode";
 import type { NodeData } from "../types";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import { modelRuleSchema, type ModelRule, type ProjectType } from "@shared/contracts";
@@ -103,6 +104,12 @@ const DEFAULT_INSTANCE_TYPE_NODES: Node[] = [
     position: { x: 0, y: 0 },
     data: { label: "Capability", type: "Capability", icon: "Gem", color: CAPABILITYDEF_DEFAULT_ACCENT_COLOR },
   },
+  {
+    id: "__default_measure__",
+    type: "measuredef",
+    position: { x: 0, y: 0 },
+    data: { label: "Measure", type: "Measure", icon: "Gauge", color: MEASUREDEF_DEFAULT_ACCENT_COLOR },
+  },
 ];
 
 /** Icon and colour of an element kind (Object, Behavior, ...) when it has none of its own. */
@@ -120,6 +127,8 @@ export const getDefaultStyleForType = (type: string | undefined) => {
       return { icon: "Radio", color: EVENTDEF_DEFAULT_ACCENT_COLOR };
     case "capabilitydef":
       return { icon: "Gem", color: CAPABILITYDEF_DEFAULT_ACCENT_COLOR };
+    case "measuredef":
+      return { icon: "Gauge", color: MEASUREDEF_DEFAULT_ACCENT_COLOR };
     default:
       return { icon: "Box", color: PARTDEF_DEFAULT_ACCENT_COLOR };
   }

@@ -415,6 +415,8 @@ test("skipping is not doing, the coach stays out of the way, and the tutorial ca
   expect(zoom).toBeLessThanOrEqual(1);
   // A freshly opened tutorial diagram has no unsaved changes, so the coach can navigate freely.
   await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  // The lesson has the screen to itself: the modeling timeline is not shown in a tutorial's projects.
+  await expect(page.getByTestId("modeling-timeline")).toHaveCount(0);
 
   // "Show me" points at the element to open.
   await page.getByTestId("button-tutorial-show-me").click();
@@ -434,7 +436,7 @@ test("skipping is not doing, the coach stays out of the way, and the tutorial ca
   });
   expect(overlap).toBe(false);
   await page.getByTestId("button-tutorial-hint").click();
-  await expect(coach).toContainText("seven built-in kinds");
+  await expect(coach).toContainText("eight built-in kinds");
   await expect(editor).toBeVisible();
   // Opening another type than the one asked for completes nothing.
   await expectProgress(page, 0);

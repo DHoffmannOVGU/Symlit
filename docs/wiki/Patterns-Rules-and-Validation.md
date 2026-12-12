@@ -4,9 +4,45 @@
 
 A pattern is a reusable snippet of elements and relationships.
 
-- **Save:** select two or more elements and save the selection as a pattern.
+- **Save:** select one or more elements and save the selection as a pattern.
+- **New pattern:** the + next to *Patterns* (sidebar, *Diagrams* tab) creates an empty pattern that
+  opens as its own diagram; draw what it should insert.
 - **Insert:** pick the pattern and insert it into a diagram; you get new copies of its elements.
-- **Libraries:** a metamodel can ship patterns for the models that use it.
+  The list shows each pattern's elements on hover, and a search box once it is long.
+- **A name for each copy:** write `{name}` in an element's name or description (for example
+  `Screwing {name}`). Inserting asks for the name and fills it in.
+- **Slots:** in a pattern, mark an element as a *slot* (element panel) when it is usually there
+  already, such as the input product of a joining step. Drag the pattern from the sidebar onto an
+  element of the slot's type (or a type that specializes it): that element is used instead of a
+  copy, and the pattern's relationships end at it. Its own values stay; only its empty attribute
+  values are filled from the slot. With one element selected, **Complete with pattern** in the
+  toolbar lists the patterns it fits. When a pattern has other slots, you choose for each an
+  element of the diagram or a new copy.
+- **Update from pattern:** copies remember the pattern they came from. After the pattern changed,
+  select a copy (or nothing, for all copies in the diagram) and click **Update from pattern** in
+  the toolbar. The review lists what changed in the pattern: renamed elements, new values, new or
+  removed elements and relationships. Changes you also made in the copy are not ticked, so your
+  edits stay unless you choose otherwise. Layout is never changed. What you leave unticked is not
+  offered again. **Detach** turns an insert's copies into ordinary elements.
+- **What a type brings along:** in a metamodel, write a pattern whose slot is the type (for
+  example a PLC with its IEC 62443 requirements), then open the type's panel and add it under
+  **Brings along**, with the diagram it goes into ("Security"). In a model, the panel of every
+  element of that type (or of a type that specializes it) offers **Add ICS requirements**. The
+  content goes into the Security diagram, created if needed, where the PLC is placed as well.
+- **Options:** a pattern can hold variants, for example screwing or welding, with an optional
+  quality check. Draw the options as elements in the pattern and mark them as **Option** in their
+  panel, choosing how each is picked (mandatory, optional, alternative, or). A relationship from
+  one option to another makes the second a refinement of the first; name it *requires* or
+  *excludes* for a constraint. Then give the other elements a **condition**, such as
+  `Welding and not Manual` (names with spaces in quotes). When the pattern is inserted, you tick
+  the options; only the matching elements are copied, and options are never copied themselves.
+- **Shared elements:** in a pattern, mark an element as **shared** when it is the same wherever
+  the pattern is used, such as a standard requirement. A model then holds it once: the first
+  insert copies it, later ones draw their relationships to it. Elements not marked shared, such
+  as failure modes to rate per process, are copied every time.
+- **Libraries:** a metamodel can ship patterns for the models that use it. Open the metamodel,
+  create a pattern there and draw it as a model of the metamodel: *Add elements* then offers the
+  metamodel's types as elements. Models that use the metamodel list the pattern with its name.
 
 ## Model rules
 

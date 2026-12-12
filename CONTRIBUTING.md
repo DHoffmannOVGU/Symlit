@@ -47,4 +47,4 @@ npm run test:postgres
 ## License
 
 By contributing you agree that your contributions are licensed under the
-[Apache License 2.0](LICENSE).
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
