@@ -83,6 +83,10 @@
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
+### Fixed
+- Dates compare in rules and in a Related Formula's `where`: `[commissioned] >
+  "2022-01-01"` was always false; two ISO dates now compare in time (#50).
+
 ## v0.1.0 – first local edition
 
 Symlit runs entirely on your machine: one Node.js process serves the app and
