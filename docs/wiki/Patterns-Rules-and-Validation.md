@@ -112,7 +112,8 @@ that diagram.
 - your model rules,
 - that no calculated value is left empty by a loop of formulas (a Related Formula that, through its
   relationships, ends up reading itself). Each attribute in the loop, and each one that depends on it,
-  is reported with the loop's path.
+  is reported with the loop's path. The loop is one entry naming the values in it; what depends on it
+  is one more entry listing those values.
 
 A relationship drawn with Symlit's suggestion records which metamodel relationship it is. When that
 relationship is renamed in the metamodel, saving the metamodel renames the models' relationships made
@@ -123,7 +124,8 @@ The results appear in a panel beside the canvas, so you can fix things while the
 
 The same checks run without the editor: `POST /api/views/:id/validate` returns the issues the editor
 lists for that diagram (rules of the metamodels and the model, structure, attributes, loops of
-formulas), so a script or CI can check a model. `GET /api/projects/:id/graph` returns a model's
+formulas), so a script or CI can check a model. `POST /api/projects/:id/validate` does it for all of
+a model's diagrams at once and lists each issue once. `GET /api/projects/:id/graph` returns a model's
 elements with their calculated values.
 
 The server applies the same checks when saving: elements and relationships that do not fit

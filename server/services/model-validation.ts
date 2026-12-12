@@ -239,7 +239,7 @@ export async function projectRuleGraph(
  * metamodels (types, relationships, multiplicities, attributes of the type),
  * and values a loop of formulas leaves empty; for a metamodel, its rules.
  */
-export async function validateView(viewId: number): Promise<ValidationIssue[] | null> {
+export async function validateView(viewId: number, options: { formulaLoops?: boolean } = {}): Promise<ValidationIssue[] | null> {
   const view = await storage.getView(viewId);
   if (!view) return null;
   const project = await storage.getProject(view.projectId);
@@ -318,6 +318,33 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
       { typeNodes, relationEdges: nonGeneralizationEdges, parentMap, readAttributes: readAttributeKeys(graph.elements, rules) },
     ),
   );
-  issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
+  if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
+  return issues;
+}
+
+/**
+ * What Validate reports for a whole model: each of its diagrams' issues,
+ * each issue once (an element shown in several diagrams gets a rule's issue
+ * once), and loops of formulas once over all elements. Null when there is
+ * no such project.
+ */
+export async function validateProject(projectId: number): Promise<ValidationIssue[] | null> {
+  const project = await storage.getProject(projectId);
+  if (!project) return null;
+  const diagrams = (await storage.getViews(projectId)).filter((view) => view.viewType !== "pattern");
+  const issues: ValidationIssue[] = [];
+  const seen = new Set<string>();
+  for (const diagram of diagrams) {
+    for (const issue of (await validateView(diagram.id, { formulaLoops: false })) ?? []) {
+      const key = `${issue.type}\u0000${issue.id}\u0000${issue.message}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      issues.push(issue);
+    }
+  }
+  if (project.projectType === "instance") {
+    const graph = await projectRuleGraph(project);
+    issues.push(...formulaLoopIssues(new RelatedCalculator(graph), graph.elements.map((element) => element.id)));
+  }
   return issues;
 }

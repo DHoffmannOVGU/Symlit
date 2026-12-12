@@ -132,6 +132,20 @@ test("a loop of formulas is reported for every value it leaves empty, upstream t
     formulaLoopIssues(calculator, ["Arrive"]).map((issue) => [issue.type, issue.id]),
     [["node", "Arrive"]],
   );
+  // Over the whole diagram: the loop once, and one line for what depends on it (#132).
+  const issues = formulaLoopIssues(calculator, graph.elements.map((e) => e.id));
+  assert.deepEqual(
+    issues.map((issue) => [issue.id, issue.relatedNodeIds]),
+    [
+      ["Treat", ["Treat", "Review"]],
+      ["Arrive", ["Arrive", "Review"]],
+    ],
+  );
+  assert.match(issues[0].message, /^2 values cannot be calculated\. Circular formula: "total" of Treat → "total" of Review → "total" of Treat/);
+  assert.equal(
+    issues[1].message,
+    '2 values depend on a loop of formulas and stay empty: "total" of Arrive, "hours" of Review.',
+  );
   // Downstream of the loop is unaffected.
   assert.equal(calculator.value("Discharge", "total"), 4);
   // Without a loop there is nothing to report.
