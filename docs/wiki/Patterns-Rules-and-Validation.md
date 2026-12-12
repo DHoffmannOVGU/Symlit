@@ -79,6 +79,9 @@ for Machine where count(of "consists of") < 2
   them, and `has` (or `have`) for what they must meet. `where` and `has` take one comparison; several go
   in parentheses: `has ([capacity] < 100 and [mass] > 1)`. An `and` after them is about the element itself
   again. `all of` needs at least one related element.
+- In `where` and `has`, `own [attribute]` is the element's own value, to compare a related element's with:
+  `any of "includes" where type = "HV component" has [voltage rating] < own [max voltage]`. When the element
+  has no such value, the comparison does not hold.
 
 The rules panel builds the common cases with lists: a comparison of the element's own field with a value,
 or "Incoming from · none · Resource · exists" for related elements, optionally by one relationship

@@ -465,7 +465,8 @@ function comparisonOf(node: RuleCondition): RuleBuilderComparison | null {
     operator: "exists",
   };
   if (!node.has) return base;
-  if (node.has.kind !== "compare") return null;
+  // The lists compare with fixed values only.
+  if (node.has.kind !== "compare" || node.has.own) return null;
   const { field, operator, value } = node.has;
   return {
     ...base,
@@ -581,6 +582,10 @@ function conditionSpans(condition: ConditionNode | null, spans: RuleSpans) {
   const { field } = condition;
   if (field.kind === "attribute" && field.start !== undefined && field.end !== undefined) {
     spans.references.push({ name: field.name, start: field.start, end: field.end, scoped: true });
+  }
+  // `own [attribute]` is the element's own.
+  if (condition.own?.start !== undefined && condition.own.end !== undefined) {
+    spans.references.push({ name: condition.own.name, start: condition.own.start, end: condition.own.end, scoped: false });
   }
   if (field.kind === "type" && condition.valueStart !== undefined && condition.valueEnd !== undefined) {
     spans.types.push({ value: condition.value, start: condition.valueStart, end: condition.valueEnd });

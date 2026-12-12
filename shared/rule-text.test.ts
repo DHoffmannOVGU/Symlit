@@ -17,6 +17,7 @@ import {
   type RuleTextContext,
 } from "./rule-text";
 import { modelRuleSchema, type ModelRuleCondition } from "./contracts";
+import { parseFormula } from "./formula";
 
 const canonical = (text: string) => printRuleCondition(parseRuleCondition(text));
 
@@ -287,4 +288,29 @@ test("the lists read back what they have not chosen yet", () => {
   ]);
   const text = printRuleCondition(ruleFromBuilder(lists));
   assert.deepEqual(builderFromRule(parseRuleCondition(text, { placeholders: true })), lists);
+});
+
+test("own [attribute] compares a related element's value with the element's own (#135)", () => {
+  const text = 'any of "has" where [mass] < own [max mass] has [capacity] < own [range]';
+  assert.equal(canonical(text), text);
+  // Stored by id like the element's other attributes: own refers to the element, not the related one.
+  assert.equal(storeRuleCondition('any of "has" has [capacity] < own [range]', context), 'any of "rel:edge-has" has [attr:a-capacity] < own [attr:a-range]');
+  assert.equal(displayRuleCondition('any of "rel:edge-has" has [attr:a-capacity] < own [attr:a-range]', context), 'any of "carries" has [capacity] < own [range]');
+
+  const graph = fleet();
+  const calculator = new RelatedCalculator(graph);
+  const holds = (condition: string, id: string) =>
+    ruleHolds(parseRuleCondition(condition), graph.elements.find((element) => element.id === id)!, calculator);
+  // D1: range 12, max mass 8; batteries of capacity 80 (mass 2) and 120 (mass 4).
+  assert.equal(holds('any of "has" has [capacity] < own [range]', "D1"), false);
+  assert.equal(holds('any of "has" has [mass] > own [mass]', "D1"), true);
+  assert.equal(holds('all of "has" have [mass] < own [max mass]', "D1"), true);
+  assert.equal(holds('any of "has" where [mass] > own [mass] has [capacity] = 120', "D1"), true);
+  // Without the own attribute nothing holds.
+  assert.equal(holds('any of "has" has [mass] > own [weight]', "D1"), false);
+  // The lists cannot show it.
+  assert.equal(builderFromRule(parseRuleCondition('any of "has" has [mass] > own [mass]')), null);
+
+  // In a Related Formula's where too.
+  assert.equal(calculator.evaluateFor(graph.elements[0], parseFormula('count(of "has" where [mass] > own [mass])', { aggregates: true })), 1);
 });

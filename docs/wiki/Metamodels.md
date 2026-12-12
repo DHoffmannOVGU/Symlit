@@ -76,6 +76,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - `where` keeps some related elements: an attribute, `type` or `name` compared with a number, a
   text in quotes or yes/no, with `=`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `is set` and `is not
   set`, combined with `and`, `or` and parentheses. It compares as a model rule does.
+- `own [attribute]` in a `where` is this element's value, not the related element's:
+  `count(of "includes" where [voltage rating] < own [max voltage])`.
 - One step only. For a total over several levels, the related elements read their own Related
   Formula, as in the last example; a circle is reported.
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
