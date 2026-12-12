@@ -37,6 +37,8 @@ export interface NodeData {
   inheritStyle?: boolean;
   /** On a metamodel type: models use the types that specialize it, never it directly. */
   abstract?: boolean;
+  /** In a pattern: an element that is usually there already; inserting can bind an existing element to it. */
+  slot?: { label?: string };
   isDraft?: boolean;
   flowStart?: boolean;
   flowEnd?: boolean;

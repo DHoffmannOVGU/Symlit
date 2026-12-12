@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PATTERN_NAME_PLACEHOLDER } from "@shared/routes";
+import { PATTERN_DRAG_MIME } from "@/lib/diagram-events";
 
 export interface SidebarPattern {
   id: number;
@@ -35,6 +36,8 @@ export interface SidebarPattern {
   elementLabels?: string[];
   /** Whether inserting asks for the name that fills `{name}`. */
   asksForName?: boolean;
+  /** Names of its slots (elements that existing elements can take the place of). */
+  slotLabels?: string[];
 }
 
 export interface SidebarPatternPaletteProps {
@@ -47,7 +50,8 @@ export interface SidebarPatternPaletteProps {
   patterns: SidebarPattern[];
   isLoading: boolean;
   isError: boolean;
-  onInsertPattern: (patternId: number, viewId: number, name?: string) => void;
+  /** Inserting asks, on the canvas, for a name and slots where the pattern has them. */
+  onInsertPattern: (patternId: number, viewId: number) => void;
   onConfigurePattern: (pattern: SidebarPattern) => void;
   /** Creates an empty pattern to draw; unset where the project cannot have its own. */
   onCreatePattern?: (pattern: { name: string; description?: string }) => Promise<void>;
@@ -69,6 +73,9 @@ const summary = (pattern: SidebarPattern) => {
   const labels = pattern.elementLabels ?? [];
   const lines = [pattern.from ? `${pattern.name} (from ${pattern.from})` : pattern.name];
   if (pattern.description?.trim()) lines.push(pattern.description.trim());
+  if (pattern.slotLabels?.length) {
+    lines.push(`Slots: ${pattern.slotLabels.join(", ")}. Drop it onto an element to use that element.`);
+  }
   lines.push(
     labels.length === 0
       ? "No elements yet"
@@ -91,8 +98,6 @@ export function SidebarPatternPalette({
   onNavigate,
 }: SidebarPatternPaletteProps) {
   const [query, setQuery] = useState("");
-  const [naming, setNaming] = useState<SidebarPattern | null>(null);
-  const [copyName, setCopyName] = useState("");
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
@@ -103,11 +108,6 @@ export function SidebarPatternPalette({
 
   const insert = (pattern: SidebarPattern) => {
     if (!canInsert || !currentViewId) return;
-    if (pattern.asksForName) {
-      setCopyName("");
-      setNaming(pattern);
-      return;
-    }
     onInsertPattern(pattern.id, currentViewId);
   };
 
@@ -197,7 +197,21 @@ export function SidebarPatternPalette({
             const isActive = pattern.id === currentViewId;
             const count = pattern.elementLabels?.length;
             return (
-              <SidebarMenuItem key={pattern.id} className="group/item">
+              <SidebarMenuItem
+                key={pattern.id}
+                className="group/item"
+                // Dragged onto the canvas, or onto an element there that takes one of its slots.
+                draggable={canInsert}
+                onDragStart={(event) => {
+                  if (!canInsert || !currentViewId) return;
+                  event.dataTransfer.setData(
+                    PATTERN_DRAG_MIME,
+                    JSON.stringify({ patternId: pattern.id, viewId: currentViewId }),
+                  );
+                  event.dataTransfer.effectAllowed = "copy";
+                }}
+                data-testid={`pattern-item-${pattern.id}`}
+              >
                 <SidebarMenuButton
                   asChild
                   isActive={isActive}
@@ -280,45 +294,6 @@ export function SidebarPatternPalette({
           })}
         </SidebarMenu>
       </SidebarGroupContent>
-
-      <Dialog open={!!naming} onOpenChange={(open) => !open && setNaming(null)}>
-        <DialogContent className="sm:max-w-[420px]">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!naming || !currentViewId) return;
-              onInsertPattern(naming.id, currentViewId, copyName.trim() || undefined);
-              setNaming(null);
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>Insert "{naming?.name}"</DialogTitle>
-              <DialogDescription>
-                The name fills {PATTERN_NAME_PLACEHOLDER} in the names of the inserted elements.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-2 py-4">
-              <Label htmlFor="pattern-copy-name">Name</Label>
-              <Input
-                id="pattern-copy-name"
-                autoFocus
-                value={copyName}
-                onChange={(event) => setCopyName(event.target.value)}
-                placeholder="e.g. Housing"
-                data-testid="input-pattern-copy-name"
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setNaming(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" data-testid="button-insert-named-pattern">
-                Insert
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent className="sm:max-w-[480px]">

@@ -58,6 +58,7 @@ const NO_TYPE_PARENTS = new Map<string, Set<string>>();
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SameAsSection } from "./equivalence/SameAsSection";
+import { useDiagramModel } from "../state/DiagramModelProvider";
 
 export function NodeAttributePanel({ 
   node, 
@@ -74,6 +75,10 @@ export function NodeAttributePanel({
   const [description, setDescription] = useState("");
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
+  /** In a pattern: whether the element is a slot, and what the slot stands for. */
+  const { isPatternView } = useDiagramModel();
+  const [isSlot, setIsSlot] = useState(false);
+  const [slotLabel, setSlotLabel] = useState("");
   const [nodeTypeLabel, setNodeTypeLabel] = useState("Object");
   const [nodeTypeId, setNodeTypeId] = useState<string | undefined>(undefined);
   /** The element's own style (used when it does not match its type). */
@@ -138,6 +143,9 @@ export function NodeAttributePanel({
       setLabel(String(data?.label || ""));
       setDescription(String(data?.description || ""));
       setIsAbstract(data?.abstract === true);
+      const slot = data?.slot && typeof data.slot === "object" ? (data.slot as { label?: string }) : null;
+      setIsSlot(!!slot);
+      setSlotLabel(slot?.label ?? "");
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
@@ -268,6 +276,8 @@ export function NodeAttributePanel({
       ...(inheritStyle && nodeTypeId ? {} : ownStyle),
       inheritStyle: inheritStyle && !!nodeTypeId,
       abstract: node.type !== "part" && isAbstract ? true : undefined,
+      // Only a pattern's elements are slots.
+      slot: isPatternView && node.type === "part" && isSlot ? { label: slotLabel.trim() || undefined } : undefined,
       rule: undefined,
     });
     onClose();
@@ -542,6 +552,34 @@ export function NodeAttributePanel({
                   </span>
                 </span>
               </label>
+            )}
+
+            {isPatternView && node.type === "part" && (
+              <div className="space-y-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3" data-testid="pattern-slot-section">
+                <label className="flex items-start gap-2 text-sm">
+                  <Checkbox
+                    checked={isSlot}
+                    onCheckedChange={(checked) => setIsSlot(checked === true)}
+                    data-testid="checkbox-pattern-slot"
+                  />
+                  <span>
+                    <span className="font-medium">Slot</span>
+                    <span className="block text-xs text-muted-foreground">
+                      Usually there already. Dropping the pattern onto an element of this type (or one that
+                      specializes it) uses that element instead of a copy; its empty values are filled from here.
+                    </span>
+                  </span>
+                </label>
+                {isSlot && (
+                  <Input
+                    value={slotLabel}
+                    onChange={(event) => setSlotLabel(event.target.value)}
+                    placeholder={`What it stands for, e.g. Input ${nodeTypeLabel.toLowerCase()}`}
+                    aria-label="Slot name"
+                    data-testid="input-pattern-slot-label"
+                  />
+                )}
+              </div>
             )}
 
             <AttributeListSection

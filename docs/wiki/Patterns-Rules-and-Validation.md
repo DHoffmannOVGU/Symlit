@@ -11,6 +11,13 @@ A pattern is a reusable snippet of elements and relationships.
   The list shows each pattern's elements on hover, and a search box once it is long.
 - **A name for each copy:** write `{name}` in an element's name or description (for example
   `Screwing {name}`). Inserting asks for the name and fills it in.
+- **Slots:** in a pattern, mark an element as a *slot* (element panel) when it is usually there
+  already, such as the input product of a joining step. Drag the pattern from the sidebar onto an
+  element of the slot's type (or a type that specializes it): that element is used instead of a
+  copy, and the pattern's relationships end at it. Its own values stay; only its empty attribute
+  values are filled from the slot. With one element selected, **Complete with pattern** in the
+  toolbar lists the patterns it fits. When a pattern has other slots, you choose for each an
+  element of the diagram or a new copy.
 - **Libraries:** a metamodel can ship patterns for the models that use it. Open the metamodel,
   create a pattern there and draw it as a model of the metamodel: *Add elements* then offers the
   metamodel's types as elements. Models that use the metamodel list the pattern with its name.

@@ -62,6 +62,8 @@ function useDiagramModelValue({
   const viewQuery = useView(viewId);
 
   const isFlowMode = viewMode === "flow" && projectType === "instance";
+  /** The open diagram is a pattern (its elements can be marked as slots). */
+  const isPatternView = viewQuery.data?.viewType === "pattern";
 
   // Elements whose owning project differs from this one come from a
   // referenced project and are read-only here.
@@ -171,6 +173,7 @@ function useDiagramModelValue({
       metamodelSetup,
       referencedMetamodels,
       isFlowMode,
+      isPatternView,
       isExternalNode,
       ...metamodelParts,
       localModelRules,
@@ -190,6 +193,7 @@ function useDiagramModelValue({
       metamodelSetup,
       referencedMetamodels,
       isFlowMode,
+      isPatternView,
       isExternalNode,
       metamodelParts,
       localModelRules,

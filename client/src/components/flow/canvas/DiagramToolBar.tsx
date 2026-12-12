@@ -19,6 +19,7 @@ import {
   Camera,
   CheckCircle2,
   Sparkles,
+  Puzzle,
   Share2,
   Play,
   Square,
@@ -71,6 +72,8 @@ type Props = {
   canAutoLayout?: boolean;
   canSavePattern?: boolean;
   onSavePattern?: () => void;
+  /** "Complete with pattern" for the one selected element. */
+  onCompleteWithPattern?: () => void;
   onSetFlowStart?: () => void;
   onSetFlowEnd?: () => void;
   onPlayFlow?: () => void;
@@ -183,6 +186,7 @@ export function DiagramToolbar(props: Props) {
     canAutoLayout = false,
     canSavePattern = false,
     onSavePattern,
+    onCompleteWithPattern,
     onSetFlowStart,
     onSetFlowEnd,
     onPlayFlow,
@@ -308,6 +312,9 @@ export function DiagramToolbar(props: Props) {
           <ToolbarButton icon={CheckCircle2} id="validate" label="Validate" showLabel onClick={onValidate} iconClassName="text-primary" />
           {canSavePattern && onSavePattern && (
             <ToolbarButton icon={Sparkles} id="save-pattern" label="Save pattern" showLabel onClick={onSavePattern} iconClassName="text-primary" />
+          )}
+          {onCompleteWithPattern && (
+            <ToolbarButton icon={Puzzle} id="complete-with-pattern" label="Complete with pattern" onClick={onCompleteWithPattern} iconClassName="text-primary" />
           )}
 
           <ToolbarDivider />

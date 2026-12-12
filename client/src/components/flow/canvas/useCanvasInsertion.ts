@@ -6,9 +6,19 @@ import { useCallback, useEffect, useRef } from "react";
 import { api, buildUrl } from "@shared/routes";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { subscribeDiagramEvent } from "@/lib/diagram-events";
 import { toCanvasGraph } from "../hooks/diagram-serialization";
 
+
+export interface PatternInsertOptions {
+  /** Where the copy's centre goes, or the anchor slot's element; else the middle of the screen. */
+  position?: { x: number; y: number };
+  /** Fills `{name}` in the copy. */
+  name?: string;
+  /** Slots taken by elements of this diagram. */
+  bindings?: { slotId: string; nodeId: string }[];
+  /** A bound slot; the copy is laid out around its element (then `position` is that element's position). */
+  anchor?: string;
+}
 
 export function useCanvasInsertion() {
   const nodes = useDiagramStore((state) => state.nodes);
@@ -97,26 +107,49 @@ export function useCanvasInsertion() {
   /**
    * Adds a fresh copy of a pattern to the open diagram as one undo step. The
    * server builds the copy but does not save it, so unsaved edits stay.
+   * Bound slots are taken by elements already in the diagram: the copy's
+   * relationships end at them, and their empty values are filled.
    */
   const insertPatternIntoView = useCallback(
-    async (patternId: number, name?: string) => {
+    async (patternId: number, options: PatternInsertOptions = {}) => {
       try {
-        const center = screenToFlowPosition({
-          x: window.innerWidth / 2,
-          y: window.innerHeight / 2,
+        const position =
+          options.position ??
+          screenToFlowPosition({
+            x: window.innerWidth / 2,
+            y: window.innerHeight / 2,
+          });
+        const current = diagramStore.getState().nodes;
+        const bindings = (options.bindings ?? []).flatMap(({ slotId, nodeId }) => {
+          const node = current.find((candidate) => candidate.id === nodeId);
+          return node ? [{ slotId, nodeId, type: node.type || "part", data: node.data }] : [];
         });
         const url = buildUrl(api.flow.instantiatePattern.path, { viewId, patternId });
-        const res = await apiRequest(api.flow.instantiatePattern.method, url, { position: center, name });
-        const copy = toCanvasGraph(api.flow.instantiatePattern.responses[200].parse(await res.json()));
+        const res = await apiRequest(api.flow.instantiatePattern.method, url, {
+          position,
+          name: options.name,
+          bindings: bindings.length > 0 ? bindings : undefined,
+          anchor: options.anchor,
+        });
+        const response = api.flow.instantiatePattern.responses[200].parse(await res.json());
+        const copy = toCanvasGraph(response);
+        const filled = new Map(response.filled.map((entry) => [entry.id, entry.data as Record<string, unknown>]));
+        const boundIds = new Set(response.bound.map((entry) => entry.nodeId));
         takeSnapshot();
-        setNodes((current) => [
-          ...current.map((node) => ({ ...node, selected: false })),
+        setNodes((existing) => [
+          ...existing.map((node) => ({
+            ...node,
+            // The bound elements stay selected with the copy, so the result reads as one piece.
+            selected: boundIds.has(node.id),
+            ...(filled.has(node.id) ? { data: { ...node.data, ...filled.get(node.id) } } : {}),
+          })),
           ...copy.nodes.map((node) => ({ ...node, selected: true })),
         ]);
-        setEdges((current) => [...current, ...copy.edges]);
+        setEdges((existing) => [...existing, ...copy.edges]);
         setSelectedEdgeId(null);
-        setSelectedNodeId(copy.nodes.length === 1 ? copy.nodes[0].id : null);
+        setSelectedNodeId(copy.nodes.length === 1 && boundIds.size === 0 ? copy.nodes[0].id : null);
         emitTutorialSignal("pattern-inserted");
+        return true;
       } catch (error) {
         console.error("Failed to insert pattern into view:", error);
         toast({
@@ -124,9 +157,10 @@ export function useCanvasInsertion() {
           title: "Could not insert pattern",
           description: error instanceof Error ? error.message : "Please try again.",
         });
+        return false;
       }
     },
-    [screenToFlowPosition, setEdges, setNodes, setSelectedEdgeId, setSelectedNodeId, takeSnapshot, toast, viewId],
+    [diagramStore, screenToFlowPosition, setEdges, setNodes, setSelectedEdgeId, setSelectedNodeId, takeSnapshot, toast, viewId],
   );
 
   useEffect(() => {
@@ -155,16 +189,8 @@ export function useCanvasInsertion() {
     );
   }, [nodes, setNodes, setSelectedEdgeId]);
 
-  useEffect(
-    () =>
-      subscribeDiagramEvent("insert-pattern-into-view", (detail) => {
-        if (detail.viewId !== viewId) return;
-        void insertPatternIntoView(detail.patternId, detail.name);
-      }),
-    [insertPatternIntoView, viewId],
-  );
-
   return {
     insertNodeIntoView,
+    insertPatternIntoView,
   };
 }

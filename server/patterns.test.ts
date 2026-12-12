@@ -484,3 +484,172 @@ describe("pattern libraries written in a metamodel", () => {
     assert.ok(flow.nodes.some((n: Json) => n.data.label === "Screwing {name}"));
   });
 });
+
+describe("slots: dropping a pattern onto existing elements", () => {
+  /** A metamodel with Product, Cast part (a Product), Process and Tool. */
+  async function joiningMetamodel() {
+    const metamodel = await createProject(uid("Joining MM"), "metamodel");
+    const view = await createView(metamodel.id, "Types");
+    const ids = { product: uid("product"), cast: uid("cast"), process: uid("process"), tool: uid("tool") };
+    await ok("POST", `/api/views/${view.id}/sync`, {
+      nodes: [
+        { id: ids.product, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Product" } },
+        { id: ids.cast, type: "partdef", position: { x: 0, y: 200 }, data: { label: "Cast part" } },
+        { id: ids.process, type: "actiondef", position: { x: 300, y: 0 }, data: { label: "Process" } },
+        { id: ids.tool, type: "partdef", position: { x: 600, y: 0 }, data: { label: "Tool" } },
+      ],
+      edges: [
+        { id: uid("gen"), source: ids.cast, target: ids.product, edgeType: "generalization", data: { edgeType: "generalization" } },
+      ],
+    });
+    const typeId = (id: string) => `mm:${metamodel.id}:${id}`;
+    return {
+      metamodel,
+      product: typeId(ids.product),
+      cast: typeId(ids.cast),
+      process: typeId(ids.process),
+      tool: typeId(ids.tool),
+    };
+  }
+
+  /** "Screw joint": input product (slot) -> Screwing <- Screwdriver, as a model using the metamodel. */
+  async function screwJoint() {
+    const mm = await joiningMetamodel();
+    const project = await createProject(uid("Line"));
+    await ok("PATCH", `/api/projects/${project.id}`, { referencedMetamodels: [mm.metamodel.id] });
+    const view = await createView(project.id);
+    const [input, step, tool] = [uid("input"), uid("step"), uid("tool")];
+    const saved = await savePattern(project.id, {
+      name: "Screw joint",
+      nodes: [
+        element(input, -200, 0, {
+          label: "Part",
+          type: "Product",
+          typeId: mm.product,
+          slot: { label: "Input product" },
+          attributes: [
+            { id: "a1", name: "Material", value: "Steel" },
+            { id: "a2", name: "Mass", value: "2" },
+          ],
+        }),
+        { ...element(step, 0, 0, { label: "Screwing {name}", type: "Process", typeId: mm.process }), type: "action" },
+        element(tool, 200, 0, { label: "Screwdriver", type: "Tool", typeId: mm.tool, slot: {} }),
+      ],
+      edges: [
+        { source: input, target: step, edgeType: "association", data: { label: "input" } },
+        { source: tool, target: step, edgeType: "association", data: { label: "executes" } },
+      ],
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const pattern = (await patternsOf(project.id)).find((candidate: Json) => candidate.name === "Screw joint");
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    const byLabel = (label: string) => flow.nodes.find((node: Json) => node.data.label === label).id as string;
+    return { ...mm, project, view, pattern, slots: { input: byLabel("Part"), tool: byLabel("Screwdriver") } };
+  }
+
+  const insertWith = (viewId: number, patternId: number, body: Record<string, unknown>) =>
+    request("POST", `/api/views/${viewId}/patterns/${patternId}/instantiate`, { position: { x: 0, y: 0 }, ...body });
+
+  test("S1: the pattern list names a pattern's slots and the types they need", async () => {
+    const { pattern, product, tool } = await screwJoint();
+    assert.deepEqual(
+      pattern.slots.map((slot: Json) => [slot.label, slot.typeId, slot.typeLabel]).sort(),
+      [
+        ["Input product", product, "Product"],
+        ["Screwdriver", tool, "Tool"],
+      ],
+    );
+  });
+
+  test("S2: a bound slot is not copied; the pattern's relationships end at the existing element", async () => {
+    const { view, pattern, slots, product } = await screwJoint();
+    const housing = { slotId: slots.input, nodeId: "housing-1", type: "part", data: { label: "Housing", typeId: product } };
+    const res = await insertWith(view.id, pattern.id, { bindings: [housing], name: "Housing" });
+    assert.equal(res.status, 200, res.text);
+    const copy = res.json;
+    assert.deepEqual(copy.bound, [{ slotId: slots.input, nodeId: "housing-1" }]);
+    assert.deepEqual(copy.nodes.map((n: Json) => n.data.label).sort(), ["Screwdriver", "Screwing Housing"]);
+    const input = copy.edges.find((e: Json) => e.data.label === "input");
+    assert.equal(input.source, "housing-1");
+    // The unbound slot became an ordinary copy: no slot mark in the model.
+    assert.ok(copy.nodes.every((n: Json) => n.data.slot === undefined));
+
+    // Saved with the diagram, the relationship ends at the element that was there.
+    await ok("POST", `/api/views/${view.id}/sync`, {
+      nodes: [{ id: "housing-1", type: "part", position: { x: 0, y: 0 }, data: housing.data }, ...copy.nodes],
+      edges: copy.edges,
+    });
+    const saved = (await ok("GET", `/api/views/${view.id}/flow`)) as Json;
+    assert.equal(saved.nodes.length, 3);
+    assert.ok(saved.edges.some((e: Json) => e.source === "housing-1"));
+  });
+
+  test("S3: an element fits a slot of its type or of a type it specializes; others are refused", async () => {
+    const { view, pattern, slots, cast, tool } = await screwJoint();
+    const castPart = { slotId: slots.input, nodeId: "cast-1", type: "part", data: { label: "Cover", typeId: cast } };
+    assert.equal((await insertWith(view.id, pattern.id, { bindings: [castPart] })).status, 200);
+
+    const wrong = await insertWith(view.id, pattern.id, {
+      bindings: [{ ...castPart, data: { label: "Wrench", typeId: tool } }],
+    });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.json.message, /"Wrench" does not fit slot "Input product" \(needs a Product\)/);
+
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    const notASlot = flow.nodes.find((n: Json) => n.data.label === "Screwing {name}").id;
+    assert.equal((await insertWith(view.id, pattern.id, { bindings: [{ ...castPart, slotId: notASlot }] })).status, 400);
+    const twice = await insertWith(view.id, pattern.id, {
+      bindings: [castPart, { ...castPart, slotId: slots.tool, data: { label: "Tool", typeId: tool } }],
+    });
+    assert.equal(twice.status, 400, "one element takes one slot");
+  });
+
+  test("S4: the existing element's values win; only its empty values are filled from the slot", async () => {
+    const { view, pattern, slots, product } = await screwJoint();
+    const res = await insertWith(view.id, pattern.id, {
+      bindings: [
+        {
+          slotId: slots.input,
+          nodeId: "housing-2",
+          type: "part",
+          data: {
+            label: "Housing",
+            typeId: product,
+            attributes: [
+              { id: "m", name: "Material", value: "Aluminium" },
+              { id: "w", name: "Mass", value: "" },
+              { id: "c", name: "Colour", value: "" },
+            ],
+          },
+        },
+      ],
+    });
+    assert.equal(res.status, 200, res.text);
+    const [filled] = res.json.filled;
+    assert.equal(filled.id, "housing-2");
+    assert.deepEqual(
+      filled.data.attributes.map((a: Json) => [a.name, a.value]),
+      [
+        ["Material", "Aluminium"],
+        ["Mass", "2"],
+        ["Colour", ""],
+      ],
+    );
+    assert.equal(filled.data.label, "Housing");
+  });
+
+  test("S5: with an anchor, the copy is laid out around the bound element", async () => {
+    const { view, pattern, slots, product } = await screwJoint();
+    const res = await insertWith(view.id, pattern.id, {
+      position: { x: 1000, y: 500 },
+      anchor: slots.input,
+      bindings: [{ slotId: slots.input, nodeId: "housing-3", type: "part", data: { label: "Housing", typeId: product } }],
+    });
+    assert.equal(res.status, 200, res.text);
+    // In the pattern, Screwing is 200 to the right of the input product.
+    const screwing = res.json.nodes.find((n: Json) => n.data.label.startsWith("Screwing"));
+    assert.deepEqual(screwing.position, { x: 1200, y: 500 });
+    const refused = await insertWith(view.id, pattern.id, { anchor: slots.tool });
+    assert.equal(refused.status, 400, "the anchor must be bound");
+  });
+});
