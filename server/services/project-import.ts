@@ -7,6 +7,7 @@ import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/
 import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
 import { db } from "../db";
+import { chunks } from "./flow-mutations";
 
 /*
  * Imports a Symlit project file (docs/decisions/project-templates.md):
@@ -242,17 +243,20 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     };
 
     // Elements, once each, in the project that owns them.
+    const elementRows: Array<typeof nodes.$inferInsert> = [];
     for (const [fileId, newId] of Array.from(elementIds)) {
       if (existing.has(elementOwner.get(fileId)!)) continue;
       const record = elementRecord.get(fileId)!;
       const { typeId, pattern: _origin, ...data } = record.data;
-      await tx.insert(nodes).values({
+      elementRows.push({
         id: newId,
         projectId: newProjectId(elementOwner.get(fileId)!),
         type: record.type,
         data: { ...remapFormulas(data), ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}) },
       });
     }
+    // In chunks, not one statement per element: large files took seconds.
+    for (const chunk of chunks(elementRows)) await tx.insert(nodes).values(chunk);
 
     // Diagrams and patterns. Pattern origins are rewired once all exist.
     const viewIds = new Map<number, number>();
@@ -273,13 +277,14 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       if (view.id !== undefined) viewIds.set(view.id, createdView.id);
       const inDiagram = new Set(view.nodes.map((node) => node.id));
       const placed = new Set<string>();
+      const placements: Array<typeof nodeViews.$inferInsert> = [];
       for (const node of view.nodes) {
         if (placed.has(node.id)) continue;
         placed.add(node.id);
         if (node.parentId && !inDiagram.has(node.parentId)) {
           throw new ProjectFileError(`Element ${node.id} is nested in an element outside its diagram`);
         }
-        await tx.insert(nodeViews).values({
+        placements.push({
           nodeId: elementIds.get(node.id)!,
           viewId: createdView.id,
           position: node.position,
@@ -290,9 +295,9 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
           origins.push({ elementId: elementIds.get(node.id)!, origin: origin as Record<string, unknown> });
         }
       }
+      for (const chunk of chunks(placements)) await tx.insert(nodeViews).values(chunk);
       if (view.edges.length > 0) {
-        await tx.insert(edges).values(
-          view.edges.map((edge) => {
+        const relationshipRows = view.edges.map((edge) => {
             if (!inDiagram.has(edge.source) || !inDiagram.has(edge.target)) {
               throw new ProjectFileError(
                 `Relationship ${edge.id ?? ""} in "${view.name}" connects elements outside the diagram`.replace("  ", " "),
@@ -308,8 +313,8 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
               source: elementIds.get(edge.source)!,
               target: elementIds.get(edge.target)!,
             };
-          }),
-        );
+          });
+        for (const chunk of chunks(relationshipRows)) await tx.insert(edges).values(chunk);
       }
       return createdView.id;
     };

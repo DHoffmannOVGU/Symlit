@@ -40,18 +40,28 @@ export function chooseFit(
   return { fontSize: minSize, clampLines: lines };
 }
 
-function applyFit(element: HTMLElement, options: FitTextOptions) {
-  const lineHeight = options.lineHeight ?? 1.3;
+/** Clears what an earlier fit set and starts at the largest size. */
+function resetFit(element: HTMLElement, options: FitTextOptions) {
   const style = element.style;
-  style.lineHeight = String(lineHeight);
+  style.lineHeight = String(options.lineHeight ?? 1.3);
   style.display = "";
   style.clipPath = "";
   style.webkitLineClamp = "";
   style.setProperty("-webkit-box-orient", "");
+  style.fontSize = `${options.maxSize}px`;
+}
+
+const fitsBox = (element: HTMLElement) =>
+  element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1;
+
+function applyFit(element: HTMLElement, options: FitTextOptions) {
+  const lineHeight = options.lineHeight ?? 1.3;
+  const style = element.style;
+  resetFit(element, options);
   const result = chooseFit(
     (size) => {
       style.fontSize = `${size}px`;
-      return element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1;
+      return fitsBox(element);
     },
     element.clientHeight,
     options,
@@ -67,6 +77,42 @@ function applyFit(element: HTMLElement, options: FitTextOptions) {
   element.dataset.fitClamped = result.clampLines !== null ? "true" : "false";
 }
 
+type PendingFit = { options: FitTextOptions; done: (box: string) => void };
+const pendingFits = new Map<HTMLElement, PendingFit>();
+let flushScheduled = false;
+
+const boxOf = (element: HTMLElement) => `${element.clientWidth}x${element.clientHeight}`;
+
+/**
+ * Fits every element that asked since the last flush, together. Measuring
+ * an element right after changing another one makes the browser lay out
+ * the page again; one element at a time, a diagram with a thousand elements
+ * spent seconds on that while opening. So all elements first get their
+ * largest size (writes only), are then measured in one go (one layout),
+ * and only the ones whose text does not fit are shrunk step by step.
+ */
+export function flushFits() {
+  flushScheduled = false;
+  const batch = Array.from(pendingFits.entries()).filter(([element]) => element.isConnected);
+  pendingFits.clear();
+  for (const [element, { options }] of batch) resetFit(element, options);
+  const tooBig: Array<[HTMLElement, PendingFit]> = [];
+  for (const entry of batch) {
+    if (fitsBox(entry[0])) entry[0].dataset.fitClamped = "false";
+    else tooBig.push(entry);
+  }
+  for (const [element, { options }] of tooBig) applyFit(element, options);
+  for (const [element, { done }] of batch) done(boxOf(element));
+}
+
+function scheduleFit(element: HTMLElement, fit: PendingFit) {
+  pendingFits.set(element, fit);
+  if (flushScheduled) return;
+  flushScheduled = true;
+  // Before the browser paints: layout effects of one render all land in the same flush.
+  queueMicrotask(flushFits);
+}
+
 /** Keeps the text in `ref` fitted while the text or the box size changes. */
 export function useFitText(
   ref: RefObject<HTMLElement | null>,
@@ -80,21 +126,28 @@ export function useFitText(
     const options = { maxSize, minSize, lineHeight };
     let frame = 0;
     let lastBox = "";
-    const fit = () => {
-      const box = `${element.clientWidth}x${element.clientHeight}`;
-      if (box === lastBox) return;
-      applyFit(element, options);
-      lastBox = `${element.clientWidth}x${element.clientHeight}`;
+    let active = true;
+    const remember = (box: string) => {
+      if (active) lastBox = box;
     };
-    applyFit(element, options);
-    lastBox = `${element.clientWidth}x${element.clientHeight}`;
-    if (typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      if (boxOf(element) === lastBox) return;
+      scheduleFit(element, { options, done: remember });
+    };
+    scheduleFit(element, { options, done: remember });
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        active = false;
+      };
+    }
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(fit);
     });
     observer.observe(element);
     return () => {
+      active = false;
+      pendingFits.delete(element);
       cancelAnimationFrame(frame);
       observer.disconnect();
     };

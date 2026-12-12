@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import type { Project, FlowNodeWithPosition, FlowEdge } from "@shared/schema";
 import {
   buildParentMap,
@@ -42,7 +43,7 @@ function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {
   partDefNodes.forEach((n) => {
     const data = (n.data ?? {}) as Record<string, unknown>;
     const label = typeof data.label === "string" ? data.label : undefined;
-    if (label) typeNodes.push({ id: n.id, label });
+    if (label) typeNodes.push({ id: n.id, label, ...(data.abstract === true ? { abstract: true } : {}) });
     typeParents.push({ id: n.id, data: { typeId: data.typeId as string | undefined } });
   });
   return { partDefNodes, typeNodes, typeParents };
@@ -201,7 +202,7 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
     ),
     buildParentMapFromNodes(typeParents),
   );
-  const nonGeneralizationEdges = relationEdges.filter((e) => e.edgeType !== "generalization");
+  const nonGeneralizationEdges = relationEdges.filter((e) => !isTypeLevelRelationType(e.edgeType));
 
   return validateInstanceModel(
     {

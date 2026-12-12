@@ -23,6 +23,7 @@ import {
   type MetamodelSetup,
 } from "@shared/metamodel-setup";
 import { canonicalizeReferencedModelRule } from "../rules/model-rules";
+import { useNodeContent } from "../state/node-content";
 import {
   METAMODEL_NODE_TYPES,
   resolveReferencedMetamodelFlow,
@@ -124,8 +125,94 @@ export const getDefaultStyleForType = (type: string | undefined) => {
   }
 };
 
+type ReferencedParts = {
+  partDefs: PartDefSummary[];
+  partDefNodes: Node[];
+  partDefEdges: PartDefEdge[];
+  modelRules: ModelRule[];
+  relationTypes: MagicRelationType[];
+};
+
+const NO_REFERENCED_PARTS: ReferencedParts = {
+  partDefs: [],
+  partDefNodes: [],
+  partDefEdges: [],
+  modelRules: [],
+  relationTypes: [],
+};
+
+/** Loads the types, relationships and rules of the referenced metamodels (and the ones they reference). */
+async function loadReferencedParts(
+  referencedMetamodelIds: number[],
+  referencedMetamodels: Array<{ id: number; name: string; metamodelSetup?: MetamodelSetup | null }>,
+  isCancelled: () => boolean,
+): Promise<ReferencedParts | null> {
+  const metamodelIdsToLoad = new Set<number>();
+  const queue = [...referencedMetamodelIds];
+  const allRelationTypes: MagicRelationType[] = [];
+  while (queue.length > 0) {
+    if (isCancelled()) return null;
+    const nextId = queue.shift();
+    if (!nextId || metamodelIdsToLoad.has(nextId)) continue;
+    metamodelIdsToLoad.add(nextId);
+
+    const projectRes = await apiRequest("GET", `/api/projects/${nextId}`, undefined, { allowNotFound: true });
+    if (isCancelled()) return null;
+    const project = projectRes
+      ? await projectRes.json()
+      : referencedMetamodels.find((candidate) => candidate.id === nextId);
+    if (isCancelled()) return null;
+    if (!project) continue;
+    const setup = normalizeMetamodelSetup(project.metamodelSetup);
+    allRelationTypes.push(...getConfiguredMagicRelationTypes(setup));
+    const nestedIds = Array.isArray(project?.referencedMetamodels) ? (project.referencedMetamodels as number[]) : [];
+    nestedIds.forEach((id) => {
+      if (!metamodelIdsToLoad.has(id)) queue.push(id);
+    });
+  }
+
+  const parts: ReferencedParts = { partDefs: [], partDefNodes: [], partDefEdges: [], modelRules: [], relationTypes: [] };
+  for (const mmId of Array.from(metamodelIdsToLoad)) {
+    if (isCancelled()) return null;
+    const viewsRes = await apiRequest("GET", `/api/projects/${mmId}/views`, undefined, { allowNotFound: true });
+    if (isCancelled()) return null;
+    if (!viewsRes) continue;
+
+    const mmViews = await viewsRes.json();
+    if (isCancelled()) return null;
+    for (const view of mmViews) {
+      if (Array.isArray(view.modelRules)) {
+        view.modelRules.forEach((candidate: unknown) => {
+          const parsed = modelRuleSchema.safeParse(candidate);
+          if (parsed.success) parts.modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id));
+        });
+      }
+      const flowRes = await apiRequest("GET", `/api/views/${view.id}/flow`, undefined, { allowNotFound: true });
+      if (isCancelled()) return null;
+      if (!flowRes) continue;
+
+      const flow = (await flowRes.json()) as {
+        nodes?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["nodes"];
+        edges?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["edges"];
+      };
+      if (isCancelled()) return null;
+      const resolved = resolveReferencedMetamodelFlow({
+        metamodelId: mmId,
+        viewId: view.id,
+        nodes: flow.nodes ?? [],
+        edges: flow.edges ?? [],
+      });
+      parts.partDefs.push(...resolved.partDefs);
+      parts.partDefNodes.push(...resolved.partDefNodes);
+      parts.partDefEdges.push(...resolved.partDefEdges);
+    }
+  }
+  parts.relationTypes = Array.from(new Set(allRelationTypes));
+  return parts;
+}
+
 export function useMetamodelParts({
-  nodes,
+  nodes: liveNodes,
   edges,
   projectType,
   referencedMetamodelIds,
@@ -143,247 +230,114 @@ export function useMetamodelParts({
   }>;
   selectedNodeId: string | null;
 }) {
-  const [availablePartDefs, setAvailablePartDefs] = useState<PartDefSummary[]>(
-    [],
-  );
-  const [availablePartDefNodes, setAvailablePartDefNodes] = useState<Node[]>([]);
-  const [availablePartDefEdges, setAvailablePartDefEdges] = useState<PartDefEdge[]>(
-    [],
-  );
-  const [referencedModelRules, setReferencedModelRules] = useState<ModelRule[]>([]);
-  const [referencedRelationTypes, setReferencedRelationTypes] = useState<
-    MagicRelationType[]
-  >([]);
+  // The types depend on what the elements are, not where: moving one changes nothing here.
+  const nodes = useNodeContent(liveNodes);
+  const hasReferences = referencedMetamodelIds.length > 0;
+  const referencesKey = `${projectType}:${referencedMetamodelIds.join(",")}`;
+  const latestReferencedMetamodels = useRef(referencedMetamodels);
+  latestReferencedMetamodels.current = referencedMetamodels;
 
-  const loadedReferencesKey = useRef<string | null>(null);
+  // The referenced metamodels are loaded once per set of references (and
+  // again when the window comes back into focus, for changes made in another
+  // tab), not on every edit of the open diagram. Only a different set of
+  // references clears them, so a removed metamodel's types do not linger.
+  const [referenced, setReferenced] = useState<{ key: string; parts: ReferencedParts }>({
+    key: "",
+    parts: NO_REFERENCED_PARTS,
+  });
+  const [reloads, setReloads] = useState(0);
+  useEffect(() => {
+    if (!hasReferences) return;
+    const reload = () => {
+      if (document.visibilityState === "visible") setReloads((count) => count + 1);
+    };
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [hasReferences]);
   useEffect(() => {
     let cancelled = false;
+    if (!hasReferences) {
+      setReferenced({ key: referencesKey, parts: NO_REFERENCED_PARTS });
+      return;
+    }
+    setReferenced((current) => (current.key === referencesKey ? current : { key: referencesKey, parts: NO_REFERENCED_PARTS }));
+    loadReferencedParts(referencedMetamodelIds, latestReferencedMetamodels.current, () => cancelled)
+      .then((parts) => {
+        if (!cancelled && parts) setReferenced({ key: referencesKey, parts });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("Failed to fetch metamodel nodes:", err);
+        setReferenced({ key: referencesKey, parts: NO_REFERENCED_PARTS });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // referencedMetamodelIds is covered by referencesKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [referencesKey, hasReferences, reloads]);
+  const referencedParts = referenced.key === referencesKey ? referenced.parts : NO_REFERENCED_PARTS;
 
-    // This runs again whenever the diagram or the selection changes. Keep the
-    // types from the last load meanwhile: clearing them each time left the
-    // model briefly without types, and an element placed then got neither its
-    // type's style nor its attributes. Only a different set of referenced
-    // metamodels clears them, so a removed metamodel's types do not linger.
-    const referencesKey = `${projectType}:${referencedMetamodelIds.join(",")}`;
-    const fetchMetamodelNodes = async () => {
-      if (loadedReferencesKey.current !== referencesKey) {
-        loadedReferencesKey.current = referencesKey;
-        setAvailablePartDefs([]);
-        setAvailablePartDefNodes([]);
-        setAvailablePartDefEdges([]);
-        setReferencedModelRules([]);
-        setReferencedRelationTypes([]);
-      }
+  // The open diagram's own types (in a metamodel), except the selected one.
+  const internal = useMemo(() => {
+    const internalPartDefNodes = nodes.filter(
+      (n) => METAMODEL_NODE_TYPES.has(n.type || "") && n.id !== selectedNodeId,
+    );
+    const partDefNodeIds = new Set(internalPartDefNodes.map((n) => n.id));
+    const internalPartDefs = internalPartDefNodes
+      .map((n) => ({ id: n.id, label: n.data.label }))
+      .filter((def): def is { id: string; label: string } => !!def.label);
+    const internalMetaEdges: PartDefEdge[] = internalPartDefNodes.length === 0
+      ? []
+      : edges
+          .filter((edge) => partDefNodeIds.has(edge.source) && partDefNodeIds.has(edge.target))
+          .map((edge) => {
+            const data = edge.data as CustomEdgeData | undefined;
+            const edgeType = getEdgeType(edge.edgeType || edge.type || data?.edgeType);
+            return {
+              id: edge.id,
+              edgeType,
+              flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
+              label: data?.label,
+              multiplicity: data?.multiplicity,
+              sourceTypeId: edge.source,
+              targetTypeId: edge.target,
+              ...withRelationshipAttributes(data),
+            };
+          });
+    return { partDefNodes: internalPartDefNodes, partDefs: internalPartDefs, edges: internalMetaEdges };
+  }, [edges, nodes, selectedNodeId]);
 
+  const availablePartDefs = useMemo<PartDefSummary[]>(() => {
+    if (!hasReferences) {
+      const deduped = Array.from(new Map(internal.partDefs.map((def) => [def.label, def])).values());
+      if (projectType !== "instance") return deduped;
       const defaultPartDefs = DEFAULT_INSTANCE_TYPE_NODES.map((node) => ({
         id: node.id,
         label: (node.data as NodeData | undefined)?.label || node.id,
       }));
-
-      if (referencedMetamodelIds.length === 0) {
-        setReferencedModelRules([]);
-        setReferencedRelationTypes([]);
-        const internalPartDefNodes = nodes.filter(
-          (n) => METAMODEL_NODE_TYPES.has(n.type || "") && n.id !== selectedNodeId,
-        );
-        const partDefNodeIds = new Set(internalPartDefNodes.map((n) => n.id));
-        const internalPartDefs = internalPartDefNodes
-          .map((n) => ({
-            id: n.id,
-            label: n.data.label,
-          }))
-          .filter((def): def is { id: string; label: string } => !!def.label);
-        const internalMetaEdges = edges
-          .filter(
-            (edge) =>
-              partDefNodeIds.has(edge.source) &&
-              partDefNodeIds.has(edge.target),
-          )
-          .map((edge) => {
-            const data = edge.data as CustomEdgeData | undefined;
-            const edgeType = getEdgeType(
-              edge.edgeType || edge.type || data?.edgeType,
-            );
-            return {
-              id: edge.id,
-              edgeType,
-              flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
-              label: data?.label,
-              multiplicity: data?.multiplicity,
-              sourceTypeId: edge.source,
-              targetTypeId: edge.target,
-              ...withRelationshipAttributes(data),
-            };
-          });
-        const deduped = Array.from(
-          new Map(internalPartDefs.map((def) => [def.label, def])).values(),
-        );
-        const withDefaults =
-          projectType === "instance"
-            ? [...defaultPartDefs, ...deduped]
-            : deduped;
-        const nodesWithDefaults =
-          projectType === "instance"
-            ? [...DEFAULT_INSTANCE_TYPE_NODES, ...internalPartDefNodes]
-            : internalPartDefNodes;
-        setAvailablePartDefs(withDefaults);
-        setAvailablePartDefNodes(nodesWithDefaults);
-        setAvailablePartDefEdges(internalMetaEdges);
-        return;
-      }
-
-      try {
-        const metamodelIdsToLoad = new Set<number>();
-        const queue = [...referencedMetamodelIds];
-        const allRelationTypes: MagicRelationType[] = [];
-        while (queue.length > 0) {
-          if (cancelled) return;
-          const nextId = queue.shift();
-          if (!nextId || metamodelIdsToLoad.has(nextId)) continue;
-          metamodelIdsToLoad.add(nextId);
-
-          const projectRes = await apiRequest(
-            "GET",
-            `/api/projects/${nextId}`,
-            undefined,
-            { allowNotFound: true },
-          );
-          if (cancelled) return;
-          const project = projectRes
-            ? await projectRes.json()
-            : referencedMetamodels.find((candidate) => candidate.id === nextId);
-          if (cancelled) return;
-          if (!project) continue;
-          const setup = normalizeMetamodelSetup(project.metamodelSetup);
-          allRelationTypes.push(...getConfiguredMagicRelationTypes(setup));
-          const nestedIds = Array.isArray(project?.referencedMetamodels)
-            ? (project.referencedMetamodels as number[])
-            : [];
-          nestedIds.forEach((id) => {
-            if (!metamodelIdsToLoad.has(id)) queue.push(id);
-          });
-        }
-
-        const allPartDefs: Array<{ id: string; label: string }> = [];
-        const allPartDefNodes: Node[] = [];
-        const allPartDefEdges: PartDefEdge[] = [];
-        const allModelRules: ModelRule[] = [];
-
-        const internalPartDefNodes = nodes.filter(
-          (n) => METAMODEL_NODE_TYPES.has(n.type || "") && n.id !== selectedNodeId,
-        );
-        const partDefNodeIds = new Set(internalPartDefNodes.map((n) => n.id));
-        const internalPartDefs = internalPartDefNodes
-          .map((n) => ({
-            id: n.id,
-            label: n.data.label,
-          }))
-          .filter((def): def is { id: string; label: string } => !!def.label);
-        const internalMetaEdges = edges
-          .filter(
-            (edge) =>
-              partDefNodeIds.has(edge.source) &&
-              partDefNodeIds.has(edge.target),
-          )
-          .map((edge) => {
-            const data = edge.data as CustomEdgeData | undefined;
-            const edgeType = getEdgeType(
-              edge.edgeType || edge.type || data?.edgeType,
-            );
-            return {
-              id: edge.id,
-              edgeType,
-              flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
-              label: data?.label,
-              multiplicity: data?.multiplicity,
-              sourceTypeId: edge.source,
-              targetTypeId: edge.target,
-              ...withRelationshipAttributes(data),
-            };
-          });
-        allPartDefs.push(...internalPartDefs);
-        allPartDefNodes.push(...internalPartDefNodes);
-        allPartDefEdges.push(...internalMetaEdges);
-
-        for (const mmId of Array.from(metamodelIdsToLoad)) {
-          if (cancelled) return;
-          const viewsRes = await apiRequest(
-            "GET",
-            `/api/projects/${mmId}/views`,
-            undefined,
-            { allowNotFound: true },
-          );
-          if (cancelled) return;
-          if (!viewsRes) continue;
-
-          const mmViews = await viewsRes.json();
-          if (cancelled) return;
-          for (const view of mmViews) {
-            if (Array.isArray(view.modelRules)) {
-              view.modelRules.forEach((candidate: unknown) => {
-                const parsed = modelRuleSchema.safeParse(candidate);
-                if (parsed.success) allModelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id));
-              });
-            }
-            const flowRes = await apiRequest(
-              "GET",
-              `/api/views/${view.id}/flow`,
-              undefined,
-              { allowNotFound: true },
-            );
-            if (cancelled) return;
-            if (!flowRes) continue;
-
-            const flow = (await flowRes.json()) as {
-              nodes?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["nodes"];
-              edges?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["edges"];
-            };
-            if (cancelled) return;
-            const resolved = resolveReferencedMetamodelFlow({
-              metamodelId: mmId,
-              viewId: view.id,
-              nodes: flow.nodes ?? [],
-              edges: flow.edges ?? [],
-            });
-            allPartDefs.push(...resolved.partDefs);
-            allPartDefNodes.push(...resolved.partDefNodes);
-            allPartDefEdges.push(...resolved.partDefEdges);
-          }
-        }
-
-        const deduped = Array.from(
-          new Map(allPartDefs.map((def) => [def.label, def])).values(),
-        );
-        if (cancelled) return;
-        setAvailablePartDefs(deduped);
-        setAvailablePartDefNodes(allPartDefNodes);
-        setAvailablePartDefEdges(allPartDefEdges);
-        setReferencedModelRules(allModelRules);
-        setReferencedRelationTypes(Array.from(new Set(allRelationTypes)));
-      } catch (err) {
-        if (cancelled) return;
-        console.error("Failed to fetch metamodel nodes:", err);
-        loadedReferencesKey.current = null;
-        setAvailablePartDefs([]);
-        setAvailablePartDefNodes([]);
-        setAvailablePartDefEdges([]);
-        setReferencedModelRules([]);
-        setReferencedRelationTypes([]);
-      }
-    };
-
-    fetchMetamodelNodes();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    nodes,
-    referencedMetamodelIds,
-    referencedMetamodels,
-    projectType,
-    selectedNodeId,
-    edges,
-  ]);
+      return [...defaultPartDefs, ...deduped];
+    }
+    return Array.from(
+      new Map([...internal.partDefs, ...referencedParts.partDefs].map((def) => [def.label, def])).values(),
+    );
+  }, [hasReferences, internal.partDefs, projectType, referencedParts.partDefs]);
+  const availablePartDefNodes = useMemo<Node[]>(() => {
+    if (!hasReferences) {
+      return projectType === "instance"
+        ? [...DEFAULT_INSTANCE_TYPE_NODES, ...internal.partDefNodes]
+        : internal.partDefNodes;
+    }
+    return internal.partDefNodes.length === 0
+      ? referencedParts.partDefNodes
+      : [...internal.partDefNodes, ...referencedParts.partDefNodes];
+  }, [hasReferences, internal.partDefNodes, projectType, referencedParts.partDefNodes]);
+  const availablePartDefEdges = useMemo<PartDefEdge[]>(() => {
+    if (!hasReferences) return internal.edges;
+    return internal.edges.length === 0 ? referencedParts.partDefEdges : [...internal.edges, ...referencedParts.partDefEdges];
+  }, [hasReferences, internal.edges, referencedParts.partDefEdges]);
+  const referencedModelRules = referencedParts.modelRules;
+  const referencedRelationTypes = referencedParts.relationTypes;
 
   const partDefStyleById = useMemo(() => {
     return new Map<string, ElementStyle>(

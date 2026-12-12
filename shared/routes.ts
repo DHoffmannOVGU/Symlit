@@ -3,8 +3,19 @@ import { insertProjectSchema, insertViewSchema } from './contracts';
 import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
 import { handleInputSchema, relationshipDataSchema } from './relationships';
+import { equivalentConceptSchema } from './equivalence';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
+import {
+  timelineDomainInputSchema,
+  timelineGroupSchema,
+  timelineGroupUpdateSchema,
+  timelineMoveStepsInputSchema,
+  timelineResponseSchema,
+  timelineSessionGroupInputSchema,
+  timelineSessionInputSchema,
+  timelineStepSchema,
+} from './timeline';
 
 const nonBlankString = z.string().refine((value) => value.trim().length > 0, {
   message: "Value must not be blank",
@@ -141,6 +152,14 @@ export const flowResponseSchema = z
   })
   .superRefine(validateFlowIdentity);
 
+/** A diagram as it was after a step of the modeling timeline. */
+export const timelineFlowResponseSchema = z.object({
+  /** False when the diagram did not exist at that point. */
+  exists: z.boolean(),
+  nodes: z.array(flowNodeRecordSchema),
+  edges: z.array(flowEdgeSchema),
+});
+
 const flowRecoveryNodeSchema = z.object({
   id: z.string(),
   type: z.string(),
@@ -217,7 +236,11 @@ export const errorSchemas = {
 export type ProjectExportOptions = z.infer<typeof projectExportInputSchema>;
 
 export const projectExportInputSchema = z.object({
-  format: z.enum(["json", "elements-csv", "relationships-csv"]).default("json"),
+  /**
+   * `ecore`: a metamodel (or the metamodels a model uses) as an Ecore model;
+   * `xmi`: a model as XMI, its elements instances of that Ecore model.
+   */
+  format: z.enum(["json", "elements-csv", "relationships-csv", "ecore", "xmi"]).default("json"),
   viewIds: z.array(z.number().int().positive()).optional(),
   includeProjectDetails: z.boolean().default(true),
   includeElements: z.boolean().default(true),
@@ -385,6 +408,31 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /**
+     * Creates projects from an Ecore model (one metamodel per package) and,
+     * with `xmi`, a model whose elements are instances of it.
+     */
+    importEcore: {
+      method: 'POST' as const,
+      path: '/api/projects/import-ecore',
+      input: z.object({
+        /** Optional with `xmi` when the workspace has the metamodel already. */
+        ecore: z.string().min(1).optional(),
+        xmi: z.string().min(1).optional(),
+        /** The name of the model made from `xmi`. */
+        name: z.string().trim().min(1).max(200).optional(),
+      }).refine((input) => input.ecore !== undefined || input.xmi !== undefined, { message: "Choose an Ecore file, or an XMI file" }),
+      responses: {
+        201: z.object({
+          project: z.custom<typeof projects.$inferSelect>(),
+          firstViewId: z.number().nullable(),
+          createdProjects: z.number(),
+          /** What could not be carried over. */
+          notes: z.array(z.string()),
+        }),
+        400: errorSchemas.validation,
+      },
+    },
     /** Creates the projects of a project file (the JSON export), with fresh ids. */
     import: {
       method: 'POST' as const,
@@ -511,6 +559,15 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /** The concepts this metamodel concept is "Same as", from every metamodel of the user. */
+    equivalents: {
+      method: 'GET' as const,
+      path: '/api/nodes/:nodeId/equivalents',
+      responses: {
+        200: z.array(equivalentConceptSchema),
+        404: errorSchemas.notFound,
+      },
+    },
   },
   projectTemplates: {
     list: {
@@ -572,6 +629,110 @@ export const api = {
       responses: {
         201: z.object({ success: z.boolean() }),
         400: errorSchemas.validation,
+      },
+    },
+  },
+  /**
+   * The modeling timeline of a project (shared/timeline.ts). `:step` is a
+   * step's id, or `0` for the state before the first step.
+   */
+  timeline: {
+    get: {
+      method: 'GET' as const,
+      path: '/api/projects/:projectId/timeline',
+      responses: {
+        200: timelineResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A diagram as it was after the step. */
+    flow: {
+      method: 'GET' as const,
+      path: '/api/projects/:projectId/timeline/steps/:step/views/:viewId/flow',
+      responses: {
+        200: timelineFlowResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Undoes every later step. The restore is added as a step, so it can be undone too. */
+    restore: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/steps/:step/restore',
+      responses: {
+        200: z.object({ step: timelineStepSchema, undoneSteps: z.number().int().positive() }),
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+    startSession: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/sessions',
+      input: timelineSessionInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    startDomain: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/domains',
+      input: timelineDomainInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Groups sessions under a name. */
+    createSessionGroup: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/session-groups',
+      input: timelineSessionGroupInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Moves steps into another session, or into a new one made for them. */
+    moveSteps: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/move-steps',
+      input: timelineMoveStepsInputSchema,
+      responses: {
+        200: z.object({ session: timelineGroupSchema, moved: z.number().int().nonnegative() }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    updateGroup: {
+      method: 'PATCH' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId',
+      input: timelineGroupUpdateSchema,
+      responses: {
+        200: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    endGroup: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId/end',
+      responses: {
+        200: timelineGroupSchema,
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+    /** Removes a domain phase (its steps stay) or a session group (its sessions stay). */
+    deleteGroup: {
+      method: 'DELETE' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId',
+      responses: {
+        204: z.void(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
       },
     },
   },

@@ -1,4 +1,5 @@
 import { useDiagramModel } from "../state/DiagramModelProvider";
+import { readCorrespondences, swapCorrespondences } from "@shared/equivalence";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { newNodeId } from "@/lib/ids";
 import { isNeedKindLabel } from "@shared/metamodel-setup";
@@ -365,6 +366,12 @@ export function useCanvasElementActions({
             targetArrow: existingData.sourceArrow,
             sourceAnchor: existingData.targetAnchor,
             targetAnchor: existingData.sourceAnchor,
+            sourceRole: existingData.targetRole,
+            targetRole: existingData.sourceRole,
+            // Same as: each attribute pair stays with its concept.
+            ...(Array.isArray(existingData.correspondences)
+              ? { correspondences: swapCorrespondences(readCorrespondences(existingData)) }
+              : {}),
           };
           const {
             data: normalizedData,

@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Added
+- Modeling timeline: along the bottom of a project, every saved change is a
+  step, for all its diagrams. Move the marker back to see a diagram as it was
+  after any step (read-only), and restore the project to that point; a
+  restore is a step itself, so it can be undone. A deleted diagram comes back
+  by restoring to before its deletion.
+- Session groups on the timeline: one per stretch of work. A new session
+  starts after a break of 30 minutes, or when you start and name one.
+- Steps can be moved to another session, or to a new one made for them: choose
+  them on the timeline and pick the session. Their place in the timeline and
+  the model stay as they are.
+- Sessions can be grouped under a name (a workshop week, a sprint) and shown
+  as a lane of their own; a group can be renamed and dissolved.
+- Domain groups on the timeline: phases such as Conceptual and Mechanical.
+  Starting a phase ends the one before; a phase can begin at an earlier step,
+  and be renamed, recoloured, ended or removed.
+- Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
+  MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,
+  style, formulas, rules, Same as) are kept as annotations. `npm run check:ecore` validates the
+  export with EMF.
+- Ecore and XMI import: Import on the project list reads Ecore files (as metamodels) and XMI
+  files (as models, using the metamodel the workspace has). Exported files come back unchanged,
+  also after Eclipse EMF has saved them.
+- Abstract types: models use the types that specialize them; Validate reports elements typed by one.
+- Role names for the two ends of a relationship between types.
+- **Same as** relationship type for metamodels: says that two concepts, usually
+  from metamodels that grew up independently, mean the same thing. It has no
+  direction and is offered in every metamodel, whatever its setup. Its editor
+  pairs the two concepts' attributes as "same" or "similar" (with a note), by
+  hand or by name. Both concepts list it in their panel, also when the
+  relationship is drawn in another metamodel that shows the concept as a
+  reference (`GET /api/nodes/:nodeId/equivalents`). Like Generalization, it is
+  about types: formulas, rules, validation and relationship suggestions in
+  models leave it out.
+
+### Changed
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
@@ -80,6 +116,11 @@ DATABASE_URL. No account, no external requests.
   diagram; Save in the header writes it).
 - Editing: F2 renames the selected element right on its card; validation
   results stay open in a panel beside the canvas.
+- An element added from the palette right after opening a model, before the
+  diagram has loaded its metamodel, gets its type's style and attributes as
+  soon as the type is known (it used to stay without them).
+- Reduced motion: when the system asks for less motion, panels, dialogs and
+  menus open without slide and fade animations.
 - Validation checks multiplicities: an element with too few or too many
   relationships of a metamodel relationship is reported ("rotating has 1
   PP' relation from Product, needs at least 2"). A multiplicity is one UML

@@ -70,10 +70,14 @@ export function ExportProjectDialog({
     : isInstance
       ? "Instance relationships"
       : "Method transitions";
-  const isCsv = format !== "json";
-  const canExport = isCsv
-    ? selectedViewIds.length > 0
-    : selectedViewIds.length > 0 || includeProjectDetails || includePatterns;
+  const isCsv = format === "elements-csv" || format === "relationships-csv";
+  /** Ecore and XMI always cover the whole project: types and elements can sit in any diagram. */
+  const isEmf = format === "ecore" || format === "xmi";
+  const canExport = isEmf
+    ? !(isInstance && referencedMetamodelCount === 0)
+    : isCsv
+      ? selectedViewIds.length > 0
+      : selectedViewIds.length > 0 || includeProjectDetails || includePatterns;
 
   const toggleView = (viewId: number, checked: boolean) => {
     setSelectedViewIds((current) =>
@@ -127,15 +131,30 @@ export function ExportProjectDialog({
                 <SelectItem value="relationships-csv">
                   {relationshipLabel} (CSV)
                 </SelectItem>
+                {(isMetamodel || isInstance) && (
+                  <SelectItem value="ecore" data-testid="export-format-ecore">
+                    {isMetamodel ? "Metamodel as Ecore (EMF, MOF)" : "Its metamodel as Ecore (EMF, MOF)"}
+                  </SelectItem>
+                )}
+                {isInstance && (
+                  <SelectItem value="xmi" data-testid="export-format-xmi">
+                    Model as XMI (instances of the Ecore metamodel)
+                  </SelectItem>
+                )}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
               {format === "json"
                 ? "Best for backups, interchange, and further processing."
-                : "A flat spreadsheet-friendly export across the selected views."}
+                : format === "ecore"
+                  ? "An Ecore model (EMOF) for Eclipse EMF and other MOF tools. Kinds, styles, formulas and rules are kept as annotations."
+                  : format === "xmi"
+                    ? "The model's elements as instances of the Ecore export of its metamodel. Export that too to open it in EMF."
+                    : "A flat spreadsheet-friendly export across the selected views."}
             </p>
           </div>
 
+          {!isEmf && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>Diagrams</Label>
@@ -179,8 +198,9 @@ export function ExportProjectDialog({
               )}
             </div>
           </div>
+          )}
 
-          {!isCsv && (
+          {!isCsv && !isEmf && (
             <div className="space-y-3">
               <Label>Package contents</Label>
               <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">

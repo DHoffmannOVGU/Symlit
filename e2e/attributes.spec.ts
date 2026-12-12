@@ -160,6 +160,33 @@ test("new typed elements get copies of their type's attributes; older ones are o
 
 });
 
+test("an element added before the diagram has loaded its metamodel still gets its type's attributes", async ({ page, request }) => {
+  const { metamodelUrl, instanceUrl, batteryTypeId } = await createProjects(request, "early");
+  const metaId = /\/project\/(\d+)\//.exec(metamodelUrl)![1];
+  const metaViewId = /\/view\/(\d+)/.exec(metamodelUrl)![1];
+  const flow = await (await request.get(`/api/views/${metaViewId}/flow`)).json();
+  flow.nodes[0].data.attributes = [{ id: "capacity", name: "capacity", type: "number", value: "160", unit: "Wh" }];
+  expect((await request.post(`/api/views/${metaViewId}/sync`, { data: { nodes: flow.nodes, edges: flow.edges } })).ok()).toBe(true);
+
+  // The palette lists the type from its own request; the diagram's request for the metamodel is held back.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/projects/${metaId}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(instanceUrl);
+  await page.getByTestId(`button-insert-referenced-class-${batteryTypeId}`).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(2);
+  release();
+
+  await expect(async () => {
+    await openElement(page, "New Battery");
+    await expect(page.getByTestId("attribute-name-0")).toHaveText("capacity", { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+  await expect(page.getByTestId("input-attr-value-0")).toHaveValue("160");
+});
+
 test("clicking a type in the Metamodels palette places an element of it, like in metamodels", async ({ page, request }) => {
   const { instanceUrl, batteryTypeId } = await createProjects(request, "click");
   await page.goto(instanceUrl);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { EdgeLabelRenderer, useReactFlow, useStore } from "@xyflow/react";
+import { useReactFlow, useStore } from "@xyflow/react";
+import { EdgeLabelRenderer } from "./EdgeLabelPortal";
 import {
   anchorSides,
   getAnchorPoint,

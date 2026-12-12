@@ -12,6 +12,7 @@
     "test": "node --import tsx --test $(find client server shared -name '*.test.ts' -not -path '*/node_modules/*' | sort)",
     "test:postgres": "TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres://symlit:symlit@localhost:5432/postgres} npm test",
     "test:e2e": "playwright test",
+    "check:ecore": "bash script/ecore/check.sh",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx script/migrate.ts"
   },

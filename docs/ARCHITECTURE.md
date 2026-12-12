@@ -73,11 +73,13 @@ Defined in `shared/schema.ts`:
 | `nodes` | Model elements. **They belong to the project, not to a view**; payload is JSON in `data` |
 | `node_views` | Where a node appears in a view (position, parent). Key: `(node_id, view_id)` |
 | `edges` | Relationships, stored per view |
+| `timeline_steps` | The modeling timeline: one row per recorded change, with the operations it made |
+| `timeline_groups` | Groups over the steps: `session` (a stretch of work), `domain` (a phase), and `session-group` (a named set of sessions, which point to it with `parent_id`) |
 
 Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges.
 
 Relationships (`edges`) are defined in `shared/relationships.ts`. Every server write goes through
-`normalizeRelationship()`, so stored relationships always have one of the six known types in
+`normalizeRelationship()`, so stored relationships always have one of the seven known types in
 `edge_type`, the same type in `data.edgeType`, a side handle (`top`/`right`/`bottom`/`left`) at each
 end, and an object as `data`. Saving checks `data` with `relationshipDataSchema`: known fields must
 have the right type, other fields are kept. Reading stays lenient (`flowEdgeSchema`) so unexpected
@@ -112,18 +114,53 @@ panel's lists (`builderFromRule` / `ruleFromBuilder`) and storing names as ids (
 Related Formula calculator, so rules and formulas see the same relationships. Rules saved with the older
 `condition` structure are converted on reading.
 
+Same as (`equivalence`, `shared/equivalence.ts`) links two metamodel concepts that mean the same thing,
+typically from independent metamodels: one metamodel places the other's concept as a reference and draws it.
+It has no direction; `data.correspondences` pairs their attributes by id (`same` / `similar`, with a note).
+`GET /api/nodes/:nodeId/equivalents` finds it from either end across the user's projects, so the concept in the
+metamodel that does not hold the relationship lists it too. Generalization and Same as are type-level
+(`isTypeLevelRelationType`): formulas, rules, validation and relationship suggestions skip them.
+
 Metamodel vocabulary: built-in node types (Object, Behavior, Concern, Performer, Need,
 Event, Capability) and relation types (Association, Aggregation, Composition,
-Generalization, Dependency, Realization) live in `shared/metamodel-setup.ts`. Projects without
+Generalization, Dependency, Realization, Same as) live in `shared/metamodel-setup.ts`. Projects without
 setup metadata expose the full palette. Adding a type means updating that catalog, the recommendation
 presets, the renderers/editors, and this document together.
 
+## Modeling timeline
+
+Every stored change to a project's diagrams is a step (`timeline_steps`), in order of `id`. A step
+holds the operations it made (`TimelineOp` in `shared/timeline.ts`), each invertible, so the model
+as it was after a step is the model as it is now with the later steps undone. See
+`docs/decisions/modeling-timeline.md` for the reasoning and the requirements.
+
+- `server/services/timeline-engine.ts` has no database: `diffView` turns a diagram before and after
+  a save into steps, `invertOps` and `applyOps` undo steps on a model held in memory (leaving out
+  what no longer fits), `mergeOps` and `describeStep` merge and title steps.
+- `server/services/timeline.ts` is the database side. Recording happens inside the transaction of
+  the change: `syncFlow` and `insertNodeIntoView` (`flow-mutations.ts`), creating and deleting a
+  diagram (`view-mutations.ts`). `timelineFlowAt` shows a diagram as of a step, `restoreTimeline`
+  writes that state back and records the restore as a step. Sessions and domain phases are rows of
+  `timeline_groups`; `currentGroups` decides which a new step belongs to.
+- API: `api.timeline` in `shared/routes.ts`, handlers in `server/routes/timeline.ts`.
+- Client: `ModelingTimeline` (`client/src/components/timeline/`) is the bar under the canvas, with
+  the marker's position kept in `ProjectView`. While the marker is moved back, `ProjectView` shows
+  `TimelinePreviewCanvas` instead of `DiagramCanvas`: the editor's renderers over a store of its
+  own, with nothing editable. Hooks are in `client/src/hooks/use-timeline.ts`.
+
+A new way of changing diagram content on the server has to record its steps (or the timeline will
+show and restore states that leave it out). A new kind of data the editor rewrites without the
+user editing it belongs in `userContent` / `sameEdgeForUser` in the engine, so it does not become
+a step.
+
 ## Server layout
 
-- `server/routes/`: thin handlers, one module per area (`projects`, `views`, `flow`, `patterns`, `export`, `ai`, `session`). They parse input, call storage or services, and map errors to HTTP. `routes/index.ts` registers them and the JSON 404/405 fallback.
+- `server/routes/`: thin handlers, one module per area (`projects`, `views`, `flow`, `timeline`, `patterns`, `export`, `ai`, `session`). They parse input, call storage or services, and map errors to HTTP. `routes/index.ts` registers them and the JSON 404/405 fallback.
 - `server/storage.ts`: plain CRUD (`IStorage`). It must stay plumbing only.
 - `server/services/*`: business rules.
   - `flow-mutations.ts`: loading, validating, syncing and recovering diagrams; inserting nodes and patterns.
+  - `view-mutations.ts`: creating and deleting diagrams.
+  - `timeline.ts`, `timeline-engine.ts`: the modeling timeline (see above).
   - `patterns.ts`, `model-validation.ts`.
   - `gemini-metamodel.ts`: the optional AI assistant.
 - `server/db.ts`: driver selection and migrations. `db` is a live binding that is set once at startup.
@@ -190,6 +227,34 @@ SQL migration to `migrations/`. Commit both. CI fails if the schema and migratio
 | Database and services | `server/services/*.test.ts` (uses `withTestDatabase()`) | fresh in-memory PGlite per file, or a throwaway database on `TEST_DATABASE_URL` |
 | API | `server/app.test.ts` (real app on a random port) | same as above |
 | Browser | `e2e/*.spec.ts` (Playwright) | real server with an in-memory database. Some specs mock the API to cover edge cases |
+
+## Large models
+
+`shared/perf/large-model.ts` generates project files of any size (a metamodel and a model with
+attributes, Derived and Related Formulas and model rules). `npx tsx script/perf-large-model.ts 500 2000`
+times the server side (import, loading, saving, calculating); `server/services/large-model.test.ts`
+and `e2e/large-model.spec.ts` keep a 1000-1500 element model working and record browser timings.
+
+What keeps the editor usable with large diagrams (keep it that way):
+- Formulas, rules and the types a metamodel offers depend on what the elements are, not where they
+  are: they read `useNodeContent(nodes)` (`flow/state/node-content.ts`), which stays the same list while
+  elements are only moved or selected.
+- `useCanvasDisplayGraph` keeps the displayed copy of every element that did not change, so React Flow
+  re-renders only the elements that did.
+- The referenced metamodels are loaded once per set of references (and on window focus), not on every edit.
+- Element text is fitted for all elements together (`lib/fit-text.ts`, one layout instead of one per element).
+- Edge labels use `edges/EdgeLabelPortal.tsx`, not React Flow's `EdgeLabelRenderer` (that one searches
+  the DOM in a store selector, once per label per store change).
+- From 300 elements on, the canvas renders only what is in view (`onlyRenderVisibleElements`).
+- Overview: such a diagram zoomed out below 30% (until zoomed in past 40%) shows every element as a plain
+  box of the same size (`OverviewNode` in `nodes/BasePartNode.tsx`, `data.overview`) and draws the
+  relationships as lines on one canvas (`canvas/OverviewEdges.tsx`); React Flow then only gets the selected
+  relationships. Full cards (icons, handles, fitted text, store subscriptions) and one edge component per
+  relationship cost about 300 ms of script and 250 ms of drawing per drag step with 2000 elements in view.
+  Relationships are edited zoomed in. Dashed lines are drawn solid and fainter there (stroking thousands of
+  dashed curves was the largest remaining cost).
+- The unsaved-changes signature reuses each element's serialized data while it is only moved.
+- Saving and importing write rows in batches of 1000, not one statement per element.
 
 ## Project templates and project files
 

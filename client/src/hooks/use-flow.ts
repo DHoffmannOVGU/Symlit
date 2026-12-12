@@ -71,6 +71,8 @@ export function useSyncFlow() {
       void queryClient.invalidateQueries({ queryKey: [api.projects.graph.path] });
       // The project list shows and sorts by when a project was last edited.
       void queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      // What the save changed is on the modeling timeline.
+      void queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
       const relabeled = result?.relabeled ?? 0;
       if (variables.quiet && relabeled === 0) return;
       toast({
@@ -95,5 +97,17 @@ export function useSyncFlow() {
             : "Could not save your changes. Please try again.",
       });
     },
+  });
+}
+
+/** The concepts a metamodel concept is "Same as", from every metamodel of the user (saved state). */
+export function useEquivalents(nodeId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [api.nodes.equivalents.path, nodeId],
+    queryFn: async () => {
+      if (!nodeId) return [];
+      return (await apiCall(api.nodes.equivalents, { params: { nodeId }, allowNotFound: true })) ?? [];
+    },
+    enabled: !!nodeId && enabled,
   });
 }

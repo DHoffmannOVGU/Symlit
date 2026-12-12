@@ -35,6 +35,8 @@ export interface NodeData {
   icon?: string;
   color?: string;
   inheritStyle?: boolean;
+  /** On a metamodel type: models use the types that specialize it, never it directly. */
+  abstract?: boolean;
   isDraft?: boolean;
   flowStart?: boolean;
   flowEnd?: boolean;
@@ -61,6 +63,9 @@ export interface CustomEdgeData {
   flowType?: "partflow" | "actionflow" | "informationflow";
   label?: string;
   multiplicity?: string;
+  /** Role names of the source and target ends. */
+  sourceRole?: string;
+  targetRole?: string;
   variability?: "mandatory" | "optional";
   description?: string;
   strokeWidth?: number;

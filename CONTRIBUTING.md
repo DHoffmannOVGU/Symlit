@@ -18,6 +18,10 @@ npm test           # unit, database and API tests (in-memory PGlite)
 npm run test:e2e   # browser tests; run `npx playwright install chromium` once first
 ```
 
+The browser tests build the app and run against that build, as CI and users do (a page load is about 20
+requests instead of about 280 from the dev server). `E2E_DEV_SERVER=1 npm run test:e2e` uses the dev server
+instead. They ask for reduced motion, which the app honours, so clicks do not wait for panels to slide in.
+
 CI also runs the database and API tests against PostgreSQL 16, builds the app, and checks that
 migrations match the schema. To run the PostgreSQL tests locally:
 

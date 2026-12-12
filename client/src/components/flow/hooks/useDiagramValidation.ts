@@ -128,7 +128,7 @@ export function useDiagramValidation({
     );
     const typeNodes = availablePartDefNodes.map((node) => {
       const data = node.data;
-      return { id: node.id, label: data?.label || node.id };
+      return { id: node.id, label: data?.label || node.id, abstract: data?.abstract === true };
     });
     const structuralIssues = validateInstanceModel(
       {

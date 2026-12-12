@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { metamodelToEcore, modelToXmi, type EcoreSourceProject } from "./ecore-export";
+import { baseMetamodel, metamodel, model } from "./ecore-export.fixture";
+import { ecoreToProjectFile, xmiToProjectFile } from "./ecore-import";
+import { isMagicRelationType } from "./metamodel-setup";
+import { projectFileSchema, type ProjectFileInput } from "./project-file";
+
+/*
+ * Round trips: exporting, importing the files and exporting again gives the
+ * same files. The import is checked against the project file schema, which is
+ * what Import accepts.
+ */
+
+const sources = (file: ProjectFileInput) => {
+  const parsed = projectFileSchema.parse(file);
+  const asSource = (entry: { project: { id: number; name: string; description?: string | null; projectType: string; referencedMetamodels?: number[] | null }; views: Array<{ name: string; modelRules?: unknown; nodes: unknown[]; edges: unknown[] }> }) =>
+    ({ project: entry.project, views: entry.views }) as EcoreSourceProject;
+  return { main: asSource(parsed), referenced: (parsed.referencedMetamodels ?? []).map(asSource) };
+};
+
+const templates = path.resolve(import.meta.dirname, "../server/templates");
+const templateBundles = readdirSync(templates)
+  .filter((name) => name.endsWith(".json"))
+  .map((name) => {
+    const bundle = JSON.parse(readFileSync(path.join(templates, name), "utf8"));
+    return {
+      name,
+      main: { project: bundle.project, views: bundle.views ?? [] } as EcoreSourceProject,
+      referenced: (bundle.referencedMetamodels ?? []).map((entry: EcoreSourceProject) => ({ project: entry.project, views: entry.views ?? [] })) as EcoreSourceProject[],
+    };
+  });
+
+/** Until Same as is part of Symlit (PR #36), an import cannot keep it: it is left out with a note. */
+const withoutSameAs = (ecore: string) =>
+  isMagicRelationType("equivalence") ? ecore : ecore.replace(/\s*<eAnnotations source="urn:symlit:same-as"[\s\S]*?<\/eAnnotations>/g, "");
+
+test("a metamodel comes back from its Ecore export unchanged", () => {
+  const first = metamodelToEcore(metamodel, [baseMetamodel]);
+  const imported = ecoreToProjectFile(first);
+  const { main, referenced } = sources(imported.file);
+  assert.equal(main.project.name, "Line types");
+  assert.deepEqual(referenced.map((entry) => entry.project.name), ["PPR core"]);
+  assert.equal(metamodelToEcore(main, referenced), withoutSameAs(first));
+  if (!isMagicRelationType("equivalence")) assert.match(imported.notes.join("\n"), /is the same as "Equipment"/);
+});
+
+test("a model comes back from its XMI export unchanged", () => {
+  const ecore = metamodelToEcore(metamodel, [baseMetamodel]);
+  const first = modelToXmi(model, [metamodel, baseMetamodel]);
+  const imported = xmiToProjectFile(first, ecore, "Line 1");
+  const { main, referenced } = sources(imported.file);
+  assert.equal(main.project.projectType, "instance");
+  // The metamodels come along and export as before; the model exports as before,
+  // except for what the first export already left out (and counted).
+  assert.equal(metamodelToEcore(referenced[0], referenced.slice(1)), withoutSameAs(ecore));
+  const strip = (xmi: string) => xmi.replace(/<!--.*-->\n/g, "");
+  assert.equal(strip(modelToXmi(main, referenced)), strip(first));
+});
+
+for (const template of templateBundles) {
+  test(`template ${template.name}: Ecore and XMI round trip`, () => {
+    const [metamodelSource, ...rest] = template.main.project.projectType === "metamodel" ? [template.main, ...template.referenced] : template.referenced;
+    if (!metamodelSource) return;
+    const ecore = metamodelToEcore(metamodelSource, rest);
+    const back = sources(ecoreToProjectFile(ecore).file);
+    assert.equal(metamodelToEcore(back.main, back.referenced), ecore);
+    if (template.main.project.projectType !== "instance") return;
+    const xmi = modelToXmi(template.main, template.referenced);
+    const model = sources(xmiToProjectFile(xmi, ecore, template.main.project.name).file);
+    assert.equal(modelToXmi(model.main, model.referenced), xmi);
+  });
+}
+
+test("a plain Ecore model from another tool is read as types, attributes and relationships", () => {
+  const ecore = `<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="library" nsURI="http://example.org/library" nsPrefix="lib">
+  <eClassifiers xsi:type="ecore:EClass" name="Library">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="books" upperBound="-1" eType="#//Book" containment="true" eOpposite="#//Book/library"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Item" abstract="true"/>
+  <eClassifiers xsi:type="ecore:EClass" name="Book" eSuperTypes="#//Item">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="pages" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt" defaultValueLiteral="100"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="genre" eType="#//Genre"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="library" lowerBound="1" eType="#//Library" eOpposite="#//Library/books"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EEnum" name="Genre">
+    <eLiterals name="novel"/>
+    <eLiterals name="poetry" value="1"/>
+  </eClassifiers>
+</ecore:EPackage>`;
+  const { file } = ecoreToProjectFile(ecore);
+  const parsed = projectFileSchema.parse(file);
+  const nodes = parsed.views[0].nodes;
+  assert.deepEqual(nodes.map((node) => node.data?.label), ["Library", "Item", "Book"]);
+  assert.equal(nodes[1].data?.abstract, true);
+  const book = nodes[2].data as { attributes: Array<{ name: string; type: string; value: string; options?: string[] }> };
+  assert.deepEqual(book.attributes.map((attribute) => [attribute.name, attribute.type, attribute.value]), [["pages", "number", "100"], ["genre", "list", ""]]);
+  assert.deepEqual(book.attributes[1].options, ["novel", "poetry"]);
+  const edges = parsed.views[0].edges.map((edge) => [edge.edgeType, (edge.data as { label?: string })?.label, (edge.data as { multiplicity?: string })?.multiplicity, (edge.data as { sourceRole?: string })?.sourceRole]);
+  // The library has the books (one relationship for the pair of opposite references); the book is an item.
+  assert.deepEqual(edges, [["generalization", undefined, undefined, undefined], ["composition", "books", "1 : *", "library"]]);
+});
+
+test("files that are not Ecore are refused with a reason", () => {
+  assert.throws(() => ecoreToProjectFile("<notes/>"), /Not an Ecore model/);
+  assert.throws(() => ecoreToProjectFile("<a><b></a>"), /cannot be read/);
+  assert.throws(() => ecoreToProjectFile('<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><x/>'), /Document type declarations/);
+});

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { magicNodeTypeCatalog, type MagicNodeType } from "@shared/metamodel-setup";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
@@ -30,6 +30,28 @@ export function useAddElement() {
   const setNodes = useDiagramStore((state) => state.setNodes);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   const { screenToFlowPosition } = useReactFlow();
+
+  // The palette can offer a type before the diagram has loaded the metamodels' types (they
+  // load separately). An element added in that moment gets its type's style and attributes
+  // as soon as the type is known, unless it has been given attributes meanwhile.
+  const awaitingType = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (awaitingType.current.size === 0) return;
+    const known = new Set(availablePartDefNodes.map((type) => type.id));
+    const ready = Array.from(awaitingType.current).filter(([, typeId]) => known.has(typeId));
+    if (ready.length === 0) return;
+    for (const [nodeId] of ready) awaitingType.current.delete(nodeId);
+    const typeOf = new Map(ready);
+    setNodes((current) =>
+      current.map((node) => {
+        const typeId = typeOf.get(node.id);
+        if (!typeId || node.data.typeId !== typeId || (node.data.attributes?.length ?? 0) > 0) return node;
+        const style = partDefStyleById.get(typeId);
+        const data = style ? applyTypeStyle(node.data, pickElementStyle(style)) : node.data;
+        return { ...node, data: { ...data, attributes: attributesForElementOfType(typeId, availablePartDefNodes, parentMap) } };
+      }),
+    );
+  }, [availablePartDefNodes, parentMap, partDefStyleById, setNodes]);
 
   return useCallback(
     (options?: AddElementOptions) => {
@@ -69,6 +91,7 @@ export function useAddElement() {
         node.data = applyTypeStyle(node.data, pickElementStyle(style));
         // ...and with copies of its type's attributes, and of the types that type specializes.
         node.data.attributes = attributesForElementOfType(options.typeId, availablePartDefNodes, parentMap);
+        if (!availablePartDefNodes.some((type) => type.id === options.typeId)) awaitingType.current.set(id, options.typeId);
       }
 
       setNodes((current) => [...current, node]);

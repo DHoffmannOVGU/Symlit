@@ -22,6 +22,8 @@ import {
   flowSyncInputSchema,
 } from "@shared/routes";
 import { and, eq, inArray, ne, notExists, sql } from "drizzle-orm";
+import { canonical } from "./timeline-engine";
+import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
 /**
  * Validate flow identity and geometry before any records are written or
@@ -103,17 +105,6 @@ export function flowRevision(flow: { nodes: FlowNodeWithPosition[]; edges: FlowE
     ]),
   };
   return createHash("sha1").update(JSON.stringify(content)).digest("hex").slice(0, 16);
-}
-
-/** Object keys in a fixed order, so equal values always serialise the same. */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort()
-      .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-  );
 }
 
 /** A relationship id of the save already belongs to a relationship in another diagram. */
@@ -341,6 +332,14 @@ async function relabelModelRelationships(
   return relabeled;
 }
 
+/** Rows per insert: PostgreSQL takes at most 65535 parameters per statement. */
+const INSERT_CHUNK = 1000;
+export const chunks = <T>(rows: T[]): T[][] => {
+  const result: T[][] = [];
+  for (let index = 0; index < rows.length; index += INSERT_CHUNK) result.push(rows.slice(index, index + INSERT_CHUNK));
+  return result;
+};
+
 export async function syncFlow(
   viewId: number,
   newNodes: SyncFlowNodeInput[],
@@ -405,6 +404,9 @@ export async function syncFlow(
       .select({ nodeId: nodeViews.nodeId })
       .from(nodeViews)
       .where(eq(nodeViews.viewId, viewId));
+    // The modeling timeline records what the save changes: the diagram is read before and after it.
+    const labels = new Map<string, string>();
+    const before = isTimelineView(view) ? await readViewSnapshot(tx, view, nodeIds, labels) : null;
     await tx.delete(nodeViews).where(eq(nodeViews.viewId, viewId));
     await tx.delete(edges).where(eq(edges.viewId, viewId));
 
@@ -416,31 +418,30 @@ export async function syncFlow(
         data: node.data,
       }));
 
-      for (const canonicalNode of canonicalNodes) {
+      // Elements of a referenced metamodel are only placed here, never written.
+      const ownNodes = canonicalNodes.filter((canonicalNode) => {
         const existingNode = existingNodeById.get(canonicalNode.id);
-        if (existingNode) {
-          if (existingNode.projectId === view.projectId) {
-            await tx
-              .insert(nodes)
-              .values(canonicalNode)
-              .onConflictDoUpdate({
-                target: nodes.id,
-                set: {
-                  projectId: canonicalNode.projectId,
-                  type: canonicalNode.type,
-                  data: canonicalNode.data,
-                },
-              });
-            continue;
-          }
-          if (!allowedExternalProjectIds.has(existingNode.projectId)) {
-            throw new Error(
-              "Referenced node does not belong to an allowed metamodel",
-            );
-          }
-          continue;
+        if (!existingNode || existingNode.projectId === view.projectId) return true;
+        if (!allowedExternalProjectIds.has(existingNode.projectId)) {
+          throw new Error(
+            "Referenced node does not belong to an allowed metamodel",
+          );
         }
-        await tx.insert(nodes).values(canonicalNode);
+        return false;
+      });
+      // One statement per chunk instead of one per element: saving a large diagram took seconds.
+      for (const chunk of chunks(ownNodes)) {
+        await tx
+          .insert(nodes)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: nodes.id,
+            set: {
+              projectId: sql`excluded.project_id`,
+              type: sql`excluded.type`,
+              data: sql`excluded.data`,
+            },
+          });
       }
 
       const viewNodes = newNodes.map((node) => ({
@@ -449,12 +450,12 @@ export async function syncFlow(
         position: node.position,
         parentId: node.parentId ?? null,
       }));
-      await tx.insert(nodeViews).values(viewNodes);
+      for (const chunk of chunks(viewNodes)) await tx.insert(nodeViews).values(chunk);
     }
 
     if (newEdges.length > 0) {
       const edgesWithView = newEdges.map((edge) => ({ ...normalizeRelationship(edge), viewId }));
-      await tx.insert(edges).values(edgesWithView);
+      for (const chunk of chunks(edgesWithView)) await tx.insert(edges).values(chunk);
     }
 
     const keptIds = new Set(nodeIds);
@@ -466,6 +467,10 @@ export async function syncFlow(
     );
     await tx.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, view.projectId));
     if (renamed.size > 0) relabeled = await relabelModelRelationships(tx, renamed);
+    if (before) {
+      const touched = [...previouslyPlaced.map((row) => row.nodeId), ...nodeIds];
+      await recordViewChanges(tx, view, before, await readViewSnapshot(tx, view, touched, labels), labels);
+    }
   });
   return { revision: await currentRevision(viewId), relabeled };
 }
@@ -498,8 +503,15 @@ export async function insertNodeIntoView(
     );
   }
 
-  await db
-    .insert(nodeViews)
-    .values({ nodeId, viewId, position })
-    .onConflictDoNothing();
+  await db.transaction(async (tx) => {
+    const placed = await tx
+      .insert(nodeViews)
+      .values({ nodeId, viewId, position })
+      .onConflictDoNothing()
+      .returning({ nodeId: nodeViews.nodeId });
+    // Already in the diagram: nothing happened, so nothing is recorded.
+    if (placed.length > 0 && isTimelineView(view)) {
+      await recordPlacement(tx, view, node, { position, parentId: null });
+    }
+  });
 }
