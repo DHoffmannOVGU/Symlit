@@ -1885,6 +1885,78 @@ describe("Same as between metamodels", () => {
     assert.equal(bad.status, 400, bad.text);
   });
 
+  test("a concept's relationships come from every metamodel, and a Same as pairs them", async () => {
+    const b = await createProject({ name: "Skills B", projectType: "metamodel" });
+    const bView = await createView(b.id, "B types");
+    const type = (id: string, label: string, x = 0) => ({ id: `${id}-${b.id}`, type: "partdef", position: { x, y: 0 }, data: { label } });
+    const [resource, equipment, asset] = [type("res", "Resource"), type("equip", "Equipment", 300), type("asset", "Asset", 600)];
+    const relation = (id: string, source: string, target: string, label: string, edgeType = "association") => ({
+      id: `${id}-${b.id}`,
+      source,
+      target,
+      edgeType,
+      data: { edgeType, label },
+    });
+    const bSync = await request("POST", `/api/views/${bView.id}/sync`, {
+      nodes: [resource, equipment, asset],
+      edges: [
+        relation("b-uses", resource.id, equipment.id, "uses"),
+        relation("b-gen", resource.id, asset.id, "", "generalization"),
+        relation("b-owned", equipment.id, asset.id, "belongs to"),
+      ],
+    });
+    assert.equal(bSync.status, 200, bSync.text);
+
+    const a = await createProject({ name: "PPR A", projectType: "metamodel", referencedMetamodels: [b.id] });
+    const aView = await createView(a.id, "Mapping");
+    const machine = { id: `mach2-${a.id}`, type: "partdef", position: { x: 0, y: 300 }, data: { label: "Machine" } };
+    const tool = { id: `tool-${a.id}`, type: "partdef", position: { x: 300, y: 300 }, data: { label: "Tool" } };
+    for (const node of [resource, equipment]) {
+      const insert = await request("POST", `/api/views/${aView.id}/nodes/${node.id}/insert`, { position: node.position });
+      assert.ok(insert.status < 300, insert.text);
+    }
+    const placed = (await request("GET", `/api/views/${aView.id}/flow`)).json;
+    const pair = { sourceRelationId: `a-uses-${b.id}`, targetRelationId: `b-uses-${b.id}`, match: "same" };
+    const aSync = await request("POST", `/api/views/${aView.id}/sync`, {
+      nodes: [...placed.nodes.map((node: any) => ({ id: node.id, type: node.type, position: node.position, data: node.data })), machine, tool],
+      edges: [
+        relation("a-uses", machine.id, tool.id, "uses"),
+        { ...relation("same-m", machine.id, resource.id, "", "equivalence"), data: { edgeType: "equivalence", relationCorrespondences: [pair] } },
+        relation("same-t", tool.id, equipment.id, "", "equivalence"),
+      ],
+    });
+    assert.equal(aSync.status, 200, aSync.text);
+
+    // Asked from A's side, Resource's relationships are those B defines: its own, the inherited incoming one.
+    const ofResource = await request("GET", `/api/nodes/${resource.id}/relationships`);
+    assert.equal(ofResource.status, 200, ofResource.text);
+    assert.deepEqual(
+      ofResource.json.relationships.map((item: any) => [item.name, item.direction, item.otherLabel, item.inheritedFrom ?? null]).sort(),
+      [
+        ["belongs to", "incoming", "Equipment", "Asset"],
+        ["uses", "outgoing", "Equipment", null],
+      ],
+    );
+    assert.equal(ofResource.json.relationships[0].viewId, bView.id);
+    assert.equal(ofResource.json.sameAs.filter(([x, y]: string[]) => [machine.id, tool.id].includes(x) && [resource.id, equipment.id].includes(y)).length, 2);
+
+    // Resource, in the metamodel that holds no Same as, sees the pair from its side.
+    const fromResource = (await request("GET", `/api/nodes/${resource.id}/equivalents`)).json;
+    assert.deepEqual(fromResource[0].relationCorrespondences, [
+      { ownRelationId: pair.targetRelationId, otherRelationId: pair.sourceRelationId, match: "same" },
+    ]);
+
+    // A copy of A gets new relationship ids, and its pair names the copy's "uses", still paired with B's.
+    const copy = await request("POST", `/api/projects/${a.id}/duplicate`, {});
+    assert.equal(copy.status, 201, copy.text);
+    const copyViews = (await request("GET", `/api/projects/${copy.json.project?.id ?? copy.json.id}/views`)).json;
+    const copyFlow = (await request("GET", `/api/views/${copyViews[0].id}/flow`)).json;
+    const copiedUses = copyFlow.edges.find((edge: any) => edge.data?.label === "uses");
+    const copiedSame = copyFlow.edges.find((edge: any) => edge.data?.relationCorrespondences);
+    assert.notEqual(copiedUses.id, pair.sourceRelationId);
+    assert.deepEqual(copiedSame.data.relationCorrespondences, [{ ...pair, sourceRelationId: copiedUses.id }]);
+  });
+
   test("a Same as drawn in another user's metamodel is not shown", async () => {
     const mine = await createProject({ name: "Mine", projectType: "metamodel" });
     const view = await createView(mine.id);

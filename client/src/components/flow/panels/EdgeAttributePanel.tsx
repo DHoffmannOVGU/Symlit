@@ -43,7 +43,13 @@ import {
   magicRelationTypeCatalog,
   type MagicRelationType,
 } from "@shared/metamodel-setup";
-import { readCorrespondences, type AttributeCorrespondence } from "@shared/equivalence";
+import {
+  readCorrespondences,
+  readRelationCorrespondences,
+  type AttributeCorrespondence,
+  type RelationCorrespondence,
+} from "@shared/equivalence";
+import { RelationCorrespondenceEditor } from "./equivalence/RelationCorrespondenceEditor";
 import { CorrespondenceEditor, conceptSideOf } from "./equivalence/CorrespondenceEditor";
 import { missingRelationAttributes, type RelationWithAttributes } from "@/lib/type-attributes";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
@@ -112,6 +118,7 @@ export function EdgeAttributePanel({
   const [pathType, setPathType] = useState<"default" | "straight" | "step" | "smoothstep">("straight");
   const [animated, setAnimated] = useState(false);
   const [correspondences, setCorrespondences] = useState<AttributeCorrespondence[]>([]);
+  const [relationCorrespondences, setRelationCorrespondences] = useState<RelationCorrespondence[]>([]);
   /** In a pattern: the options this relationship belongs to. */
   const { isPatternView } = useDiagramModel();
   const [presence, setPresence] = useState("");
@@ -145,6 +152,7 @@ export function EdgeAttributePanel({
       setPathType(data?.pathType || "straight");
       setAnimated(data?.animated || false);
       setCorrespondences(readCorrespondences(data));
+      setRelationCorrespondences(readRelationCorrespondences(data));
       setPresence(typeof data?.presence === "string" ? data.presence : "");
     }
     resetAttributes(((edge?.data as CustomEdgeData | undefined)?.attributes ?? []));
@@ -182,6 +190,10 @@ export function EdgeAttributePanel({
       correspondences:
         edgeType === "equivalence" && correspondences.length > 0
           ? correspondences.map((item) => ({ ...item, note: item.note?.trim() || undefined }))
+          : undefined,
+      relationCorrespondences:
+        edgeType === "equivalence" && relationCorrespondences.length > 0
+          ? relationCorrespondences.map((item) => ({ ...item, note: item.note?.trim() || undefined }))
           : undefined,
       attributes: edgeType !== "equivalence" && savedAttributes.length ? savedAttributes : undefined,
       presence: isPatternView && presence.trim() ? presence.trim() : undefined,
@@ -351,6 +363,17 @@ export function EdgeAttributePanel({
                 target={conceptSideOf(nodes.find((node) => node.id === edge.target), "Target")}
                 value={correspondences}
                 onChange={setCorrespondences}
+              />
+            )}
+            {edgeType === "equivalence" && (
+              <RelationCorrespondenceEditor
+                edgeId={edge.id}
+                sourceId={edge.source}
+                targetId={edge.target}
+                sourceLabel={conceptSideOf(nodes.find((node) => node.id === edge.source), "Source").label}
+                targetLabel={conceptSideOf(nodes.find((node) => node.id === edge.target), "Target").label}
+                value={relationCorrespondences}
+                onChange={setRelationCorrespondences}
               />
             )}
 

@@ -3,7 +3,7 @@ import { insertProjectSchema, insertViewSchema } from './contracts';
 import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
 import { handleInputSchema, relationshipDataSchema } from './relationships';
-import { equivalentConceptSchema } from './equivalence';
+import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
 import type { FeatureModel } from './variability';
@@ -599,6 +599,15 @@ export const api = {
       path: '/api/nodes/:nodeId/equivalents',
       responses: {
         200: z.array(equivalentConceptSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A metamodel concept's relationships (also inherited), from every diagram of the user's metamodels. */
+    relationships: {
+      method: 'GET' as const,
+      path: '/api/nodes/:nodeId/relationships',
+      responses: {
+        200: conceptRelationshipsSchema,
         404: errorSchemas.notFound,
       },
     },

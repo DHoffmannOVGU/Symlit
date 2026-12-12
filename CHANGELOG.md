@@ -48,7 +48,15 @@
   choices the options don't allow are refused.
 - **Shared pattern elements:** mark a pattern element as shared (for example a standard
   requirement) and a model holds it once; later inserts link to it instead of copying it.
-
+- **Same as** also pairs relationships: its editor lists each concept's
+  relationships (its own and inherited ones, also those defined in the other
+  metamodel), outgoing first, then incoming, and pairs them as "same" or
+  "similar". "Suggest pairs" matches outgoing with outgoing, then incoming with
+  incoming, where the other ends are the same concept, then inverses and equal
+  names; it never guesses between several candidates. A pair that does not
+  line up says why (other ends not the same concept, opposite direction,
+  another relationship type). Both concepts list the pairs; copies, project
+  files and Ecore keep them (`GET /api/nodes/:nodeId/relationships`).
 
 - Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
   MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,

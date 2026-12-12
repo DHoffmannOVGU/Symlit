@@ -523,8 +523,9 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     const label = text(data.label);
     if (kind === "equivalence") {
       const correspondences = Array.isArray(data.correspondences) ? data.correspondences : [];
+      const relationCorrespondences = Array.isArray(data.relationCorrespondences) ? data.relationCorrespondences : [];
       source.annotations.push(
-        annotation(SYMLIT_SOURCE.sameAs, { id: edge.id, ...(label ? { label } : {}), ...(correspondences.length ? { correspondences: JSON.stringify(correspondences) } : {}), diagram, ...(project.project.id !== source.packageKey ? { definedIn: String(project.project.id) } : {}) }, [
+        annotation(SYMLIT_SOURCE.sameAs, { id: edge.id, ...(label ? { label } : {}), ...(correspondences.length ? { correspondences: JSON.stringify(correspondences) } : {}), ...(relationCorrespondences.length ? { relationCorrespondences: JSON.stringify(relationCorrespondences) } : {}), diagram, ...(project.project.id !== source.packageKey ? { definedIn: String(project.project.id) } : {}) }, [
           classRefPlaceholder(target.nodeId),
         ]),
       );

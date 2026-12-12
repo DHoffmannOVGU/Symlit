@@ -214,7 +214,7 @@ export const magicRelationTypeCatalog: Array<{
     id: "equivalence",
     label: "Same as",
     description:
-      "The two concepts mean the same thing, e.g. when independent metamodels each define it. It works both ways and can say which attributes correspond.",
+      "The two concepts mean the same thing, e.g. when independent metamodels each define it. It works both ways and can say which attributes and relationships correspond.",
     semantics: {
       lineStyle: "dotted",
       sourceMarker: "none",

@@ -119,6 +119,10 @@ Related Formula calculator, so rules and formulas see the same relationships. Ru
 Same as (`equivalence`, `shared/equivalence.ts`) links two metamodel concepts that mean the same thing,
 typically from independent metamodels: one metamodel places the other's concept as a reference and draws it.
 It has no direction; `data.correspondences` pairs their attributes by id (`same` / `similar`, with a note).
+`data.relationCorrespondences` pairs their relationships the same way, by metamodel relationship (edge) id; an
+import or copy remaps those ids. A concept's relationships (own and inherited, any diagram or metamodel) come
+from `conceptRelationshipsOf` / `GET /api/nodes/:nodeId/relationships`; `suggestRelationPairs` and
+`relationPairIssues` (`shared/equivalence.ts`) hold the pairing order and the checks.
 `GET /api/nodes/:nodeId/equivalents` finds it from either end across the user's projects, so the concept in the
 metamodel that does not hold the relationship lists it too. Generalization and Same as are type-level
 (`isTypeLevelRelationType`): formulas, rules, validation and relationship suggestions skip them.
