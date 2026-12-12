@@ -141,9 +141,15 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       graphQuery.data.elements.map((element) => [element.id, element as unknown as GraphElement]),
     );
     for (const node of nodes) elements.set(node.id, graphElementOf(node));
+    // The open diagram's relationships as they are now; a relationship it shows
+    // that another diagram shows too counts once, as here (#130).
+    const own = edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.type }));
+    const ownKeys = new Set(own.map((relationship) => relationship.key ?? relationship.id));
     const relationships: ProjectGraphRelationship[] = [
-      ...(graphQuery.data.relationships as ProjectGraphRelationship[]).filter((relationship) => relationship.viewId !== viewId),
-      ...edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.type })),
+      ...(graphQuery.data.relationships as ProjectGraphRelationship[]).filter(
+        (relationship) => relationship.viewId !== viewId && !ownKeys.has(relationship.key ?? relationship.id),
+      ),
+      ...own,
     ];
     // Which metamodel relationship each one is, where it does not say: worked out as validation does.
     return linkRelationships({ elements: Array.from(elements.values()), relationships }, relationEdges, parentMap, typeNames);

@@ -1,3 +1,4 @@
+import { relationshipKey } from "@shared/relationship-copies";
 import type { Project } from "@shared/schema";
 import { metamodelKnowledge } from "./relationship-links";
 import type { ProjectExportOptions } from "@shared/routes";
@@ -156,13 +157,15 @@ export async function buildProjectExport(
   }
 
   if (options.format === "relationships-csv") {
+    // A relationship shown in several diagrams is one row: its first copy (#130).
+    const listed = new Set<string>();
     const rows = selectedViews.flatMap((view) =>
-      view.edges.map((edge) => {
+      view.edges.filter((edge) => !listed.has(relationshipKey(edge)) && listed.add(relationshipKey(edge))).map((edge) => {
         const data = (edge.data ?? {}) as Record<string, unknown>;
         return [
           view.id,
           view.name,
-          edge.id,
+          relationshipKey(edge),
           edge.source,
           edge.target,
           data.label,

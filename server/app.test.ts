@@ -275,6 +275,7 @@ describe("views and diagrams", () => {
     assert.deepEqual(graph.relationships, [
       {
         id: flow.edges[0].id,
+        key: flow.edges[0].id,
         source: flow.nodes[0].id,
         target: flow.nodes[1].id,
         name: "drives",
@@ -282,6 +283,62 @@ describe("views and diagrams", () => {
         viewId: first.id,
       },
     ]);
+  });
+
+  test("a relationship shown in a second diagram is one relationship: offered, linked, kept in step and counted once (#130)", async () => {
+    const project = await createProject({ projectType: "instance" });
+    const first = await createView(project.id, "Overview");
+    const second = await createView(project.id, "Owners");
+    const flow = sampleFlow(`copies${project.id}`);
+    const share = { id: "share", name: "share", type: "number", value: "50" };
+    flow.edges[0] = { ...flow.edges[0], data: { label: "owns", attributes: [share], strokeColor: "#f00" } } as typeof flow.edges[0];
+    assert.equal((await request("POST", `/api/views/${first.id}/sync`, flow)).status, 200);
+    // Both elements are shown in the second diagram, without the relationship.
+    assert.equal((await request("POST", `/api/views/${second.id}/sync`, { nodes: flow.nodes, edges: [] })).status, 200);
+
+    // The second diagram is offered the relationship, as a linked copy.
+    const hidden = await request("GET", `/api/views/${second.id}/hidden-relationships`);
+    assert.equal(hidden.status, 200, hidden.text);
+    assert.equal(hidden.json.relationships.length, 1);
+    const offered = hidden.json.relationships[0];
+    assert.equal(offered.key, flow.edges[0].id);
+    assert.deepEqual(offered.viewIds, [first.id]);
+    assert.notEqual(offered.copy.id, flow.edges[0].id);
+    assert.equal(offered.copy.data.copyOf, flow.edges[0].id);
+    assert.deepEqual(offered.copy.data.attributes, [share]);
+    assert.equal(offered.copy.data.strokeColor, undefined, "how it is drawn stays the first diagram's");
+    const forOther = await request("GET", `/api/views/${second.id}/hidden-relationships?nodeId=nobody`);
+    assert.equal(forOther.json.relationships.length, 0);
+
+    // Shown with a value changed there: the first diagram's copy follows, keeping its colour.
+    const copy = { ...offered.copy, data: { ...offered.copy.data, attributes: [{ ...share, value: "60" }] } };
+    assert.equal((await request("POST", `/api/views/${second.id}/sync`, { nodes: flow.nodes, edges: [copy] })).status, 200);
+    const firstEdge = (await request("GET", `/api/views/${first.id}/flow`)).json.edges[0];
+    assert.equal(firstEdge.data.attributes[0].value, "60");
+    assert.equal(firstEdge.data.strokeColor, "#f00");
+    assert.equal(firstEdge.data.copyOf, undefined);
+    assert.equal((await request("GET", `/api/views/${second.id}/hidden-relationships`)).json.relationships.length, 0);
+
+    // And back: a change in the first diagram reaches the copy.
+    const renamed = { ...flow, edges: [{ ...firstEdge, data: { ...firstEdge.data, label: "holds" } }] };
+    assert.equal((await request("POST", `/api/views/${first.id}/sync`, renamed)).status, 200);
+    const secondEdge = (await request("GET", `/api/views/${second.id}/flow`)).json.edges[0];
+    assert.equal(secondEdge.data.label, "holds");
+    assert.equal(secondEdge.data.copyOf, flow.edges[0].id);
+
+    // Formulas, rules and exports count it once.
+    const graph = (await request("GET", `/api/projects/${project.id}/graph`)).json;
+    assert.equal(graph.relationships.length, 1);
+    const csv = await request("POST", `/api/projects/${project.id}/export`, { format: "relationships-csv" });
+    assert.equal(csv.status, 200, csv.text);
+    assert.equal(csv.text.trim().split("\n").length, 2, csv.text);
+
+    // A copy of the project keeps the copies linked.
+    const exported = await request("POST", `/api/projects/${project.id}/export`, { format: "json" });
+    const imported = await request("POST", "/api/projects/import", JSON.parse(exported.text));
+    assert.equal(imported.status, 201, imported.text);
+    const importedGraph = (await request("GET", `/api/projects/${imported.json.project.id}/graph`)).json;
+    assert.equal(importedGraph.relationships.length, 1);
   });
 
   test("a relationship keeps its attributes, and the graph gives them to formulas and rules", async () => {

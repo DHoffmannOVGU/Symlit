@@ -80,6 +80,8 @@ export const relationshipDataSchema = z
     targetAnchor: anchorSchema.optional(),
     /** In a model: the id of the metamodel relationship it was made from. */
     relationId: z.string().min(1).optional(),
+    /** Shown in another diagram too: the relationship this is a linked copy of (#130). */
+    copyOf: z.string().min(1).optional(),
     /** On a Same as relationship: which attributes of the two concepts correspond. */
     correspondences: correspondencesSchema.optional(),
     /** On a Same as relationship: which relationships of the two concepts correspond. */

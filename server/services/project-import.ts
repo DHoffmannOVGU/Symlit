@@ -355,8 +355,11 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
               );
             }
             const { pattern: _origin, ...stored } = (edge.data ?? {}) as Record<string, unknown>;
-            const linked =
+            const related =
               typeof stored.relationId === "string" ? { ...stored, relationId: remapRelationship(stored.relationId) } : stored;
+            // Linked copies of a relationship name it by id, and it gets a new id here (#130).
+            const linked =
+              typeof related.copyOf === "string" ? { ...related, copyOf: remapRelationship(related.copyOf) } : related;
             // A Same as names the relationships it pairs by id, and they get new ids here.
             const data = Array.isArray(linked.relationCorrespondences)
               ? {

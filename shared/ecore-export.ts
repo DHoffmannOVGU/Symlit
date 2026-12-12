@@ -1,3 +1,4 @@
+import { relationshipKey } from "./relationship-copies";
 import type { ModelRule } from "./contracts";
 import { displayRuleCondition, type RuleTextContext } from "./rule-text";
 import { parseMultiselectValue } from "./attribute-values";
@@ -389,8 +390,9 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   for (const entry of projects) {
     for (const view of entry.views) {
       for (const edge of view.edges) {
-        if (seenEdges.has(edge.id)) continue;
-        seenEdges.add(edge.id);
+        // A relationship shown in several diagrams is one relationship (#130).
+        if (seenEdges.has(relationshipKey(edge))) continue;
+        seenEdges.add(relationshipKey(edge));
         if (!classes.has(edge.source) || !classes.has(edge.target)) continue;
         allEdges.push({ edge, project: entry, diagram: view.name });
       }
@@ -864,8 +866,8 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   const seen = new Set<string>();
   for (const view of model.views) {
     for (const edge of view.edges) {
-      if (seen.has(edge.id)) continue;
-      seen.add(edge.id);
+      if (seen.has(relationshipKey(edge))) continue;
+      seen.add(relationshipKey(edge));
       const source = elements.get(edge.source);
       const target = elements.get(edge.target);
       if (!source?.cls || !target?.cls) continue;

@@ -75,7 +75,8 @@ export interface CreatePatternInput {
 
 function withoutOrigin(data: unknown) {
   if (typeof data !== "object" || data === null) return data;
-  const { pattern: _origin, ...rest } = data as Record<string, unknown>;
+  // A pattern's relationships are new ones, never copies of those they came from (#130).
+  const { pattern: _origin, copyOf: _copyOf, ...rest } = data as Record<string, unknown>;
   return rest;
 }
 
@@ -85,7 +86,7 @@ function withoutSlot(data: unknown): Record<string, unknown> {
 }
 
 function withoutPresence(data: unknown): Record<string, unknown> {
-  const { presence: _presence, ...rest } = (data ?? {}) as Record<string, unknown>;
+  const { presence: _presence, copyOf: _copyOf, ...rest } = (data ?? {}) as Record<string, unknown>;
   return rest;
 }
 
