@@ -49,7 +49,8 @@ account, no cloud service, and no external requests unless you turn on the optio
   - Move the marker back to see a diagram as it was, and restore the project to that point.
   - Steps are grouped into sessions (stretches of work) and domain phases (Conceptual, Mechanical, …).
 - **Patterns.** Save a selection as a reusable pattern and insert it elsewhere. Metamodels can ship
-  pattern libraries.
+  pattern libraries, drawn in the metamodel as models of it; `{name}` in an element's name is
+  filled in on insert.
 - **Projects.** Start empty, from a metamodel, or from a template (a template can bring its
   metamodel along). Projects can be duplicated, exported and imported as JSON files, and exported
   as CSV tables.

@@ -22,6 +22,12 @@
   elements rather than attributes, e.g. cost, performance parameters or key performance
   indicators. It is in the palette, the type picker, setup, validation, the AI assistant and the
   Ecore/XMI export like the other kinds.
+- Pattern libraries are written in the metamodel: **New pattern** (the + next to *Patterns*) creates
+  an empty pattern that opens as a model of the metamodel, with its types offered as elements.
+  Models that use the metamodel insert from it as before. In models, New pattern works the same way.
+- `{name}` in a pattern element's name or description is asked for on insert and filled in
+  ("Screwing {name}" becomes "Screwing Housing").
+- The pattern list shows each pattern's elements on hover and gets a search box once it is long.
 - Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
   MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,
   style, formulas, rules, Same as) are kept as annotations. `npm run check:ecore` validates the

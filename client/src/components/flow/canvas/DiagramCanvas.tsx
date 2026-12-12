@@ -304,8 +304,9 @@ function FlowInner({
   const selectedEdgeIds = useMemo(() => new Set(canvasEdges.map((edge) => edge.id)), [canvasEdges]);
 
   const { selectedNodes, selectedNodeIds } = useSelectedNodes();
-  // Patterns hold instance-level elements; metamodels get them once pattern
-  // editing in metamodels exists (docs/decisions/patterns.md).
+  // Patterns hold instance-level elements. A metamodel's pattern is opened as
+  // a model of it (projectType "instance"), so a selection there can be saved
+  // too (docs/decisions/patterns.md).
   const canSavePattern = projectType === "instance" && selectedNodes.length >= 1;
 
   const patternCreation = usePatternCreation({

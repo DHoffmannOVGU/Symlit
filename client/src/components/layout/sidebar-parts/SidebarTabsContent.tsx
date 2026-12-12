@@ -44,6 +44,12 @@ export interface SidebarTabsContentProps {
   referencedViews: ReferencedViewGroup[];
   referencedFlowByViewId: Map<number, FlowQuery>;
   renderMetamodelCreatePalette: () => React.JSX.Element;
+  /**
+   * The open diagram is one of this metamodel's patterns: it is drawn as a
+   * model of the metamodel, so "Add elements" offers its types as elements.
+   */
+  editingMetamodelPattern?: boolean;
+  onCreatePattern?: (pattern: { name: string; description?: string }) => Promise<void>;
 }
 
 export function SidebarTabsContent({
@@ -66,7 +72,52 @@ export function SidebarTabsContent({
   referencedViews,
   referencedFlowByViewId,
   renderMetamodelCreatePalette,
+  editingMetamodelPattern = false,
+  onCreatePattern,
 }: SidebarTabsContentProps) {
+  // Patterns go into diagrams of models; not into patterns or metamodel diagrams.
+  const isModelDiagram = !!currentViewId && views.some((view) => view.id === currentViewId);
+  const canInsertPattern = projectType === "instance" && isModelDiagram;
+  const insertHint =
+    projectType === "metamodel"
+      ? "Inserted in models that use this metamodel"
+      : currentViewId && !isModelDiagram
+        ? "Open a diagram (not a pattern) to insert"
+        : "Open a diagram to insert";
+  const patternPalette = (
+    <SidebarPatternPalette
+      projectId={projectId}
+      currentViewId={currentViewId}
+      canInsert={canInsertPattern}
+      insertHint={insertHint}
+      patterns={(patternsQuery.data ?? []).map((pattern) => ({
+        id: pattern.id,
+        name: pattern.name,
+        description: pattern.description,
+        // Patterns of referenced metamodels can only be inserted.
+        from: pattern.ownedByProject ? undefined : pattern.projectName,
+        elementLabels: pattern.elementLabels,
+        asksForName: pattern.asksForName,
+      }))}
+      isLoading={patternsQuery.isLoading}
+      isError={patternsQuery.isError}
+      onInsertPattern={(patternId, viewId, name) =>
+        dispatchDiagramEvent("insert-pattern-into-view", {
+          patternId,
+          viewId,
+          name,
+        })
+      }
+      onConfigurePattern={(pattern) => {
+        const fullPattern = (patternsQuery.data ?? []).find(
+          (candidate) => candidate.id === pattern.id,
+        );
+        if (fullPattern) setEditingView(fullPattern);
+      }}
+      onCreatePattern={onCreatePattern}
+      onNavigate={handleLinkClick}
+    />
+  );
   return (
     <SidebarContent className="bg-[#1e293b]">
               {projectType === "instance" ? (
@@ -111,31 +162,7 @@ export function SidebarTabsContent({
                       onCreateView={onCreateView}
                     />
     
-                    <SidebarPatternPalette
-                      projectId={projectId}
-                      currentViewId={currentViewId}
-                      patterns={(patternsQuery.data ?? []).map((pattern) => ({
-                        id: pattern.id,
-                        name: pattern.name,
-                        // Patterns of referenced metamodels can only be inserted.
-                        from: pattern.ownedByProject ? undefined : pattern.projectName,
-                      }))}
-                      isLoading={patternsQuery.isLoading}
-                      isError={patternsQuery.isError}
-                      onInsertPattern={(patternId, viewId) =>
-                        dispatchDiagramEvent("insert-pattern-into-view", {
-                          patternId,
-                          viewId,
-                        })
-                      }
-                      onConfigurePattern={(pattern) => {
-                        const fullPattern = (patternsQuery.data ?? []).find(
-                          (candidate) => candidate.id === pattern.id,
-                        );
-                        if (fullPattern) setEditingView(fullPattern);
-                      }}
-                      onNavigate={handleLinkClick}
-                    />
+                    {patternPalette}
                   </ScrollingTabsContent>
     
                   <ScrollingTabsContent
@@ -218,7 +245,9 @@ export function SidebarTabsContent({
                           )}
     
                           {hasReferencedMetamodels && includeReferencedMetamodelViews &&
-                            referencedViews.map(
+                            // While a pattern is open the metamodel's own types are offered as
+                            // elements; its own diagrams are listed above already.
+                            referencedViews.filter(({ project }) => project.id !== projectId).map(
                               ({ project, views, isLoading, isError }) => (
                                 <div key={project.id} className="mt-3 mb-2">
                                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/60">
@@ -299,6 +328,7 @@ export function SidebarTabsContent({
                         </div>
                       </SidebarGroupContent>
                     </SidebarGroup>
+                    {patternPalette}
                   </ScrollingTabsContent>
     
                   <ScrollingTabsContent
@@ -307,7 +337,9 @@ export function SidebarTabsContent({
                   >
                     <SidebarGroup>
                       <SidebarGroupContent>
-                        {renderMetamodelCreatePalette()}
+                        {editingMetamodelPattern
+                          ? renderReferencedNodePalette()
+                          : renderMetamodelCreatePalette()}
                       </SidebarGroupContent>
                     </SidebarGroup>
                   </ScrollingTabsContent>

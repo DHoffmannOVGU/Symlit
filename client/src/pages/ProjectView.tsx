@@ -268,6 +268,13 @@ export default function ProjectView() {
   const referencedMetamodels = availableMetamodels.filter((project) =>
     selectedMetamodelIds.includes(project.id),
   );
+  // A metamodel's pattern is drawn as a model of that metamodel: elements of
+  // its types (docs/decisions/patterns.md).
+  const editingMetamodelPattern =
+    project.projectType === "metamodel" &&
+    currentView?.viewType === "pattern" &&
+    currentView.id === viewId;
+  const canvasProjectType = (editingMetamodelPattern ? "instance" : project.projectType) as ProjectType;
 
   return (
     <SidebarProvider>
@@ -292,6 +299,8 @@ export default function ProjectView() {
               ? (project.metamodelSetup as MetamodelSetup | null)
               : null
           }
+          selfProject={project}
+          editingMetamodelPattern={editingMetamodelPattern}
         />
 
         <SidebarInset className="flex flex-col flex-1 overflow-hidden">
@@ -400,14 +409,14 @@ export default function ProjectView() {
               <DiagramCanvas
                 viewId={viewId}
                 projectId={projectId}
-                projectType={project.projectType as ProjectType}
+                projectType={canvasProjectType}
                 metamodelSetup={
-                  project.projectType === "metamodel"
+                  canvasProjectType === "metamodel"
                     ? (project.metamodelSetup as MetamodelSetup | null)
                     : null
                 }
-                referencedMetamodelIds={selectedMetamodelIds}
-                referencedMetamodels={referencedMetamodels}
+                referencedMetamodelIds={editingMetamodelPattern ? [project.id] : selectedMetamodelIds}
+                referencedMetamodels={editingMetamodelPattern ? [project, ...referencedMetamodels] : referencedMetamodels}
                 viewMode="build"
                 displayMode={diagramDisplayMode}
                 onDisplayModeChange={(mode) => {

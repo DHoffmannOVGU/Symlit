@@ -99,14 +99,14 @@ export function useCanvasInsertion() {
    * server builds the copy but does not save it, so unsaved edits stay.
    */
   const insertPatternIntoView = useCallback(
-    async (patternId: number) => {
+    async (patternId: number, name?: string) => {
       try {
         const center = screenToFlowPosition({
           x: window.innerWidth / 2,
           y: window.innerHeight / 2,
         });
         const url = buildUrl(api.flow.instantiatePattern.path, { viewId, patternId });
-        const res = await apiRequest(api.flow.instantiatePattern.method, url, { position: center });
+        const res = await apiRequest(api.flow.instantiatePattern.method, url, { position: center, name });
         const copy = toCanvasGraph(api.flow.instantiatePattern.responses[200].parse(await res.json()));
         takeSnapshot();
         setNodes((current) => [
@@ -159,7 +159,7 @@ export function useCanvasInsertion() {
     () =>
       subscribeDiagramEvent("insert-pattern-into-view", (detail) => {
         if (detail.viewId !== viewId) return;
-        void insertPatternIntoView(detail.patternId);
+        void insertPatternIntoView(detail.patternId, detail.name);
       }),
     [insertPatternIntoView, viewId],
   );

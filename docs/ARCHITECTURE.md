@@ -76,7 +76,9 @@ Defined in `shared/schema.ts`:
 | `timeline_steps` | The modeling timeline: one row per recorded change, with the operations it made |
 | `timeline_groups` | Groups over the steps: `session` (a stretch of work), `domain` (a phase), and `session-group` (a named set of sessions, which point to it with `parent_id`) |
 
-Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges.
+Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges. A
+metamodel's patterns hold model elements of its types; the editor opens them as a model that
+references the metamodel.
 
 Relationships (`edges`) are defined in `shared/relationships.ts`. Every server write goes through
 `normalizeRelationship()`, so stored relationships always have one of the seven known types in

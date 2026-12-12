@@ -13,7 +13,8 @@ import {
   type DragEvent,
   type MouseEvent,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import type { FlowNode, Project, View } from "@shared/schema";
 import type { ProjectType } from "@shared/schema";
@@ -56,6 +57,10 @@ interface SidebarProps {
   unavailableMetamodelIds?: number[];
   onRemoveReferencedMetamodel?: (id: number) => void;
   metamodelSetup?: MetamodelSetup | null;
+  /** The project itself; with `editingMetamodelPattern` its types are offered as elements. */
+  selfProject?: Project;
+  /** The open diagram is a pattern of this metamodel, drawn as a model of it. */
+  editingMetamodelPattern?: boolean;
 }
 
 
@@ -71,6 +76,8 @@ export function Sidebar({
   unavailableMetamodelIds = [],
   onRemoveReferencedMetamodel,
   metamodelSetup,
+  selfProject,
+  editingMetamodelPattern = false,
 }: SidebarProps) {
   const { username, role, capabilities, authKind } = useAuth();
   const visibleRole = workspaceRole ?? role;
@@ -83,6 +90,16 @@ export function Sidebar({
     visibleRole === "architect" ||
     visibleRole === "engineer";
   const { setOpenMobile, isMobile } = useSidebar();
+  const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+  // A metamodel's pattern uses the metamodel's own types (and those it builds on).
+  const paletteProjects = useMemo(
+    () =>
+      editingMetamodelPattern && selfProject
+        ? [selfProject, ...referencedProjects.filter((project) => project.id !== selfProject.id)]
+        : referencedProjects,
+    [editingMetamodelPattern, referencedProjects, selfProject],
+  );
   const [editingView, setEditingView] = useState<View | null>(null);
   const [expandedViews, setExpandedViews] = useState<Set<number>>(new Set());
   const [selectedNodeByViewId, setSelectedNodeByViewId] = useState<
@@ -113,7 +130,7 @@ export function Sidebar({
   } = useSidebarFlowData({
     views,
     expandedViews,
-    referencedProjects,
+    referencedProjects: paletteProjects,
   });
 
   const hasReferencedMetamodels = referencedProjects.length > 0;
@@ -159,9 +176,9 @@ export function Sidebar({
       });
       return result ?? [];
     },
-    enabled: projectType === "instance",
     staleTime: 30_000,
   });
+
 
   const [isDiagramDirty, setIsDiagramDirty] = useState(false);
 
@@ -184,6 +201,21 @@ export function Sidebar({
     }
   };
 
+
+  const createPattern = async (pattern: { name: string; description?: string }) => {
+    const created = await apiCall(api.patterns.createEmpty, {
+      params: { projectId },
+      body: pattern,
+    });
+    await queryClient.invalidateQueries({ queryKey: [api.patterns.list.path, projectId] });
+    if (!created) return;
+    const href = `/project/${projectId}/view/${created.id}`;
+    if (isDiagramDirty) {
+      dispatchDiagramEvent("diagram-leave-request", { href });
+      return;
+    }
+    setLocation(href);
+  };
 
   const toggleExpanded = (viewId: number, nextOpen?: boolean) => {
     setExpandedViews((prev) => {
@@ -415,7 +447,7 @@ export function Sidebar({
 
   const renderReferencedNodePalette = () => (
     <ReferencedNodePalette
-      referencedProjects={referencedProjects}
+      referencedProjects={paletteProjects}
       unavailableMetamodelIds={unavailableMetamodelIds}
       getReferencedFlowQueriesForSelection={getReferencedFlowQueriesForSelection}
       onRemoveReferencedMetamodel={onRemoveReferencedMetamodel}
@@ -473,6 +505,8 @@ export function Sidebar({
           referencedViews={referencedViews}
           referencedFlowByViewId={referencedFlowByViewId}
           renderMetamodelCreatePalette={renderMetamodelCreatePalette}
+          editingMetamodelPattern={editingMetamodelPattern}
+          onCreatePattern={createPattern}
         />
 
         <SidebarFooterActions

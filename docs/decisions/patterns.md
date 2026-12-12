@@ -52,9 +52,24 @@ Inserting
 - **I4** Types must be known (see above); type definitions cannot be put in
   patterns. Patterns are inserted into instance models only.
 
-## Not done yet (planned for v0.2)
-- **Authoring patterns inside a metamodel.** The server accepts them; the
-  editor has no instance-level pattern diagram in metamodels yet, so "Save
-  Pattern" is only offered in instance projects.
+Libraries written in a metamodel (tested in `server/patterns.test.ts`,
+`e2e/patterns.spec.ts`)
+- **A1** An empty pattern can be created in any project
+  (`POST /api/projects/:projectId/patterns/empty`) and opens as its own diagram.
+- **A2** A metamodel's pattern is drawn as a model of that metamodel: the
+  editor treats it as an instance model referencing the metamodel (its types,
+  and those of the metamodels it builds on, are offered as elements), and
+  Validate checks it that way. Its elements never become types; the
+  metamodel's own diagrams are unchanged.
+- **A3** Element names and descriptions may contain `{name}`. The pattern
+  list says so (`asksForName`), inserting asks for a name and fills it in
+  (`name` on instantiate); without a name the placeholder stays visible. The
+  pattern itself keeps the placeholder.
+- **A4** The pattern list gives each pattern's element names
+  (`elementLabels`, `elementCount`) for the tooltip and the search box.
+
+## Not done yet
 - **Re-applying a pattern** to its copies (uses the recorded origin).
+- Slots (dropping a pattern onto existing elements), companion patterns on
+  types, and variability in patterns: planned, in this order.
 - **Import** of exported patterns (P1).

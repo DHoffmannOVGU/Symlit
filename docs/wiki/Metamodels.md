@@ -133,7 +133,9 @@ related element and, if it has no attribute of that name, on the relationship th
 ## Model rules and pattern libraries
 
 A metamodel can carry [model rules](Patterns-Rules-and-Validation) and a library of
-[patterns](Patterns-Rules-and-Validation) for the models that use it.
+[patterns](Patterns-Rules-and-Validation) for the models that use it. Create a pattern with the +
+next to *Patterns* in the *Diagrams* tab; it opens as a model of the metamodel, so you draw
+elements of its types, not new types.
 
 ## The AI assistant
 
