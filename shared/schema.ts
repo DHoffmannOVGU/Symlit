@@ -1,13 +1,14 @@
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations, sql } from "drizzle-orm";
-import { pgTable, text, integer, serial, jsonb, timestamp, primaryKey, index } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, serial, jsonb, timestamp, primaryKey, index, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { MetamodelSetup } from "./metamodel-setup";
 import {
   insertProjectSchema,
   insertViewSchema,
   type ModelRule,
 } from "./contracts";
+import type { TimelineOp } from "./timeline";
 
 export * from "./contracts";
 
@@ -82,6 +83,51 @@ export const edges = pgTable("edges", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 }, (table) => ({
   viewIdIdx: index("edges_view_id_idx").on(table.viewId),
+}));
+
+/**
+ * Groups over the steps of a project's modeling timeline (shared/timeline.ts):
+ * `session` for a stretch of work, `domain` for a phase of the engineering work,
+ * `session-group` for a named set of sessions.
+ */
+export const timelineGroups = pgTable("timeline_groups", {
+  id: serial("id").primaryKey(),
+  projectId: integer("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  name: text("name").notNull(),
+  color: text("color"),
+  /** For a session: the session group it belongs to, if any. */
+  parentId: integer("parent_id").references((): AnyPgColumn => timelineGroups.id, { onDelete: "set null" }),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Set once the group takes no more steps. */
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+}, (table) => ({
+  projectIdIdx: index("timeline_groups_project_id_idx").on(table.projectId),
+}));
+
+/**
+ * The modeling timeline: one row per recorded change, in order of `id`.
+ * `ops` are the operations the step made; each can be inverted, which is how
+ * an earlier state of the model is shown and restored.
+ */
+export const timelineSteps = pgTable("timeline_steps", {
+  id: serial("id").primaryKey(),
+  projectId: integer("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  /** The diagram the step happened in. Not a foreign key: steps outlive a deleted diagram. */
+  viewId: integer("view_id"),
+  viewName: text("view_name"),
+  kind: text("kind").notNull(),
+  title: text("title").notNull(),
+  /** The element or relationship of a step about one: steps about the same one can merge. */
+  subjectId: text("subject_id"),
+  count: integer("count").notNull().default(1),
+  ops: jsonb("ops").$type<TimelineOp[]>().notNull(),
+  sessionId: integer("session_id").notNull().references(() => timelineGroups.id, { onDelete: "cascade" }),
+  domainId: integer("domain_id").references(() => timelineGroups.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  projectIdIdx: index("timeline_steps_project_id_idx").on(table.projectId, table.id),
 }));
 
 // === RELATIONS ===
@@ -160,5 +206,8 @@ export type InsertNodeView = z.infer<typeof insertNodeViewSchema>;
 
 export type FlowEdge = typeof edges.$inferSelect;
 export type InsertFlowEdge = z.infer<typeof insertEdgeSchema>;
+
+export type TimelineGroupRow = typeof timelineGroups.$inferSelect;
+export type TimelineStepRow = typeof timelineSteps.$inferSelect;
 
 export type ProjectWithViews = Project & { views: View[] };

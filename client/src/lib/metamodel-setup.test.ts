@@ -59,6 +59,7 @@ test("legacy projects expose every built-in type while configured projects stay 
     "requirementdef",
     "eventdef",
     "capabilitydef",
+    "measuredef",
   ]);
   assert.deepEqual(
     getConfiguredMagicRelationTypes(undefined),
