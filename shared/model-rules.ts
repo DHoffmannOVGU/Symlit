@@ -9,6 +9,7 @@ import {
   isOfTargetType,
   RelatedCalculator,
   type RelatedGraph,
+  type TypeNames,
   type TypeParents,
 } from "./related-formula";
 import { ruleConditionOf, ruleHolds } from "./rule-evaluation";
@@ -73,14 +74,20 @@ export const canonicalizeReferencedModelRule = (
  * Whether an element of the diagram is of the type a rule looks at: that
  * type, or (with `parents`, from the metamodels) a type that specializes it.
  */
-export const nodeMatchesTarget = (node: RuleNode, targetType?: string, parents?: TypeParents) => {
+export const nodeMatchesTarget = (node: RuleNode, targetType?: string, parents?: TypeParents, typeNames?: TypeNames) => {
   const data = node.data as RuleNodeData | undefined;
-  return isOfTargetType({ id: node.id, type: data?.type ?? "", typeId: data?.typeId }, targetType ?? "all", parents);
+  return isOfTargetType({ id: node.id, type: data?.type ?? "", typeId: data?.typeId }, targetType ?? "all", parents, typeNames);
 };
 
-const evaluateLegacyRule = (rule: ModelRule, nodes: RuleNode[], edges: RuleEdge[], parents?: TypeParents): ModelRuleResult[] => {
+const evaluateLegacyRule = (
+  rule: ModelRule,
+  nodes: RuleNode[],
+  edges: RuleEdge[],
+  parents?: TypeParents,
+  typeNames?: TypeNames,
+): ModelRuleResult[] => {
   if (!rule.check) return [];
-  const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, parents));
+  const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, parents, typeNames));
   const connectedIds = new Set(edges.flatMap((edge) => [edge.source, edge.target]));
   const duplicateNames = new Set<string>();
   if (rule.check === "duplicate-name") {
@@ -150,11 +157,11 @@ export function evaluateModelRuleResults(
   let calculator: RelatedCalculator | null = null;
   const calculate = () => (calculator ??= calculatorFor(graph ?? diagramGraph(nodes, edges)));
   return rules.filter((rule) => rule.enabled).flatMap((rule) => {
-    if (rule.check || !rule.outcome) return evaluateLegacyRule(rule, nodes, edges, graph?.typeParents);
+    if (rule.check || !rule.outcome) return evaluateLegacyRule(rule, nodes, edges, graph?.typeParents, graph?.typeNames);
     const condition = readRuleCondition(rule);
     // A rule whose text cannot be read gives nothing (the panel says why).
     if (condition instanceof Error) return [];
-    return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents)).flatMap((node) => {
+    return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames)).flatMap((node) => {
       const element = calculate().element(node.id) ?? graphElementOf(node);
       if (!ruleHolds(condition, element, calculate())) return [];
       const data = node.data as RuleNodeData | undefined;

@@ -113,6 +113,9 @@ that diagram.
 - that no calculated value is left empty by a loop of formulas (a Related Formula that, through its
   relationships, ends up reading itself). Each attribute in the loop, and each one that depends on it,
   is reported with the loop's path.
+- that no number attribute holds text (`78 Ah`; the unit goes in the attribute's unit), and which
+  calculated values that leaves empty. A rule treats a value that cannot be calculated as not set:
+  only "is not set" holds for it.
 
 A relationship drawn with Symlit's suggestion records which metamodel relationship it is. When that
 relationship is renamed in the metamodel, saving the metamodel renames the models' relationships made
