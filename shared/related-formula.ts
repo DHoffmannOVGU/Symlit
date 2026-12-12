@@ -347,6 +347,23 @@ export class CircularFormulaError extends Error {
 }
 
 /** A calculated attribute that cannot be calculated because of a loop of formulas. */
+/**
+ * A number attribute holding something that is not a number ("78 Ah"):
+ * every formula built on it cannot be calculated. `place` is the attribute.
+ */
+export class NotANumberError extends Error {
+  constructor(
+    message: string,
+    readonly place: FormulaPlace,
+  ) {
+    super(message);
+    this.name = "NotANumberError";
+  }
+}
+
+/** The quoted text of a value that is not a number, shortened for a message. */
+const quotedValue = (raw: string) => `"${raw.length > 40 ? `${raw.slice(0, 37)}...` : raw}"`;
+
 export interface FormulaLoopProblem extends FormulaPlace {
   attributeName: string;
   /** Whether the attribute is in the loop itself, or depends on one. */
@@ -449,19 +466,44 @@ export class RelatedCalculator {
   }
 
   /**
-   * The calculated attributes of these elements that a loop of formulas
-   * leaves without a value: those in a loop, and those that depend on one.
-   * Validate reports them, since their value is otherwise just empty.
+   * What leaves values of these elements empty without a mistake in their own
+   * formula being shown: calculated attributes that a loop of formulas or a
+   * number attribute holding text ("78 Ah") keeps from being calculated, and
+   * such number attributes themselves. Validate reports them, since the value
+   * is otherwise just empty and rules on it silently stop firing.
+   * Values that wait for an input (no value yet) are not reported.
    */
   formulaLoopProblems(elementIds: Iterable<string>): FormulaLoopProblem[] {
     const problems: FormulaLoopProblem[] = [];
     for (const elementId of elementIds) {
       const element = this.elements.get(elementId);
       for (const attribute of element?.attributes ?? []) {
-        if (!isCalculatedAttribute(attribute)) continue;
+        if (!isCalculatedAttribute(attribute)) {
+          const raw = attribute.value == null ? "" : String(attribute.value).trim();
+          if (attribute.type === "number" && raw !== "" && !Number.isFinite(Number(raw))) {
+            problems.push({
+              elementId,
+              attributeId: attribute.id,
+              attributeName: attribute.name,
+              inLoop: false,
+              message: `"${attribute.name}" holds ${quotedValue(raw)}, which is not a number: formulas and rules cannot use it. Enter the number alone (its unit goes in the attribute's unit).`,
+            });
+          }
+          continue;
+        }
         try {
           this.attributeValue(element!, attribute);
         } catch (error) {
+          if (error instanceof NotANumberError) {
+            problems.push({
+              elementId,
+              attributeId: attribute.id,
+              attributeName: attribute.name,
+              inLoop: false,
+              message: `"${attribute.name}" cannot be calculated: ${error.message}`,
+            });
+            continue;
+          }
           if (!(error instanceof CircularFormulaError)) continue;
           const inLoop = error.loop.some((place) => place.elementId === elementId && place.attributeId === attribute.id);
           problems.push({
@@ -477,6 +519,17 @@ export class RelatedCalculator {
       }
     }
     return problems;
+  }
+
+  /** Whether an attribute has a value: an entered one, or one that can be calculated now. */
+  hasValue(element: GraphElement, attribute: GraphAttribute): boolean {
+    if (!isCalculatedAttribute(attribute)) return true;
+    try {
+      this.attributeValue(element, attribute);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Calculates one attribute and says what its aggregates looked at (for the editor). */
@@ -520,7 +573,12 @@ export class RelatedCalculator {
       // An empty input is "not known yet", not zero.
       if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${element.name || "an element"} has no value yet.`);
       const number = Number(raw);
-      if (!Number.isFinite(number)) throw new Error(`Attribute "${attribute.name}" is not numeric.`);
+      if (!Number.isFinite(number)) {
+        throw new NotANumberError(
+          `"${attribute.name}" of ${element.name || "an element"} holds ${quotedValue(raw)}, which is not a number.`,
+          { elementId: element.id, attributeId: attribute.id },
+        );
+      }
       return number;
     }
     const key = this.key(element.id, attribute.id);
@@ -676,6 +734,8 @@ export class RelatedCalculator {
     }
     let current: unknown = attribute.value;
     if (isCalculatedAttribute(attribute)) {
+      // In a rule, a value that cannot be calculated is not set: only "is not set" holds (never read as 0).
+      if (!emptyIsPending && !this.hasValue(owner, attribute)) return operator === "missing";
       current = emptyIsPending
         ? formatCalculatedValue(this.attributeValue(owner, attribute))
         : this.currentValue(owner, attribute);
