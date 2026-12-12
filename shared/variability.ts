@@ -239,6 +239,137 @@ export function defaultConfiguration(model: FeatureModel): string[] {
   return chosen;
 }
 
+/*
+ * What the options set (#134). An element of a pattern may say how often it
+ * is copied (`data.repeat`) and which values its attributes get
+ * (`data.valuesByOption`), both depending on the chosen options. Each is a
+ * list of entries, one per line or separated by ";", the first whose
+ * condition holds counting:
+ *
+ *   repeat:          12 if "12 modules"; 9 if "9 modules"; 8
+ *   valuesByOption:  [mass] = 119 if "12 modules"
+ *                    [mass] = 96 if "9 modules"
+ *
+ * An entry without "if" always holds. A value with spaces or ";" goes in quotes.
+ */
+export interface OptionChoice {
+  value: string;
+  /** The condition, as written; empty: always. */
+  when: string;
+}
+
+/** Splits at ";" and line ends outside quotes. */
+function entriesOf(text: string): string[] {
+  const entries: string[] = [];
+  let current = "";
+  let quote: string | null = null;
+  for (const char of text) {
+    if (quote) {
+      if (char === quote) quote = null;
+      current += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+    } else if (char === ";" || char === "\n") {
+      entries.push(current);
+      current = "";
+    } else current += char;
+  }
+  entries.push(current);
+  return entries.map((entry) => entry.trim()).filter(Boolean);
+}
+
+/** `<value> if <condition>` or `<value>`; the value may be in quotes. */
+function choiceOf(entry: string): OptionChoice {
+  let value: string;
+  let rest: string;
+  const quoted = /^(["'])(.*?)\1(.*)$/s.exec(entry);
+  if (quoted) {
+    value = quoted[2];
+    rest = quoted[3].trim();
+  } else {
+    const at = entry.search(/\sif\s/i);
+    value = (at < 0 ? entry : entry.slice(0, at)).trim();
+    rest = at < 0 ? "" : entry.slice(at).trim();
+  }
+  if (rest && !/^if\s/i.test(rest)) throw new PresenceSyntaxError(`After the value comes "if" and a condition, not "${rest}"`);
+  const when = rest.replace(/^if\s+/i, "").trim();
+  if (rest && !when) throw new PresenceSyntaxError('"if" needs a condition');
+  parsePresence(when);
+  return { value, when };
+}
+
+/** The first choice whose condition holds, or null. */
+function chooseFor(choices: OptionChoice[], chosen: ReadonlySet<string>): OptionChoice | null {
+  return choices.find((choice) => evaluatePresence(parsePresence(choice.when), chosen)) ?? null;
+}
+
+/** How often an element is copied, by option: `12 if "12 modules"; 9 if "9 modules"; 8`. */
+export function parseRepeat(text: string | null | undefined): Array<{ count: number; when: string }> {
+  return entriesOf(text ?? "").map((entry) => {
+    const choice = choiceOf(entry);
+    const count = Number(choice.value);
+    if (!Number.isInteger(count) || count < 0 || count > 500) {
+      throw new PresenceSyntaxError(`"${choice.value}" is not a count (a whole number from 0 to 500)`);
+    }
+    return { count, when: choice.when };
+  });
+}
+
+/** Attribute values by option: `[mass] = 119 if "12 modules"`, one per line. */
+export function parseValuesByOption(text: string | null | undefined): Array<{ attribute: string } & OptionChoice> {
+  return entriesOf(text ?? "").map((entry) => {
+    const match = /^\[([^\]]+)\]\s*=\s*(.*)$/s.exec(entry);
+    if (!match) throw new PresenceSyntaxError(`Write [attribute] = value if condition, not "${entry}"`);
+    return { attribute: match[1].trim(), ...choiceOf(match[2].trim()) };
+  });
+}
+
+const textOf = (data: unknown, key: "repeat" | "valuesByOption") => {
+  const value = (data as Record<string, unknown> | null | undefined)?.[key];
+  return typeof value === "string" ? value : value == null ? "" : String(value);
+};
+
+/** How often an element is copied in a configuration (1 without `repeat`, or when no entry holds). */
+export function repeatCount(data: unknown, chosen: ReadonlySet<string>): number {
+  const choices = parseRepeat(textOf(data, "repeat"));
+  if (choices.length === 0) return 1;
+  const found = choices.find((choice) => evaluatePresence(parsePresence(choice.when), chosen));
+  return found ? found.count : 1;
+}
+
+/** The element's data with the values its options set, and without what configured it. */
+function configuredData(data: unknown, chosen: ReadonlySet<string>): unknown {
+  if (!data || typeof data !== "object") return data;
+  const record = data as Record<string, unknown>;
+  if (!("repeat" in record) && !("valuesByOption" in record)) return data;
+  const { repeat: _repeat, valuesByOption, ...rest } = record;
+  const entries = parseValuesByOption(typeof valuesByOption === "string" ? valuesByOption : "");
+  if (entries.length === 0) return rest;
+  const attributes = Array.isArray(rest.attributes) ? [...(rest.attributes as Array<Record<string, unknown>>)] : [];
+  const byAttribute = new Map<string, Array<{ attribute: string } & OptionChoice>>();
+  for (const entry of entries) {
+    const name = key(entry.attribute);
+    byAttribute.set(name, [...(byAttribute.get(name) ?? []), entry]);
+  }
+  for (const [name, choices] of Array.from(byAttribute)) {
+    const index = attributes.findIndex((attribute) => typeof attribute?.name === "string" && key(attribute.name) === name);
+    if (index < 0) throw new PresenceSyntaxError(`It has no attribute [${choices[0].attribute}] to set`);
+    const choice = chooseFor(choices, chosen);
+    if (choice) attributes[index] = { ...attributes[index], value: choice.value };
+  }
+  return { ...rest, attributes };
+}
+
+/** `{n}` in a repeated element's name is its number; without one, the number is added. */
+function numbered(data: unknown, n: number, count: number): unknown {
+  if (!data || typeof data !== "object") return data;
+  const record = data as Record<string, unknown>;
+  const label = typeof record.label === "string" ? record.label : "";
+  if (label.includes("{n}")) return { ...record, label: label.split("{n}").join(String(n)) };
+  return count > 1 ? { ...record, label: label ? `${label} ${n}` : String(n) } : record;
+}
+
 /**
  * A pattern as one configuration of it: elements and relationships whose
  * condition does not hold are left out, and so are relationships to left-out
@@ -268,10 +399,96 @@ export function configurePattern<
     const parent = node.parentId ? byId.get(node.parentId) : undefined;
     return !parent || depth > 50 || present(parent, depth + 1);
   };
-  const nodes = flow.nodes.filter((node) => present(node));
-  const kept = new Set(nodes.map((node) => node.id));
-  const edges = flow.edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target) && holdsFor(edge.data));
+  const kept = flow.nodes.filter((node) => present(node));
+  const keptIds = new Set(kept.map((node) => node.id));
+  const keptEdges = flow.edges.filter((edge) => keptIds.has(edge.source) && keptIds.has(edge.target) && holdsFor(edge.data));
+
+  // What the options set (#134): values, and how often an element is copied.
+  const labelOf = (data: unknown) => {
+    const label = (data as { label?: unknown } | null)?.label;
+    return typeof label === "string" && label ? `"${label}"` : "an element";
+  };
+  const counts = new Map<string, number>();
+  for (const node of kept) {
+    const slot = (node.data as { slot?: unknown } | null)?.slot;
+    try {
+      // A slot takes one existing element: it is never repeated.
+      counts.set(node.id, slot ? 1 : repeatCount(node.data, chosen));
+    } catch (error) {
+      throw new PresenceSyntaxError(`Repeat of ${labelOf(node.data)}: ${(error as Error).message}`);
+    }
+  }
+  if (Array.from(counts.values()).every((count) => count === 1) && kept.every((node) => !hasOptionSettings(node.data))) {
+    return { nodes: kept, edges: keptEdges };
+  }
+  /** The ids of an element's copies: one per repeat, and per copy of what it is nested in. */
+  const copyIds = new Map<string, Array<{ id: string; parentId: string | null; n: number; count: number }>>();
+  const copiesOf = (node: N, depth = 0): Array<{ id: string; parentId: string | null; n: number; count: number }> => {
+    const known = copyIds.get(node.id);
+    if (known) return known;
+    const parent = node.parentId && keptIds.has(node.parentId) ? byId.get(node.parentId)! : undefined;
+    const parents = parent && depth < 50 ? copiesOf(parent, depth + 1) : [{ id: "", parentId: null, n: 1, count: 1 }];
+    const count = counts.get(node.id) ?? 1;
+    const result = parents.flatMap((parentCopy, parentIndex) =>
+      Array.from({ length: count }, (_, index) => ({
+        // The first copy keeps the pattern element's id, so that updates and slots find it.
+        id: parentIndex === 0 && index === 0 ? node.id : `${node.id}#${parentCopy.id ? `${parentIndex + 1}.` : ""}${index + 1}`,
+        parentId: parent ? parentCopy.id : (node.parentId ?? null),
+        n: index + 1,
+        count,
+      })),
+    );
+    copyIds.set(node.id, result);
+    return result;
+  };
+  const SPACING = 120;
+  const nodes: N[] = kept.flatMap((node) => {
+    let data: unknown;
+    try {
+      data = configuredData(node.data, chosen);
+    } catch (error) {
+      throw new PresenceSyntaxError(`Values of ${labelOf(node.data)}: ${(error as Error).message}`);
+    }
+    return copiesOf(node).map((copy) => {
+      const position = (node as { position?: { x: number; y: number } }).position;
+      return {
+        ...node,
+        id: copy.id,
+        ...(node.parentId !== undefined || copy.parentId ? { parentId: copy.parentId } : {}),
+        ...(position ? { position: { x: position.x, y: position.y + (copy.n - 1) * SPACING } } : {}),
+        data: copy.count > 1 || hasNumberPlaceholder(data) ? numbered(data, copy.n, copy.count) : data,
+      };
+    });
+  });
+  // A relationship goes with each copy of its ends; between two repeated elements, copy i to copy i.
+  const edges: E[] = keptEdges.flatMap((edge) => {
+    const sources = copyIds.get(edge.source) ?? [{ id: edge.source, parentId: null, n: 1, count: 1 }];
+    const targets = copyIds.get(edge.target) ?? [{ id: edge.target, parentId: null, n: 1, count: 1 }];
+    const pairs: Array<[string, string]> =
+      sources.length > 1 && targets.length > 1
+        ? sources.length === targets.length
+          ? sources.map((source, index) => [source.id, targets[index].id])
+          : sources.flatMap((source) => targets.map((target) => [source.id, target.id] as [string, string]))
+        : sources.flatMap((source) => targets.map((target) => [source.id, target.id] as [string, string]));
+    const id = (edge as { id?: string }).id;
+    return pairs.map(([source, target], index) => ({
+      ...edge,
+      ...(id !== undefined ? { id: index === 0 ? id : `${id}#${index + 1}` } : {}),
+      source,
+      target,
+    }));
+  });
   return { nodes, edges };
+}
+
+function hasOptionSettings(data: unknown): boolean {
+  const record = data as Record<string, unknown> | null | undefined;
+  return !!record && ("repeat" in record || "valuesByOption" in record);
+}
+
+function hasNumberPlaceholder(data: unknown): boolean {
+  const label = (data as { label?: unknown } | null)?.label;
+  return typeof label === "string" && label.includes("{n}");
 }
 
 /*

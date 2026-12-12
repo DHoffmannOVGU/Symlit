@@ -9,6 +9,10 @@
   shown relationship's name or values changes it in every diagram, and
   formulas, rules, multiplicity, the relationships CSV and the Ecore export
   count it once. (#130)
+- Pattern options can now set values and counts: an element of a pattern can
+  say which attribute values it gets for each option ("Values by option",
+  e.g. `[mass] = 119 if "12 modules"`) and how often it is copied ("Repeat",
+  e.g. `12 if "12 modules"; 8`). A badge shows the repeat. (#134)
 - Modeling timeline: along the bottom of a project, every saved change is a
   step, for all its diagrams. Move the marker back to see a diagram as it was
   after any step (read-only), and restore the project to that point; a
