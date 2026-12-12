@@ -287,6 +287,22 @@
   }
 }
 
+/* People who ask their system for less motion get panels, dialogs and menus
+   without slide and fade animations. The browser tests ask for the same, so a
+   click never waits for a panel that is still sliding in. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Page zoom stays available for accessibility; gestures on the diagram canvas
    pan and zoom the diagram instead of the page. */
 .react-flow__pane,

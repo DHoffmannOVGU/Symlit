@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added
+- Modeling timeline: along the bottom of a project, every saved change is a
+  step, for all its diagrams. Move the marker back to see a diagram as it was
+  after any step (read-only), and restore the project to that point; a
+  restore is a step itself, so it can be undone. A deleted diagram comes back
+  by restoring to before its deletion.
+- Session groups on the timeline: one per stretch of work. A new session
+  starts after a break of 30 minutes, or when you start and name one.
+- Steps can be moved to another session, or to a new one made for them: choose
+  them on the timeline and pick the session. Their place in the timeline and
+  the model stay as they are.
+- Sessions can be grouped under a name (a workshop week, a sprint) and shown
+  as a lane of their own; a group can be renamed and dissolved.
+- Domain groups on the timeline: phases such as Conceptual and Mechanical.
+  Starting a phase ends the one before; a phase can begin at an earlier step,
+  and be renamed, recoloured, ended or removed.
 - **Measure** kind: an eighth built-in kind (Gauge icon) for quantities that are first-class
   elements rather than attributes, e.g. cost, performance parameters or key performance
   indicators. It is in the palette, the type picker, setup, validation, the AI assistant and the
@@ -24,6 +40,10 @@
   reference (`GET /api/nodes/:nodeId/equivalents`). Like Generalization, it is
   about types: formulas, rules, validation and relationship suggestions in
   models leave it out.
+
+### Changed
+- License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
+  available under Apache-2.0.
 
 ## v0.1.0 – first local edition
 
@@ -100,6 +120,11 @@ DATABASE_URL. No account, no external requests.
   diagram; Save in the header writes it).
 - Editing: F2 renames the selected element right on its card; validation
   results stay open in a panel beside the canvas.
+- An element added from the palette right after opening a model, before the
+  diagram has loaded its metamodel, gets its type's style and attributes as
+  soon as the type is known (it used to stay without them).
+- Reduced motion: when the system asks for less motion, panels, dialogs and
+  menus open without slide and fade animations.
 - Validation checks multiplicities: an element with too few or too many
   relationships of a metamodel relationship is reported ("rotating has 1
   PP' relation from Product, needs at least 2"). A multiplicity is one UML

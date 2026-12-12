@@ -71,6 +71,8 @@ export function useSyncFlow() {
       void queryClient.invalidateQueries({ queryKey: [api.projects.graph.path] });
       // The project list shows and sorts by when a project was last edited.
       void queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
+      // What the save changed is on the modeling timeline.
+      void queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
       const relabeled = result?.relabeled ?? 0;
       if (variables.quiet && relabeled === 0) return;
       toast({
