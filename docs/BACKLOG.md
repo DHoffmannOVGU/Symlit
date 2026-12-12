@@ -48,8 +48,8 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
 - **Related Formulas, next steps.** `where type = "…"` matches the type's name, not
   its specializations. A reference inside an aggregate whose related elements have separate attributes of that
   name stays matched by name (it is linked when they share one, from a type). Changing a metamodel relationship's
-  kind does not change the model relationships made from it (validation then reports them). Paths of more
-  than one step, filters that compare with this element's own values, and a shortcut such as `of parts` for
+  kind does not change the model relationships made from it (validation then reports them). Filters compare
+  with this element's own values through `own [attribute]` (#135). Paths of more than one step and a shortcut such as `of parts` for
   compositions are left out on purpose until it is clear how people write these.
 - **Relationship attributes, next steps.** Inside an aggregate or a rule's `where`, a related element's own
   attribute comes before its relationship's of the same name (stored by id, the relationship's is reached when

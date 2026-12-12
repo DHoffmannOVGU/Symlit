@@ -184,7 +184,7 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.match(message('sum([a] of "x", 2)'), /one value/);
   assert.match(message("[a] = 3"), /only in a condition after where/);
   assert.match(message('count(of "x" where [a] ~ 3)'), /Unexpected token/);
-  assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, or yes\/no/);
+  assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, yes\/no, or own \[attribute\]/);
   assert.match(message('count(of "x" where [a] is)'), /is set/);
 });
 

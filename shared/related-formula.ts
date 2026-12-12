@@ -576,7 +576,7 @@ export class RelatedCalculator {
 
   private aggregate(element: GraphElement, node: AggregateNode): { value: number; explanation: AggregateExplanation } {
     const related = this.related(element.id, node.selector);
-    const matching = node.where ? related.filter((candidate) => this.holds(candidate, node.where!)) : related;
+    const matching = node.where ? related.filter((candidate) => this.holds(candidate, node.where!, true, element)) : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };
     if (node.fn === "count") {
       explanation.used = matching.map((candidate) => candidate.name);
@@ -651,18 +651,28 @@ export class RelatedCalculator {
    * an empty number reads as 0, as rules always have; in a formula's
    * aggregate (`emptyIsPending`), it makes the result not calculated yet.
    */
-  meets(element: GraphElement, condition: ConditionNode, emptyIsPending = false): boolean {
-    return this.holds(element, condition, emptyIsPending);
+  meets(element: GraphElement, condition: ConditionNode, emptyIsPending = false, self?: GraphElement): boolean {
+    return this.holds(element, condition, emptyIsPending, self);
   }
 
-  /** Whether a related element meets a `where`. */
-  private holds(candidate: RelatedElement, condition: ConditionNode, emptyIsPending = true): boolean {
+  /**
+   * Whether a related element meets a `where`. `self` is the element the
+   * formula or rule belongs to, whose values `own [attribute]` reads.
+   */
+  private holds(candidate: RelatedElement, condition: ConditionNode, emptyIsPending = true, self?: GraphElement): boolean {
     if (condition.kind !== "compare") {
       return condition.kind === "and"
-        ? this.holds(candidate, condition.left, emptyIsPending) && this.holds(candidate, condition.right, emptyIsPending)
-        : this.holds(candidate, condition.left, emptyIsPending) || this.holds(candidate, condition.right, emptyIsPending);
+        ? this.holds(candidate, condition.left, emptyIsPending, self) && this.holds(candidate, condition.right, emptyIsPending, self)
+        : this.holds(candidate, condition.left, emptyIsPending, self) || this.holds(candidate, condition.right, emptyIsPending, self);
     }
-    const { field, operator, value } = condition;
+    const { field, operator } = condition;
+    let { value } = condition;
+    if (condition.own) {
+      const ownValue = this.ownValue(condition.own.name, self, emptyIsPending);
+      // An own value that is not there: no comparison holds (in a formula: not calculated yet).
+      if (ownValue === null) return false;
+      value = ownValue;
+    }
     if (field.kind === "type") return typeMatches(candidate, operator, value);
     if (field.kind === "name") return compareValue(candidate.name, operator, value);
     if (field.kind === "description") return compareValue(candidate.description ?? "", operator, value);
@@ -688,6 +698,33 @@ export class RelatedCalculator {
       throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);
     }
     return compareValue(current, operator, value, attribute.type);
+  }
+
+  /** The value of `own [name]`: the element's own attribute, entered or calculated; null when it has none. */
+  private ownValue(name: string, self: GraphElement | undefined, emptyIsPending: boolean): string | null {
+    if (!self) throw new Error("own [attribute] reads the element a formula or rule belongs to; here there is none.");
+    let attribute: GraphAttribute;
+    try {
+      attribute = resolveAttributeReference(name, self.attributes);
+    } catch (error) {
+      // In a formula a mistake is shown; in a rule, as for any missing attribute, nothing holds.
+      if (emptyIsPending) throw error;
+      return null;
+    }
+    let raw: string;
+    if (isCalculatedAttribute(attribute)) {
+      try {
+        raw = formatCalculatedValue(this.attributeValue(self, attribute));
+      } catch (error) {
+        if (emptyIsPending) throw error;
+        return null;
+      }
+    } else {
+      raw = attribute.value == null ? "" : String(attribute.value).trim();
+    }
+    if (raw.trim() !== "") return raw;
+    if (emptyIsPending) throw new FormulaPendingError(`"${attribute.name}" of ${self.name || "this element"} has no value yet.`);
+    return null;
   }
 }
 

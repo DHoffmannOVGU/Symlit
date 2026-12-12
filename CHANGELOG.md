@@ -25,6 +25,9 @@
 - Pattern libraries are written in the metamodel: **New pattern** (the + next to *Patterns*) creates
   an empty pattern that opens as a model of the metamodel, with its types offered as elements.
   Models that use the metamodel insert from it as before. In models, New pattern works the same way.
+- `own [attribute]` in a rule's `where`/`has` or a Related Formula's `where` compares a related
+  element's value with the element's own: `any of "includes" has [voltage rating] < own [max voltage]`
+  (#135).
 - `{name}` in a pattern element's name or description is asked for on insert and filled in
   ("Screwing {name}" becomes "Screwing Housing").
 - The pattern list shows each pattern's elements on hover and gets a search box once it is long.

@@ -77,6 +77,11 @@ export type ConditionNode =
       /** Where the value stands in the text, when it is a text in quotes. */
       valueStart?: number;
       valueEnd?: number;
+      /**
+       * `own [max voltage]`: compared with this attribute of the element the
+       * formula or rule belongs to, not with `value` (#135).
+       */
+      own?: { name: string; start?: number; end?: number };
     };
 
 /**
@@ -343,15 +348,25 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     return { direction, relationship: name.value.trim(), start: name.start, end: name.end };
   };
 
-  const conditionValue = (): { value: string; valueStart?: number; valueEnd?: number } => {
+  const conditionValue = (): {
+    value: string;
+    valueStart?: number;
+    valueEnd?: number;
+    own?: { name: string; start?: number; end?: number };
+  } => {
     const token = tokens[position++];
+    // `own [attribute]`: the value of the element the formula or rule belongs to.
+    if (isWord(token, "own") && peek()?.type === "reference") {
+      const reference = tokens[position++] as { value: string; start: number; end: number };
+      return { value: "", own: { name: reference.value, start: reference.start, end: reference.end } };
+    }
     if (token?.type === "string") return { value: token.value, valueStart: token.start, valueEnd: token.end };
     if (token?.type === "number") return { value: String(token.value) };
     if (isSymbol(token, "-") && peek()?.type === "number") return { value: String(-(tokens[position++] as { value: number }).value) };
     if (token?.type === "name" && ["yes", "no", "true", "false"].includes(token.value.toLowerCase())) {
       return { value: token.value.toLowerCase() };
     }
-    throw new Error("A condition compares with a number, a text in quotes, or yes/no.");
+    throw new Error("A condition compares with a number, a text in quotes, yes/no, or own [attribute] (this element's).");
   };
 
   const comparison = (): ConditionNode => {
@@ -665,8 +680,14 @@ export function scopedReferences(node: FormulaNode): ScopedReference[] {
           if (condition.kind !== "compare") {
             conditions(condition.left);
             conditions(condition.right);
-          } else if (condition.field.kind === "attribute" && condition.field.start !== undefined && condition.field.end !== undefined) {
-            found.push({ name: condition.field.name, start: condition.field.start, end: condition.field.end, aggregate: current });
+          } else {
+            if (condition.field.kind === "attribute" && condition.field.start !== undefined && condition.field.end !== undefined) {
+              found.push({ name: condition.field.name, start: condition.field.start, end: condition.field.end, aggregate: current });
+            }
+            // `own [attribute]` is this element's.
+            if (condition.own?.start !== undefined && condition.own.end !== undefined) {
+              found.push({ name: condition.own.name, start: condition.own.start, end: condition.own.end, aggregate: null });
+            }
           }
         };
         conditions(current.where);
@@ -737,9 +758,9 @@ const printField = (field: ConditionField) => (field.kind === "attribute" ? `[${
 export function printCondition(condition: ConditionNode, nested = false): string {
   if (condition.kind === "compare") {
     const operator = OPERATOR_TEXT[condition.operator];
-    return operatorTakesNoValue(condition.operator)
-      ? `${printField(condition.field)} ${operator}`
-      : `${printField(condition.field)} ${operator} ${printConditionValue(condition.value)}`;
+    if (operatorTakesNoValue(condition.operator)) return `${printField(condition.field)} ${operator}`;
+    const value = condition.own ? `own [${condition.own.name}]` : printConditionValue(condition.value);
+    return `${printField(condition.field)} ${operator} ${value}`;
   }
   if (condition.kind === "and") return `${printCondition(condition.left, true)} and ${printCondition(condition.right, true)}`;
   const text = `${printCondition(condition.left)} or ${printCondition(condition.right)}`;
