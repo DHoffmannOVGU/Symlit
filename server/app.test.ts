@@ -2003,7 +2003,7 @@ describe("validating through the API (#51, #52)", () => {
     const substation = `substation-${metamodel.id}`;
     const types = await request("POST", `/api/views/${metaView.id}/sync`, {
       nodes: [
-        { id: platform, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Offshore platform", attributes: [mass("")] } },
+        { id: platform, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Offshore platform", attributes: [mass(""), { id: "attr-colour", name: "colour", type: "string", value: "" }] } },
         { id: substation, type: "partdef", position: { x: 0, y: 200 }, data: { label: "Offshore substation", attributes: [] } },
       ],
       edges: [{ id: `spec-${metamodel.id}`, source: substation, target: platform, edgeType: "generalization", data: {} }],
@@ -2059,7 +2059,8 @@ describe("validating through the API (#51, #52)", () => {
     };
     const messages = issues.map((issue) => `${issue.id.replace(`-${model.id}`, "")}: ${issue.message}`).sort();
     assert.deepEqual(messages, [
-      'bare: Node "Imported platform" lacks the attribute "mass" of its type "Offshore platform": formulas and rules leave it out. Add it in the element\'s attributes.',
+      // Its colour is missing too, but nothing reads it.
+      'bare: Node "Imported platform" lacks the attribute "mass" of its type "Offshore platform": a formula or rule reads it, and leaves this element out. Add it in the element\'s attributes.',
       "p: Instance rule · Light: Topside A: is light",
       "s: Meta rule · Heavy lift: Hornsea substation: needs a heavy-lift vessel",
     ]);

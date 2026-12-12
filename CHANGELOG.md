@@ -93,7 +93,9 @@
   formulas, and a metamodel's rules for its own diagrams. `GET
   /api/projects/:id/graph` returns a model's calculated values (#51).
 - Validate, in the editor and the API, reports an element that lacks an
-  attribute of its type, which formulas and rules silently left out (#52).
+  attribute of its type which a Related Formula or a rule reads, and which
+  they silently left out (#52). One that nothing reads is not reported, so a
+  type can gain an attribute that older elements do without.
 
 ## v0.1.0 – first local edition
 

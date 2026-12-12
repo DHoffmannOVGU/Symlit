@@ -69,6 +69,14 @@ export interface ValidationMetamodel {
   typeNodes: ValidationTypeNode[];
   relationEdges: ValidationRelationEdge[];
   parentMap: Map<string, Set<string>>;
+  /**
+   * The attributes that Related Formulas and rules read from other elements
+   * (see readAttributeKeys). An element missing one of its type's attributes
+   * is reported only when it is one of these, since only then is it silently
+   * left out; a type may gain an attribute that older elements do without.
+   * Without it, every missing attribute is reported.
+   */
+  readAttributes?: ReadonlySet<string>;
 }
 
 export function validateInstanceModel(
@@ -116,13 +124,13 @@ export function validateInstanceModel(
       });
     }
 
-    const missing = missingTypeAttributeNames(data.attributes, data.typeId, attributesByType, metamodel.parentMap);
+    const missing = missingTypeAttributeNames(data.attributes, data.typeId, attributesByType, metamodel.parentMap, metamodel.readAttributes);
     if (missing.length > 0) {
       const typeLabel = typeLabelById.get(data.typeId) || data.typeId;
       issues.push({
         type: "node",
         id: node.id,
-        message: `Node "${nodeLabel}" lacks ${missing.length === 1 ? "the attribute" : "the attributes"} ${missing.map((name) => `"${name}"`).join(", ")} of its type "${typeLabel}": formulas and rules leave it out. Add ${missing.length === 1 ? "it" : "them"} in the element's attributes.`,
+        message: `Node "${nodeLabel}" lacks ${missing.length === 1 ? "the attribute" : "the attributes"} ${missing.map((name) => `"${name}"`).join(", ")} of its type "${typeLabel}": a formula or rule reads ${missing.length === 1 ? "it" : "them"}, and leaves this element out. Add ${missing.length === 1 ? "it" : "them"} in the element's attributes.`,
       });
     }
   });
@@ -224,6 +232,7 @@ function missingTypeAttributeNames(
   typeId: string,
   attributesByType: Map<string, ValidationAttribute[]>,
   parentMap: Map<string, Set<string>>,
+  read?: ReadonlySet<string>,
 ): string[] {
   const attributes = Array.isArray(own) ? own.filter((attribute) => !!attribute && typeof attribute === "object") : [];
   const ids = new Set(attributes.flatMap((attribute) => [attribute.id, attribute.inheritedFrom?.attrId]).filter(Boolean));
@@ -237,6 +246,7 @@ function missingTypeAttributeNames(
       if (!name || seen.has(key)) continue;
       seen.add(key);
       if ((attribute.id && ids.has(attribute.id)) || names.has(key)) continue;
+      if (read && !read.has(`name:${key}`) && !(attribute.id && read.has(`id:${attribute.id}`))) continue;
       missing.push(name);
     }
   }
@@ -327,4 +337,41 @@ export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Ite
     id: problem.elementId,
     message: problem.message,
   }));
+}
+
+/**
+ * The attributes that Related Formulas and rules read, as `name:<lowercase
+ * name>` or `id:<attribute id>` (references stored as `[attr:<id>]`): the
+ * ones an element is silently left out of when it lacks them.
+ */
+export function readAttributeKeys(
+  elements: Array<{ attributes?: Array<{ type?: string; formula?: string }> }>,
+  rules: Array<{ expression?: string; condition?: unknown }>,
+): Set<string> {
+  const keys = new Set<string>();
+  const addReferences = (text: string | undefined) => {
+    for (const match of (text ?? "").matchAll(/\[([^\]]+)\]/g)) {
+      const reference = match[1].trim();
+      if (reference.startsWith("attr:")) keys.add(`id:${reference.slice("attr:".length)}`);
+      else if (reference) keys.add(`name:${reference.toLowerCase()}`);
+    }
+  };
+  for (const element of elements) {
+    for (const attribute of element.attributes ?? []) {
+      if (attribute?.type === "related") addReferences(attribute.formula);
+    }
+  }
+  const addConditionAttributes = (value: unknown) => {
+    if (Array.isArray(value)) return value.forEach(addConditionAttributes);
+    if (!value || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "attribute" && typeof child === "string" && child.trim()) keys.add(`name:${child.trim().toLowerCase()}`);
+      else addConditionAttributes(child);
+    }
+  };
+  for (const rule of rules) {
+    addReferences(rule.expression);
+    addConditionAttributes(rule.condition);
+  }
+  return keys;
 }

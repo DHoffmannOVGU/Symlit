@@ -8,6 +8,7 @@ import {
 } from "@shared/metamodel-inheritance";
 import {
   formulaLoopIssues,
+  readAttributeKeys,
   validateInstanceModel,
   type ValidationAttribute,
   type ValidationIssue,
@@ -314,7 +315,7 @@ export async function validateView(viewId: number): Promise<ValidationIssue[] | 
           data: (e.data ?? {}) as { label?: string },
         })),
       },
-      { typeNodes, relationEdges: nonGeneralizationEdges, parentMap },
+      { typeNodes, relationEdges: nonGeneralizationEdges, parentMap, readAttributes: readAttributeKeys(graph.elements, rules) },
     ),
   );
   issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));

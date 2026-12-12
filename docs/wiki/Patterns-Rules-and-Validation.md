@@ -103,9 +103,9 @@ that diagram.
 
 - that every element has a type from a referenced metamodel,
 - that every relationship is allowed between the types of its two ends,
-- that every element has the attributes its type (and the types it specializes) defines; an element
-  without one, for example from an import, is left out by formulas and rules (the element's panel
-  offers **Add**),
+- that every element has the attributes its type (and the types it specializes) defines and that a
+  Related Formula or a rule reads; an element without one, for example from an import, is left out
+  by them (the element's panel offers **Add**),
 - your model rules,
 - that no calculated value is left empty by a loop of formulas (a Related Formula that, through its
   relationships, ends up reading itself). Each attribute in the loop, and each one that depends on it,
