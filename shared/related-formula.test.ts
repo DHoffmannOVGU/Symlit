@@ -132,6 +132,20 @@ test("a loop of formulas is reported for every value it leaves empty, upstream t
     formulaLoopIssues(calculator, ["Arrive"]).map((issue) => [issue.type, issue.id]),
     [["node", "Arrive"]],
   );
+  // Over the whole diagram: the loop once, and one line for what depends on it (#132).
+  const issues = formulaLoopIssues(calculator, graph.elements.map((e) => e.id));
+  assert.deepEqual(
+    issues.map((issue) => [issue.id, issue.relatedNodeIds]),
+    [
+      ["Treat", ["Treat", "Review"]],
+      ["Arrive", ["Arrive", "Review"]],
+    ],
+  );
+  assert.match(issues[0].message, /^2 values cannot be calculated\. Circular formula: "total" of Treat → "total" of Review → "total" of Treat/);
+  assert.equal(
+    issues[1].message,
+    '2 values depend on a loop of formulas and stay empty: "total" of Arrive, "hours" of Review.',
+  );
   // Downstream of the loop is unaffected.
   assert.equal(calculator.value("Discharge", "total"), 4);
   // Without a loop there is nothing to report.
@@ -442,6 +456,13 @@ test("a text in a number attribute is reported, and rules do not read the empty 
   assert.match(
     formulaLoopIssues(calculator, ["Cell"])[0].message,
     /^"capacity" holds "78 Ah", which is not a number: formulas and rules cannot use it/,
+  );
+  // Validate: the text, then one line for the values it leaves empty (#132).
+  const grouped = formulaLoopIssues(calculator, ["Pack", "Cell"]);
+  assert.deepEqual(grouped.map((issue) => issue.id), ["Cell", "Pack"]);
+  assert.equal(
+    grouped[1].message,
+    '3 values cannot be calculated: "capacity" of Cell holds "78 Ah", which is not a number. They are "energy" of Pack, "specific energy" of Pack, "energy" of Cell.',
   );
   // A rule against a constant no longer fires on the empty value (it used to read it as 0),
   // nor does one against a calculation; only "is not set" holds.

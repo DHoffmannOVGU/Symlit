@@ -376,14 +376,76 @@ function checkMultiplicities(
 /**
  * Calculated attributes that a loop of formulas leaves empty, as issues on
  * their elements. Without these, such a value is simply blank and rules on
- * it never fire.
+ * it never fire. Each loop is reported once, on an element in it, naming
+ * the loop; what depends on it is one more issue listing those values (#132),
+ * rather than one issue per value each repeating the loop.
  */
 export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
-  return calculator.formulaLoopProblems(elementIds).map((problem) => ({
-    type: "node",
-    id: problem.elementId,
-    message: problem.message,
-  }));
+  const problems = calculator.formulaLoopProblems(elementIds);
+  const names = new Map<string, string>();
+  const nameOf = (id: string) => {
+    if (!names.has(id)) names.set(id, calculator.element(id)?.name || "an element");
+    return names.get(id)!;
+  };
+  // Problems of one loop share its description ("Circular formula: … → …").
+  const loops = new Map<string, typeof problems>();
+  const others: ValidationIssue[] = [];
+  const causes = new Map<string, typeof problems>();
+  for (const problem of problems) {
+    const at = problem.message.indexOf("Circular formula:");
+    if (at < 0) {
+      // A value left empty by a text in a number: grouped by that text, as loops are.
+      const cause = problem.message.match(/^"[^"]*" cannot be calculated: (.*)$/s)?.[1];
+      if (cause) causes.set(cause, [...(causes.get(cause) ?? []), problem]);
+      else others.push({ type: "node", id: problem.elementId, message: problem.message });
+      continue;
+    }
+    const loop = problem.message.slice(at);
+    loops.set(loop, [...(loops.get(loop) ?? []), problem]);
+  }
+  const unique = (ids: string[]) => Array.from(new Set(ids));
+  const issues: ValidationIssue[] = [];
+  for (const [loop, members] of Array.from(loops)) {
+    const inLoop = members.filter((problem) => problem.inLoop);
+    const depending = members.filter((problem) => !problem.inLoop);
+    const loopIds = unique(inLoop.map((problem) => problem.elementId));
+    const dependingIds = unique(depending.map((problem) => problem.elementId));
+    if (inLoop.length > 0) {
+      issues.push({
+        type: "node",
+        id: inLoop[0].elementId,
+        message: `${inLoop.length === 1 ? `"${inLoop[0].attributeName}" cannot be calculated` : `${inLoop.length} values cannot be calculated`}. ${loop}`,
+        relatedNodeIds: loopIds,
+      });
+    }
+    if (depending.length > 0) {
+      const LISTED = 5;
+      const listed = depending.slice(0, LISTED).map((problem) => `"${problem.attributeName}" of ${nameOf(problem.elementId)}`);
+      const more = depending.length - listed.length;
+      issues.push({
+        type: "node",
+        id: depending[0].elementId,
+        message: `${depending.length === 1 ? "1 value depends" : `${depending.length} values depend`} on a loop of formulas and ${depending.length === 1 ? "stays" : "stay"} empty: ${listed.join(", ")}${more > 0 ? ` and ${more} more` : ""}.${inLoop.length === 0 ? ` ${loop}` : ""}`,
+        relatedNodeIds: dependingIds,
+      });
+    }
+  }
+  for (const [cause, members] of Array.from(causes)) {
+    const LISTED = 5;
+    const listed = members.slice(0, LISTED).map((problem) => `"${problem.attributeName}" of ${nameOf(problem.elementId)}`);
+    const more = members.length - listed.length;
+    issues.push({
+      type: "node",
+      id: members[0].elementId,
+      message:
+        members.length === 1
+          ? members[0].message
+          : `${members.length} values cannot be calculated: ${cause.replace(/\.$/, "")}. They are ${listed.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+      relatedNodeIds: unique(members.map((problem) => problem.elementId)),
+    });
+  }
+  // The root causes (a text in a number) first.
+  return [...others, ...issues];
 }
 
 /**

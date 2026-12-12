@@ -2093,6 +2093,26 @@ describe("validating through the API (#51, #52)", () => {
     ]);
   });
 
+  test("a whole model is validated at once, each issue once (#132)", async () => {
+    const model = await createProject({ name: "Two diagrams", projectType: "instance" });
+    const first = await createView(model.id, "First");
+    const second = await createView(model.id, "Second");
+    const untyped = { id: `untyped-${model.id}`, type: "part", position: { x: 0, y: 0 }, data: { label: "Loose" } };
+    assert.equal((await request("POST", `/api/views/${first.id}/sync`, { nodes: [untyped], edges: [] })).status, 200);
+    const insert = await request("POST", `/api/views/${second.id}/nodes/${untyped.id}/insert`, { position: { x: 0, y: 0 } });
+    assert.ok(insert.status < 300, insert.text);
+    // Each diagram reports it; the model once.
+    for (const view of [first, second]) {
+      const { issues } = (await request("POST", `/api/views/${view.id}/validate`)).json as { issues: Array<{ message: string }> };
+      assert.equal(issues.filter((issue) => /no type selected/.test(issue.message)).length, 1);
+    }
+    const whole = await request("POST", `/api/projects/${model.id}/validate`);
+    assert.equal(whole.status, 200, whole.text);
+    const { issues } = whole.json as { issues: Array<{ id: string; message: string }> };
+    assert.deepEqual(issues.map((issue) => [issue.id, issue.message]), [[untyped.id, 'Node "Loose" has no type selected.']]);
+    assert.equal((await request("POST", "/api/projects/999999/validate")).status, 404);
+  });
+
   test("validate reports a loop of formulas, and the graph carries calculated values", async () => {
     const model = await createProject({ name: "Rework loop", projectType: "instance" });
     const view = await createView(model.id);
@@ -2123,8 +2143,11 @@ describe("validating through the API (#51, #52)", () => {
     const { issues } = (await request("POST", `/api/views/${view.id}/validate`)).json as {
       issues: Array<{ id: string; message: string }>;
     };
-    const loops = issues.filter((issue) => /Circular formula/.test(issue.message)).map((issue) => issue.id).sort();
-    assert.deepEqual(loops, [`Review-${model.id}`, `Treat-${model.id}`]);
+    // The loop is reported once, naming both its values (#132).
+    const loops = issues.filter((issue) => /Circular formula/.test(issue.message));
+    assert.equal(loops.length, 1, JSON.stringify(issues));
+    assert.match(loops[0].message, /^2 values cannot be calculated\. Circular formula:/);
+    assert.deepEqual([...(loops[0] as { relatedNodeIds?: string[] }).relatedNodeIds!].sort(), [`Review-${model.id}`, `Treat-${model.id}`]);
 
     const graph = (await request("GET", `/api/projects/${model.id}/graph`)).json as {
       elements: Array<{ id: string; attributes: Array<{ id: string; value: string }> }>;

@@ -25,6 +25,8 @@
 - Pattern libraries are written in the metamodel: **New pattern** (the + next to *Patterns*) creates
   an empty pattern that opens as a model of the metamodel, with its types offered as elements.
   Models that use the metamodel insert from it as before. In models, New pattern works the same way.
+- `POST /api/projects/:id/validate` validates a whole model: every diagram, each issue
+  once, and loops of formulas once over all elements (#132, #61).
 - `own [attribute]` in a rule's `where`/`has` or a Related Formula's `where` compares a related
   element's value with the element's own: `any of "includes" has [voltage rating] < own [max voltage]`
   (#135).
@@ -103,6 +105,9 @@
   attribute of its type which a Related Formula or a rule reads, and which
   they silently left out (#52). One that nothing reads is not reported, so a
   type can gain an attribute that older elements do without.
+- Validate reports a loop of formulas once, naming the values in it, and one
+  line for the values that depend on it, instead of one line per value each
+  repeating the loop (32 lines for one rework loop) (#132).
 - A loop of Related Formulas weighted below 1 (a 5 % rework path back) now has
   its value: the loop is repeated until it settles. Only a loop that never
   settles is reported and stays empty (#63).
