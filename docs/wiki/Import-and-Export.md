@@ -65,9 +65,10 @@ On the project list, **Import** opens a JSON export (or [Ecore and XMI](#importi
 overwritten. A project whose name is taken already, by the project the file was exported from for
 example, is marked **(imported)** so that the two can be told apart.
 
-A model can only be opened together with the metamodels it uses. For a file that someone else
-will import, tick **Referenced metamodel definitions** in the export dialog: the file then
-brings the metamodels along, and importing creates them as new projects next to the model.
+A model can only be opened together with the metamodels it uses. **Referenced metamodels** in the
+export dialog is ticked by default (and `includeReferencedMetamodels` defaults to `true` in the
+API): the file then brings the metamodels along, and importing creates them as new projects next
+to the model. Untick it only for a file that will not be imported again.
 
 ## Moving a workspace
 
