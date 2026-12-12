@@ -1093,4 +1093,44 @@ describe("options in patterns (variability)", () => {
     assert.deepEqual(byInsertion.get(welded.nodes[0].data.pattern.insertionId), ["update Laser welding step"]);
     assert.deepEqual(byInsertion.get(screwed.nodes[0].data.pattern.insertionId), ["add Torque check"]);
   });
+
+  test("V7: options set values and repeat elements; an unchanged pattern then offers no update (#134)", async () => {
+    const mass = (value: string) => [{ id: "a-mass", name: "mass", type: "number", value, unit: "kg" }];
+    const { view, pattern } = await joint([
+      { ...element("frame", 0, 200, { label: "Frame" }), data: { label: "Frame", type: "Object", attributes: mass("10"), valuesByOption: "[mass] = 14 if Welding" } },
+      { ...element("bolt", 200, 200, { label: "Bolt {n}" }), data: { label: "Bolt {n}", type: "Object", repeat: "4 if Screwing; 0" } },
+    ]);
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    const idOf = (label: string) => flow.nodes.find((n: Json) => n.data.label === label).id;
+    flow.edges.push({ id: `e-bolt-${pattern.id}`, source: idOf("Frame"), target: idOf("Bolt {n}"), edgeType: "association", data: { label: "held by" } });
+    await ok("POST", `/api/views/${pattern.id}/sync`, {
+      nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, data: n.data })),
+      edges: flow.edges,
+    });
+    const screwed = (await insert(view.id, pattern.id, ["Screwing"])).json;
+    const bolts = screwed.nodes.filter((n: Json) => String(n.data.label).startsWith("Bolt"));
+    assert.deepEqual(bolts.map((n: Json) => n.data.label).sort(), ["Bolt 1", "Bolt 2", "Bolt 3", "Bolt 4"]);
+    assert.equal(screwed.edges.filter((e: Json) => e.data.label === "held by").length, 4);
+    assert.ok(screwed.nodes.every((n: Json) => n.data.repeat === undefined && n.data.valuesByOption === undefined));
+    assert.equal(screwed.nodes.find((n: Json) => n.data.label === "Frame").data.attributes[0].value, "10");
+    const welded = (await insert(view.id, pattern.id, ["Welding"])).json;
+    assert.equal(welded.nodes.find((n: Json) => n.data.label === "Frame").data.attributes[0].value, "14");
+    assert.equal(welded.nodes.some((n: Json) => String(n.data.label).startsWith("Bolt")), false);
+    // Each insert matches the pattern as configured for it.
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/changes`, {
+      nodes: [...screwed.nodes, ...welded.nodes],
+      edges: [...screwed.edges, ...welded.edges],
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.ok(res.json.insertions.every((i: Json) => i.changes.length === 0), JSON.stringify(res.json.insertions));
+    // A broken setting is refused on insert, naming the element.
+    flow.nodes.find((n: Json) => n.id === idOf("Bolt {n}")).data.repeat = "lots";
+    await ok("POST", `/api/views/${pattern.id}/sync`, {
+      nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, data: n.data })),
+      edges: flow.edges,
+    });
+    const broken = await insert(view.id, pattern.id, ["Screwing"]);
+    assert.equal(broken.status, 400);
+    assert.match(broken.json.message, /Repeat of "Bolt \{n\}": "lots" is not a count/);
+  });
 });

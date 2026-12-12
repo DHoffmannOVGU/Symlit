@@ -60,7 +60,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SameAsSection } from "./equivalence/SameAsSection";
 import { ElementCompanionsSection, TypeCompanionsEditor } from "./node-attribute/CompanionSections";
 import { companionsOf, type Companion } from "@shared/patterns";
-import { FEATURE_LINKS, featureOf, parsePresence, type FeatureLink } from "@shared/variability";
+import { FEATURE_LINKS, featureOf, parsePresence, parseRepeat, parseValuesByOption, type FeatureLink } from "@shared/variability";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 
 export function NodeAttributePanel({ 
@@ -89,6 +89,9 @@ export function NodeAttributePanel({
   const [optionLink, setOptionLink] = useState<FeatureLink | null>(null);
   /** In a pattern: the options this element belongs to ("Welding and not Manual"). */
   const [presence, setPresence] = useState("");
+  // What the options set: how often the element is copied, and its values (#134).
+  const [repeat, setRepeat] = useState("");
+  const [valuesByOption, setValuesByOption] = useState("");
   const [slotLabel, setSlotLabel] = useState("");
   const [nodeTypeLabel, setNodeTypeLabel] = useState("Object");
   const [nodeTypeId, setNodeTypeId] = useState<string | undefined>(undefined);
@@ -161,6 +164,8 @@ export function NodeAttributePanel({
       setCompanions(companionsOf(data));
       setOptionLink(featureOf(data)?.link ?? null);
       setPresence(typeof data?.presence === "string" ? data.presence : "");
+      setRepeat(typeof data?.repeat === "string" ? data.repeat : "");
+      setValuesByOption(typeof data?.valuesByOption === "string" ? data.valuesByOption : "");
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
@@ -296,6 +301,8 @@ export function NodeAttributePanel({
       shared: isPatternView && node.type === "part" && !isSlot && !optionLink && isShared ? true : undefined,
       feature: isPatternView && optionLink && !isSlot ? { link: optionLink } : undefined,
       presence: isPatternView && !optionLink && presence.trim() ? presence.trim() : undefined,
+      repeat: isPatternView && !optionLink && !isSlot && repeat.trim() ? repeat.trim() : undefined,
+      valuesByOption: isPatternView && !optionLink && valuesByOption.trim() ? valuesByOption.trim() : undefined,
       companions: node.type !== "part" && companions.length > 0 ? companions : undefined,
       rule: undefined,
     });
@@ -638,6 +645,29 @@ export function NodeAttributePanel({
                     {!optionLink && (
                       <PresenceInput value={presence} onChange={setPresence} />
                     )}
+                    {!optionLink && (
+                      <OptionSettingInput
+                        label="Repeat"
+                        value={repeat}
+                        onChange={setRepeat}
+                        check={parseRepeat}
+                        placeholder='12 if "12 modules"; 9 if "9 modules"; 8'
+                        hint="How often it is copied, by option; the first that holds counts. {n} in its name is its number."
+                        testId="input-pattern-repeat"
+                      />
+                    )}
+                    {!optionLink && (
+                      <OptionSettingInput
+                        label="Values by option"
+                        value={valuesByOption}
+                        onChange={setValuesByOption}
+                        check={parseValuesByOption}
+                        placeholder={'[mass] = 96 if "9 modules"\n[mass] = 88 if "8 modules"'}
+                        hint="One per line; the first that holds sets the value, otherwise the value above stays."
+                        testId="input-pattern-values-by-option"
+                        multiline
+                      />
+                    )}
                   </div>
                 )}
                 {!isSlot && !optionLink && (
@@ -794,6 +824,52 @@ export function PresenceInput({ value, onChange }: { value: string; onChange: (v
       <p className={`text-xs ${problem ? "text-destructive" : "text-muted-foreground"}`}>
         {problem ?? "Empty: always copied. Names with spaces go in quotes."}
       </p>
+    </div>
+  );
+}
+
+/** A setting by option (repeat, values), its syntax checked as it is typed (#134). */
+function OptionSettingInput({
+  label,
+  value,
+  onChange,
+  check,
+  placeholder,
+  hint,
+  testId,
+  multiline = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  check: (text: string) => unknown;
+  placeholder: string;
+  hint: string;
+  testId: string;
+  multiline?: boolean;
+}) {
+  let problem: string | null = null;
+  try {
+    check(value);
+  } catch (error) {
+    problem = error instanceof Error ? error.message : "Invalid setting";
+  }
+  return (
+    <div className="space-y-1">
+      <span className="text-xs font-medium">{label}</span>
+      {multiline ? (
+        <Textarea
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
+          aria-label={label}
+          className="min-h-16 text-sm"
+          data-testid={testId}
+        />
+      ) : (
+        <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={label} data-testid={testId} />
+      )}
+      <p className={`text-xs ${problem ? "text-destructive" : "text-muted-foreground"}`}>{problem ?? hint}</p>
     </div>
   );
 }
