@@ -88,6 +88,12 @@
 - A loop of Related Formulas no longer empties values silently: Validate
   reports every attribute in the loop and every one that depends on it, with
   the loop's path, which the attribute's editor shows too (#63).
+- `POST /api/views/:id/validate` reports what the editor's Validate does: the
+  metamodels' and the model's own rules (they were skipped), loops of
+  formulas, and a metamodel's rules for its own diagrams. `GET
+  /api/projects/:id/graph` returns a model's calculated values (#51).
+- Validate, in the editor and the API, reports an element that lacks an
+  attribute of its type, which formulas and rules silently left out (#52).
 
 ## v0.1.0 – first local edition
 

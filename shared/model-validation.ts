@@ -15,10 +15,18 @@ export interface ValidationIssue {
   relatedNodeIds?: string[];
 }
 
+/** An attribute as validation reads it, of a type or of an element. */
+export interface ValidationAttribute {
+  id?: string;
+  name?: string;
+  /** On an element: the type attribute it was copied from. */
+  inheritedFrom?: { attrId?: string } | null;
+}
+
 export interface ValidationModelNode {
   id: string;
   type?: string | null;
-  data?: { label?: string; typeId?: string } | null;
+  data?: { label?: string; typeId?: string; attributes?: ValidationAttribute[] } | null;
 }
 
 export interface ValidationModelEdge {
@@ -35,6 +43,8 @@ export interface ValidationTypeNode {
   label: string;
   /** Models use the types that specialize an abstract type, never it directly. */
   abstract?: boolean;
+  /** The attributes the type defines; its elements are expected to have them. */
+  attributes?: ValidationAttribute[];
 }
 
 export interface ValidationRelationEdge {
@@ -71,6 +81,7 @@ export function validateInstanceModel(
     metamodel.typeNodes.map((node) => [node.id, node.label]),
   );
   const abstractTypeIds = new Set(metamodel.typeNodes.filter((node) => node.abstract).map((node) => node.id));
+  const attributesByType = new Map(metamodel.typeNodes.map((node) => [node.id, node.attributes ?? []]));
   const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
   /** Model edge id -> the metamodel relationships it is an instance of. */
   const realizedBy = new Map<string, ValidationRelationEdge[]>();
@@ -102,6 +113,16 @@ export function validateInstanceModel(
         type: "node",
         id: node.id,
         message: `Node "${nodeLabel}" has the abstract type "${typeLabelById.get(data.typeId) || data.typeId}". Choose a type that specializes it.`,
+      });
+    }
+
+    const missing = missingTypeAttributeNames(data.attributes, data.typeId, attributesByType, metamodel.parentMap);
+    if (missing.length > 0) {
+      const typeLabel = typeLabelById.get(data.typeId) || data.typeId;
+      issues.push({
+        type: "node",
+        id: node.id,
+        message: `Node "${nodeLabel}" lacks ${missing.length === 1 ? "the attribute" : "the attributes"} ${missing.map((name) => `"${name}"`).join(", ")} of its type "${typeLabel}": formulas and rules leave it out. Add ${missing.length === 1 ? "it" : "them"} in the element's attributes.`,
       });
     }
   });
@@ -190,6 +211,36 @@ export function validateInstanceModel(
   issues.push(...checkMultiplicities(model, metamodel, realizedBy, typeLabelById));
 
   return issues;
+}
+
+/**
+ * The names of the attributes an element's type (or a type it specializes)
+ * defines that the element does not have, matched by id, by the type
+ * attribute it was copied from, or by name (ignoring case), as the element
+ * panel's "Add" offers them.
+ */
+function missingTypeAttributeNames(
+  own: ValidationAttribute[] | undefined,
+  typeId: string,
+  attributesByType: Map<string, ValidationAttribute[]>,
+  parentMap: Map<string, Set<string>>,
+): string[] {
+  const attributes = Array.isArray(own) ? own.filter((attribute) => !!attribute && typeof attribute === "object") : [];
+  const ids = new Set(attributes.flatMap((attribute) => [attribute.id, attribute.inheritedFrom?.attrId]).filter(Boolean));
+  const names = new Set(attributes.map((attribute) => (attribute.name ?? "").trim().toLowerCase()).filter(Boolean));
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  for (const ancestor of Array.from(getTypeAncestors(typeId, parentMap))) {
+    for (const attribute of attributesByType.get(ancestor) ?? []) {
+      const name = (attribute.name ?? "").trim();
+      const key = name.toLowerCase();
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      if ((attribute.id && ids.has(attribute.id)) || names.has(key)) continue;
+      missing.push(name);
+    }
+  }
+  return missing;
 }
 
 const countPhrase = (count: number, range: MultiplicityRange) => {

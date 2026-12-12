@@ -103,6 +103,9 @@ that diagram.
 
 - that every element has a type from a referenced metamodel,
 - that every relationship is allowed between the types of its two ends,
+- that every element has the attributes its type (and the types it specializes) defines; an element
+  without one, for example from an import, is left out by formulas and rules (the element's panel
+  offers **Add**),
 - your model rules,
 - that no calculated value is left empty by a loop of formulas (a Related Formula that, through its
   relationships, ends up reading itself). Each attribute in the loop, and each one that depends on it,
@@ -114,6 +117,11 @@ from it too; the confirmation says how many. A relationship renamed in a model i
 name.
 
 The results appear in a panel beside the canvas, so you can fix things while the list stays open.
+
+The same checks run without the editor: `POST /api/views/:id/validate` returns the issues the editor
+lists for that diagram (rules of the metamodels and the model, structure, attributes, loops of
+formulas), so a script or CI can check a model. `GET /api/projects/:id/graph` returns a model's
+elements with their calculated values.
 
 The server applies the same checks when saving: elements and relationships that do not fit
 the stored format are refused with a message rather than stored.

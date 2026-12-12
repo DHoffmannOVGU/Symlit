@@ -4,7 +4,8 @@ import { api } from "@shared/routes";
 import { projectRole } from "../auth";
 import { buildProjectExport, ProjectExportError, readEcoreImport } from "../services/project-export";
 import { importProjectFile, ProjectFileError } from "../services/project-import";
-import { graphFromFlows } from "@shared/related-formula";
+import { graphFromFlows, withCalculatedValues } from "@shared/related-formula";
+import { metamodelKnowledge } from "../services/relationship-links";
 import { EcoreImportError } from "@shared/ecore-import";
 import { storage } from "../storage";
 
@@ -12,7 +13,16 @@ export function registerExportRoutes(app: Express) {
   app.get(api.projects.graph.path, async (req, res) => {
     try {
       const data = await storage.getProjectExportData(Number(req.params.id));
-      res.json(graphFromFlows(data.views));
+      // A model's calculated values, worked out over the whole project as the editor
+      // shows them, so that the graph can be checked without the editor.
+      const views =
+        data.project.projectType === "instance"
+          ? withCalculatedValues(
+              data.views,
+              await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []),
+            )
+          : data.views;
+      res.json(graphFromFlows(views));
     } catch (err) {
       if (err instanceof Error && err.message === "Project not found") {
         return res.status(404).json({ message: "Project not found" });

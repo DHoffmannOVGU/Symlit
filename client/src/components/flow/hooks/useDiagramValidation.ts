@@ -10,7 +10,7 @@ import type {
 import { formulaLoopIssues, validateInstanceModel, type ValidationIssue } from "@shared/model-validation";
 import { RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
-import { evaluateModelRules } from "../rules/model-rules";
+import { modelRuleIssues } from "@shared/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 
 export type { ValidationIssue };
@@ -107,29 +107,24 @@ export function useDiagramValidation({
 
   const handleValidate = useCallback(() => {
     if (projectType === "metamodel") {
-      const issues: ValidationIssue[] = evaluateModelRules(modelRules, nodes, edges, ruleGraph).map(
-        (violation) => ({
-          type: "node",
-          id: violation.nodeId,
-          message: `${violation.ruleName}: ${violation.message}`,
-        }),
-      );
-      showResult(issues);
+      showResult(modelRuleIssues(modelRules, nodes, edges, ruleGraph, { projectType }));
       return;
     }
 
     if (projectType !== "instance") return;
 
-    const issues: ValidationIssue[] = evaluateModelRules(modelRules, nodes, edges, ruleGraph).map(
-      (violation) => ({
-        type: "node",
-        id: violation.nodeId,
-        message: `${inheritedModelRuleIds.has(violation.ruleId) ? "Meta rule" : "Instance rule"} · ${violation.ruleName}: ${violation.message}`,
-      }),
-    );
+    const issues: ValidationIssue[] = modelRuleIssues(modelRules, nodes, edges, ruleGraph, {
+      projectType,
+      inheritedRuleIds: inheritedModelRuleIds,
+    });
     const typeNodes = availablePartDefNodes.map((node) => {
       const data = node.data;
-      return { id: node.id, label: data?.label || node.id, abstract: data?.abstract === true };
+      return {
+        id: node.id,
+        label: data?.label || node.id,
+        abstract: data?.abstract === true,
+        attributes: Array.isArray(data?.attributes) ? data.attributes : [],
+      };
     });
     const structuralIssues = validateInstanceModel(
       {
