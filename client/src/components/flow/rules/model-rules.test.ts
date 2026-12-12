@@ -192,3 +192,42 @@ test("a condition on a multiselect attribute looks at its chosen options", () =>
   assert.deepEqual(tagged("missing"), ["none"]);
   assert.deepEqual(tagged("greater-than", "1"), []);
 });
+
+test("a rule for a supertype also looks at elements of its subtypes (#53)", async () => {
+  const { graphElementOf, linkRelationships } = await import("@shared/related-formula");
+  // Offshore substation specializes Offshore platform; Cable does not.
+  const parentMap = new Map([["mm:1:substation", new Set(["mm:1:platform"])]]);
+  const part = (id: string, label: string, typeId: string, mass: string) =>
+    ({
+      id,
+      type: "part",
+      position: { x: 0, y: 0 },
+      data: { label, typeId, attributes: [{ id: "mass", name: "mass", type: "number", value: mass }] },
+    }) as Node;
+  const model = [
+    part("P1", "Topside A", "mm:1:platform", "4000"),
+    part("S1", "Hornsea substation", "mm:1:substation", "9000"),
+    part("C1", "Export cable", "mm:1:cable", "9000"),
+  ];
+  const heavyLift: ModelRule = {
+    id: "heavy-lift", name: "Heavy lift", enabled: true, targetType: "node:mm:1:platform",
+    expression: "[mass] > 5000",
+    outcome: { kind: "tag", label: "Heavy lift" },
+  };
+  const graph = linkRelationships(
+    { elements: model.map(graphElementOf), relationships: [] },
+    [],
+    parentMap,
+  );
+  assert.deepEqual(evaluateModelRuleResults([heavyLift], model, [], graph).map((result) => result.nodeId), ["S1"]);
+  // `type = "type:…"` in a condition follows the subtypes too.
+  const anyPlatform: ModelRule = {
+    ...heavyLift, id: "any", targetType: "all", expression: 'type = "type:mm:1:platform"',
+  };
+  assert.deepEqual(evaluateModelRuleResults([anyPlatform], model, [], graph).map((result) => result.nodeId), ["P1", "S1"]);
+  // Without the metamodels' Generalizations, only the exact type matches, as before.
+  assert.deepEqual(evaluateModelRuleResults([anyPlatform], model, []).map((result) => result.nodeId), ["P1"]);
+  // A rule for the subtype does not take in the supertype.
+  const substations: ModelRule = { ...heavyLift, id: "sub", targetType: "node:mm:1:substation", expression: "" };
+  assert.deepEqual(evaluateModelRuleResults([substations], model, [], graph).map((result) => result.nodeId), ["S1"]);
+});

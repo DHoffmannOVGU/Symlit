@@ -81,6 +81,11 @@
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
+### Fixed
+- A rule `for` a type also looks at elements of the types that specialize it
+  (Generalization), and `type = "…"` naming a type matches them too: a rule for
+  Offshore platform no longer misses an Offshore substation (#53).
+
 ## v0.1.0 – first local edition
 
 Symlit runs entirely on your machine: one Node.js process serves the app and

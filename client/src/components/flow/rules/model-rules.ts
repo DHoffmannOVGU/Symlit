@@ -1,5 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
-import { graphElementOf, graphRelationshipOf, isOfTargetType, RelatedCalculator, type RelatedGraph } from "@shared/related-formula";
+import { graphElementOf, graphRelationshipOf, isOfTargetType, RelatedCalculator, type RelatedGraph, type TypeParents } from "@shared/related-formula";
 import { ruleConditionOf, ruleHolds } from "@shared/rule-evaluation";
 import { remapRuleIds, type RuleCondition } from "@shared/rule-text";
 import type {
@@ -85,15 +85,18 @@ export const getModelRuleTargetOptions = (nodes: Node[]) => {
   return { builtInTypes, viewTypes };
 };
 
-/** Whether an element of the diagram is of the type a rule looks at (exactly that type). */
-export const nodeMatchesTarget = (node: Node, targetType?: string) => {
+/**
+ * Whether an element of the diagram is of the type a rule looks at: that
+ * type, or (with `parents`, from the metamodels) a type that specializes it.
+ */
+export const nodeMatchesTarget = (node: Node, targetType?: string, parents?: TypeParents) => {
   const data = node.data as NodeData | undefined;
-  return isOfTargetType({ id: node.id, type: data?.type ?? "", typeId: data?.typeId }, targetType ?? "all");
+  return isOfTargetType({ id: node.id, type: data?.type ?? "", typeId: data?.typeId }, targetType ?? "all", parents);
 };
 
-const evaluateLegacyRule = (rule: ModelRule, nodes: Node[], edges: Edge[]): ModelRuleResult[] => {
+const evaluateLegacyRule = (rule: ModelRule, nodes: Node[], edges: Edge[], parents?: TypeParents): ModelRuleResult[] => {
   if (!rule.check) return [];
-  const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType));
+  const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, parents));
   const connectedIds = new Set(edges.flatMap((edge) => [edge.source, edge.target]));
   const duplicateNames = new Set<string>();
   if (rule.check === "duplicate-name") {
@@ -163,11 +166,11 @@ export function evaluateModelRuleResults(
   let calculator: RelatedCalculator | null = null;
   const calculate = () => (calculator ??= calculatorFor(graph ?? diagramGraph(nodes, edges)));
   return rules.filter((rule) => rule.enabled).flatMap((rule) => {
-    if (rule.check || !rule.outcome) return evaluateLegacyRule(rule, nodes, edges);
+    if (rule.check || !rule.outcome) return evaluateLegacyRule(rule, nodes, edges, graph?.typeParents);
     const condition = readRuleCondition(rule);
     // A rule whose text cannot be read gives nothing (the panel says why).
     if (condition instanceof Error) return [];
-    return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType)).flatMap((node) => {
+    return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents)).flatMap((node) => {
       const element = calculate().element(node.id) ?? graphElementOf(node);
       if (!ruleHolds(condition, element, calculate())) return [];
       const data = node.data as NodeData | undefined;

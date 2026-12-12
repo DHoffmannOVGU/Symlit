@@ -49,17 +49,34 @@ export interface GraphElement {
 /** Prefix of a type stored by id: `type = "type:<type>"`, the type as a rule's target names it. */
 export const TYPE_REFERENCE_PREFIX = "type:";
 
+/** Which types specialize which (Generalization): a type id → the ids of its direct supertypes. */
+export type TypeParents = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** The element's type and every type it specializes, through Generalization. */
+function typesOf(element: Pick<GraphElement, "id" | "typeId">, parents?: TypeParents): Set<string> {
+  const own = element.typeId ?? element.id;
+  if (!parents || parents.size === 0) return new Set([own]);
+  return getTypeAncestors(own, parents as Map<string, Set<string>>);
+}
+
 /**
  * Whether an element is of a type as a rule's target names it: `node:<id>`
  * (a type of a metamodel, or the element itself), a type id, or a kind.
+ * With `parents`, an element of a subtype is of its supertypes too: a rule
+ * `for Offshore platform` also looks at an Offshore substation that
+ * specializes it.
  */
-export function isOfTargetType(element: Pick<GraphElement, "id" | "type" | "typeId" | "kind">, target: string): boolean {
+export function isOfTargetType(
+  element: Pick<GraphElement, "id" | "type" | "typeId" | "kind">,
+  target: string,
+  parents?: TypeParents,
+): boolean {
   if (!target || target === "all") return true;
   if (target.startsWith("node:")) {
     const id = target.slice("node:".length);
-    return element.id === id || element.typeId === id;
+    return element.id === id || element.typeId === id || typesOf(element, parents).has(id);
   }
-  return element.type === target || element.typeId === target;
+  return element.type === target || element.typeId === target || (!!element.typeId && typesOf(element, parents).has(target));
 }
 
 /**
@@ -71,10 +88,11 @@ export function typeMatches(
   element: Pick<GraphElement, "id" | "type" | "typeId" | "kind">,
   operator: ComparisonOperator,
   value: string,
+  parents?: TypeParents,
 ): boolean {
   const trimmed = value.trim();
   if (trimmed.startsWith(TYPE_REFERENCE_PREFIX)) {
-    const matches = isOfTargetType(element, trimmed.slice(TYPE_REFERENCE_PREFIX.length));
+    const matches = isOfTargetType(element, trimmed.slice(TYPE_REFERENCE_PREFIX.length), parents);
     if (operator === "equals") return matches;
     if (operator === "not-equals") return !matches;
     return compareValue(element.type, operator, value);
@@ -181,11 +199,12 @@ export function linkRelationships<G extends RelatedGraph>(
   relations: MetaRelation[],
   parentMap: Map<string, Set<string>>,
 ): G {
-  if (relations.length === 0) return graph;
+  const withParents = parentMap.size > 0 && !graph.typeParents ? { ...graph, typeParents: parentMap } : graph;
+  if (relations.length === 0) return withParents;
   const ownIds = new Set(relations.map((relation) => metaRelationIdOf(relation.id)));
   const typeOf = new Map(graph.elements.map((element) => [element.id, element.typeId ?? element.id]));
   return {
-    ...graph,
+    ...withParents,
     relationships: graph.relationships.map((relationship) => {
       if (relationship.relationId) return relationship;
       if (relationship.id && ownIds.has(relationship.id)) return { ...relationship, relationId: relationship.id };
@@ -205,6 +224,11 @@ export function linkRelationships<G extends RelatedGraph>(
 export interface RelatedGraph {
   elements: GraphElement[];
   relationships: GraphRelationship[];
+  /**
+   * Which types specialize which, from the metamodels: rules for a type, and
+   * `type = "type:…"`, then take in elements of its subtypes.
+   */
+  typeParents?: TypeParents;
 }
 
 /** The kinds of attribute whose value is calculated, not entered. */
@@ -312,7 +336,11 @@ export class RelatedCalculator {
   /** Set while the attribute being explained is calculated. */
   private explaining: AggregateExplanation[] | null = null;
 
+  /** Which types specialize which, as the graph says. */
+  readonly typeParents: TypeParents | undefined;
+
   constructor(graph: RelatedGraph) {
+    this.typeParents = graph.typeParents;
     for (const element of graph.elements) this.elements.set(element.id, element);
     // The same relationship drawn in several diagrams counts once.
     const seen = new Set<string>();

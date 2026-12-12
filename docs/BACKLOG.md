@@ -41,8 +41,7 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
 - **Guided tutorials, still open** (`docs/ux/TUTORIAL_ROADMAP.md`): none of the six has been tried with
   learners; a single lesson cannot be reset on its own; per-step records (time, hints, Show me) stay in the
   browser and have no export.
-- **Model rules, next steps.** `for <type>` and `type = "…"` match exactly that type, not the types that
-  specialize it. Issue messages cannot name values yet (`report "{name} weighs {[mass]} kg"`). The legacy
+- **Model rules, next steps.** Issue messages cannot name values yet (`report "{name} weighs {[mass]} kg"`). The legacy
   checks (missing name, duplicate name, …) are not written as text; `duplicate-name` compares elements with
   each other, which the language cannot say. The lists show one group level and one comparison per related
   phrase.
