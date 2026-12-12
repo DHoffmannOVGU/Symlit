@@ -7,7 +7,8 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import type {
 } from "../types";
-import { validateInstanceModel, type ValidationIssue } from "@shared/model-validation";
+import { formulaLoopIssues, validateInstanceModel, type ValidationIssue } from "@shared/model-validation";
+import { RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { evaluateModelRules } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
@@ -153,6 +154,8 @@ export function useDiagramValidation({
       { typeNodes, relationEdges, parentMap },
     );
     issues.push(...structuralIssues);
+    // A loop of formulas leaves values empty: say so, rather than let them be blank.
+    if (ruleGraph) issues.push(...formulaLoopIssues(new RelatedCalculator(ruleGraph), nodes.map((node) => node.id)));
 
     showResult(issues);
   }, [

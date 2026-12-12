@@ -85,6 +85,9 @@
 - A rule `for` a type also looks at elements of the types that specialize it
   (Generalization), and `type = "…"` naming a type matches them too: a rule for
   Offshore platform no longer misses an Offshore substation (#53).
+- A loop of Related Formulas no longer empties values silently: Validate
+  reports every attribute in the loop and every one that depends on it, with
+  the loop's path, which the attribute's editor shows too (#63).
 
 ## v0.1.0 – first local edition
 

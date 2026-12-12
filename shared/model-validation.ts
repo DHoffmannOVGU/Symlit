@@ -1,5 +1,6 @@
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
+import type { RelatedCalculator } from "./related-formula";
 import {
   formatMultiplicityRange,
   isConstraining,
@@ -262,4 +263,17 @@ function checkMultiplicities(
   }
 
   return issues;
+}
+
+/**
+ * Calculated attributes that a loop of formulas leaves empty, as issues on
+ * their elements. Without these, such a value is simply blank and rules on
+ * it never fire.
+ */
+export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
+  return calculator.formulaLoopProblems(elementIds).map((problem) => ({
+    type: "node",
+    id: problem.elementId,
+    message: problem.message,
+  }));
 }
