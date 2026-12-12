@@ -8,6 +8,7 @@
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
 import { metaRelationIdOf } from "./relationships";
+import { relationshipKey } from "./relationship-copies";
 import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
 import {
   evaluateFormula,
@@ -131,6 +132,8 @@ export function typeMatches(
 export interface GraphRelationship {
   /** The relationship's own id. */
   id?: string;
+  /** Which relationship it is: copies shown in several diagrams share it (#130). */
+  key?: string;
   source: string;
   target: string;
   /** The relationship's name (its label); empty when it has none. */
@@ -972,7 +975,7 @@ export function graphRelationshipOf(edge: {
   const data = recordOf(edge.data);
   const kind = (typeof data.edgeType === "string" && data.edgeType) || edge.edgeType || edge.type || undefined;
   return {
-    ...(edge.id ? { id: edge.id } : {}),
+    ...(edge.id ? { id: edge.id, key: relationshipKey({ id: edge.id, data: edge.data }) } : {}),
     source: edge.source,
     target: edge.target,
     name: relationshipNameOf(edge.data),
@@ -992,9 +995,16 @@ export const relationshipNameOf = (data: unknown) => {
 export function graphFromFlows(flows: FlowLike[]): { elements: GraphElement[]; relationships: ProjectGraphRelationship[] } {
   const elements = new Map<string, GraphElement>();
   const relationships: ProjectGraphRelationship[] = [];
+  const seen = new Set<string>();
   for (const flow of flows) {
     for (const node of flow.nodes) if (!elements.has(node.id)) elements.set(node.id, graphElementOf(node));
     for (const edge of flow.edges) {
+      // A relationship shown in several diagrams counts once (#130).
+      if (edge.id) {
+        const key = relationshipKey({ id: edge.id, data: edge.data });
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
       relationships.push({ ...graphRelationshipOf(edge), viewId: flow.id });
     }
   }

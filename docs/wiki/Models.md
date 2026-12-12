@@ -21,7 +21,16 @@ A project can have several diagrams. An element is stored once and can appear in
 one diagram, so each diagram can show a different aspect of the same model. To show an existing
 element in the open diagram, open the **Diagrams** tab, list the elements of the diagram it is
 in (the arrow next to the diagram's name) and press the arrow next to the element. Its name and
-values are the same everywhere; its position and its relationships belong to each diagram.
+values are the same everywhere; its position belongs to each diagram.
+
+A relationship can be shown in several diagrams too. When an element is shown in a diagram, Symlit
+offers the relationships it has in other diagrams to elements already there (**Show**). Until they
+are shown, a **+N hidden** badge under the element says how many there are; click it to show them.
+A relationship shown in two diagrams is one relationship: changing its name or values in one
+diagram changes it in the others when you save, while its line (colour, style, route) stays each
+diagram's own. Formulas, rules, multiplicity, the relationships CSV and the Ecore export count it
+once. Deleting it in one diagram only hides it there. Two relationships drawn separately, each in
+its own diagram, stay two relationships.
 
 ## Several metamodels
 

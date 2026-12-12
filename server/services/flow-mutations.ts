@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { withoutCalculatedValues } from "@shared/related-formula";
 import { normalizeRelationship } from "@shared/relationships";
+import { copyOfRelationship, hiddenRelationships, relationshipKey, sameRelationshipData, withSharedData } from "@shared/relationship-copies";
 import { db } from "../db";
 import {
   edges,
@@ -21,7 +22,7 @@ import {
   flowResponseSchema,
   flowSyncInputSchema,
 } from "@shared/routes";
-import { and, eq, inArray, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
 import { canonical } from "./timeline-engine";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
@@ -407,6 +408,10 @@ export async function syncFlow(
     // The modeling timeline records what the save changes: the diagram is read before and after it.
     const labels = new Map<string, string>();
     const before = isTimelineView(view) ? await readViewSnapshot(tx, view, nodeIds, labels) : null;
+    const storedEdges = new Map(
+      (await tx.select({ id: edges.id, edgeType: edges.edgeType, data: edges.data }).from(edges).where(eq(edges.viewId, viewId)))
+        .map((row) => [row.id, row]),
+    );
     await tx.delete(nodeViews).where(eq(nodeViews.viewId, viewId));
     await tx.delete(edges).where(eq(edges.viewId, viewId));
 
@@ -456,6 +461,13 @@ export async function syncFlow(
     if (newEdges.length > 0) {
       const edgesWithView = newEdges.map((edge) => ({ ...normalizeRelationship(edge), viewId }));
       for (const chunk of chunks(edgesWithView)) await tx.insert(edges).values(chunk);
+      // A relationship this diagram changed is changed in the other diagrams that show it (#130).
+      const changed = edgesWithView.filter((edge) => {
+        const stored = storedEdges.get(edge.id);
+        if (!stored) return relationshipKey(edge) !== edge.id;
+        return stored.edgeType !== edge.edgeType || !sameRelationshipData(stored.data, edge.data);
+      });
+      if (changed.length > 0) await updateLinkedCopies(tx, view, changed);
     }
 
     const keptIds = new Set(nodeIds);
@@ -473,6 +485,50 @@ export async function syncFlow(
     }
   });
   return { revision: await currentRevision(viewId), relabeled };
+}
+
+/**
+ * Gives the other copies of the changed relationships (in other diagrams of
+ * the project) the changed values, keeping how each copy is drawn. Each
+ * diagram changed this way is a step of the modeling timeline.
+ */
+async function updateLinkedCopies(
+  tx: Transaction,
+  view: { id: number; projectId: number },
+  changed: Array<{ id: string; edgeType: string; data: Record<string, unknown> }>,
+) {
+  const byKey = new Map(changed.map((edge) => [relationshipKey(edge), edge]));
+  const keys = Array.from(byKey.keys());
+  const copies = await tx
+    .select({ id: edges.id, viewId: edges.viewId, edgeType: edges.edgeType, data: edges.data })
+    .from(edges)
+    .innerJoin(views, eq(edges.viewId, views.id))
+    .where(
+      and(
+        eq(views.projectId, view.projectId),
+        ne(edges.viewId, view.id),
+        or(inArray(edges.id, keys), inArray(sql<string>`${edges.data}->>'copyOf'`, keys)),
+      ),
+    );
+  const updates = copies.flatMap((copy) => {
+    const from = byKey.get(relationshipKey(copy));
+    if (!from) return [];
+    if (copy.edgeType === from.edgeType && sameRelationshipData(copy.data, from.data)) return [];
+    return [{ ...copy, edgeType: from.edgeType, data: withSharedData(copy.data, from.data) }];
+  });
+  if (updates.length === 0) return;
+  const viewIds = Array.from(new Set(updates.map((update) => update.viewId)));
+  const otherViews = await tx.select().from(views).where(inArray(views.id, viewIds));
+  const labels = new Map<string, string>();
+  const before = new Map<number, Awaited<ReturnType<typeof readViewSnapshot>>>();
+  for (const other of otherViews) if (isTimelineView(other)) before.set(other.id, await readViewSnapshot(tx, other, [], labels));
+  for (const update of updates) {
+    await tx.update(edges).set({ edgeType: update.edgeType, data: update.data }).where(eq(edges.id, update.id));
+  }
+  for (const other of otherViews) {
+    const snapshot = before.get(other.id);
+    if (snapshot) await recordViewChanges(tx, other, snapshot, await readViewSnapshot(tx, other, [], labels), labels);
+  }
 }
 
 export async function insertNodeIntoView(
@@ -513,5 +569,35 @@ export async function insertNodeIntoView(
     if (placed.length > 0 && isTimelineView(view)) {
       await recordPlacement(tx, view, node, { position, parentId: null });
     }
+  });
+}
+
+/**
+ * The relationships of the project's other diagrams between elements this
+ * diagram shows that it does not show, each as a linked copy for it (#130).
+ */
+export async function hiddenRelationshipsOf(viewId: number, nodeId?: string) {
+  const [view] = await db.select().from(views).where(eq(views.id, viewId));
+  if (!view) return null;
+  const placed = await db.select({ nodeId: nodeViews.nodeId }).from(nodeViews).where(eq(nodeViews.viewId, viewId));
+  const own = await db.select({ id: edges.id, data: edges.data }).from(edges).where(eq(edges.viewId, viewId));
+  // Relationships of other kinds of diagram (patterns, internal ones) are not this diagram's to show.
+  const rows = await db
+    .select({ edge: edges })
+    .from(edges)
+    .innerJoin(views, eq(edges.viewId, views.id))
+    .where(and(eq(views.projectId, view.projectId), ne(edges.viewId, viewId), eq(views.viewType, view.viewType)));
+  const byView = new Map<number, FlowEdge[]>();
+  for (const { edge } of rows) byView.set(edge.viewId, [...(byView.get(edge.viewId) ?? []), edge]);
+  const hidden = hiddenRelationships(
+    { nodeIds: placed.map((row) => row.nodeId), edges: own },
+    Array.from(byView.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([id, viewEdges]) => ({ viewId: id, edges: viewEdges.sort((a, b) => a.id.localeCompare(b.id)) })),
+    nodeId,
+  );
+  return hidden.map(({ key, viewIds, edge }) => {
+    const copy = normalizeRelationship(copyOfRelationship(edge, `edge_${randomUUID()}`));
+    return { key, viewIds, copy };
   });
 }

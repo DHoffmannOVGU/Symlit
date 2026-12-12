@@ -8,6 +8,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { toCanvasGraph } from "../hooks/diagram-serialization";
 import { originOf } from "@shared/pattern-updates";
+import { useOfferRelationships } from "./HiddenRelationships";
 
 
 export interface PatternInsertOptions {
@@ -28,6 +29,7 @@ export function useCanvasInsertion() {
   const setNodes = useDiagramStore((state) => state.setNodes);
   const diagramStore = useDiagramStoreApi();
   const setEdges = useDiagramStore((state) => state.setEdges);
+  const offerRelationships = useOfferRelationships();
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   const setSelectedEdgeId = useDiagramStore((state) => state.setSelectedEdgeId);
   const setSelectedNodeId = useDiagramStore((state) => state.setSelectedNodeId);
@@ -94,6 +96,9 @@ export function useCanvasInsertion() {
         });
         setSelectedEdgeId(null);
         setSelectedNodeId(insertedNode.id);
+        // Its relationships in other diagrams to elements shown here are offered (#130).
+        const label = (insertedNode.data as { label?: unknown } | null)?.label;
+        void offerRelationships(insertedNode.id, typeof label === "string" && label ? label : "The element");
       } catch (error) {
         pendingSelectionRef.current = null;
         console.error("Failed to insert node into view:", error);
@@ -104,7 +109,7 @@ export function useCanvasInsertion() {
         });
       }
     },
-    [diagramStore, nodes, screenToFlowPosition, viewId, setNodes, setSelectedEdgeId, setSelectedNodeId, toast],
+    [diagramStore, nodes, offerRelationships, screenToFlowPosition, viewId, setNodes, setSelectedEdgeId, setSelectedNodeId, toast],
   );
 
   /**

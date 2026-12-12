@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- A relationship can be shown in several diagrams as one relationship. Showing
+  an element offers its relationships from other diagrams to elements already
+  there, and a "+N hidden" badge marks the ones not shown yet. Changing a
+  shown relationship's name or values changes it in every diagram, and
+  formulas, rules, multiplicity, the relationships CSV and the Ecore export
+  count it once. (#130)
 - Modeling timeline: along the bottom of a project, every saved change is a
   step, for all its diagrams. Move the marker back to see a diagram as it was
   after any step (read-only), and restore the project to that point; a

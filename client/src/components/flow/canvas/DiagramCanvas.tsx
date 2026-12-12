@@ -1,5 +1,6 @@
 import { DiagramLoadError } from "./DiagramLoadError";
 import { RelatedCalculationProvider } from "../related/RelatedCalculationProvider";
+import { HiddenRelationshipsProvider } from "./HiddenRelationships";
 import { SavePatternDialog } from "./SavePatternDialog";
 import { PatternInsertDialog } from "./PatternInsertDialog";
 import { usePatternInsertFlow } from "./usePatternInsertFlow";
@@ -603,7 +604,9 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
       <DiagramStoreProvider>
         <DiagramModelProvider {...props}>
           <RelatedCalculationProvider>
-            <FlowInner {...props} />
+            <HiddenRelationshipsProvider>
+              <FlowInner {...props} />
+            </HiddenRelationshipsProvider>
           </RelatedCalculationProvider>
         </DiagramModelProvider>
       </DiagramStoreProvider>

@@ -9,6 +9,7 @@ import { AlertTriangle as AlertTriangleIcon, BadgeAlert as BadgeAlertIcon, Badge
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { elementCardAppearance, pickElementStyle, showsDescription } from "@/lib/element-style";
 import { useFitText } from "@/lib/fit-text";
+import { useHiddenRelationships } from "./hidden-relationships-context";
 
 interface PartNodeData {
   label: string;
@@ -100,6 +101,8 @@ const BasePartNode = (props: BasePartNodeProps) =>
 
 const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const nodeData = data as unknown as PartNodeData;
+  const hiddenRelationships = useHiddenRelationships();
+  const hiddenRelationshipCount = hiddenRelationships?.countFor(id) ?? 0;
   const IconComponent = getNodeIcon(nodeData.icon);
   const accentColor =
     nodeData.ruleAccentColor || nodeData.color || config.defaultAccentColor;
@@ -490,6 +493,20 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
               Shared
             </span>
           </div>
+        )}
+        {hiddenRelationshipCount > 0 && (
+          <button
+            type="button"
+            className="nodrag absolute bottom-0 right-0 translate-x-1 translate-y-[calc(100%+4px)] rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800 shadow-sm hover:bg-violet-500/25"
+            title={`${hiddenRelationshipCount} relationship${hiddenRelationshipCount === 1 ? "" : "s"} to elements here, shown in other diagrams. Click to show ${hiddenRelationshipCount === 1 ? "it" : "them"} here too.`}
+            data-testid="element-hidden-relationships"
+            onClick={(event) => {
+              event.stopPropagation();
+              hiddenRelationships?.show(id);
+            }}
+          >
+            +{hiddenRelationshipCount} hidden
+          </button>
         )}
         {(isFlowStart || isFlowEnd) && (
           <div className="absolute left-0 top-0 -translate-y-[calc(100%+4px)] -translate-x-1 flex flex-col items-start gap-1 pointer-events-none">

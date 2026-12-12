@@ -434,6 +434,8 @@ export const api = {
           relationships: z.array(
             z.object({
               id: z.string().optional(),
+              /** Which relationship it is: linked copies in several diagrams share it. */
+              key: z.string().optional(),
               source: z.string(),
               target: z.string(),
               name: z.string(),
@@ -867,6 +869,28 @@ export const api = {
       path: '/api/views/:viewId/flow/recovery',
       responses: {
         200: flowRecoveryResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * Relationships of other diagrams between elements this diagram shows,
+     * that it does not show (#130). Each comes as a linked copy ready to add
+     * to the diagram (nothing is saved); `nodeId` keeps those of one element.
+     */
+    hiddenRelationships: {
+      method: 'GET' as const,
+      path: '/api/views/:viewId/hidden-relationships',
+      responses: {
+        200: z.object({
+          relationships: z.array(
+            z.object({
+              key: z.string(),
+              /** The diagrams that show it. */
+              viewIds: z.array(z.number()),
+              copy: flowEdgeInputSchema,
+            }),
+          ),
+        }),
         404: errorSchemas.notFound,
       },
     },

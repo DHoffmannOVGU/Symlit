@@ -10,6 +10,7 @@ import {
   renamedRelationships,
 } from "../services/flow-mutations";
 import { recordRelationshipLinks } from "../services/relationship-links";
+import { hiddenRelationshipsOf } from "../services/flow-mutations";
 import { validateProject, validateView } from "../services/model-validation";
 
 export function registerFlowRoutes(app: Express) {
@@ -88,6 +89,13 @@ export function registerFlowRoutes(app: Express) {
         res.status(500).json({ message: "The diagram could not be saved. Nothing was changed." });
       }
     }
+  });
+
+  app.get(api.flow.hiddenRelationships.path, async (req, res) => {
+    const nodeId = typeof req.query.nodeId === "string" && req.query.nodeId ? req.query.nodeId : undefined;
+    const relationships = await hiddenRelationshipsOf(Number(req.params.viewId), nodeId);
+    if (!relationships) return res.status(404).json({ message: "View not found" });
+    res.json({ relationships });
   });
 
   app.post(api.flow.insertNode.path, async (req, res) => {
