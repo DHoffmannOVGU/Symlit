@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-setup";
 import { projectFileSchema, type ProjectFile } from "@shared/project-file";
 import { normalizeRelationship } from "@shared/relationships";
+import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
 import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
@@ -304,8 +305,19 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
               );
             }
             const { pattern: _origin, ...stored } = (edge.data ?? {}) as Record<string, unknown>;
-            const data =
+            const linked =
               typeof stored.relationId === "string" ? { ...stored, relationId: remapRelationship(stored.relationId) } : stored;
+            // A Same as names the relationships it pairs by id, and they get new ids here.
+            const data = Array.isArray(linked.relationCorrespondences)
+              ? {
+                  ...linked,
+                  relationCorrespondences: readRelationCorrespondences(linked).map((item) => ({
+                    ...item,
+                    sourceRelationId: remapRelationship(item.sourceRelationId),
+                    targetRelationId: remapRelationship(item.targetRelationId),
+                  })),
+                }
+              : linked;
             return {
               ...normalizeRelationship({ ...edge, edgeType: edge.edgeType ?? undefined, data }),
               id: (edge.id && relationshipIds.get(edge.id)) || `edge_${randomUUID()}`,

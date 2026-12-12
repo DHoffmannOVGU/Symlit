@@ -400,3 +400,697 @@ describe("inserting a pattern (clone and own)", () => {
     assert.equal((await instantiate(mmView.id, pattern.id)).status, 400);
   });
 });
+
+describe("pattern libraries written in a metamodel", () => {
+  test("a metamodel's pattern is drawn in the metamodel as a model of it, then used by its models", async () => {
+    const metamodel = await createMetamodel("Library MM", "Screwdriver");
+    const empty = (await ok("POST", `/api/projects/${metamodel.id}/patterns/empty`, { name: "Screw joint" })) as Json;
+    assert.equal(empty.viewType, "pattern");
+
+    // Not one of the metamodel's diagrams, so its elements never become types.
+    const diagrams = (await ok("GET", `/api/projects/${metamodel.id}/views`)) as Json[];
+    assert.ok(!diagrams.some((view: Json) => view.id === empty.id));
+    const [listed] = await patternsOf(metamodel.id);
+    assert.equal(listed.id, empty.id);
+    assert.equal(listed.elementCount, 0);
+
+    // Drawn like a model of the metamodel: elements of its types.
+    const toolId = uid("tool");
+    await ok("POST", `/api/views/${empty.id}/sync`, {
+      nodes: [
+        {
+          id: toolId,
+          type: "part",
+          position: { x: 0, y: 0 },
+          data: { label: "Electric screwdriver", type: "Screwdriver", typeId: metamodel.typeId },
+        },
+      ],
+      edges: [],
+    });
+    const issues = (await ok("POST", `/api/views/${empty.id}/validate`)) as Json;
+    assert.deepEqual(issues.issues ?? issues, [], "checked against the metamodel it belongs to");
+    const [drawn] = await patternsOf(metamodel.id);
+    assert.equal(drawn.elementCount, 1);
+    assert.deepEqual(drawn.elementLabels, ["Electric screwdriver"]);
+    const types = (await ok("GET", `/api/projects/${metamodel.id}/views`)) as Json[];
+    assert.equal(types.length, 1, "still one diagram of types");
+
+    const project = await createProject("Library user");
+    await ok("PATCH", `/api/projects/${project.id}`, { referencedMetamodels: [metamodel.id] });
+    const view = await createView(project.id);
+    const offered = await patternsOf(project.id);
+    assert.ok(offered.some((pattern: Json) => pattern.id === empty.id && !pattern.ownedByProject));
+    const copy = (await instantiate(view.id, empty.id)).json;
+    assert.equal(copy.nodes[0].data.label, "Electric screwdriver");
+    assert.equal(copy.nodes[0].data.typeId, metamodel.typeId);
+  });
+
+  test("a pattern needs a name", async () => {
+    const metamodel = await createProject("Nameless MM", "metamodel");
+    const refused = await request("POST", `/api/projects/${metamodel.id}/patterns/empty`, { name: "  " });
+    assert.equal(refused.status, 400, refused.text);
+    const missing = await request("POST", "/api/projects/999999/patterns/empty", { name: "Lost" });
+    assert.equal(missing.status, 404, missing.text);
+  });
+
+  test("{name} in element names and descriptions is filled in on insert", async () => {
+    const project = await createProject("Named copies");
+    const view = await createView(project.id);
+    await savePattern(project.id, {
+      nodes: [
+        element(uid("p"), 0, 0, { label: "Screwing {name}", description: "Joins {name} with screws" }),
+        element(uid("q"), 100, 0, { label: "Screwdriver" }),
+      ],
+    });
+    const [pattern] = await patternsOf(project.id);
+    assert.equal(pattern.asksForName, true);
+
+    const named = (
+      await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, {
+        position: { x: 0, y: 0 },
+        name: "Housing",
+      })
+    ).json;
+    const labels = named.nodes.map((n: Json) => n.data.label).sort();
+    assert.deepEqual(labels, ["Screwdriver", "Screwing Housing"]);
+    assert.ok(named.nodes.some((n: Json) => n.data.description === "Joins Housing with screws"));
+
+    // Without a name the placeholder stays, so it is easy to spot.
+    const unnamed = (await instantiate(view.id, pattern.id)).json;
+    assert.ok(unnamed.nodes.some((n: Json) => n.data.label === "Screwing {name}"));
+
+    // The pattern itself keeps its placeholder.
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    assert.ok(flow.nodes.some((n: Json) => n.data.label === "Screwing {name}"));
+  });
+});
+
+describe("slots: dropping a pattern onto existing elements", () => {
+  /** A metamodel with Product, Cast part (a Product), Process and Tool. */
+  async function joiningMetamodel() {
+    const metamodel = await createProject(uid("Joining MM"), "metamodel");
+    const view = await createView(metamodel.id, "Types");
+    const ids = { product: uid("product"), cast: uid("cast"), process: uid("process"), tool: uid("tool") };
+    await ok("POST", `/api/views/${view.id}/sync`, {
+      nodes: [
+        { id: ids.product, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Product" } },
+        { id: ids.cast, type: "partdef", position: { x: 0, y: 200 }, data: { label: "Cast part" } },
+        { id: ids.process, type: "actiondef", position: { x: 300, y: 0 }, data: { label: "Process" } },
+        { id: ids.tool, type: "partdef", position: { x: 600, y: 0 }, data: { label: "Tool" } },
+      ],
+      edges: [
+        { id: uid("gen"), source: ids.cast, target: ids.product, edgeType: "generalization", data: { edgeType: "generalization" } },
+      ],
+    });
+    const typeId = (id: string) => `mm:${metamodel.id}:${id}`;
+    return {
+      metamodel,
+      product: typeId(ids.product),
+      cast: typeId(ids.cast),
+      process: typeId(ids.process),
+      tool: typeId(ids.tool),
+    };
+  }
+
+  /** "Screw joint": input product (slot) -> Screwing <- Screwdriver, as a model using the metamodel. */
+  async function screwJoint() {
+    const mm = await joiningMetamodel();
+    const project = await createProject(uid("Line"));
+    await ok("PATCH", `/api/projects/${project.id}`, { referencedMetamodels: [mm.metamodel.id] });
+    const view = await createView(project.id);
+    const [input, step, tool] = [uid("input"), uid("step"), uid("tool")];
+    const saved = await savePattern(project.id, {
+      name: "Screw joint",
+      nodes: [
+        element(input, -200, 0, {
+          label: "Part",
+          type: "Product",
+          typeId: mm.product,
+          slot: { label: "Input product" },
+          attributes: [
+            { id: "a1", name: "Material", value: "Steel" },
+            { id: "a2", name: "Mass", value: "2" },
+          ],
+        }),
+        { ...element(step, 0, 0, { label: "Screwing {name}", type: "Process", typeId: mm.process }), type: "action" },
+        element(tool, 200, 0, { label: "Screwdriver", type: "Tool", typeId: mm.tool, slot: {} }),
+      ],
+      edges: [
+        { source: input, target: step, edgeType: "association", data: { label: "input" } },
+        { source: tool, target: step, edgeType: "association", data: { label: "executes" } },
+      ],
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const pattern = (await patternsOf(project.id)).find((candidate: Json) => candidate.name === "Screw joint");
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    const byLabel = (label: string) => flow.nodes.find((node: Json) => node.data.label === label).id as string;
+    return { ...mm, project, view, pattern, slots: { input: byLabel("Part"), tool: byLabel("Screwdriver") } };
+  }
+
+  const insertWith = (viewId: number, patternId: number, body: Record<string, unknown>) =>
+    request("POST", `/api/views/${viewId}/patterns/${patternId}/instantiate`, { position: { x: 0, y: 0 }, ...body });
+
+  test("S1: the pattern list names a pattern's slots and the types they need", async () => {
+    const { pattern, product, tool } = await screwJoint();
+    assert.deepEqual(
+      pattern.slots.map((slot: Json) => [slot.label, slot.typeId, slot.typeLabel]).sort(),
+      [
+        ["Input product", product, "Product"],
+        ["Screwdriver", tool, "Tool"],
+      ],
+    );
+  });
+
+  test("S2: a bound slot is not copied; the pattern's relationships end at the existing element", async () => {
+    const { view, pattern, slots, product } = await screwJoint();
+    const housing = { slotId: slots.input, nodeId: "housing-1", type: "part", data: { label: "Housing", typeId: product } };
+    const res = await insertWith(view.id, pattern.id, { bindings: [housing], name: "Housing" });
+    assert.equal(res.status, 200, res.text);
+    const copy = res.json;
+    assert.deepEqual(copy.bound, [{ slotId: slots.input, nodeId: "housing-1" }]);
+    assert.deepEqual(copy.nodes.map((n: Json) => n.data.label).sort(), ["Screwdriver", "Screwing Housing"]);
+    const input = copy.edges.find((e: Json) => e.data.label === "input");
+    assert.equal(input.source, "housing-1");
+    // The unbound slot became an ordinary copy: no slot mark in the model.
+    assert.ok(copy.nodes.every((n: Json) => n.data.slot === undefined));
+
+    // Saved with the diagram, the relationship ends at the element that was there.
+    await ok("POST", `/api/views/${view.id}/sync`, {
+      nodes: [{ id: "housing-1", type: "part", position: { x: 0, y: 0 }, data: housing.data }, ...copy.nodes],
+      edges: copy.edges,
+    });
+    const saved = (await ok("GET", `/api/views/${view.id}/flow`)) as Json;
+    assert.equal(saved.nodes.length, 3);
+    assert.ok(saved.edges.some((e: Json) => e.source === "housing-1"));
+  });
+
+  test("S3: an element fits a slot of its type or of a type it specializes; others are refused", async () => {
+    const { view, pattern, slots, cast, tool } = await screwJoint();
+    const castPart = { slotId: slots.input, nodeId: "cast-1", type: "part", data: { label: "Cover", typeId: cast } };
+    assert.equal((await insertWith(view.id, pattern.id, { bindings: [castPart] })).status, 200);
+
+    const wrong = await insertWith(view.id, pattern.id, {
+      bindings: [{ ...castPart, data: { label: "Wrench", typeId: tool } }],
+    });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.json.message, /"Wrench" does not fit slot "Input product" \(needs a Product\)/);
+
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    const notASlot = flow.nodes.find((n: Json) => n.data.label === "Screwing {name}").id;
+    assert.equal((await insertWith(view.id, pattern.id, { bindings: [{ ...castPart, slotId: notASlot }] })).status, 400);
+    const twice = await insertWith(view.id, pattern.id, {
+      bindings: [castPart, { ...castPart, slotId: slots.tool, data: { label: "Tool", typeId: tool } }],
+    });
+    assert.equal(twice.status, 400, "one element takes one slot");
+  });
+
+  test("S4: the existing element's values win; only its empty values are filled from the slot", async () => {
+    const { view, pattern, slots, product } = await screwJoint();
+    const res = await insertWith(view.id, pattern.id, {
+      bindings: [
+        {
+          slotId: slots.input,
+          nodeId: "housing-2",
+          type: "part",
+          data: {
+            label: "Housing",
+            typeId: product,
+            attributes: [
+              { id: "m", name: "Material", value: "Aluminium" },
+              { id: "w", name: "Mass", value: "" },
+              { id: "c", name: "Colour", value: "" },
+            ],
+          },
+        },
+      ],
+    });
+    assert.equal(res.status, 200, res.text);
+    const [filled] = res.json.filled;
+    assert.equal(filled.id, "housing-2");
+    assert.deepEqual(
+      filled.data.attributes.map((a: Json) => [a.name, a.value]),
+      [
+        ["Material", "Aluminium"],
+        ["Mass", "2"],
+        ["Colour", ""],
+      ],
+    );
+    assert.equal(filled.data.label, "Housing");
+  });
+
+  test("S5: with an anchor, the copy is laid out around the bound element", async () => {
+    const { view, pattern, slots, product } = await screwJoint();
+    const res = await insertWith(view.id, pattern.id, {
+      position: { x: 1000, y: 500 },
+      anchor: slots.input,
+      bindings: [{ slotId: slots.input, nodeId: "housing-3", type: "part", data: { label: "Housing", typeId: product } }],
+    });
+    assert.equal(res.status, 200, res.text);
+    // In the pattern, Screwing is 200 to the right of the input product.
+    const screwing = res.json.nodes.find((n: Json) => n.data.label.startsWith("Screwing"));
+    assert.deepEqual(screwing.position, { x: 1200, y: 500 });
+    const refused = await insertWith(view.id, pattern.id, { anchor: slots.tool });
+    assert.equal(refused.status, 400, "the anchor must be bound");
+  });
+});
+
+describe("update from pattern", () => {
+  /** A model with a pattern "Station" (Robot -> Weld, with a Robot attribute) inserted once as "A". */
+  async function inserted() {
+    const project = await createProject(uid("Update"));
+    const view = await createView(project.id);
+    const [robot, weld] = [uid("robot"), uid("weld")];
+    const saved = await savePattern(project.id, {
+      name: uid("Station"),
+      nodes: [
+        element(robot, -100, 0, { label: "Robot {name}", attributes: [{ id: "r1", name: "Payload", value: "10" }] }),
+        element(weld, 100, 0, { label: "Weld" }),
+      ],
+      edges: [{ source: robot, target: weld, edgeType: "association", data: { label: "performs" } }],
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const pattern = (await patternsOf(project.id)).at(-1);
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, {
+      position: { x: 500, y: 300 },
+      name: "A",
+    });
+    assert.equal(res.status, 200, res.text);
+    return { project, view, pattern, copy: res.json as { nodes: Json[]; edges: Json[] } };
+  }
+
+  const patternFlow = async (patternId: number) => (await ok("GET", `/api/views/${patternId}/flow`)) as Json;
+
+  /** Saves the pattern diagram with `change` applied to its flow. */
+  async function editPattern(patternId: number, change: (flow: { nodes: Json[]; edges: Json[] }) => void) {
+    const flow = await patternFlow(patternId);
+    change(flow);
+    await ok("POST", `/api/views/${patternId}/sync`, {
+      nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, parentId: n.parentId ?? null, data: n.data })),
+      edges: flow.edges.map((e: Json) => ({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        edgeType: e.edgeType,
+        sourceHandle: e.sourceHandle,
+        targetHandle: e.targetHandle,
+        data: e.data,
+      })),
+    });
+  }
+
+  const review = async (viewId: number, patternId: number, copy: { nodes: Json[]; edges: Json[] }) => {
+    const res = await request("POST", `/api/views/${viewId}/patterns/${patternId}/changes`, copy);
+    assert.equal(res.status, 200, res.text);
+    return res.json as { patternName: string; insertions: Json[] };
+  };
+
+  const robotOf = (copy: { nodes: Json[] }) => copy.nodes.find((n: Json) => String(n.data.label).startsWith("Robot"));
+
+  test("U1: a copy remembers what it was made from; an unchanged pattern offers nothing", async () => {
+    const { view, pattern, copy } = await inserted();
+    const origin = robotOf(copy).data.pattern;
+    assert.equal(origin.name, "A");
+    assert.match(origin.fingerprint, /^[0-9a-f]{8}$/);
+    assert.equal(origin.members.length, 3);
+    const result = await review(view.id, pattern.id, copy);
+    assert.equal(result.insertions.length, 1);
+    assert.equal(result.insertions[0].name, "A");
+    assert.deepEqual(result.insertions[0].changes, []);
+  });
+
+  test("U2: a change made only in the pattern is offered and ticked; layout and style stay the copy's", async () => {
+    const { view, pattern, copy } = await inserted();
+    await editPattern(pattern.id, (flow) => {
+      const robot = flow.nodes.find((n: Json) => n.data.label === "Robot {name}");
+      robot.data.label = "Welding robot {name}";
+      robot.data.attributes[0].value = "16";
+      robot.position = { x: -400, y: 90 }; // moving in the pattern is not a change
+    });
+    robotOf(copy).data._nodeStyle = { width: 300 };
+    const [insertion] = (await review(view.id, pattern.id, copy)).insertions;
+    assert.equal(insertion.changes.length, 1);
+    const [change] = insertion.changes;
+    assert.equal(change.action, "update");
+    assert.equal(change.recommended, true);
+    assert.equal(change.label, "Welding robot A");
+    assert.equal(change.data.attributes[0].value, "16");
+    assert.deepEqual(change.data._nodeStyle, { width: 300 });
+  });
+
+  test("U3: a copy changed in the model wins: alone it offers nothing, with a pattern change it is a conflict", async () => {
+    const { view, pattern, copy } = await inserted();
+    robotOf(copy).data.attributes = [{ id: "r1", name: "Payload", value: "12" }];
+    assert.deepEqual((await review(view.id, pattern.id, copy)).insertions[0].changes, []);
+
+    await editPattern(pattern.id, (flow) => {
+      flow.nodes.find((n: Json) => n.data.label === "Robot {name}").data.attributes[0].value = "16";
+    });
+    const [change] = (await review(view.id, pattern.id, copy)).insertions[0].changes;
+    assert.equal(change.action, "update");
+    assert.equal(change.recommended, false);
+    assert.match(change.note, /in this copy/);
+  });
+
+  test("U4: elements and relationships new in the pattern are added next to the copy; ones the modeller deleted are not ticked", async () => {
+    const { view, pattern, copy } = await inserted();
+    await editPattern(pattern.id, (flow) => {
+      const weld = flow.nodes.find((n: Json) => n.data.label === "Weld");
+      flow.nodes.push({ id: "pattern-seam", type: "part", position: { x: weld.position.x + 200, y: weld.position.y }, data: { label: "Seam {name}", type: "Object" } });
+      flow.edges.push({ id: "pattern-produces", source: weld.id, target: "pattern-seam", edgeType: "association", data: { label: "produces" } });
+    });
+    // The modeller deleted the Weld's "performs" relationship from the copy.
+    const trimmed = { nodes: copy.nodes, edges: [] as Json[] };
+    const [insertion] = (await review(view.id, pattern.id, trimmed)).insertions;
+    const seam = insertion.changes.find((c: Json) => c.target === "element" && c.action === "add");
+    assert.equal(seam.label, "Seam A");
+    assert.equal(seam.recommended, true);
+    const weldCopy = copy.nodes.find((n: Json) => n.data.label === "Weld");
+    assert.deepEqual(seam.node.position, { x: weldCopy.position.x + 200, y: weldCopy.position.y });
+    assert.equal(seam.node.data.pattern.insertionId, weldCopy.data.pattern.insertionId);
+
+    const produces = insertion.changes.find((c: Json) => c.target === "relationship" && c.edge?.data.label === "produces");
+    assert.equal(produces.recommended, true);
+    assert.equal(produces.edge.source, weldCopy.id);
+    assert.equal(produces.edge.target, seam.node.id);
+    const performs = insertion.changes.find((c: Json) => c.target === "relationship" && c.edge?.data.label === "performs");
+    assert.equal(performs.recommended, false, "deleted on purpose: offered, not ticked");
+  });
+
+  test("U5: elements removed from the pattern are offered for removal, ticked only when the copy is unchanged", async () => {
+    const { view, pattern, copy } = await inserted();
+    await editPattern(pattern.id, (flow) => {
+      flow.nodes = flow.nodes.filter((n: Json) => n.data.label !== "Weld");
+      flow.edges = [];
+    });
+    const edited = structuredClone(copy);
+    edited.nodes.find((n: Json) => n.data.label === "Weld").data.description = "Spot weld";
+    const plain = (await review(view.id, pattern.id, copy)).insertions[0].changes;
+    assert.deepEqual(plain.map((c: Json) => [c.action, c.target, c.recommended]).sort(), [
+      ["remove", "element", true],
+      ["remove", "relationship", true],
+    ]);
+    const kept = (await review(view.id, pattern.id, edited)).insertions[0].changes.find((c: Json) => c.target === "element");
+    assert.equal(kept.recommended, false);
+  });
+
+  test("U6: after a review is applied, declined changes are not offered again", async () => {
+    const { view, pattern, copy } = await inserted();
+    await editPattern(pattern.id, (flow) => {
+      flow.nodes.find((n: Json) => n.data.label === "Weld").data.label = "Spot weld";
+    });
+    const [insertion] = (await review(view.id, pattern.id, copy)).insertions;
+    assert.equal(insertion.changes.length, 1);
+    // Declined: nothing applied, but every copy takes the pattern as it is now as its base.
+    const { syncedOrigin } = await import("@shared/pattern-updates");
+    const synced = {
+      nodes: copy.nodes.map((n: Json) => ({ ...n, data: syncedOrigin(n.data, insertion, n.id) })),
+      edges: copy.edges.map((e: Json) => ({ ...e, data: syncedOrigin(e.data, insertion, e.id) })),
+    };
+    assert.deepEqual((await review(view.id, pattern.id, synced)).insertions[0].changes, []);
+  });
+
+  test("U7: relationships new in the pattern reach the element bound to a slot, which is never changed", async () => {
+    const project = await createProject(uid("Bound"));
+    const view = await createView(project.id);
+    const [part, step] = [uid("part"), uid("step")];
+    await savePattern(project.id, {
+      name: "Drill",
+      nodes: [element(part, -100, 0, { label: "Part", slot: { label: "Input" } }), element(step, 100, 0, { label: "Drilling" })],
+      edges: [],
+    });
+    const pattern = (await patternsOf(project.id)).find((p: Json) => p.name === "Drill");
+    const slotId = pattern.slots[0].elementId;
+    const housing = { id: "housing-u7", type: "part", position: { x: 0, y: 0 }, data: { label: "Housing", type: "Object" } };
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, {
+      position: { x: 0, y: 0 },
+      bindings: [{ slotId, nodeId: housing.id, type: "part", data: housing.data }],
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.nodes[0].data.pattern.bound, { [slotId]: housing.id });
+
+    await editPattern(pattern.id, (flow) => {
+      const drilling = flow.nodes.find((n: Json) => n.data.label === "Drilling");
+      flow.nodes.find((n: Json) => n.id === slotId).data.label = "Workpiece";
+      flow.edges.push({ id: "pattern-input", source: slotId, target: drilling.id, edgeType: "association", data: { label: "input" } });
+    });
+    const [insertion] = (await review(view.id, pattern.id, { nodes: [housing, ...res.json.nodes], edges: [] })).insertions;
+    assert.equal(insertion.changes.length, 1);
+    assert.equal(insertion.changes[0].edge.source, housing.id);
+  });
+});
+
+describe("companions and shared elements", () => {
+  /**
+   * A metamodel with Resource, PLC (a Resource) and Requirement, a pattern
+   * "ICS requirements" (slot PLC, shared requirement SR 1.1, per-PLC note),
+   * and PLC naming it as companion for the "Security" diagram.
+   */
+  async function icsSetup(diagram: string | undefined = "Security") {
+    const metamodel = await createProject(uid("ICS MM"), "metamodel");
+    const types = await createView(metamodel.id, "Types");
+    const ids = { resource: uid("resource"), plc: uid("plc"), need: uid("need") };
+    const typeId = (id: string) => `mm:${metamodel.id}:${id}`;
+    const typeNodes = (companions: unknown[]) => [
+      { id: ids.resource, type: "partdef", position: { x: 0, y: 0 }, data: { label: "Resource" } },
+      { id: ids.plc, type: "partdef", position: { x: 0, y: 200 }, data: { label: "PLC", companions } },
+      { id: ids.need, type: "requirementdef", position: { x: 300, y: 0 }, data: { label: "Requirement" } },
+    ];
+    const generalization = { id: uid("gen"), source: ids.plc, target: ids.resource, edgeType: "generalization", data: { edgeType: "generalization" } };
+    await ok("POST", `/api/views/${types.id}/sync`, { nodes: typeNodes([]), edges: [generalization] });
+
+    const saved = await savePattern(metamodel.id, {
+      name: "ICS requirements",
+      nodes: [
+        element("plc", 0, 0, { label: "Controller", type: "PLC", typeId: typeId(ids.plc), slot: { label: "PLC" } }),
+        element("sr11", 300, -100, { label: "SR 1.1 Human user identification", type: "Requirement", typeId: typeId(ids.need), shared: true }),
+        element("note", 300, 100, { label: "Zone of {name}", type: "Requirement", typeId: typeId(ids.need) }),
+      ],
+      edges: [
+        { source: "sr11", target: "plc", edgeType: "association", data: { label: "applies to" } },
+        { source: "note", target: "plc", edgeType: "association", data: { label: "applies to" } },
+      ],
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const pattern = (await patternsOf(metamodel.id)).find((p: Json) => p.name === "ICS requirements");
+    await ok("POST", `/api/views/${types.id}/sync`, {
+      nodes: typeNodes([{ patternId: pattern.id, ...(diagram ? { diagram } : {}) }]),
+      edges: [generalization],
+    });
+
+    const project = await createProject(uid("Plant"));
+    await ok("PATCH", `/api/projects/${project.id}`, { referencedMetamodels: [metamodel.id] });
+    const view = await createView(project.id, "Line");
+    const plc = (id: string, label: string) => ({ id, type: "part", position: { x: 0, y: 0 }, data: { label, type: "PLC", typeId: typeId(ids.plc) } });
+    const plcs = [plc(uid("plc-a"), "PLC 1"), plc(uid("plc-b"), "PLC 2")];
+    await ok("POST", `/api/views/${view.id}/sync`, { nodes: plcs, edges: [] });
+    return { metamodel, project, view, pattern, plcs, typeId, ids };
+  }
+
+  test("K1: a type names companion patterns; elements of specializing types bring them too", async () => {
+    const { project, pattern, typeId, ids } = await icsSetup();
+    const list = (await ok("GET", `/api/projects/${project.id}/companions`)) as Json[];
+    assert.equal(list.length, 1);
+    assert.equal(list[0].typeId, typeId(ids.plc));
+    assert.equal(list[0].patternId, pattern.id);
+    assert.equal(list[0].diagram, "Security");
+    assert.equal(list[0].patternName, "ICS requirements");
+  });
+
+  test("K2: adding a companion puts it into its concern diagram, with the element in the slot", async () => {
+    const { project, pattern, plcs } = await icsSetup();
+    const res = await request("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    assert.equal(res.status, 201, res.text);
+    assert.equal(res.json.viewName, "Security");
+    assert.equal(res.json.created, 2);
+    const views = (await ok("GET", `/api/projects/${project.id}/views`)) as Json[];
+    const security = views.find((v: Json) => v.name === "Security");
+    const flow = (await ok("GET", `/api/views/${security.id}/flow`)) as Json;
+    assert.deepEqual(flow.nodes.map((n: Json) => n.data.label).sort(), ["PLC 1", "SR 1.1 Human user identification", "Zone of PLC 1"]);
+    assert.ok(flow.edges.every((e: Json) => e.target === plcs[0].id));
+    // Adding it again for the same element is refused.
+    const again = await request("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    assert.equal(again.status, 409);
+  });
+
+  test("K3: a shared element is copied once per model; later inserts link to it", async () => {
+    const { project, pattern, plcs } = await icsSetup();
+    await ok("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    const second = (await ok("POST", `/api/nodes/${plcs[1].id}/companions/${pattern.id}`, { diagram: "Security" })) as Json;
+    assert.equal(second.created, 1);
+    assert.equal(second.linked, 1);
+    const views = (await ok("GET", `/api/projects/${project.id}/views`)) as Json[];
+    const flow = (await ok("GET", `/api/views/${views.find((v: Json) => v.name === "Security").id}/flow`)) as Json;
+    const requirement = flow.nodes.filter((n: Json) => n.data.label.startsWith("SR 1.1"));
+    assert.equal(requirement.length, 1);
+    assert.equal(flow.edges.filter((e: Json) => e.source === requirement[0].id).length, 2);
+    // Per-element content is copied per PLC.
+    assert.deepEqual(
+      flow.nodes.filter((n: Json) => n.data.label.startsWith("Zone")).map((n: Json) => n.data.label).sort(),
+      ["Zone of PLC 1", "Zone of PLC 2"],
+    );
+  });
+
+  test("K6: update from pattern does not offer a shared element again to the inserts that link to it", async () => {
+    const { project, pattern, plcs } = await icsSetup();
+    await ok("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    await ok("POST", `/api/nodes/${plcs[1].id}/companions/${pattern.id}`, { diagram: "Security" });
+    const views = (await ok("GET", `/api/projects/${project.id}/views`)) as Json[];
+    const security = views.find((v: Json) => v.name === "Security");
+    const flow = (await ok("GET", `/api/views/${security.id}/flow`)) as Json;
+    const res = await request("POST", `/api/views/${security.id}/patterns/${pattern.id}/changes`, {
+      nodes: flow.nodes,
+      edges: flow.edges,
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.insertions.length, 2);
+    assert.deepEqual(res.json.insertions.flatMap((insertion: Json) => insertion.changes), []);
+  });
+
+  test("K4: inserting a pattern with shared elements into a diagram links to the model's element", async () => {
+    const { project, view, pattern, plcs } = await icsSetup();
+    await ok("POST", `/api/nodes/${plcs[0].id}/companions/${pattern.id}`, { diagram: "Security" });
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, {
+      position: { x: 0, y: 0 },
+      bindings: [{ slotId: pattern.slots[0].elementId, nodeId: plcs[1].id, type: "part", data: plcs[1].data }],
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.reused.length, 1);
+    const linked = res.json.nodes.find((n: Json) => n.id === res.json.reused[0]);
+    assert.equal(linked.data.label, "SR 1.1 Human user identification");
+    void project;
+  });
+
+  test("K5: companions are added to stored elements of a fitting type only", async () => {
+    const { pattern, project } = await icsSetup();
+    assert.equal((await request("POST", `/api/nodes/not-saved/companions/${pattern.id}`, { diagram: "Security" })).status, 404);
+    const other = await createView(project.id, "Other");
+    await ok("POST", `/api/views/${other.id}/sync`, {
+      nodes: [{ id: "plain-k5", type: "part", position: { x: 0, y: 0 }, data: { label: "Box", type: "Object" } }],
+      edges: [],
+    });
+    assert.equal((await request("POST", `/api/nodes/plain-k5/companions/${pattern.id}`, { diagram: "Security" })).status, 400);
+  });
+});
+
+describe("options in patterns (variability)", () => {
+  const option = (id: string, label: string, link: string, x: number) => ({
+    nodeId: id,
+    type: "part",
+    position: { x, y: -400 },
+    data: { label, type: "Object", feature: { link } },
+  });
+  const content = (id: string, label: string, presence?: string, x = 0) => ({
+    ...element(id, x, 0, { label }),
+    ...(presence ? { data: { label, type: "Object", presence } } : {}),
+  });
+
+  /** "Joint": screwing or welding, optional quality check, manual screwing excludes the check. */
+  async function joint(extraNodes: Json[] = []) {
+    const project = await createProject(uid("Joint"));
+    const view = await createView(project.id);
+    const saved = await savePattern(project.id, {
+      name: "Joint",
+      nodes: [
+        option("o-screw", "Screwing", "alternative", 0),
+        option("o-weld", "Welding", "alternative", 200),
+        option("o-check", "Quality check", "optional", 400),
+        option("o-manual", "Manual", "optional", 0),
+        content("housing", "Housing"),
+        content("screwing", "Screwing step", "Screwing", 200),
+        content("driver", "Electric screwdriver", "Screwing and not Manual", 400),
+        content("welding", "Welding step", "Welding", 600),
+        content("station", "Check station", '"Quality check"', 800),
+        ...extraNodes,
+      ],
+      edges: [
+        { source: "o-screw", target: "o-manual", edgeType: "association", data: {} },
+        { source: "o-manual", target: "o-check", edgeType: "association", data: { label: "excludes" } },
+        { source: "housing", target: "screwing", edgeType: "association", data: { label: "input" } },
+        { source: "housing", target: "welding", edgeType: "association", data: { label: "input" } },
+        { source: "station", target: "housing", edgeType: "association", data: { label: "checks", presence: "Welding" } },
+      ],
+    });
+    assert.equal(saved.status, 201, saved.text);
+    const pattern = (await patternsOf(project.id)).find((p: Json) => p.name === "Joint");
+    return { project, view, pattern };
+  }
+
+  const insert = (viewId: number, patternId: number, configuration?: string[]) =>
+    request("POST", `/api/views/${viewId}/patterns/${patternId}/instantiate`, { position: { x: 0, y: 0 }, configuration });
+  const labels = (copy: Json) => copy.nodes.map((n: Json) => n.data.label).sort();
+
+  test("V1: options are drawn in the pattern; the list shows its feature model; options are never copied", async () => {
+    const { view, pattern } = await joint();
+    assert.deepEqual(
+      pattern.featureModel.features.map((f: Json) => [f.name, f.link, f.parent]).sort(),
+      [
+        ["Manual", "optional", "Screwing"],
+        ["Quality check", "optional", null],
+        ["Screwing", "alternative", null],
+        ["Welding", "alternative", null],
+      ],
+    );
+    assert.deepEqual(pattern.featureModel.constraints, [{ kind: "excludes", from: "Manual", to: "Quality check" }]);
+    const res = await insert(view.id, pattern.id);
+    assert.equal(res.status, 200, res.text);
+    assert.ok(res.json.nodes.every((n: Json) => n.data.feature === undefined));
+  });
+
+  test("V2: without a choice, the starting configuration is used", async () => {
+    const { view, pattern } = await joint();
+    const res = await insert(view.id, pattern.id);
+    assert.deepEqual(labels(res.json), ["Electric screwdriver", "Housing", "Screwing step"]);
+  });
+
+  test("V3: only what the chosen options keep is copied, with its relationships; copies carry no conditions", async () => {
+    const { view, pattern } = await joint();
+    const res = await insert(view.id, pattern.id, ["Welding", "Quality check"]);
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(labels(res.json), ["Check station", "Housing", "Welding step"]);
+    assert.deepEqual(res.json.edges.map((e: Json) => e.data.label).sort(), ["checks", "input"]);
+    assert.ok([...res.json.nodes, ...res.json.edges].every((item: Json) => item.data.presence === undefined));
+    assert.deepEqual(res.json.nodes[0].data.pattern.configuration, ["Welding", "Quality check"]);
+
+    const manual = await insert(view.id, pattern.id, ["Screwing", "Manual"]);
+    assert.deepEqual(labels(manual.json), ["Housing", "Screwing step"]);
+  });
+
+  test("V4: choices the feature model does not allow are refused", async () => {
+    const { view, pattern } = await joint();
+    const both = await insert(view.id, pattern.id, ["Screwing", "Welding"]);
+    assert.equal(both.status, 400);
+    assert.match(both.json.message, /exactly one of "Screwing", "Welding"/);
+    const excluded = await insert(view.id, pattern.id, ["Screwing", "Manual", "Quality check"]);
+    assert.match(excluded.json.message, /"Manual" excludes "Quality check"/);
+    const orphan = await insert(view.id, pattern.id, ["Welding", "Manual"]);
+    assert.match(orphan.json.message, /"Manual" needs "Screwing"/);
+  });
+
+  test("V5: a broken condition is named", async () => {
+    const { view, pattern } = await joint([content("broken", "Fixture", "Welding and")]);
+    const res = await insert(view.id, pattern.id, ["Welding"]);
+    assert.equal(res.status, 400);
+    assert.match(res.json.message, /Condition of "Fixture"/);
+  });
+
+  test("V6: update from pattern compares each insert with the pattern as configured for it", async () => {
+    const { view, pattern } = await joint();
+    const welded = (await insert(view.id, pattern.id, ["Welding"])).json;
+    const screwed = (await insert(view.id, pattern.id, ["Screwing"])).json;
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    flow.nodes.find((n: Json) => n.data.label === "Welding step").data.label = "Laser welding step";
+    flow.nodes.push({ id: "p-torque", type: "part", position: { x: 200, y: 200 }, data: { label: "Torque check", type: "Object", presence: "Screwing" } });
+    await ok("POST", `/api/views/${pattern.id}/sync`, {
+      nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, data: n.data })),
+      edges: flow.edges,
+    });
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/changes`, {
+      nodes: [...welded.nodes, ...screwed.nodes],
+      edges: [...welded.edges, ...screwed.edges],
+    });
+    assert.equal(res.status, 200, res.text);
+    const byInsertion = new Map(res.json.insertions.map((i: Json) => [i.insertionId, i.changes.map((c: Json) => `${c.action} ${c.label}`)]));
+    assert.deepEqual(byInsertion.get(welded.nodes[0].data.pattern.insertionId), ["update Laser welding step"]);
+    assert.deepEqual(byInsertion.get(screwed.nodes[0].data.pattern.insertionId), ["add Torque check"]);
+  });
+});

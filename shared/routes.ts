@@ -3,9 +3,22 @@ import { insertProjectSchema, insertViewSchema } from './contracts';
 import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
 import { handleInputSchema, relationshipDataSchema } from './relationships';
-import { equivalentConceptSchema } from './equivalence';
+import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
+import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
+import { patternInsertionReviewSchema } from './pattern-updates';
+import type { FeatureModel } from './variability';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
+import {
+  timelineDomainInputSchema,
+  timelineGroupSchema,
+  timelineGroupUpdateSchema,
+  timelineMoveStepsInputSchema,
+  timelineResponseSchema,
+  timelineSessionGroupInputSchema,
+  timelineSessionInputSchema,
+  timelineStepSchema,
+} from './timeline';
 
 const nonBlankString = z.string().refine((value) => value.trim().length > 0, {
   message: "Value must not be blank",
@@ -142,6 +155,14 @@ export const flowResponseSchema = z
   })
   .superRefine(validateFlowIdentity);
 
+/** A diagram as it was after a step of the modeling timeline. */
+export const timelineFlowResponseSchema = z.object({
+  /** False when the diagram did not exist at that point. */
+  exists: z.boolean(),
+  nodes: z.array(flowNodeRecordSchema),
+  edges: z.array(flowEdgeSchema),
+});
+
 const flowRecoveryNodeSchema = z.object({
   id: z.string(),
   type: z.string(),
@@ -247,7 +268,38 @@ export type AppConfig = z.infer<typeof appConfigSchema>;
 // API CONTRACT
 // ============================================
 /** A pattern as listed for a project: its own, or one of a referenced metamodel. */
-export type PatternListing = typeof views.$inferSelect & { projectName: string; ownedByProject: boolean };
+export type PatternListing = typeof views.$inferSelect & {
+  projectName: string;
+  ownedByProject: boolean;
+  /** How many elements the pattern holds. */
+  elementCount: number;
+  /** The names of its elements, as shown in the pattern list. */
+  elementLabels: string[];
+  /** Whether an element's name or description contains `{name}`, filled in on insert. */
+  asksForName: boolean;
+  /** Its elements that existing elements can take the place of (shared/patterns.ts). */
+  slots: PatternSlotSummary[];
+  /** Its options (drawn in the pattern), or null when it has none (shared/variability.ts). */
+  featureModel: FeatureModel | null;
+};
+
+/**
+ * A pattern's copy as inserted. Relationships may end at bound elements,
+ * which are already in the diagram and not among `nodes`.
+ */
+export const patternInsertResponseSchema = z.object({
+  nodes: z.array(flowNodeRecordSchema),
+  edges: z.array(flowEdgeSchema),
+  /** Which existing element took each bound slot's place. */
+  bound: z.array(z.object({ slotId: z.string(), nodeId: z.string() })),
+  /** Bound elements whose empty attribute values the slots filled in: their new data. */
+  filled: z.array(z.object({ id: z.string(), data: z.unknown() })),
+  /** Shared elements the model already had: linked to, not copied (their data as stored). */
+  reused: z.array(z.string()).default([]),
+});
+export { patternSlotSummarySchema };
+
+export { PATTERN_NAME_PLACEHOLDER };
 
 export const api = {
   ai: {
@@ -550,6 +602,15 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /** A metamodel concept's relationships (also inherited), from every diagram of the user's metamodels. */
+    relationships: {
+      method: 'GET' as const,
+      path: '/api/nodes/:nodeId/relationships',
+      responses: {
+        200: conceptRelationshipsSchema,
+        404: errorSchemas.notFound,
+      },
+    },
   },
   projectTemplates: {
     list: {
@@ -611,6 +672,151 @@ export const api = {
       responses: {
         201: z.object({ success: z.boolean() }),
         400: errorSchemas.validation,
+      },
+    },
+    /**
+     * An empty pattern, to be drawn in its own diagram. In a metamodel this
+     * is how its pattern library is written: elements of its own types.
+     */
+    createEmpty: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/patterns/empty',
+      input: z.object({
+        name: z.string().trim().min(1, "A pattern needs a name"),
+        description: z.string().optional(),
+      }),
+      responses: {
+        201: z.custom<typeof views.$inferSelect>(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** What the project's types bring along (`data.companions` on metamodel types). */
+    companions: {
+      method: 'GET' as const,
+      path: '/api/projects/:projectId/companions',
+      responses: {
+        200: z.array(companionListingSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * Adds a companion pattern for a saved element into the named concern
+     * diagram (created when missing), placing the element there too. Saved at once.
+     */
+    addCompanion: {
+      method: 'POST' as const,
+      path: '/api/nodes/:nodeId/companions/:patternId',
+      input: z.object({ diagram: z.string().trim().min(1, "Name the diagram the content goes into") }),
+      responses: {
+        201: z.object({ viewId: z.number(), viewName: z.string(), created: z.number(), linked: z.number() }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+  },
+  /**
+   * The modeling timeline of a project (shared/timeline.ts). `:step` is a
+   * step's id, or `0` for the state before the first step.
+   */
+  timeline: {
+    get: {
+      method: 'GET' as const,
+      path: '/api/projects/:projectId/timeline',
+      responses: {
+        200: timelineResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A diagram as it was after the step. */
+    flow: {
+      method: 'GET' as const,
+      path: '/api/projects/:projectId/timeline/steps/:step/views/:viewId/flow',
+      responses: {
+        200: timelineFlowResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Undoes every later step. The restore is added as a step, so it can be undone too. */
+    restore: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/steps/:step/restore',
+      responses: {
+        200: z.object({ step: timelineStepSchema, undoneSteps: z.number().int().positive() }),
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+    startSession: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/sessions',
+      input: timelineSessionInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    startDomain: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/domains',
+      input: timelineDomainInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Groups sessions under a name. */
+    createSessionGroup: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/session-groups',
+      input: timelineSessionGroupInputSchema,
+      responses: {
+        201: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Moves steps into another session, or into a new one made for them. */
+    moveSteps: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/move-steps',
+      input: timelineMoveStepsInputSchema,
+      responses: {
+        200: z.object({ session: timelineGroupSchema, moved: z.number().int().nonnegative() }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    updateGroup: {
+      method: 'PATCH' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId',
+      input: timelineGroupUpdateSchema,
+      responses: {
+        200: timelineGroupSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    endGroup: {
+      method: 'POST' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId/end',
+      responses: {
+        200: timelineGroupSchema,
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+    /** Removes a domain phase (its steps stay) or a session group (its sessions stay). */
+    deleteGroup: {
+      method: 'DELETE' as const,
+      path: '/api/projects/:projectId/timeline/groups/:groupId',
+      responses: {
+        204: z.void(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
       },
     },
   },
@@ -677,9 +883,68 @@ export const api = {
       path: '/api/views/:viewId/patterns/:patternId/instantiate',
       input: z.object({
         position: flowPositionSchema,
+        /** Fills `{name}` in the copies' names and descriptions. */
+        name: z.string().trim().max(200).optional(),
+        /**
+         * Existing elements of the open diagram that take a slot's place. The
+         * editor sends their kind and data (they may not be saved yet): the
+         * type must fit the slot, and empty values are filled from it.
+         */
+        bindings: z
+          .array(
+            z.object({
+              slotId: z.string().min(1),
+              nodeId: z.string().min(1),
+              type: z.string().min(1),
+              data: z.unknown(),
+            }),
+          )
+          .optional(),
+        /** A bound slot whose element stays where it is; the copy is laid out around it. Else `position` is the copy's centre. */
+        anchor: z.string().min(1).optional(),
+        /** The options chosen, for a pattern that has some; else its starting configuration. */
+        configuration: z.array(z.string()).optional(),
       }),
       responses: {
-        200: flowResponseSchema,
+        200: patternInsertResponseSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    reviewPatternUpdate: {
+      method: 'POST' as const,
+      path: '/api/views/:viewId/patterns/:patternId/changes',
+      /**
+       * The diagram's copies of the pattern (and the elements bound to its
+       * slots), as the editor has them now; they may not be saved yet.
+       */
+      input: z.object({
+        nodes: z.array(
+          z.object({
+            id: z.string().min(1),
+            type: z.string().min(1),
+            position: flowPositionSchema,
+            parentId: z.string().nullable().optional(),
+            data: z.unknown(),
+          }),
+        ),
+        edges: z.array(
+          z.object({
+            id: z.string().min(1),
+            source: z.string().min(1),
+            target: z.string().min(1),
+            edgeType: z.string().nullable().optional(),
+            sourceHandle: z.string().nullable().optional(),
+            targetHandle: z.string().nullable().optional(),
+            data: z.unknown(),
+          }),
+        ),
+        /** Review only these inserts; without it, every insert found among the copies. */
+        insertionIds: z.array(z.string()).optional(),
+      }),
+      responses: {
+        /** One review per insert of the pattern found among the copies. */
+        200: z.object({ patternName: z.string(), insertions: z.array(patternInsertionReviewSchema) }),
         400: errorSchemas.validation,
         404: errorSchemas.notFound,
       },

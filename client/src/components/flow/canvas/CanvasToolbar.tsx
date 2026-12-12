@@ -16,6 +16,10 @@ export interface CanvasToolbarProps {
   selectedNodeIds: string[];
   canSavePattern: boolean;
   onSavePattern: () => void;
+  /** Offered when one model element is selected. */
+  onCompleteWithPattern?: () => void;
+  /** Offered when the diagram holds copies of patterns. */
+  onUpdateFromPattern?: () => void;
   onAutoLayout: () => void;
   onLayoutSelected: (direction: "TB" | "LR", nodeIds: string[]) => void;
   onCenterSelected: (axis: "x" | "y", nodeIds: string[]) => void;
@@ -32,6 +36,8 @@ export function CanvasToolbar({
   selectedNodeIds,
   canSavePattern,
   onSavePattern,
+  onCompleteWithPattern,
+  onUpdateFromPattern,
   onAutoLayout,
   onLayoutSelected,
   onCenterSelected,
@@ -102,6 +108,8 @@ export function CanvasToolbar({
       canAutoLayout={nodes.length > 0}
       canSavePattern={canSavePattern}
       onSavePattern={onSavePattern}
+      onCompleteWithPattern={onCompleteWithPattern}
+      onUpdateFromPattern={onUpdateFromPattern}
       onUndo={undo}
       onRedo={redo}
       snapNodesEnabled={snapNodesEnabled}
