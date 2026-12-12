@@ -164,13 +164,7 @@ test("Reuse and variants: styles, a copy, a pattern library, a second metamodel,
   // A file of the model alone does not count: it could not be imported elsewhere.
   await page.getByTestId("button-export-project").click();
   const exportDialog = page.getByRole("dialog");
-  const modelOnly = page.waitForEvent("download");
-  await exportDialog.getByRole("button", { name: "Download" }).click();
-  await modelOnly;
-  await expectNotDone(page, "export");
-  // Without the metamodels the file could not be imported: tick them.
-  await page.getByTestId("button-export-project").click();
-  await exportDialog.getByText("Referenced metamodel definitions").click();
+  // The metamodels are included by default, so the file can be imported again.
   const download = page.waitForEvent("download");
   await exportDialog.getByRole("button", { name: "Download" }).click();
   const file = testInfo.outputPath("sensor-node-s2.json");

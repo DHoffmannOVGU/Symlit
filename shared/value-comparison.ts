@@ -12,6 +12,27 @@ export type ComparisonOperator = (typeof modelRuleOperatorEnum)[number];
 export const OPERATORS_WITHOUT_VALUE: readonly ComparisonOperator[] = ["exists", "missing", "is-true", "is-false"];
 
 const TRUE_WORDS = ["true", "yes", "1"];
+
+/** An ISO 8601 date, as a date attribute stores it, optionally with a time (2022-01-01, 2022-01-01T08:30). */
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/i;
+
+/**
+ * The moment an ISO date stands for, in milliseconds, or null when the text
+ * is not a valid date. Without a time zone a time is read as UTC, so that a
+ * comparison gives the same answer everywhere.
+ */
+export function parseIsoDate(text: string): number | null {
+  const match = ISO_DATE.exec(text.trim());
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second, zone] = match;
+  const iso = `${year}-${month}-${day}T${hour ?? "00"}:${minute ?? "00"}:${second ?? "00"}${zone ? zone.toUpperCase() : "Z"}`;
+  const time = Date.parse(iso);
+  if (Number.isNaN(time)) return null;
+  // Date.parse rolls 2022-02-30 over to March: such a date is not valid.
+  const check = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (check.getUTCMonth() !== Number(month) - 1 || check.getUTCDate() !== Number(day)) return null;
+  return time;
+}
 const FALSE_WORDS = ["false", "no", "0"];
 
 /**
@@ -66,9 +87,9 @@ export function compareValue(
     case "missing":
       return value.length === 0;
     case "equals":
-      return sameTruth || lowerValue === lowerExpected;
+      return sameTruth || sameDate(value, expected) || lowerValue === lowerExpected;
     case "not-equals":
-      return !sameTruth && lowerValue !== lowerExpected;
+      return !sameTruth && !sameDate(value, expected) && lowerValue !== lowerExpected;
     case "contains":
       return lowerValue.includes(lowerExpected);
     case "is-true":
@@ -80,11 +101,25 @@ export function compareValue(
       const numericExpected = Number(expected);
       // An empty value reads as 0 here, as it always has in model rules; the
       // Related Formula treats an empty value as "not calculated yet" before it gets here.
-      if (!Number.isFinite(numericValue) || !Number.isFinite(numericExpected)) return false;
-      if (operator === "greater-than") return numericValue > numericExpected;
-      if (operator === "greater-than-or-equal") return numericValue >= numericExpected;
-      if (operator === "less-than") return numericValue < numericExpected;
-      return numericValue <= numericExpected;
+      if (Number.isFinite(numericValue) && Number.isFinite(numericExpected)) return ordered(numericValue, operator, numericExpected);
+      // Two dates compare by time: 2023-05-01 > 2022-01-01.
+      const dateValue = parseIsoDate(value);
+      const dateExpected = parseIsoDate(expected);
+      if (dateValue !== null && dateExpected !== null) return ordered(dateValue, operator, dateExpected);
+      return false;
     }
   }
+}
+
+function ordered(value: number, operator: ComparisonOperator, expected: number): boolean {
+  if (operator === "greater-than") return value > expected;
+  if (operator === "greater-than-or-equal") return value >= expected;
+  if (operator === "less-than") return value < expected;
+  return value <= expected;
+}
+
+/** Two texts that are the same date, written differently (2022-01-01 and 2022-01-01T00:00). */
+function sameDate(value: string, expected: string): boolean {
+  const a = parseIsoDate(value);
+  return a !== null && a === parseIsoDate(expected);
 }

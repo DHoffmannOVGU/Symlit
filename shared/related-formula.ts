@@ -325,6 +325,35 @@ export interface CalculationResult {
 
 type Memo = { value: number } | { error: unknown };
 
+/** A calculated attribute of an element. */
+export interface FormulaPlace {
+  elementId: string;
+  attributeId: string;
+}
+
+/**
+ * Formulas that depend on each other in a loop (a rework path that feeds
+ * back): none of them can be calculated, nor anything that depends on them.
+ * `loop` is the attributes in the loop, in the order they depend on each other.
+ */
+export class CircularFormulaError extends Error {
+  constructor(
+    message: string,
+    readonly loop: FormulaPlace[],
+  ) {
+    super(message);
+    this.name = "CircularFormulaError";
+  }
+}
+
+/** A calculated attribute that cannot be calculated because of a loop of formulas. */
+export interface FormulaLoopProblem extends FormulaPlace {
+  attributeName: string;
+  /** Whether the attribute is in the loop itself, or depends on one. */
+  inLoop: boolean;
+  message: string;
+}
+
 /** Calculates the Derived and Related Formulas of a graph's elements. */
 export class RelatedCalculator {
   private readonly elements = new Map<string, GraphElement>();
@@ -332,6 +361,8 @@ export class RelatedCalculator {
   private readonly incoming = new Map<string, GraphRelationship[]>();
   private readonly memo = new Map<string, Memo>();
   private readonly inProgress = new Set<string>();
+  /** The attributes being calculated, outermost first: where a loop is found. */
+  private readonly stack: Array<{ key: string; label: string; place: FormulaPlace }> = [];
   private readonly parsed = new Map<string, FormulaNode | Error>();
   /** Set while the attribute being explained is calculated. */
   private explaining: AggregateExplanation[] | null = null;
@@ -417,6 +448,37 @@ export class RelatedCalculator {
     return values;
   }
 
+  /**
+   * The calculated attributes of these elements that a loop of formulas
+   * leaves without a value: those in a loop, and those that depend on one.
+   * Validate reports them, since their value is otherwise just empty.
+   */
+  formulaLoopProblems(elementIds: Iterable<string>): FormulaLoopProblem[] {
+    const problems: FormulaLoopProblem[] = [];
+    for (const elementId of elementIds) {
+      const element = this.elements.get(elementId);
+      for (const attribute of element?.attributes ?? []) {
+        if (!isCalculatedAttribute(attribute)) continue;
+        try {
+          this.attributeValue(element!, attribute);
+        } catch (error) {
+          if (!(error instanceof CircularFormulaError)) continue;
+          const inLoop = error.loop.some((place) => place.elementId === elementId && place.attributeId === attribute.id);
+          problems.push({
+            elementId,
+            attributeId: attribute.id,
+            attributeName: attribute.name,
+            inLoop,
+            message: inLoop
+              ? `"${attribute.name}" cannot be calculated. ${error.message}`
+              : `"${attribute.name}" cannot be calculated: it depends on a loop of formulas. ${error.message}`,
+          });
+        }
+      }
+    }
+    return problems;
+  }
+
   /** Calculates one attribute and says what its aggregates looked at (for the editor). */
   explain(elementId: string, attributeId: string): CalculationResult {
     const explanations: AggregateExplanation[] = [];
@@ -467,12 +529,22 @@ export class RelatedCalculator {
       if ("value" in known) return known.value;
       throw known.error;
     }
+    const label = `"${attribute.name}" of ${element.name || "an element"}`;
     if (this.inProgress.has(key)) {
-      throw new Error(`Circular formula: "${attribute.name}" of ${element.name || "an element"} depends on itself.`);
+      const start = this.stack.findIndex((entry) => entry.key === key);
+      const loop = this.stack.slice(start);
+      const path = [...loop.map((entry) => entry.label), label].join(" → ");
+      throw new CircularFormulaError(
+        loop.length === 1
+          ? `Circular formula: ${label} depends on itself.`
+          : `Circular formula: ${path}. A loop has no value; break it to calculate these.`,
+        loop.map((entry) => entry.place),
+      );
     }
     // Only the attribute being explained records what its aggregates saw.
     const explaining = this.explaining;
     this.inProgress.add(key);
+    this.stack.push({ key, label, place: { elementId: element.id, attributeId: attribute.id } });
     try {
       const formula = attribute.formula?.trim();
       if (!formula) throw new Error("Formula is required.");
@@ -497,6 +569,7 @@ export class RelatedCalculator {
       throw error;
     } finally {
       this.inProgress.delete(key);
+      this.stack.pop();
       this.explaining = explaining;
     }
   }
