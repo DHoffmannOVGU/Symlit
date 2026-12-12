@@ -440,7 +440,12 @@ export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Ite
   const loops = new Map<string, typeof problems>();
   const others: ValidationIssue[] = [];
   const causes = new Map<string, typeof problems>();
+  const waitingLoops = new Map<number, typeof problems>();
   for (const problem of problems) {
+    if (problem.waitingLoop) {
+      waitingLoops.set(problem.waitingLoop.id, [...(waitingLoops.get(problem.waitingLoop.id) ?? []), problem]);
+      continue;
+    }
     const at = problem.message.indexOf("Circular formula:");
     if (at < 0) {
       // A value left empty by a text in a number: grouped by that text, as loops are.
@@ -490,6 +495,20 @@ export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Ite
         members.length === 1
           ? members[0].message
           : `${members.length} values cannot be calculated: ${cause.replace(/\.$/, "")}. They are ${listed.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+      relatedNodeIds: unique(members.map((problem) => problem.elementId)),
+    });
+  }
+  // A loop that an empty value keeps from being calculated (#63): once, saying what it waits for.
+  for (const members of Array.from(waitingLoops.values())) {
+    const { waitsFor, path } = members[0].waitingLoop!;
+    const waits = waitsFor.length > 0 ? waitsFor.join(", ") : "a value";
+    issues.push({
+      type: "node",
+      id: members[0].elementId,
+      message:
+        members.length === 1
+          ? members[0].message
+          : `${members.length} values cannot be calculated: they are in a loop of formulas that waits for ${waits}. Give ${waitsFor.length === 1 ? "it" : "them"} a value, or change the formulas, to calculate the loop. Loop: ${path}.`,
       relatedNodeIds: unique(members.map((problem) => problem.elementId)),
     });
   }

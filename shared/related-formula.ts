@@ -14,6 +14,7 @@ import {
   evaluateFormula,
   FormulaPendingError,
   formulaReferenceNames,
+  isFormulaPending,
   parseFormula,
   type AggregateNode,
   type ConditionNode,
@@ -401,6 +402,21 @@ export interface FormulaLoopProblem extends FormulaPlace {
   /** Whether the attribute is in the loop itself, or depends on one. */
   inLoop: boolean;
   message: string;
+  /**
+   * A value in a loop of formulas that is empty because the loop waits for a
+   * value (an input with none, an aggregate over nothing): which loop (`id`,
+   * the same for its values), what it waits for, and the loop as text.
+   */
+  waitingLoop?: { id: number; waitsFor: string[]; path: string };
+}
+
+/**
+ * While Validate looks for loops that an empty value hides (#63): the values
+ * taken as 0 to get round the loop, and the loops met.
+ */
+interface LoopProbe {
+  waits: string[];
+  loops: Array<{ places: FormulaPlace[]; labels: string[] }>;
 }
 
 /** Calculates the Derived and Related Formulas of a graph's elements. */
@@ -426,7 +442,10 @@ export class RelatedCalculator {
   readonly typeParents: TypeParents | undefined;
   readonly typeNames: TypeNames | undefined;
 
-  constructor(graph: RelatedGraph) {
+  /** Set on the copy that looks for loops hidden by an empty value (see formulaLoopProblems). */
+  private probe: LoopProbe | null = null;
+
+  constructor(private readonly graph: RelatedGraph) {
     this.typeParents = graph.typeParents;
     this.typeNames = graph.typeNames;
     for (const element of graph.elements) this.elements.set(element.id, element);
@@ -515,6 +534,7 @@ export class RelatedCalculator {
    */
   formulaLoopProblems(elementIds: Iterable<string>): FormulaLoopProblem[] {
     const problems: FormulaLoopProblem[] = [];
+    const waiting: Array<{ elementId: string; attribute: GraphAttribute }> = [];
     for (const elementId of elementIds) {
       const element = this.elements.get(elementId);
       for (const attribute of element?.attributes ?? []) {
@@ -534,6 +554,10 @@ export class RelatedCalculator {
         try {
           this.attributeValue(element!, attribute);
         } catch (error) {
+          if (isFormulaPending(error)) {
+            waiting.push({ elementId, attribute });
+            continue;
+          }
           if (error instanceof NotANumberError) {
             problems.push({
               elementId,
@@ -558,7 +582,64 @@ export class RelatedCalculator {
         }
       }
     }
+    problems.push(...this.waitingLoopProblems(waiting));
     return problems;
+  }
+
+  /**
+   * Values not calculated yet that are in a loop of formulas (#63). One
+   * empty value feeding a loop (a station at a dead end, with no segment to
+   * take its time from) empties every value round it, and hides the loop:
+   * the calculation stops at the empty value before it meets the loop. Each
+   * value is calculated again with empty values taken as 0, which finds the
+   * loops; those of the waiting values that are in one are reported, with
+   * what the loop waits for. Values that wait for an input elsewhere are not.
+   */
+  private waitingLoopProblems(waiting: Array<{ elementId: string; attribute: GraphAttribute }>): FormulaLoopProblem[] {
+    if (waiting.length === 0) return [];
+    const probe: LoopProbe = { waits: [], loops: [] };
+    const prober = new RelatedCalculator(this.graph);
+    prober.probe = probe;
+    const waitsOfLoop = new Map<number, Set<string>>();
+    const found: Array<{ elementId: string; attribute: GraphAttribute; loop: number }> = [];
+    const loopOf = (elementId: string, attributeId: string) =>
+      probe.loops.findIndex((loop) => loop.places.some((place) => place.elementId === elementId && place.attributeId === attributeId));
+    for (const { elementId, attribute } of waiting) {
+      const loopsBefore = probe.loops.length;
+      probe.waits = [];
+      try {
+        prober.value(elementId, attribute.id);
+      } catch {
+        // Whether it settles or not, the loops met are what is wanted.
+      }
+      const loop = loopOf(elementId, attribute.id);
+      // What this calculation took as 0 is what the loops it met wait for.
+      const loops = new Set<number>(Array.from({ length: probe.loops.length - loopsBefore }, (_, index) => loopsBefore + index));
+      if (loop >= 0) loops.add(loop);
+      for (const index of Array.from(loops)) {
+        const waits = waitsOfLoop.get(index) ?? new Set<string>();
+        probe.waits.forEach((wait) => waits.add(wait));
+        waitsOfLoop.set(index, waits);
+      }
+      if (loop >= 0) found.push({ elementId, attribute, loop });
+    }
+    return found.map(({ elementId, attribute, loop }) => {
+      const waitsFor = Array.from(waitsOfLoop.get(loop) ?? []);
+      const labels = probe.loops[loop].labels;
+      const LISTED = 6;
+      const path =
+        labels.length > LISTED
+          ? `${labels.slice(0, LISTED - 1).join(" → ")} → … (${labels.length} values) → ${labels[0]}`
+          : [...labels, labels[0]].join(" → ");
+      return {
+        elementId,
+        attributeId: attribute.id,
+        attributeName: attribute.name,
+        inLoop: true,
+        message: `"${attribute.name}" cannot be calculated: it is in a loop of formulas that waits for ${waitsFor.length > 0 ? waitsFor.join(", ") : "a value"}. Loop: ${path}.`,
+        waitingLoop: { id: loop, waitsFor, path },
+      };
+    });
   }
 
   /** Whether an attribute has a value: an entered one, or one that can be calculated now. */
@@ -611,6 +692,10 @@ export class RelatedCalculator {
     if (!isCalculatedAttribute(attribute)) {
       const raw = attribute.value == null ? "" : String(attribute.value).trim();
       // An empty input is "not known yet", not zero.
+      if (raw === "" && this.probe) {
+        this.probe.waits.push(`"${attribute.name}" of ${element.name || "an element"} (no value yet)`);
+        return 0;
+      }
       if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${element.name || "an element"} has no value yet.`);
       // A date reads as days, so that the difference of two dates is a duration.
       const number = formulaNumberOf(raw, attribute.type);
@@ -641,6 +726,7 @@ export class RelatedCalculator {
     if (this.inProgress.has(key)) {
       const start = this.stack.findIndex((entry) => entry.key === key);
       const loop = this.stack.slice(start);
+      this.probe?.loops.push({ places: loop.map((entry) => entry.place), labels: loop.map((entry) => entry.label) });
       const path = [...loop.map((entry) => entry.label), label].join(" → ");
       throw new CircularFormulaError(
         loop.length === 1
@@ -807,6 +893,11 @@ export class RelatedCalculator {
       explanation.used.push(candidate.name);
     }
     if (node.fn === "sum") return { value: values.reduce((total, value) => total + value, 0), explanation };
+    if (values.length === 0 && this.probe) {
+      const owner = this.stack[this.stack.length - 1]?.label ?? `a value of ${element.name || "an element"}`;
+      this.probe.waits.push(`${owner} (${related.length === 0 ? "no related elements to take it from" : "none of its related elements has a value"})`);
+      return { value: 0, explanation };
+    }
     if (values.length === 0) {
       throw new FormulaPendingError(
         related.length === 0 ? "There are no related elements yet." : "None of the related elements has a value to take.",
