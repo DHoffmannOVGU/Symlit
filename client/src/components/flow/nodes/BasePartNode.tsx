@@ -15,6 +15,8 @@ interface PartNodeData {
   description?: string;
   /** In a pattern: a slot (see NodeData.slot). */
   slot?: { label?: string };
+  /** In a pattern: one element per model, linked from every insert. */
+  shared?: boolean;
   type?: string;
   icon?: string;
   color?: string;
@@ -460,6 +462,17 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
               data-testid="element-slot-badge"
             >
               Slot{nodeData.slot.label ? `: ${nodeData.slot.label}` : ""}
+            </span>
+          </div>
+        )}
+        {!nodeData.slot && nodeData.shared === true && (
+          <div className="pointer-events-none absolute left-0 top-0 -translate-x-1 -translate-y-[calc(100%+4px)]">
+            <span
+              className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 shadow-sm"
+              title="Shared: one element per model, linked from every insert of the pattern"
+              data-testid="element-shared-badge"
+            >
+              Shared
             </span>
           </div>
         )}

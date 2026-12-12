@@ -3,12 +3,21 @@ import { normalizeRelationship } from "@shared/relationships";
 import type { PatternEdgeInput, PatternNodeInput } from "@shared/flow-inputs";
 import type { FlowEdge, FlowNodeWithPosition, Project } from "@shared/schema";
 import { PATTERN_NAME_PLACEHOLDER, type PatternListing } from "@shared/routes";
+import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { edges, nodes, nodeViews, views } from "@shared/schema";
 import { storage } from "../storage";
 import { METAMODEL_NODE_TYPES, resolveMetamodel } from "./model-validation";
 import { buildParentMap, buildParentMapFromNodes, mergeParentMaps } from "@shared/metamodel-inheritance";
-import { fillEmptyValues, fitsSlot, summarizeSlot, type PatternSlotSummary } from "@shared/patterns";
+import {
+  companionsOf,
+  fillEmptyValues,
+  fitsSlot,
+  isSharedElement,
+  summarizeSlot,
+  type CompanionListing,
+  type PatternSlotSummary,
+} from "@shared/patterns";
 import {
   elementFingerprint,
   fillName,
@@ -40,6 +49,13 @@ export type { PatternOrigin };
  * - Slots: elements marked `data.slot` can be bound to existing elements of
  *   the diagram on insert. A bound slot is not copied; relationships to it
  *   end at the bound element, whose empty attribute values it fills.
+ * - Update from pattern: copies remember the content they were made from
+ *   (a fingerprint), so the pattern's later changes can be offered
+ *   (shared/pattern-updates.ts).
+ * - Shared elements (`data.shared`) are copied by the first insert into a
+ *   model only; later inserts link to that element (catalog content).
+ * - Companions: a metamodel type names patterns its elements bring along
+ *   (`data.companions`), added on demand, into a named concern diagram.
  */
 
 export interface CreatePatternInput {
@@ -56,8 +72,16 @@ function withoutOrigin(data: unknown) {
 }
 
 function withoutSlot(data: unknown): Record<string, unknown> {
-  const { slot: _slot, ...rest } = (data ?? {}) as Record<string, unknown>;
+  const { slot: _slot, shared: _shared, ...rest } = (data ?? {}) as Record<string, unknown>;
   return rest;
+}
+
+const originIn = (data: unknown) => (data as { pattern?: PatternOrigin } | null)?.pattern;
+
+/** The model's elements copied from a pattern. */
+async function copiesInProject(projectId: number, patternId: number) {
+  const rows = await db.select().from(nodes).where(eq(nodes.projectId, projectId));
+  return rows.filter((row) => originIn(row.data)?.patternId === patternId);
 }
 
 class PatternError extends Error {
@@ -277,6 +301,7 @@ export async function instantiatePattern(
   edges: FlowEdge[];
   bound: { slotId: string; nodeId: string }[];
   filled: { id: string; data: unknown }[];
+  reused: string[];
 }> {
   const view = await storage.getView(viewId);
   if (!view || view.viewType !== "view") throw new PatternError("View not found", 404);
@@ -323,6 +348,15 @@ export async function instantiatePattern(
     throw new PatternError("The anchor must be a bound slot", 400);
   }
 
+  // Shared elements the model already has are linked to, not copied again.
+  const reusedFrom = new Map<string, { id: string; data: unknown }>();
+  if (flow.nodes.some((node) => isSharedElement(node.data) && !boundTo.has(node.id))) {
+    for (const row of await copiesInProject(project.id, pattern.id)) {
+      const origin = originIn(row.data)!;
+      if (origin.shared && !reusedFrom.has(origin.elementId)) reusedFrom.set(origin.elementId, row);
+    }
+  }
+
   const insertionId = randomUUID();
   const copyName = name?.trim() || undefined;
   const members = [...flow.nodes.map((node) => node.id), ...flow.edges.map((edge) => edge.id)];
@@ -337,7 +371,10 @@ export async function instantiatePattern(
     ...(boundTo.size > 0 ? { bound: Object.fromEntries(boundTo) } : {}),
   });
   const idMap = new Map(
-    flow.nodes.map((node) => [node.id, boundTo.get(node.id) ?? `node_${randomUUID()}`]),
+    flow.nodes.map((node) => [
+      node.id,
+      boundTo.get(node.id) ?? reusedFrom.get(node.id)?.id ?? `node_${randomUUID()}`,
+    ]),
   );
   const topLevel = flow.nodes.filter((node) => !node.parentId || !idMap.has(node.parentId));
   const xs = topLevel.map((node) => node.position.x);
@@ -354,6 +391,8 @@ export async function instantiatePattern(
   const copiedNodes = flow.nodes.filter((node) => !boundTo.has(node.id)).map((node) => {
     const parentId = node.parentId ? idMap.get(node.parentId) : undefined;
     const data = fillName(withoutSlot(node.data), copyName);
+    const shared = isSharedElement(node.data);
+    const reused = reusedFrom.get(node.id);
     return {
       ...node,
       id: idMap.get(node.id)!,
@@ -367,7 +406,13 @@ export async function instantiatePattern(
           },
       parentId: parentId ?? null,
       // A copy is a model element; only the pattern's element is a slot.
-      data: { ...data, pattern: origin(node.id, elementFingerprint(node.type, data)) },
+      // A shared element the model has already keeps its data (and origin).
+      data: reused
+        ? reused.data
+        : {
+            ...data,
+            pattern: { ...origin(node.id, elementFingerprint(node.type, data)), ...(shared ? { shared: true } : {}) },
+          },
     };
   });
   const copiedEdges = flow.edges.map((edge) => ({
@@ -382,7 +427,13 @@ export async function instantiatePattern(
     },
   }));
   const bound = [...boundTo].map(([slotId, nodeId]) => ({ slotId, nodeId }));
-  return { nodes: copiedNodes, edges: copiedEdges, bound, filled };
+  return {
+    nodes: copiedNodes,
+    edges: copiedEdges,
+    bound,
+    filled,
+    reused: [...reusedFrom.values()].map((node) => node.id),
+  };
 }
 
 /**
@@ -417,4 +468,130 @@ export async function reviewPatternUpdate(
     (kind) => `${kind}_${randomUUID()}`,
   );
   return { patternName: pattern.name, insertions };
+}
+
+/**
+ * The companions a project's elements can bring along: for each metamodel
+ * type (in the project's metamodels, or in the metamodel itself) that names
+ * one, the pattern and the slot the type fits.
+ */
+export async function listCompanions(projectId: number): Promise<CompanionListing[]> {
+  const project = await storage.getProject(projectId);
+  if (!project) throw new PatternError("Project not found", 404);
+  const metamodels = [
+    ...(project.projectType === "metamodel" ? [project.id] : []),
+    ...(await referencedMetamodelChain(project.referencedMetamodels)),
+  ];
+  const { parentMap } = await typesOf(project);
+  const patterns = new Map((await listPatterns(projectId)).map((pattern) => [pattern.id, pattern]));
+  const result: CompanionListing[] = [];
+  for (const metamodelId of metamodels) {
+    for (const view of await storage.getViews(metamodelId)) {
+      if (view.viewType === "pattern") continue;
+      const flow = await storage.getFlow(view.id);
+      for (const node of flow.nodes) {
+        if (!METAMODEL_NODE_TYPES.has(node.type)) continue;
+        const typeId = `mm:${metamodelId}:${node.id}`;
+        const typeLabel = textOf(node.data, "label");
+        for (const companion of companionsOf(node.data)) {
+          const pattern = patterns.get(companion.patternId);
+          if (!pattern) continue; // Deleted, or not available here.
+          const slot = pattern.slots.find((candidate) =>
+            fitsSlot(candidate, { type: candidate.kind, data: { typeId } }, parentMap),
+          );
+          if (!slot) continue;
+          if (result.some((entry) => entry.typeId === typeId && entry.patternId === pattern.id)) continue;
+          result.push({
+            typeId,
+            typeLabel,
+            patternId: pattern.id,
+            patternName: pattern.name,
+            slotId: slot.elementId,
+            diagram: companion.diagram?.trim() || null,
+          });
+        }
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Adds a companion pattern for a saved model element into a concern diagram
+ * (found by name, or created), where the element is placed as well. The
+ * element takes the pattern's slot; `{name}` is filled with its name. Saved
+ * at once: the concern diagram is not the one open in the editor.
+ */
+export async function addCompanion(nodeId: string, patternId: number, diagram: string) {
+  const [element] = await db.select().from(nodes).where(eq(nodes.id, nodeId));
+  if (!element) throw new PatternError("Save the diagram first: the element is not stored yet", 404);
+  const project = await storage.getProject(element.projectId);
+  if (!project || project.projectType !== "instance") {
+    throw new PatternError("Companions are added to elements of models", 400);
+  }
+  const { parentMap } = await typesOf(project);
+  const companion = (await listCompanions(project.id)).find(
+    (entry) =>
+      entry.patternId === patternId &&
+      fitsSlot({ typeId: entry.typeId, kind: element.type }, { type: element.type, data: element.data }, parentMap),
+  );
+  if (!companion) throw new PatternError("This element's type does not bring that pattern along", 400);
+
+  for (const copy of await copiesInProject(project.id, patternId)) {
+    if (Object.values(originIn(copy.data)?.bound ?? {}).includes(nodeId)) {
+      throw new PatternError(`"${companion.patternName}" was already added for this element`, 409);
+    }
+  }
+
+  const name = diagram.trim();
+  const existing = (await storage.getViews(project.id)).find(
+    (view) => view.viewType === "view" && view.name.trim().toLowerCase() === name.toLowerCase(),
+  );
+  const target = existing ?? (await storage.createView({ projectId: project.id, name }));
+  const flow = await storage.getFlow(target.id);
+  const placed = flow.nodes.find((node) => node.id === nodeId);
+  // Not there yet: the element goes to the right of what the diagram holds.
+  const position = placed?.position ?? {
+    x: flow.nodes.length > 0 ? Math.max(...flow.nodes.map((node) => node.position.x)) + 400 : 0,
+    y: 0,
+  };
+  const label = textOf(element.data, "label").trim() || undefined;
+  const copy = await instantiatePattern(target.id, patternId, position, label, {
+    bindings: [{ slotId: companion.slotId, nodeId, type: element.type, data: element.data }],
+    anchor: companion.slotId,
+  });
+
+  const present = new Set(flow.nodes.map((node) => node.id));
+  const toNode = (node: { id: string; type: string; position: unknown; parentId?: string | null; data: unknown }) => ({
+    id: node.id,
+    type: node.type,
+    position: node.position as { x: number; y: number },
+    parentId: node.parentId ?? null,
+    data: node.data,
+  });
+  const added = [
+    ...(placed ? [] : [{ ...element, position, parentId: null }]),
+    ...copy.nodes.filter((node) => !present.has(node.id)),
+  ];
+  const toEdge = (edge: FlowEdge) =>
+    normalizeRelationship({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      edgeType: edge.edgeType,
+      sourceHandle: edge.sourceHandle,
+      targetHandle: edge.targetHandle,
+      data: edge.data,
+    });
+  await storage.syncFlow(
+    target.id,
+    [...flow.nodes, ...added].map(toNode) as never,
+    [...flow.edges, ...copy.edges].map(toEdge) as never,
+  );
+  return {
+    viewId: target.id,
+    viewName: target.name,
+    created: copy.nodes.length - copy.reused.length,
+    linked: copy.reused.length,
+  };
 }

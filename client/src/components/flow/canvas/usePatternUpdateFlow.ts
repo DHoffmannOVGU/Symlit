@@ -61,8 +61,14 @@ export function usePatternUpdateFlow() {
       for (const patternId of patternIds) {
         const ofPattern = copies.filter((node) => originOf(node.data)!.patternId === patternId);
         const boundIds = new Set(ofPattern.flatMap((node) => Object.values(originOf(node.data)!.bound ?? {})));
+        // Shared elements of the pattern are linked from every insert, whichever copied them.
+        const shared = current.filter((node) => {
+          const origin = originOf(node.data);
+          return origin?.shared && origin.patternId === patternId && !ofPattern.includes(node);
+        });
         const body = {
-          nodes: [...ofPattern, ...current.filter((node) => boundIds.has(node.id))].map((node) => ({
+          insertionIds: selected.length > 0 ? [...new Set(selected)] : undefined,
+          nodes: [...ofPattern, ...shared, ...current.filter((node) => boundIds.has(node.id))].map((node) => ({
             id: node.id,
             type: node.type || "part",
             position: node.position,

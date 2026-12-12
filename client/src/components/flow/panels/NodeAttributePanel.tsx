@@ -58,6 +58,8 @@ const NO_TYPE_PARENTS = new Map<string, Set<string>>();
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SameAsSection } from "./equivalence/SameAsSection";
+import { ElementCompanionsSection, TypeCompanionsEditor } from "./node-attribute/CompanionSections";
+import { companionsOf, type Companion } from "@shared/patterns";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 
 export function NodeAttributePanel({ 
@@ -76,8 +78,12 @@ export function NodeAttributePanel({
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
   /** In a pattern: whether the element is a slot, and what the slot stands for. */
-  const { isPatternView } = useDiagramModel();
+  const { isPatternView, projectType } = useDiagramModel();
   const [isSlot, setIsSlot] = useState(false);
+  /** In a pattern: one element per model, linked from every insert (catalog content). */
+  const [isShared, setIsShared] = useState(false);
+  /** On a metamodel type: the patterns its elements bring along. */
+  const [companions, setCompanions] = useState<Companion[]>([]);
   const [slotLabel, setSlotLabel] = useState("");
   const [nodeTypeLabel, setNodeTypeLabel] = useState("Object");
   const [nodeTypeId, setNodeTypeId] = useState<string | undefined>(undefined);
@@ -146,6 +152,8 @@ export function NodeAttributePanel({
       const slot = data?.slot && typeof data.slot === "object" ? (data.slot as { label?: string }) : null;
       setIsSlot(!!slot);
       setSlotLabel(slot?.label ?? "");
+      setIsShared(data?.shared === true);
+      setCompanions(companionsOf(data));
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
@@ -278,6 +286,8 @@ export function NodeAttributePanel({
       abstract: node.type !== "part" && isAbstract ? true : undefined,
       // Only a pattern's elements are slots.
       slot: isPatternView && node.type === "part" && isSlot ? { label: slotLabel.trim() || undefined } : undefined,
+      shared: isPatternView && node.type === "part" && !isSlot && isShared ? true : undefined,
+      companions: node.type !== "part" && companions.length > 0 ? companions : undefined,
       rule: undefined,
     });
     onClose();
@@ -579,8 +589,29 @@ export function NodeAttributePanel({
                     data-testid="input-pattern-slot-label"
                   />
                 )}
+                {!isSlot && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <Checkbox
+                      checked={isShared}
+                      onCheckedChange={(checked) => setIsShared(checked === true)}
+                      data-testid="checkbox-pattern-shared"
+                    />
+                    <span>
+                      <span className="font-medium">Shared</span>
+                      <span className="block text-xs text-muted-foreground">
+                        One element per model, such as a standard requirement: the first insert copies it, later
+                        inserts link to it.
+                      </span>
+                    </span>
+                  </label>
+                )}
               </div>
             )}
+
+            {projectType === "metamodel" && !isPatternView && node.type !== "part" && (
+              <TypeCompanionsEditor typeNodeId={node.id} value={companions} onChange={setCompanions} />
+            )}
+            {node.type === "part" && <ElementCompanionsSection nodeId={node.id} typeId={nodeTypeId} />}
 
             <AttributeListSection
               list={attributeList}

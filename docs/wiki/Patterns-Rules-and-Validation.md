@@ -24,6 +24,15 @@ A pattern is a reusable snippet of elements and relationships.
   removed elements and relationships. Changes you also made in the copy are not ticked, so your
   edits stay unless you choose otherwise. Layout is never changed. What you leave unticked is not
   offered again. **Detach** turns an insert's copies into ordinary elements.
+- **What a type brings along:** in a metamodel, write a pattern whose slot is the type (for
+  example a PLC with its IEC 62443 requirements), then open the type's panel and add it under
+  **Brings along**, with the diagram it goes into ("Security"). In a model, the panel of every
+  element of that type (or of a type that specializes it) offers **Add ICS requirements**. The
+  content goes into the Security diagram, created if needed, where the PLC is placed as well.
+- **Shared elements:** in a pattern, mark an element as **shared** when it is the same wherever
+  the pattern is used, such as a standard requirement. A model then holds it once: the first
+  insert copies it, later ones draw their relationships to it. Elements not marked shared, such
+  as failure modes to rate per process, are copied every time.
 - **Libraries:** a metamodel can ship patterns for the models that use it. Open the metamodel,
   create a pattern there and draw it as a model of the metamodel: *Add elements* then offers the
   metamodel's types as elements. Models that use the metamodel list the pattern with its name.

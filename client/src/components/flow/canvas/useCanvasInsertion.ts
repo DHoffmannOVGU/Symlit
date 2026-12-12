@@ -7,6 +7,7 @@ import { api, buildUrl } from "@shared/routes";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { toCanvasGraph } from "../hooks/diagram-serialization";
+import { originOf } from "@shared/pattern-updates";
 
 
 export interface PatternInsertOptions {
@@ -132,7 +133,34 @@ export function useCanvasInsertion() {
           anchor: options.anchor,
         });
         const response = api.flow.instantiatePattern.responses[200].parse(await res.json());
-        const copy = toCanvasGraph(response);
+        const graph = toCanvasGraph(response);
+        // Shared elements (catalog content) exist once per model: link to the one
+        // already in this diagram instead of adding another.
+        const sharedKey = (data: unknown) => {
+          const origin = originOf(data);
+          return origin?.shared ? `${origin.patternId}:${origin.elementId}` : null;
+        };
+        const present = new Map(
+          current.flatMap((node) => {
+            const key = sharedKey(node.data);
+            return key ? [[key, node.id] as const] : [];
+          }),
+        );
+        const currentIds = new Set(current.map((node) => node.id));
+        const redirect = new Map<string, string>();
+        for (const node of graph.nodes) {
+          const key = sharedKey(node.data);
+          const existing = key ? present.get(key) : undefined;
+          if (existing && existing !== node.id) redirect.set(node.id, existing);
+        }
+        const copy = {
+          nodes: graph.nodes.filter((node) => !redirect.has(node.id) && !currentIds.has(node.id)),
+          edges: graph.edges.map((edge) => ({
+            ...edge,
+            source: redirect.get(edge.source) ?? edge.source,
+            target: redirect.get(edge.target) ?? edge.target,
+          })),
+        };
         const filled = new Map(response.filled.map((entry) => [entry.id, entry.data as Record<string, unknown>]));
         const boundIds = new Set(response.bound.map((entry) => entry.nodeId));
         takeSnapshot();
