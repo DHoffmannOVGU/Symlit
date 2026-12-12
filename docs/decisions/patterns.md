@@ -179,6 +179,16 @@ Options in patterns (tested in `shared/variability.test.ts`,
   tree, alternatives exclude each other, unticking an option unticks what
   refines it, and the problems are listed before Insert is allowed. Slots the
   chosen options leave out take no element.
+- **V7** Options set values and counts (#134). An element's "Values by
+  option" lists `[attribute] = value if <condition>` (one per line, or
+  separated by `;`), and "Repeat" lists `count if <condition>` (whole numbers
+  0 to 500); the first entry whose condition holds counts, an entry without
+  `if` always holds. A repeated element is copied that many times, with its
+  nested elements and its relationships (paired one to one when both ends
+  repeat equally often); `{n}` in its name is the copy's number, otherwise
+  the number is added when there is more than one. Setting an attribute the
+  element does not have is refused. Slots are never repeated. Update from
+  pattern compares with the copies as configured.
 
 ## Not done yet
 - **Choosing options again** for an insert that exists (today: insert again).
