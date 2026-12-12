@@ -1,3 +1,4 @@
+import { formulaNumberOf } from "@shared/value-comparison";
 import {
   evaluateFormula,
   FormulaPendingError,
@@ -241,7 +242,8 @@ export const evaluateDerivedAttribute = (
       if (raw === "") {
         throw new FormulaPendingError(`"${displayName}" has no value yet.`);
       }
-      nextValue = Number(raw);
+      // A date reads as days, so that the difference of two dates is a duration.
+      nextValue = formulaNumberOf(raw, referenced.type);
     }
     if (!Number.isFinite(nextValue)) {
       throw new Error(`Attribute "${displayName}" is not numeric.`);

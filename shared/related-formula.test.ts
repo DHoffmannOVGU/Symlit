@@ -336,6 +336,31 @@ test("relationships are linked to the metamodel relationship they stand for, and
   assert.deepEqual(unlinkedRelatedReferences('count(of "feeds")', context), ['"feeds"']);
 });
 
+test("a date reads as days in a formula, so two dates give a duration (#50)", async () => {
+  const { ruleHolds } = await import("./rule-evaluation");
+  const { parseRuleCondition } = await import("./rule-text");
+  const date = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "date", value });
+  const graph: RelatedGraph = {
+    elements: [
+      element("Project", "Project", [
+        related("span", 'max([end] of "has") - min([start] of "has")'),
+      ]),
+      element("Build", "Phase", [date("start", "2022-01-01"), date("end", "2022-03-01"), derived("days", "[end] - [start]")]),
+      element("Commission", "Phase", [date("start", "2022-03-01T12:00"), date("end", "2023-01-01"), derived("days", "[end] - [start]")]),
+    ],
+    relationships: [link("Project", "Build", "has"), link("Project", "Commission", "has")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.value("Build", "days"), 59);
+  assert.equal(calculator.value("Commission", "days"), 305.5);
+  assert.equal(calculator.value("Project", "span"), 365);
+  assert.equal(ruleHolds(parseRuleCondition("[end] - [start] > 60"), graph.elements[2], calculator), true);
+  assert.equal(ruleHolds(parseRuleCondition("[days] > 60"), graph.elements[1], calculator), false);
+  // A date that is not one is not a number either.
+  graph.elements[1].attributes[0].value = "2022-02-30";
+  assert.throws(() => new RelatedCalculator(graph).value("Build", "days"), /"start" of Build holds "2022-02-30", which is not a date/);
+});
+
 test("a text in a number attribute is reported, and rules do not read the empty values as 0 (#133)", async () => {
   const { ruleHolds } = await import("./rule-evaluation");
   const { parseRuleCondition } = await import("./rule-text");

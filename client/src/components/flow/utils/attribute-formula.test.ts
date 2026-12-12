@@ -167,3 +167,9 @@ test("references inside functions are stored by id and shown by name", () => {
     ["mass", "print time"],
   );
 });
+
+test("two dates give a duration in days (#50)", () => {
+  const date = (id: string, value: string): NodeAttribute => ({ id, name: id, value, unit: "", type: "date" });
+  assert.equal(calc("[end] - [start]", [date("start", "2024-02-01"), date("end", "2024-03-01")]), 29);
+  assert.equal(calc("([end] - [start]) / 7", [date("start", "2024-01-01"), date("end", "2024-01-15")]), 2);
+});
