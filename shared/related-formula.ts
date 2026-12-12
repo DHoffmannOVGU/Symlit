@@ -8,7 +8,7 @@
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
 import { metaRelationIdOf } from "./relationships";
-import { compareValue, type ComparisonOperator } from "./value-comparison";
+import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
 import {
   evaluateFormula,
   FormulaPendingError,
@@ -519,7 +519,8 @@ export class RelatedCalculator {
       const raw = attribute.value == null ? "" : String(attribute.value).trim();
       // An empty input is "not known yet", not zero.
       if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${element.name || "an element"} has no value yet.`);
-      const number = Number(raw);
+      // A date reads as days, so that the difference of two dates is a duration.
+      const number = formulaNumberOf(raw, attribute.type);
       if (!Number.isFinite(number)) throw new Error(`Attribute "${attribute.name}" is not numeric.`);
       return number;
     }

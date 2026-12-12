@@ -100,6 +100,8 @@
   attribute of its type which a Related Formula or a rule reads, and which
   they silently left out (#52). One that nothing reads is not reported, so a
   type can gain an attribute that older elements do without.
+- Date arithmetic: a date attribute counts in days in a formula or a rule, so
+  `[end] - [start]` is a duration in days; it was "not numeric" (#50).
 
 ## v0.1.0 – first local edition
 
