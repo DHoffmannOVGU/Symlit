@@ -184,7 +184,7 @@ export function MetamodelCreatePalette({
 
   return (
     <div className="space-y-3 px-1">
-      {/* Seven kinds need no search; it appears once referenced metamodels add their types. */}
+      {/* Eight kinds need no search; it appears once referenced metamodels add their types. */}
       {hasMetamodels ? (
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/60" />

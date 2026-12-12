@@ -12,6 +12,9 @@
   metamodel. Export the metamodel as Ecore too to open the model in EMF.
 - **Screenshot:** the current diagram as an image.
 
+A project file holds the model as it is, not its [timeline](Timeline): an imported or duplicated
+project starts a timeline of its own.
+
 ## Ecore and XMI
 
 | In Symlit | In Ecore |

@@ -4,7 +4,7 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { useCallback, useEffect, useRef } from "react";
 import { api, buildUrl } from "@shared/routes";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { toCanvasGraph } from "../hooks/diagram-serialization";
 import { originOf } from "@shared/pattern-updates";
@@ -58,6 +58,8 @@ export function useCanvasInsertion() {
         // based on; otherwise the old one stays, and that save reports the
         // change made elsewhere as it should.
         const inserted = api.flow.insertNode.responses[200].safeParse(await insertRes.json());
+        // Placing an element is a step of the modeling timeline.
+        void queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
         if (inserted.success && inserted.data.revision !== undefined) {
           const store = diagramStore.getState();
           if (store.revision === (inserted.data.revisionBefore ?? null)) store.setRevision(inserted.data.revision);

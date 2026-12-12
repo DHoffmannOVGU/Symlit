@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Added
+- Modeling timeline: along the bottom of a project, every saved change is a
+  step, for all its diagrams. Move the marker back to see a diagram as it was
+  after any step (read-only), and restore the project to that point; a
+  restore is a step itself, so it can be undone. A deleted diagram comes back
+  by restoring to before its deletion.
+- Session groups on the timeline: one per stretch of work. A new session
+  starts after a break of 30 minutes, or when you start and name one.
+- Steps can be moved to another session, or to a new one made for them: choose
+  them on the timeline and pick the session. Their place in the timeline and
+  the model stay as they are.
+- Sessions can be grouped under a name (a workshop week, a sprint) and shown
+  as a lane of their own; a group can be renamed and dissolved.
+- Domain groups on the timeline: phases such as Conceptual and Mechanical.
+  Starting a phase ends the one before; a phase can begin at an earlier step,
+  and be renamed, recoloured, ended or removed.
+- **Measure** kind: an eighth built-in kind (Gauge icon) for quantities that are first-class
+  elements rather than attributes, e.g. cost, performance parameters or key performance
+  indicators. It is in the palette, the type picker, setup, validation, the AI assistant and the
+  Ecore/XMI export like the other kinds.
 - Pattern libraries are written in the metamodel: **New pattern** (the + next to *Patterns*) creates
   an empty pattern that opens as a model of the metamodel, with its types offered as elements.
   Models that use the metamodel insert from it as before. In models, New pattern works the same way.
@@ -24,6 +44,7 @@
 - **Shared pattern elements:** mark a pattern element as shared (for example a standard
   requirement) and a model holds it once; later inserts link to it instead of copying it.
 
+
 - Ecore and XMI export: a metamodel exports as an Ecore model (EMOF, for Eclipse EMF and other
   MOF tools), a model as XMI whose elements are instances of it. Symlit's own concepts (kinds,
   style, formulas, rules, Same as) are kept as annotations. `npm run check:ecore` validates the
@@ -42,6 +63,10 @@
   reference (`GET /api/nodes/:nodeId/equivalents`). Like Generalization, it is
   about types: formulas, rules, validation and relationship suggestions in
   models leave it out.
+
+### Changed
+- License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
+  available under Apache-2.0.
 
 ## v0.1.0 – first local edition
 

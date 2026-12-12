@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { STRUCTURE_TUTORIAL as T } from "../shared/tutorial-structure";
 import {
   addElementOfType,
@@ -26,6 +26,26 @@ import {
 
 // The tutorial on relationships, Generalization and several diagrams, walked as a learner would.
 
+/**
+ * Where the stored relationship with this name is among the open diagram's
+ * relationships, as `openRelationship` counts them. Found by its name: the
+ * order in which a diagram's relationships come back from the database is
+ * not fixed.
+ */
+async function relationshipNamed(page: Page, name: string) {
+  const viewId = page.url().split("/view/")[1];
+  const flow = (await (await page.request.get(`/api/views/${viewId}/flow`)).json()) as {
+    edges: Array<{ id: string; data?: { label?: string } | null }>;
+  };
+  const named = flow.edges.filter((edge) => edge.data?.label === name);
+  expect(named, `one relationship named ${name}`).toHaveLength(1);
+  const index = await page
+    .locator(".react-flow__edge")
+    .evaluateAll((edges, id) => edges.findIndex((edge) => edge.getAttribute("data-id") === id), named[0].id);
+  expect(index).toBeGreaterThanOrEqual(0);
+  return index;
+}
+
 test("Structure and views: what a relationship says, Generalization, one element in two diagrams", async ({ page }) => {
   test.setTimeout(300_000);
   await startTutorial(page, T);
@@ -50,13 +70,13 @@ test("Structure and views: what a relationship says, Generalization, one element
   await connect(page, "Boiler", "bottom", "Brew group", "bottom");
   await expectDone(page, "draw-feeds");
   // Naming heats instead of the new relationship does not count: heats has to stay.
-  const edgeCount = await page.locator(".react-flow__edge .react-flow__edge-path").count();
-  await openRelationship(page, edgeCount - 2);
+  const heats = await relationshipNamed(page, "heats");
+  await openRelationship(page, heats);
   await expect(page.getByTestId("input-edge-label")).toHaveValue("heats");
   await page.getByTestId("input-edge-label").fill("feeds");
   await saveRelationship(page);
   await expectNotDone(page, "name-feeds");
-  await openRelationship(page, edgeCount - 2);
+  await openRelationship(page, heats);
   await page.getByTestId("input-edge-label").fill("heats");
   await saveRelationship(page);
   await openRelationship(page);

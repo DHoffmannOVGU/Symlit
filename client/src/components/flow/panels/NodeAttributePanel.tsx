@@ -103,6 +103,7 @@ export function NodeAttributePanel({
   const requirementTypeValue = "__default_requirement__";
   const eventTypeValue = "__default_event__";
   const capabilityTypeValue = "__default_capability__";
+  const measureTypeValue = "__default_measure__";
   const attributeValueLabel = node?.type === "part" ? "Value" : "Default value";
 
   const { preview: previewRelated, formulaContext } = useRelatedCalculation();
@@ -174,7 +175,8 @@ export function NodeAttributePanel({
       nodeTypeLabel === "Performer" ||
       isNeedKindLabel(nodeTypeLabel) ||
       nodeTypeLabel === "Event" ||
-      nodeTypeLabel === "Capability"
+      nodeTypeLabel === "Capability" ||
+      nodeTypeLabel === "Measure"
     ) {
       return;
     }
@@ -451,6 +453,8 @@ export function NodeAttributePanel({
                                 ? eventTypeValue
                                 : nodeTypeLabel === "Capability"
                                   ? capabilityTypeValue
+                                : nodeTypeLabel === "Measure"
+                                  ? measureTypeValue
                       : availablePartDefs.find((def) => def.label === nodeTypeLabel)?.id ||
                         defaultTypeValue)
                   }
@@ -497,6 +501,12 @@ export function NodeAttributePanel({
                       setInheritStyle(false);
                       return;
                     }
+                    if (value === measureTypeValue) {
+                      setNodeTypeLabel("Measure");
+                      setNodeTypeId(undefined);
+                      setInheritStyle(false);
+                      return;
+                    }
 
                     const match = availablePartDefs.find((def) => def.id === value);
                     setNodeTypeLabel(match?.label || "Object");
@@ -515,6 +525,7 @@ export function NodeAttributePanel({
                     <SelectItem value={requirementTypeValue}>Need (Default)</SelectItem>
                     <SelectItem value={eventTypeValue}>Event (Default)</SelectItem>
                     <SelectItem value={capabilityTypeValue}>Capability (Default)</SelectItem>
+                    <SelectItem value={measureTypeValue}>Measure (Default)</SelectItem>
                     {metamodelTypes.map((def) => (
                       <SelectItem key={def.id} value={def.id}>
                         {def.label}
