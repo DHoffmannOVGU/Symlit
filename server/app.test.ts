@@ -2036,6 +2036,15 @@ describe("validating through the API (#51, #52)", () => {
           expression: "[mass] > 5000",
           outcome: { kind: "issue", severity: "warning", message: "needs a heavy-lift vessel" },
         },
+        {
+          // A project file may name the type by name: its subtypes count too (#131).
+          id: "heavy-lift-by-name",
+          name: "Heavy lift by name",
+          enabled: true,
+          targetType: "Offshore platform",
+          expression: "[mass] > 5000",
+          outcome: { kind: "issue", severity: "warning", message: "needs a heavy-lift vessel" },
+        },
       ],
     });
     assert.equal(metaRules.status, 200, metaRules.text);
@@ -2079,6 +2088,7 @@ describe("validating through the API (#51, #52)", () => {
       // Its colour is missing too, but nothing reads it.
       'bare: Node "Imported platform" lacks the attribute "mass" of its type "Offshore platform": a formula or rule reads it, and leaves this element out. Add it in the element\'s attributes.',
       "p: Instance rule · Light: Topside A: is light",
+      "s: Meta rule · Heavy lift by name: Hornsea substation: needs a heavy-lift vessel",
       "s: Meta rule · Heavy lift: Hornsea substation: needs a heavy-lift vessel",
     ]);
   });
