@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isFormulaPending } from "./formula";
+import { formulaLoopIssues } from "./model-validation";
 import { RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedGraph } from "./related-formula";
 
 const number = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "number", value });
@@ -95,6 +96,46 @@ test("a circle through related elements is reported, not followed for ever", () 
     relationships: [link("A", "B", "uses"), link("B", "A", "uses")],
   };
   assert.throws(() => new RelatedCalculator(graph).value("A", "total"), /Circular/);
+});
+
+test("a loop of formulas is reported for every value it leaves empty, upstream too (#63)", () => {
+  // A 95 % pass and a 5 % rework path back: Triage → Treat → Review → Treat.
+  const graph: RelatedGraph = {
+    elements: [
+      element("Arrive", "Step", [number("time", "1"), related("total", '[time] + sum([total] of "next")')]),
+      element("Treat", "Step", [number("time", "2"), related("total", '[time] + sum([total] of "next")')]),
+      element("Review", "Step", [number("time", "3"), related("total", '[time] + sum([total] of "next")'), derived("hours", "[total] / 60")]),
+      element("Discharge", "Step", [number("time", "4"), related("total", '[time] + sum([total] of "next")')]),
+    ],
+    relationships: [link("Arrive", "Treat", "next"), link("Treat", "Review", "next"), link("Review", "Treat", "next"), link("Review", "Discharge", "next")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.calculatedValues("Arrive").get("total"), "", "still empty: a loop has no value");
+  assert.throws(
+    () => calculator.value("Treat", "total"),
+    (error: Error) => error.name === "CircularFormulaError" && /"total" of Treat → "total" of Review → "total" of Treat/.test(error.message),
+  );
+  const problems = calculator.formulaLoopProblems(graph.elements.map((e) => e.id));
+  assert.deepEqual(
+    problems.map((problem) => [problem.elementId, problem.attributeId, problem.inLoop]),
+    [
+      ["Arrive", "total", false],
+      ["Treat", "total", true],
+      ["Review", "total", true],
+      ["Review", "hours", false],
+    ],
+  );
+  assert.match(problems[0].message, /^"total" cannot be calculated: it depends on a loop of formulas\. Circular formula:/);
+  assert.match(problems[1].message, /^"total" cannot be calculated\. Circular formula:/);
+  // Validate shows them on their elements.
+  assert.deepEqual(
+    formulaLoopIssues(calculator, ["Arrive"]).map((issue) => [issue.type, issue.id]),
+    [["node", "Arrive"]],
+  );
+  // Downstream of the loop is unaffected.
+  assert.equal(calculator.value("Discharge", "total"), 4);
+  // Without a loop there is nothing to report.
+  assert.deepEqual(new RelatedCalculator(machine()).formulaLoopProblems(["E1", "Boiler group"]), []);
 });
 
 test("a Derived Formula can use a Related Formula of its element, and the editor learns what was used", () => {

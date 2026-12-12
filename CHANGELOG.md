@@ -81,6 +81,11 @@
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
+### Fixed
+- A loop of Related Formulas no longer empties values silently: Validate
+  reports every attribute in the loop and every one that depends on it, with
+  the loop's path, which the attribute's editor shows too (#63).
+
 ## v0.1.0 – first local edition
 
 Symlit runs entirely on your machine: one Node.js process serves the app and

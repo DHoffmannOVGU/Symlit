@@ -101,7 +101,10 @@ that diagram.
 
 - that every element has a type from a referenced metamodel,
 - that every relationship is allowed between the types of its two ends,
-- your model rules.
+- your model rules,
+- that no calculated value is left empty by a loop of formulas (a Related Formula that, through its
+  relationships, ends up reading itself). Each attribute in the loop, and each one that depends on it,
+  is reported with the loop's path.
 
 A relationship drawn with Symlit's suggestion records which metamodel relationship it is. When that
 relationship is renamed in the metamodel, saving the metamodel renames the models' relationships made
