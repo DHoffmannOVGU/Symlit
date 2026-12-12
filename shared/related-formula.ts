@@ -409,6 +409,12 @@ export class RelatedCalculator {
   private readonly inProgress = new Set<string>();
   /** The attributes being calculated, outermost first: where a loop is found. */
   private readonly stack: Array<{ key: string; label: string; place: FormulaPlace }> = [];
+  /**
+   * While a loop of formulas is solved by repeating it (see solveLoop): the
+   * value each attribute met again inside the loop is taken to have for this
+   * round, and the stack position the loop starts at.
+   */
+  private solving: { guesses: Map<string, number>; from: number; written: string[] } | null = null;
   private readonly parsed = new Map<string, FormulaNode | Error>();
   /** Set while the attribute being explained is calculated. */
   private explaining: AggregateExplanation[] | null = null;
@@ -620,6 +626,15 @@ export class RelatedCalculator {
       throw known.error;
     }
     const label = `"${attribute.name}" of ${element.name || "an element"}`;
+    if (this.inProgress.has(key) && this.solving) {
+      // Inside the loop being solved: its value from the round before (0 at first).
+      const guess = this.solving.guesses.get(key);
+      if (guess !== undefined) return guess;
+      if (this.stack.findIndex((entry) => entry.key === key) >= this.solving.from) {
+        this.solving.guesses.set(key, 0);
+        return 0;
+      }
+    }
     if (this.inProgress.has(key)) {
       const start = this.stack.findIndex((entry) => entry.key === key);
       const loop = this.stack.slice(start);
@@ -627,7 +642,7 @@ export class RelatedCalculator {
       throw new CircularFormulaError(
         loop.length === 1
           ? `Circular formula: ${label} depends on itself.`
-          : `Circular formula: ${path}. A loop has no value; break it to calculate these.`,
+          : `Circular formula: ${path}. This loop does not settle on a value (what goes round is not weighted below 1, for example by a share); break it to calculate these.`,
         loop.map((entry) => entry.place),
       );
     }
@@ -652,16 +667,112 @@ export class RelatedCalculator {
           return result.value;
         },
       );
-      this.memo.set(key, { value });
+      this.remember(key, { value });
       return value;
     } catch (error) {
-      this.memo.set(key, { error });
+      // A loop that starts here: solved by repeating it, when it settles.
+      if (error instanceof CircularFormulaError && !this.solving && this.startsLoop(error, element, attribute)) {
+        const solved = this.solveLoop(element, attribute, key, error);
+        if (solved !== null) return solved;
+      }
+      this.remember(key, { error });
       throw error;
     } finally {
       this.inProgress.delete(key);
       this.stack.pop();
       this.explaining = explaining;
     }
+  }
+
+  private remember(key: string, memo: Memo) {
+    this.memo.set(key, memo);
+    this.solving?.written.push(key);
+  }
+
+  private startsLoop(error: CircularFormulaError, element: GraphElement, attribute: GraphAttribute) {
+    const head = error.loop[0];
+    return !!head && head.elementId === element.id && head.attributeId === attribute.id;
+  }
+
+  /**
+   * The value of an attribute whose formula leads back to itself (a rework
+   * path: Treat → Review → 5 % back to Treat), found by repeating the loop:
+   * each round, an attribute met again inside the loop takes its value from
+   * the round before, starting at 0, until no value changes any more. Such a
+   * loop settles when what goes round is weighted by less than 1 (a share);
+   * one that grows or swings for ever has no value: null, and the loop is
+   * reported as before. Runs inside attributeValue's frame for the attribute.
+   */
+  private solveLoop(element: GraphElement, attribute: GraphAttribute, key: string, loop: CircularFormulaError): number | null {
+    const ROUNDS = 1000;
+    // What the failed first try remembered is the loop's error: forget it.
+    for (const [memoKey, memo] of Array.from(this.memo)) {
+      if ("error" in memo && memo.error instanceof CircularFormulaError) this.memo.delete(memoKey);
+    }
+    const from = this.stack.length - 1;
+    const guesses = new Map<string, number>([[key, 0]]);
+    const node = this.parse(attribute.formula!.trim(), attribute.type === "related");
+    const references = new Map(
+      formulaReferenceNames(node).map((name) => [name, resolveAttributeReference(name, element.attributes, attribute.id)]),
+    );
+    let written: string[] = [];
+    /** One round: the loop calculated from the guesses; the values it gives, or null when one is not a number. */
+    const round = (): Map<string, number> | null => {
+      for (const stale of written) this.memo.delete(stale);
+      this.solving = { guesses, from, written: [] };
+      let value: number;
+      try {
+        value = evaluateFormula(
+          node,
+          (name) => this.attributeValue(element, references.get(name)!),
+          (aggregate) => this.aggregate(element, aggregate).value,
+        );
+      } finally {
+        written = this.solving.written;
+        this.solving = null;
+      }
+      if (!Number.isFinite(value)) return null;
+      const next = new Map<string, number>([[key, value]]);
+      for (const guessed of Array.from(guesses.keys())) {
+        if (guessed === key) continue;
+        const memo = this.memo.get(guessed);
+        if (!memo || !("value" in memo) || !Number.isFinite(memo.value)) return null;
+        next.set(guessed, memo.value);
+      }
+      return next;
+    };
+    const distance = (a: Map<string, number>, b: Map<string, number>) =>
+      Math.max(...Array.from(a, ([guessed, value]) => Math.abs(value - (b.get(guessed) ?? 0))));
+    try {
+      for (let count = 0; count < ROUNDS; count += 1) {
+        const before = new Map(guesses);
+        const next = round();
+        if (!next) break;
+        next.forEach((value, guessed) => guesses.set(guessed, value));
+        const settled = count > 0 && distance(next, before) <= 1e-9 * Math.max(1, ...Array.from(next.values(), Math.abs));
+        if (!settled) continue;
+        // Settled. A loop that only passes its value on (x = x) settles anywhere and has no value:
+        // moved off by 1, the values must come back towards where they settled.
+        const settledAt = new Map(guesses);
+        settledAt.forEach((value, guessed) => guesses.set(guessed, value + 1));
+        const moved = round();
+        if (!moved || distance(moved, settledAt) > 1 - 1e-6) break;
+        // The settled values are the result.
+        settledAt.forEach((value, guessed) => guesses.set(guessed, value));
+        const last = round();
+        if (!last) break;
+        this.memo.set(key, { value: last.get(key)! });
+        return last.get(key)!;
+      }
+    } catch (error) {
+      // Not calculable for another reason (an input with no value yet): that, not the loop.
+      for (const stale of written) this.memo.delete(stale);
+      if (!(error instanceof CircularFormulaError)) throw error;
+    }
+    // It does not settle: every attribute in it has the loop's error, without trying again.
+    for (const stale of written) this.memo.delete(stale);
+    for (const guessed of Array.from(guesses.keys())) this.memo.set(guessed, { error: loop });
+    return null;
   }
 
   private aggregate(element: GraphElement, node: AggregateNode): { value: number; explanation: AggregateExplanation } {

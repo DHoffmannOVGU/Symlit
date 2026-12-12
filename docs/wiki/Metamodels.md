@@ -79,7 +79,11 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - `own [attribute]` in a `where` is this element's value, not the related element's:
   `count(of "includes" where [voltage rating] < own [max voltage])`.
 - One step only. For a total over several levels, the related elements read their own Related
-  Formula, as in the last example; a circle is reported.
+  Formula, as in the last example.
+- A loop (a rework path back to an earlier step) has a value when what goes round is weighted below 1,
+  for example `[time] + sum([share] * [total] of "next")` with a 5 % share back: it is repeated until it
+  settles. A loop that never settles (everything goes round again, or a value just passed on) is
+  reported and stays empty.
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.

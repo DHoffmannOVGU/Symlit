@@ -103,6 +103,9 @@
   attribute of its type which a Related Formula or a rule reads, and which
   they silently left out (#52). One that nothing reads is not reported, so a
   type can gain an attribute that older elements do without.
+- A loop of Related Formulas weighted below 1 (a 5 % rework path back) now has
+  its value: the loop is repeated until it settles. Only a loop that never
+  settles is reported and stays empty (#63).
 - Date arithmetic: a date attribute counts in days in a formula or a rule, so
   `[end] - [start]` is a duration in days; it was "not numeric" (#50).
 - Multiplicities are counted over all of a model's diagrams, as formulas and

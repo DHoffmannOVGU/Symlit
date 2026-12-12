@@ -113,7 +113,7 @@ that diagram.
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),
 - your model rules,
-- that no calculated value is left empty by a loop of formulas (a Related Formula that, through its
+- that no calculated value is left empty by a loop of formulas that does not settle (a Related Formula that, through its
   relationships, ends up reading itself). Each attribute in the loop, and each one that depends on it,
   is reported with the loop's path.
 - that no number attribute holds text (`78 Ah`; the unit goes in the attribute's unit), and which
