@@ -27,3 +27,4 @@ Over time the runs become a test bench for Symlit, built from real data.
 | # | Date | Domain | Size | New findings |
 |---|---|---|---|---|
 | 1 | 2026-12-12 | [Offshore wind farm (Hornsea 2)](runs/2026-12-12-offshore-wind/README.md) | 15 types, 196 elements, 368 relationships | S-001 to S-012 |
+| 2 | 2026-12-12 | [Hospital emergency department (Northgate ED, NHS figures)](runs/2026-12-12-emergency-department/README.md) | 2 metamodels, 22 types, 52 elements, 65 relationships, 3 diagrams | S-013 to S-022 |
