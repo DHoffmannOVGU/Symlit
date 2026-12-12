@@ -444,8 +444,8 @@ test("the timeline does not cover the canvas or its panels", async ({ page, requ
 
   // A phone-sized window: the track takes the full width under the controls.
   await page.setViewportSize({ width: 390, height: 780 });
-  const track = await box("timeline-track");
-  expect(track.width).toBeGreaterThan(300);
+  // Measured once the layout has followed the new size (it settles a frame or two later).
+  await expect.poll(async () => (await box("timeline-track")).width).toBeGreaterThan(300);
   await expect(steps(page).last()).toBeVisible();
 });
 
@@ -711,7 +711,8 @@ test("sessions are grouped under a name; a session leaves and joins a group; a g
   await expect.poll(groupsOf).toEqual([["Session 1", "Workshop week"], ["Review", null]]);
   await page.keyboard.press("Escape");
   await expect(groups).toHaveCount(1);
-  expect(await width(groups.first())).toBeLessThan((await width(sessions.nth(0))) + 4);
+  // The bar shrinks to the one session once the timeline has laid itself out again.
+  await expect.poll(async () => (await width(groups.first())) - (await width(sessions.nth(0)))).toBeLessThan(4);
 
   // Put it back, rename the group, then dissolve it.
   await sessions.nth(1).click();
