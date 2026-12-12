@@ -634,6 +634,12 @@ export function AttributeRowEditor({
                     data-testid={`input-attr-value-${index}`}
                   />
                 )}
+                {attr.type === "number" && notANumber(attr.value) ? (
+                  // A number field cannot show text (from an import): say what it holds.
+                  <p className="text-xs text-destructive" data-testid={`text-attr-not-number-${index}`}>
+                    Holds "{String(attr.value).trim()}", which is not a number. Formulas and rules cannot use it: enter the number alone.
+                  </p>
+                ) : null}
               </div>
               {attr.type === "number" ? (
                 <div className="space-y-1">
@@ -649,4 +655,10 @@ export function AttributeRowEditor({
           )}
     </div>
   );
+}
+
+/** A number attribute's value that is set but is not a number ("78 Ah"). */
+function notANumber(value: unknown): boolean {
+  const raw = value == null ? "" : String(value).trim();
+  return raw !== "" && !Number.isFinite(Number(raw));
 }
