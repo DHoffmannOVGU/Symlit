@@ -104,6 +104,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- The XMI export keeps relationship attribute values: each relationship with
+  values is written as an object of its link class (for example
+  `CareStepFollowedByLink` with `share`), naming its source and target, and
+  importing the XMI puts the values back on the relationship (#64).
 - Validate reports a formula that can never give a value: text that does
   not parse, or a reference to an attribute the element does not have. It
   names the attribute, the elements it leaves empty and the reason, in the
