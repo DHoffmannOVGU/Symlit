@@ -1,6 +1,9 @@
 import { formulaNumberOf } from "@shared/value-comparison";
+import { parseMultiselectValue } from "@shared/attribute-values";
+import { RelatedCalculator, type GraphAttribute, type GraphElement } from "@shared/related-formula";
 import {
   evaluateFormula,
+  type FormulaElement,
   FormulaPendingError,
   formulaReferenceNames,
   parseFormula,
@@ -249,11 +252,30 @@ export const evaluateDerivedAttribute = (
       throw new Error(`Attribute "${displayName}" is not numeric.`);
     }
     return nextValue;
-  });
+  }, undefined, ownElement(attributes, resolved));
 
   return {
     value,
     references: Array.from(new Set(Array.from(resolved.values(), (entry) => entry.displayName))),
+  };
+};
+
+/**
+ * What `if(…)` and `count([attribute])` read: the element's own attributes,
+ * compared as a Related Formula's `where` compares them (#148).
+ */
+const ownElement = (attributes: NodeAttribute[], resolved: Map<string, ResolvedReference>): FormulaElement => {
+  const self: GraphElement = { id: "self", name: "", type: "", attributes: attributes as unknown as GraphAttribute[] };
+  let calculator: RelatedCalculator | null = null;
+  return {
+    meets: (condition) => (calculator ??= new RelatedCalculator({ elements: [self], relationships: [] })).meets(self, condition, true, self),
+    chosen: (name) => {
+      const { attribute, displayName } = resolved.get(name)!;
+      if (attribute.type !== "multiselect") {
+        throw new Error(`count([${displayName}]) counts the options chosen in a multiselect attribute; "${displayName}" is not one.`);
+      }
+      return parseMultiselectValue(attribute.value).length;
+    },
   };
 };
 

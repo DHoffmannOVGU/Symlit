@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Formulas can choose a value by a condition: `if([shape] = "ring", 1, 2)`.
+  The condition is written as after `where` and is about the element itself,
+  so List, Yes/No and Multiselect values can now enter a calculation; only
+  the value taken is calculated. `count([zones])` counts the options chosen
+  in a Multiselect attribute (#148).
 - A relationship can be shown in several diagrams as one relationship. Showing
   an element offers its relationships from other diagrams to elements already
   there, and a "+N hidden" badge marks the ones not shown yet. Changing a

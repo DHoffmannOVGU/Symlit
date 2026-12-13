@@ -192,11 +192,12 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.equal(message("sum(1, 2)"), "ok", "the function sum is still there");
   assert.match(message('sum([mass] of "x")', false), /Related Formula/);
   assert.match(message('sum(count(of "a") of "b")'), /one step only/);
-  assert.match(message("count([x])"), /count\(of "relationship"\)/);
+  assert.match(message("count([x] + 1)"), /count\(of "relationship"\)/);
+  assert.equal(message("count([x])"), "ok", "the options chosen in a multiselect (#148)");
   assert.match(message('sum(of "x")'), /needs a value before "of"/);
   assert.match(message("sum([a] of x)"), /name in quotes/);
   assert.match(message('sum([a] of "x", 2)'), /one value/);
-  assert.match(message("[a] = 3"), /only in a condition after where/);
+  assert.match(message("[a] = 3"), /only in a condition: after where, or in if\(…\)/);
   assert.match(message('count(of "x" where [a] ~ 3)'), /Unexpected token/);
   assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, yes\/no, or own \[attribute\]/);
   assert.match(message('count(of "x" where [a] is)'), /is set/);
@@ -533,4 +534,52 @@ test("a loop that an empty value keeps from being calculated is reported, with w
     relationships: [],
   };
   assert.deepEqual(new RelatedCalculator(chain).formulaLoopProblems(["X"]), []);
+});
+
+test("if(…) picks a value by a condition on the element, and count([…]) counts chosen options (#148)", async () => {
+  const { parseFormula, printFormula } = await import("./formula");
+  const list = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "list", value });
+  const multi = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "multiselect", value });
+  const line = (id: string, shape: string, zones: string) =>
+    element(id, "Line", [
+      list("shape", shape),
+      multi("zones", zones),
+      number("one way", "24"),
+      number("turnaround", ""),
+      derived("passes", 'if([shape] = "ring", 1, 2)'),
+      derived("cycle", 'if([shape] = "ring", [one way], 2 * [one way] + [turnaround])'),
+      derived("zone count", "count([zones])"),
+    ]);
+  const graph: RelatedGraph = {
+    elements: [line("M3", "ring", '["1","2"]'), line("M4", "out and back", ""), element("Station", "Station", [number("x", "1")])],
+    relationships: [
+      { source: "Station", target: "M3", name: "on" },
+      { source: "Station", target: "M4", name: "on" },
+    ],
+  };
+  graph.elements[2].attributes.push(related("ring lines", 'sum(if([shape] = "ring", 1, 0) of "on")'));
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.value("M3", "passes"), 1);
+  assert.equal(calculator.value("M4", "passes"), 2);
+  // The branch not taken is not calculated: no turnaround is entered, and M3 still has a cycle.
+  assert.equal(calculator.value("M3", "cycle"), 24);
+  assert.throws(() => calculator.value("M4", "cycle"), isFormulaPending);
+  assert.equal(calculator.value("M3", "zone count"), 2);
+  assert.equal(calculator.value("M4", "zone count"), 0);
+  // Inside an aggregate the condition is about each related element.
+  assert.equal(calculator.value("Station", "ring lines"), 1);
+
+  // Compared as where compares: an empty list value is not "ring"; an empty number compared by size is not calculated yet.
+  const empty = new RelatedCalculator({ elements: [line("M5", "", "")], relationships: [] });
+  assert.equal(empty.value("M5", "passes"), 2);
+  const bySize = new RelatedCalculator({ elements: [element("E", "T", [number("n", ""), derived("c", "if([n] > 2, 1, 0)")])], relationships: [] });
+  assert.throws(() => bySize.value("E", "c"), isFormulaPending);
+  // count([…]) is for multiselect attributes.
+  const wrong = new RelatedCalculator({ elements: [element("E", "T", [number("n", "2"), derived("c", "count([n])")])], relationships: [] });
+  assert.throws(() => wrong.value("E", "c"), /counts the options chosen in a multiselect attribute/);
+
+  assert.equal(printFormula(parseFormula('if([shape] = "ring" and [n] > 2, 1, 2 * [x])')), 'if([shape] = "ring" and [n] > 2, 1, 2 * [x])');
+  assert.equal(printFormula(parseFormula("count([zones]) + 1")), "count([zones]) + 1");
+  assert.throws(() => parseFormula('if([shape] = "ring", 1)'), /if takes a condition and two values/);
+  assert.throws(() => parseFormula('[shape] = "ring"'), /in if\(…\)/);
 });

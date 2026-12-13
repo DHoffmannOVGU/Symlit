@@ -42,6 +42,13 @@ element:
   `ceil`, `abs` and `sqrt`. For example `max([price], 10)` or `round([mass] / 7, 1)`;
 - other attributes in square brackets, by name: `[print time] * [machine rate]`. Typing `[`
   offers them. A formula can use another calculated attribute, but not itself.
+- `if(condition, a, b)`: `a` when the element meets the condition, else `b`. The condition is
+  written as after `where` and is about the element itself: `if([shape] = "ring", 1, 2)`,
+  `if([electrified] is true and [length] > 10, 1.2, 1)`. A List, Yes/No or Multiselect value is
+  tested this way (`[zones] = "1"` holds when zone 1 is chosen). Only the value taken is
+  calculated. The condition compares as `where` does: an empty number compared by size (`<`, `>`)
+  makes the result *not calculated yet*.
+- `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
