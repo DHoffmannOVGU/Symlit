@@ -7,6 +7,11 @@
   creating it: Edit on its card in the project list shows the same choices as
   the create dialog, which promised this. Nothing already drawn is removed;
   only what the Add elements tab offers changes. (#101)
+- `ifempty(x, default)` gives a default where a formula's value is not
+  calculated yet: an input without a value, or `max`, `min` or `avg` over no
+  related elements. The first step of a chain can now start at 0 with
+  `ifempty(max([end] of incoming "followed by"), 0)`, without a helper
+  attribute. A mistake in `x` still shows. (#163)
 - Formulas can raise to a power and use exponentials and logarithms: `^`
   (`1.4922 * [MCU] ^ 0.6859`), `pow(x, y)`, `exp(x)`, `ln(x)` and `log(x)` or
   `log(x, base)`. `^` is read from the right and before a minus sign, as in
