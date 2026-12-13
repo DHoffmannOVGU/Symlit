@@ -12,7 +12,7 @@ import {
   type TypeNames,
   type TypeParents,
 } from "./related-formula";
-import { ruleConditionOf, ruleHolds } from "./rule-evaluation";
+import { ruleBlockers, ruleConditionOf, ruleHolds } from "./rule-evaluation";
 import { remapRuleIds, type RuleCondition } from "./rule-text";
 import type { ModelRule, ModelRuleCondition, ModelRuleOutcome, ProjectType } from "./schema";
 
@@ -201,12 +201,58 @@ export function modelRuleIssues(
   graph: RelatedGraph | null | undefined,
   options: { projectType: "metamodel" | "instance"; inheritedRuleIds?: ReadonlySet<string> },
 ): Array<{ type: "node"; id: string; message: string }> {
-  return evaluateModelRules(rules, nodes, edges, graph).map((violation) => ({
-    type: "node",
-    id: violation.nodeId,
-    message:
-      options.projectType === "metamodel"
-        ? `${violation.ruleName}: ${violation.message}`
-        : `${options.inheritedRuleIds?.has(violation.ruleId) ? "Meta rule" : "Instance rule"} · ${violation.ruleName}: ${violation.message}`,
-  }));
+  const prefix = (rule: { id: string; name: string }) =>
+    options.projectType === "metamodel"
+      ? `${rule.name}: `
+      : `${options.inheritedRuleIds?.has(rule.id) ? "Meta rule" : "Instance rule"} · ${rule.name}: `;
+  const issues: Array<{ type: "node"; id: string; message: string }> = evaluateModelRules(rules, nodes, edges, graph).map(
+    (violation) => ({
+      type: "node",
+      id: violation.nodeId,
+      message: `${prefix({ id: violation.ruleId, name: violation.ruleName })}${violation.message}`,
+    }),
+  );
+  for (const blocked of uncheckedRuleElements(rules, nodes, edges, graph)) {
+    const reads = blocked.blockers.join(", ");
+    const hint = /None of the related elements has a value|has no value yet/.test(reads)
+      ? " Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`)."
+      : "";
+    issues.push({
+      type: "node",
+      id: blocked.nodeId,
+      message: `${prefix(blocked.rule)}could not be checked for ${blocked.nodeLabel}: it reads ${reads}, which cannot be calculated.${hint}`,
+    });
+  }
+  return issues;
+}
+
+/**
+ * Elements a rule could not be checked for (#151): the rule does not hold,
+ * but only because a calculated value it reads cannot be calculated. Without
+ * this, the element is silently not checked.
+ */
+export function uncheckedRuleElements(
+  rules: ModelRule[],
+  nodes: RuleNode[],
+  edges: RuleEdge[],
+  graph?: RelatedGraph | null,
+): Array<{ rule: ModelRule; nodeId: string; nodeLabel: string; blockers: string[] }> {
+  let calculator: RelatedCalculator | null = null;
+  const calculate = () => (calculator ??= calculatorFor(graph ?? diagramGraph(nodes, edges)));
+  return rules
+    .filter((rule) => rule.enabled && !rule.check && rule.outcome)
+    .flatMap((rule) => {
+      const condition = readRuleCondition(rule);
+      if (condition instanceof Error || !condition) return [];
+      return nodes
+        .filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames))
+        .flatMap((node) => {
+          const element = calculate().element(node.id) ?? graphElementOf(node);
+          if (ruleHolds(condition, element, calculate())) return [];
+          const blockers = ruleBlockers(condition, element, calculate());
+          if (blockers.length === 0) return [];
+          const nodeLabel = (node.data as RuleNodeData | undefined)?.label?.trim() || "Unnamed node";
+          return [{ rule, nodeId: node.id, nodeLabel, blockers }];
+        });
+    });
 }

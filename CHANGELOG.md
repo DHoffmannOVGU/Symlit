@@ -103,6 +103,10 @@
   values is written as an object of its link class (for example
   `CareStepFollowedByLink` with `share`), naming its source and target, and
   importing the XMI puts the values back on the relationship (#64).
+- A rule that cannot be checked for an element, because a calculated value
+  it reads cannot be calculated, is no longer skipped silently: Validate says
+  the rule could not be checked for that element and names the value and
+  why ("box length" of Orientkaj has no value yet) (#151).
 - The editor's Validate no longer reports false multiplicity errors for
   relationships to elements that are not in the open diagram ("M3 has 0
   serves to Station" while 17 are drawn in the line's diagram). The project
