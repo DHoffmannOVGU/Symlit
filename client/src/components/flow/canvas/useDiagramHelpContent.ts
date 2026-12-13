@@ -78,11 +78,15 @@ export function useDiagramHelpContent(
     if (isFlowMode) {
       return {
         title: "Help: flow mode",
-        description: "Flow mode steps through the behavior of your model.",
+        description: "Flow mode plays the behaviour of your model, from a start element to an end element.",
         shortcuts: editing,
         functions: [
-          "Mark a start and an end element, then run or step through the flow from the toolbar.",
-          "The flow card shows progress, the current tick and the active elements.",
+          "Select an element and Mark Start, another and Mark End, then Start Flow or step through it from the toolbar. Back to editing leaves flow mode.",
+          "Flow mode follows only relationships with a Behavior or Event element at one end: Behavior to Behavior (control flow) and Behavior to Object to Behavior (object flow). Relationships between Objects fade.",
+          "Each element takes its duration attribute, if it has a number there; without one a Behavior takes 1 and an Object or Event takes 0. The next element starts when this one finishes; over a relationship with flow type Info it starts at the same time.",
+          "An element with several incoming flows waits for all of them that the run reaches (a join). An input coming back round a loop does not hold it up; an element runs at most 5 times, so loops end.",
+          "Each element shows when it started (t = …); the flow card shows the current time and when the end element is done.",
+          "Not part of flow mode: decisions with conditions, swimlanes, and counting how many items flow.",
         ],
       };
     }

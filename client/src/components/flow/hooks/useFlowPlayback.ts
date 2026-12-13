@@ -5,59 +5,108 @@ import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
-import { inferFlowTypeFromNodes } from "../utils/flow-type";
+import type { NodeData } from "../types";
+import {
+  computeFlowRun,
+  durationOf,
+  flowLinksOf,
+  FLOW_MAX_RUNS_PER_ELEMENT,
+  type FlowElement,
+  type FlowElementKind,
+  type FlowLink,
+  type FlowRun,
+} from "../utils/flow-schedule";
 
-
-const FLOW_MAX_TICKS_PER_NODE = 5;
-
+/**
+ * Flow mode playback: mark a start and an end element, then step or play
+ * through the run that `computeFlowRun` works out. A step is a moment when
+ * something starts or finishes; `flowCurrentTick` counts steps from 1.
+ */
 export function useFlowPlayback() {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
   const selectedNodeId = useDiagramStore((state) => state.selectedNodeId);
   const setNodes = useDiagramStore((state) => state.setNodes);
-  const { isFlowMode } = useDiagramModel();
+  const { isFlowMode, availablePartDefNodes } = useDiagramModel();
   const { toast } = useToast();
   const [isFlowRunning, setIsFlowRunning] = useState(false);
   const [flowCompleted, setFlowCompleted] = useState(false);
-  const [flowSchedule, setFlowSchedule] = useState<Map<string, number[]> | null>(
-    null,
-  );
+  const [flowRun, setFlowRun] = useState<FlowRun | null>(null);
   const [flowCurrentTick, setFlowCurrentTick] = useState(0);
-  const [flowMaxTick, setFlowMaxTick] = useState<number | null>(null);
+
+  const flowMaxTick = flowRun ? flowRun.steps.length : null;
+  const flowCurrentTime =
+    flowRun && flowCurrentTick > 0 ? flowRun.steps[Math.min(flowCurrentTick, flowRun.steps.length) - 1] ?? null : null;
 
   const resetFlowPlayback = useCallback(() => {
     setIsFlowRunning(false);
     setFlowCompleted(false);
-    setFlowSchedule(null);
+    setFlowRun(null);
     setFlowCurrentTick(0);
-    setFlowMaxTick(null);
   }, []);
 
+  const kindByTypeId = useMemo(
+    () => new Map(availablePartDefNodes.map((typeNode) => [typeNode.id, typeNode.type])),
+    [availablePartDefNodes],
+  );
+
+  /** The diagram as flow mode sees it: every element with its kind and duration, and the flows. */
+  const flowGraph = useMemo(() => {
+    const elements: FlowElement[] = nodes.map((node) => {
+      const data = node.data as NodeData | undefined;
+      const nodeType = (data?.typeId && kindByTypeId.get(data.typeId)) || node.type;
+      const kind: FlowElementKind =
+        nodeType === "actiondef" || data?.type === "Behavior" || data?.type === "Action"
+          ? "behavior"
+          : nodeType === "eventdef" || data?.type === "Event"
+            ? "event"
+            : "object";
+      return { id: node.id, kind, duration: durationOf(data?.attributes) };
+    });
+    const candidates: FlowLink[] = [];
+    edges.forEach((edge) => {
+      const edgeData = edge.data as CustomEdgeData | undefined;
+      const edgeType = (edge.type as CustomEdgeData["edgeType"] | undefined) || edgeData?.edgeType;
+      if (isTypeLevelRelationType(edgeType)) return;
+      candidates.push({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        info: edgeData?.flowType === "informationflow",
+      });
+    });
+    const links = flowLinksOf(elements, candidates);
+    const signature = JSON.stringify([
+      elements.map((element) => [element.id, element.kind, element.duration ?? null]),
+      links.map((link) => [link.source, link.target, Boolean(link.info)]),
+    ]);
+    return { elements, links, linkIds: new Set(links.map((link) => link.id as string)), signature };
+  }, [edges, kindByTypeId, nodes]);
+
+  // A changed flow (a new relationship, another duration) makes the run out of date.
+  const flowSignature = flowGraph.signature;
+  useEffect(() => {
+    resetFlowPlayback();
+  }, [flowSignature, resetFlowPlayback]);
+
   const flowStartNodeId = useMemo(
-    () =>
-      nodes.find((node) => (node.data)?.flowStart)?.id ??
-      null,
+    () => nodes.find((node) => node.data?.flowStart)?.id ?? null,
     [nodes],
   );
-
   const flowEndNodeId = useMemo(
-    () =>
-      nodes.find((node) => (node.data)?.flowEnd)?.id ??
-      null,
+    () => nodes.find((node) => node.data?.flowEnd)?.id ?? null,
     [nodes],
   );
-
-  const flowStartLabel = useMemo(() => {
-    if (!flowStartNodeId) return "";
-    const node = nodes.find((candidate) => candidate.id === flowStartNodeId);
-    return ((node?.data)?.label ?? flowStartNodeId);
-  }, [flowStartNodeId, nodes]);
-
-  const flowEndLabel = useMemo(() => {
-    if (!flowEndNodeId) return "";
-    const node = nodes.find((candidate) => candidate.id === flowEndNodeId);
-    return ((node?.data)?.label ?? flowEndNodeId);
-  }, [flowEndNodeId, nodes]);
+  const labelOf = useCallback(
+    (id: string | null) => {
+      if (!id) return "";
+      const node = nodes.find((candidate) => candidate.id === id);
+      return (node?.data?.label as string | undefined) ?? id;
+    },
+    [nodes],
+  );
+  const flowStartLabel = useMemo(() => labelOf(flowStartNodeId), [flowStartNodeId, labelOf]);
+  const flowEndLabel = useMemo(() => labelOf(flowEndNodeId), [flowEndNodeId, labelOf]);
 
   useEffect(() => {
     if (!isFlowMode && isFlowRunning) {
@@ -93,185 +142,68 @@ export function useFlowPlayback() {
     return () => window.clearInterval(interval);
   }, [flowMaxTick, isFlowMode, isFlowRunning, resetFlowPlayback]);
 
-  const computeFlowSchedule = useCallback(() => {
-    if (!flowStartNodeId) return null;
-
-    const adjacency = new Map<string, Array<{ id: string; weight: 0 | 1 }>>();
-    nodes.forEach((node) => adjacency.set(node.id, []));
-
-    edges.forEach((edge) => {
-      const edgeType =
-        (edge.type as CustomEdgeData["edgeType"] | undefined) ||
-        (edge.data as CustomEdgeData | undefined)?.edgeType;
-      if (isTypeLevelRelationType(edgeType)) return;
-
-      const sourceNode = nodes.find((node) => node.id === edge.source);
-      const targetNode = nodes.find((node) => node.id === edge.target);
-      const edgeData = edge.data as CustomEdgeData | undefined;
-      const flowType =
-        edgeData?.flowType || inferFlowTypeFromNodes(sourceNode, targetNode);
-      const weight: 0 | 1 = flowType === "informationflow" ? 0 : 1;
-
-      if (!adjacency.has(edge.source)) {
-        adjacency.set(edge.source, []);
-      }
-      adjacency.get(edge.source)?.push({ id: edge.target, weight });
-    });
-
-    const schedule = new Map<string, number[]>();
-    const seen = new Map<string, Set<number>>();
-    const queue: Array<{ id: string; tick: number }> = [];
-
-    const pushArrival = (id: string, tick: number) => {
-      const ticks = schedule.get(id) ?? [];
-      if (ticks.length >= FLOW_MAX_TICKS_PER_NODE) return false;
-      if (ticks.includes(tick)) return true;
-
-      ticks.push(tick);
-      ticks.sort((a, b) => a - b);
-      schedule.set(id, ticks);
-
-      const seenTicks = seen.get(id) ?? new Set<number>();
-      seenTicks.add(tick);
-      seen.set(id, seenTicks);
-      queue.push({ id, tick });
-      return true;
-    };
-
-    if (!pushArrival(flowStartNodeId, 1)) {
-      return { schedule, maxTick: 0, limitHit: true };
-    }
-
-    let limitHit = false;
-    for (let index = 0; index < queue.length && !limitHit; index += 1) {
-      const { id, tick } = queue[index];
-      const neighbors = adjacency.get(id) || [];
-
-      for (const neighbor of neighbors) {
-        const nextTick = tick + neighbor.weight;
-        const existing = schedule.get(neighbor.id) ?? [];
-        if (existing.length >= FLOW_MAX_TICKS_PER_NODE) {
-          limitHit = true;
-          break;
-        }
-
-        const seenTicks = seen.get(neighbor.id);
-        if (seenTicks?.has(nextTick)) continue;
-        if (!pushArrival(neighbor.id, nextTick)) {
-          limitHit = true;
-          break;
-        }
-      }
-    }
-
-    let maxTick = 0;
-    schedule.forEach((ticks) => {
-      ticks.forEach((tick) => {
-        if (tick > maxTick) {
-          maxTick = tick;
-        }
-      });
-    });
-
-    return { schedule, maxTick, limitHit };
-  }, [edges, flowStartNodeId, nodes]);
-
-  const ensureFlowSchedule = useCallback(() => {
+  const ensureFlowRun = useCallback((): FlowRun | null => {
     if (!flowStartNodeId || !flowEndNodeId) return null;
-    if (flowSchedule && flowMaxTick !== null) {
-      return { schedule: flowSchedule, maxTick: flowMaxTick };
-    }
+    if (flowRun) return flowRun;
 
-    const result = computeFlowSchedule();
-    if (!result) return null;
-
-    if (result.limitHit) {
-      toast({
-        title: "Flow truncated",
-        description: "An element hit 5 ticks. The mock run stops at that limit.",
-      });
-    }
-
-    const endTicks = result.schedule.get(flowEndNodeId) ?? [];
-    if (endTicks.length === 0) {
+    const result = computeFlowRun(flowGraph.elements, flowGraph.links, flowStartNodeId, flowEndNodeId);
+    if (result.endTime === null) {
       toast({
         title: "End element unreachable",
-        description: "No flow path from start to end using flow edges.",
+        description:
+          "No flow leads from the start to the end. Flow mode follows relationships with a Behavior or Event at one end.",
       });
       return null;
     }
+    if (result.limitHit) {
+      toast({
+        title: "Flow stopped at the loop limit",
+        description: `An element ran ${FLOW_MAX_RUNS_PER_ELEMENT} times; the run stops there.`,
+      });
+    }
 
-    setFlowSchedule(result.schedule);
-    setFlowMaxTick(result.maxTick);
-    return { schedule: result.schedule, maxTick: result.maxTick };
-  }, [
-    computeFlowSchedule,
-    flowEndNodeId,
-    flowMaxTick,
-    flowSchedule,
-    flowStartNodeId,
-    toast,
-  ]);
+    setFlowRun(result);
+    return result;
+  }, [flowEndNodeId, flowGraph, flowRun, flowStartNodeId, toast]);
 
-  const handleSetFlowStart = useCallback(() => {
-    if (!isFlowMode || !selectedNodeId) return;
-
-    setNodes((current) =>
-      current.map((node) => {
-        const data = (node.data ?? {});
-        if (node.id === selectedNodeId) {
-          if (data.flowEnd) {
-            toast({
-              title: "Start and end must be different",
-              description: "Choose a different element for the flow start.",
-            });
-            return node;
+  const markElement = useCallback(
+    (mark: "flowStart" | "flowEnd") => {
+      if (!isFlowMode || !selectedNodeId) return;
+      const other = mark === "flowStart" ? "flowEnd" : "flowStart";
+      const selected = nodes.find((node) => node.id === selectedNodeId);
+      if (selected?.data?.[other]) {
+        toast({
+          title: "Start and end must be different",
+          description: `Choose a different element for the flow ${mark === "flowStart" ? "start" : "end"}.`,
+        });
+        return;
+      }
+      setNodes((current) =>
+        current.map((node) => {
+          const data = node.data ?? {};
+          if (node.id === selectedNodeId) {
+            return data[mark] ? node : { ...node, data: { ...data, [mark]: true } };
           }
-          if (data.flowStart) return node;
-          return { ...node, data: { ...data, flowStart: true } };
-        }
-        if (!data.flowStart) return node;
-        return { ...node, data: { ...data, flowStart: false } };
-      }),
-    );
-
-    resetFlowPlayback();
-  }, [isFlowMode, resetFlowPlayback, selectedNodeId, setNodes, toast]);
-
-  const handleSetFlowEnd = useCallback(() => {
-    if (!isFlowMode || !selectedNodeId) return;
-
-    setNodes((current) =>
-      current.map((node) => {
-        const data = (node.data ?? {});
-        if (node.id === selectedNodeId) {
-          if (data.flowStart) {
-            toast({
-              title: "Start and end must be different",
-              description: "Choose a different element for the flow end.",
-            });
-            return node;
-          }
-          if (data.flowEnd) return node;
-          return { ...node, data: { ...data, flowEnd: true } };
-        }
-        if (!data.flowEnd) return node;
-        return { ...node, data: { ...data, flowEnd: false } };
-      }),
-    );
-
-    resetFlowPlayback();
-  }, [isFlowMode, resetFlowPlayback, selectedNodeId, setNodes, toast]);
+          return data[mark] ? { ...node, data: { ...data, [mark]: false } } : node;
+        }),
+      );
+      resetFlowPlayback();
+    },
+    [isFlowMode, nodes, resetFlowPlayback, selectedNodeId, setNodes, toast],
+  );
+  const handleSetFlowStart = useCallback(() => markElement("flowStart"), [markElement]);
+  const handleSetFlowEnd = useCallback(() => markElement("flowEnd"), [markElement]);
 
   const handlePlayFlow = useCallback(() => {
     if (!isFlowMode || !flowStartNodeId || !flowEndNodeId) return;
 
-    const result = ensureFlowSchedule();
+    const result = ensureFlowRun();
     if (!result) return;
 
-    const startingTick = flowCurrentTick > 0 ? flowCurrentTick : 1;
+    const maxTick = result.steps.length;
+    const startingTick = flowCurrentTick > 0 && flowCurrentTick < maxTick ? flowCurrentTick : 1;
     setFlowCurrentTick(startingTick);
-    if (startingTick >= result.maxTick) {
+    if (startingTick >= maxTick) {
       setIsFlowRunning(false);
       setFlowCompleted(true);
       return;
@@ -279,13 +211,7 @@ export function useFlowPlayback() {
 
     setFlowCompleted(false);
     setIsFlowRunning(true);
-  }, [
-    ensureFlowSchedule,
-    flowCurrentTick,
-    flowEndNodeId,
-    flowStartNodeId,
-    isFlowMode,
-  ]);
+  }, [ensureFlowRun, flowCurrentTick, flowEndNodeId, flowStartNodeId, isFlowMode]);
 
   const handleStopFlow = useCallback(() => {
     setIsFlowRunning(false);
@@ -293,41 +219,36 @@ export function useFlowPlayback() {
 
   const handleStepForward = useCallback(() => {
     if (!isFlowMode || isFlowRunning) return;
-    const result = ensureFlowSchedule();
+    const result = ensureFlowRun();
     if (!result) return;
 
+    const maxTick = result.steps.length;
     setFlowCurrentTick((prev) => {
-      const next = Math.min(prev > 0 ? prev + 1 : 1, result.maxTick);
-      setFlowCompleted(next >= result.maxTick);
+      const next = Math.min(prev > 0 ? prev + 1 : 1, maxTick);
+      setFlowCompleted(next >= maxTick);
       return next;
     });
-  }, [ensureFlowSchedule, isFlowMode, isFlowRunning]);
+  }, [ensureFlowRun, isFlowMode, isFlowRunning]);
 
   const handleStepBack = useCallback(() => {
     if (!isFlowMode || isFlowRunning) return;
-    const result = ensureFlowSchedule();
+    const result = ensureFlowRun();
     if (!result) return;
 
+    const maxTick = result.steps.length;
     setFlowCurrentTick((prev) => {
       const next = Math.max(1, prev - 1);
-      setFlowCompleted(next >= result.maxTick);
+      setFlowCompleted(next >= maxTick);
       return next;
     });
-  }, [ensureFlowSchedule, isFlowMode, isFlowRunning]);
+  }, [ensureFlowRun, isFlowMode, isFlowRunning]);
 
   const handleResetFlow = useCallback(() => {
     setNodes((current) =>
       current.map((node) => {
-        const data = (node.data ?? {});
+        const data = node.data ?? {};
         if (!data.flowStart && !data.flowEnd) return node;
-        return {
-          ...node,
-          data: {
-            ...data,
-            flowStart: false,
-            flowEnd: false,
-          },
-        };
+        return { ...node, data: { ...data, flowStart: false, flowEnd: false } };
       }),
     );
 
@@ -337,10 +258,13 @@ export function useFlowPlayback() {
   return {
     flowCompleted,
     flowCurrentTick,
+    flowCurrentTime,
     flowEndLabel,
     flowEndNodeId,
+    flowEndTime: flowRun?.endTime ?? null,
+    flowLinkIds: flowGraph.linkIds,
     flowMaxTick,
-    flowSchedule,
+    flowRun,
     flowStartLabel,
     flowStartNodeId,
     handlePlayFlow,

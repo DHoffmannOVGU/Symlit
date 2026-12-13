@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- Flow mode is back: **Flow** in a model's toolbar plays its behaviour from a
+  marked start to a marked end element. It follows only relationships with a
+  Behavior or Event at one end (control flow, and object flows such as a
+  passenger handed from one step to the next); the rest of the diagram fades.
+  An element's `duration` attribute sets how long it takes, an Info flow
+  starts its target at once, and an element with several inputs waits for
+  all of them. The card shows when the end is reached. (part of #62)
 - A relationship can be shown in several diagrams as one relationship. Showing
   an element offers its relationships from other diagrams to elements already
   there, and a "+N hidden" badge marks the ones not shown yet. Changing a

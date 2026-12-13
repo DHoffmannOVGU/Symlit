@@ -93,6 +93,8 @@ export interface DiagramCanvasProps {
     metamodelSetup?: MetamodelSetup | null;
   }>;
   viewMode?: "build" | "flow";
+  /** Switches between editing and flow mode (models only). */
+  onViewModeChange?: (mode: "build" | "flow") => void;
   displayMode?: "graph" | "table";
   onDisplayModeChange?: (mode: "graph" | "table") => void;
   /** The project belongs to the guided tutorial, which follows what is built. */
@@ -116,6 +118,7 @@ function FlowInner({
   projectType,
   displayMode = "graph",
   onDisplayModeChange,
+  onViewModeChange,
   isTutorialProject = false,
 }: DiagramCanvasProps) {
   const { fitView } = useReactFlow();
@@ -248,7 +251,10 @@ function FlowInner({
     flowCurrentTick,
     flowEndLabel,
     flowMaxTick,
-    flowSchedule,
+    flowRun,
+    flowCurrentTime,
+    flowEndTime,
+    flowLinkIds,
     flowStartLabel,
     isFlowRunning,
   } = playback;
@@ -300,7 +306,9 @@ function FlowInner({
     alwaysShowAccent,
     showNodeDescriptions,
     flowCurrentTick,
-    flowSchedule,
+    flowRun,
+    flowCurrentTime,
+    flowLinkIds,
     isFlowRunning,
     flowCompleted,
     dragPreviewNode,
@@ -495,6 +503,7 @@ function FlowInner({
           <CanvasToolbar
             displayMode={displayMode}
             onDisplayModeChange={(mode) => onDisplayModeChange?.(mode)}
+            onFlowModeChange={onViewModeChange ? (on) => onViewModeChange(on ? "flow" : "build") : undefined}
             preferences={preferences}
             playback={playback}
             selectedNodeIds={selectedNodeIds}
@@ -532,6 +541,8 @@ function FlowInner({
             endLabel={flowEndLabel}
             currentTick={flowCurrentTick}
             maxTick={flowMaxTick}
+            currentTime={flowCurrentTime}
+            endTime={flowEndTime}
           />
         )}
 

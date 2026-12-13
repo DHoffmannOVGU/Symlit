@@ -32,6 +32,8 @@ import {
   SlidersHorizontal,
   CircleHelp,
   TableProperties,
+  Workflow,
+  PencilRuler,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
@@ -44,6 +46,8 @@ type Props = {
   canUndo: boolean;
   canRedo: boolean;
   isFlowMode?: boolean;
+  /** Switches flow mode on or off; offered in models. */
+  onFlowModeChange?: (on: boolean) => void;
   isFlowRunning?: boolean;
   canSetFlowStart?: boolean;
   canSetFlowEnd?: boolean;
@@ -156,11 +160,13 @@ function ToolbarButton({
 
 export function DiagramToolbar(props: Props) {
   const {
+    projectType,
     displayMode = "graph",
     onDisplayModeChange,
     canUndo,
     canRedo,
     isFlowMode = false,
+    onFlowModeChange,
     isFlowRunning = false,
     canSetFlowStart = false,
     canSetFlowEnd = false,
@@ -226,6 +232,9 @@ export function DiagramToolbar(props: Props) {
       <Panel position="top-right" className="flex max-w-[min(calc(100%-7.5rem),900px)] flex-wrap items-start justify-end gap-2">
       {isFlowMode ? (
         <>
+          {onFlowModeChange && (
+            <ToolbarButton icon={PencilRuler} id="build-mode" label="Back to editing" showLabel onClick={() => onFlowModeChange(false)} />
+          )}
           <ToolbarButton icon={Flag} label="Mark Start" onClick={onSetFlowStart} disabled={!canSetFlowStart} />
           <ToolbarButton icon={FlagTriangleRight} label="Mark End" onClick={onSetFlowEnd} disabled={!canSetFlowEnd} />
           <ToolbarButton icon={StepBack} label="Step Back" onClick={onStepBack} disabled={!canStepBack} />
@@ -258,6 +267,15 @@ export function DiagramToolbar(props: Props) {
                 active={displayMode === "table"}
                 onClick={() => onDisplayModeChange("table")}
               />
+              {onFlowModeChange && projectType === "instance" && (
+                <ToolbarButton
+                  icon={Workflow}
+                  id="flow-mode"
+                  label="Flow"
+                  showLabel
+                  onClick={() => onFlowModeChange(true)}
+                />
+              )}
             </div>
           )}
           {onDisplayModeChange && <ToolbarDivider />}

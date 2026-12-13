@@ -39,6 +39,26 @@ uses. Each adds a group of types to the palette. A relationship between elements
 metamodels is allowed when one of them defines it, for which it has to build on the other and
 show its type.
 
+## Flow mode: playing a behaviour
+
+**Flow** in the toolbar of a model switches to flow mode; **Back to editing** leaves it. Select an
+element and **Mark Start**, another and **Mark End**, then **Start Flow**, or step forward and back.
+
+- Flow mode follows relationships with a **Behavior** or **Event** element at one end: Behavior to
+  Behavior is control flow, Behavior to Object to Behavior is an object flow (a passenger or a train
+  handed from one step to the next). Relationships between two Objects fade and are not followed.
+- An element takes the number in its **duration** attribute. Without one, a Behavior takes 1 and an
+  Object or Event takes 0. The next element starts when this one finishes; over a relationship whose
+  flow type is **Info** it starts at the same time. The duration can be a formula.
+- An element with several incoming flows **waits for all of them** that the run reaches. An input
+  that comes back round a loop does not hold it up, and an element runs at most 5 times, so a loop
+  ends.
+- Each element shows when it started (`t = 0, 34`); the flow card shows the time and when the end
+  element is done, in the unit of the durations.
+
+Flow mode has no decisions with conditions, no swimlanes, and does not count items; it is a way of
+looking at the model, and changes nothing in it except the start and end marks.
+
 ## Checking the model
 
 **Validate** checks elements and relationships against the metamodel and your model rules and

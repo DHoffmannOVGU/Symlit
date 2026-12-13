@@ -46,7 +46,8 @@ export interface NodeData {
   isDraft?: boolean;
   flowStart?: boolean;
   flowEnd?: boolean;
-  flowTick?: number | number[];
+  /** In flow mode: when the element started, one entry per run. */
+  flowTick?: number | string | Array<number | string>;
   flowActive?: boolean;
   /**
    * Legacy concern-rule payload. The node-level rule editor was retired in

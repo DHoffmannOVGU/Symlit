@@ -90,6 +90,8 @@ export default function ProjectView() {
   const [diagramDisplayMode, setDiagramDisplayMode] = useState<
     "graph" | "table"
   >("graph");
+  // Flow mode plays a model's behaviour; it is a way of looking, so it is not stored.
+  const [diagramViewMode, setDiagramViewMode] = useState<"build" | "flow">("build");
   const [activeDiagramDirtyState, setActiveDiagramDirtyState] = useState(false);
   const [activeDiagramSaveState, setActiveDiagramSaveState] = useState(false);
   // The modeling timeline's marker: null in the present, a step (or 0, the start) while looking back.
@@ -417,7 +419,11 @@ export default function ProjectView() {
                 }
                 referencedMetamodelIds={editingMetamodelPattern ? [project.id] : selectedMetamodelIds}
                 referencedMetamodels={editingMetamodelPattern ? [project, ...referencedMetamodels] : referencedMetamodels}
-                viewMode="build"
+                viewMode={diagramViewMode}
+                onViewModeChange={(mode) => {
+                  setDiagramViewMode(mode);
+                  if (mode === "flow") setDiagramDisplayMode("graph");
+                }}
                 displayMode={diagramDisplayMode}
                 onDisplayModeChange={(mode) => {
                   setDiagramDisplayMode(mode);

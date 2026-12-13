@@ -11,6 +11,8 @@ import type { DiagramCanvasPreferences } from "./useDiagramCanvasPreferences";
 export interface CanvasToolbarProps {
   displayMode: "graph" | "table";
   onDisplayModeChange: (mode: "graph" | "table") => void;
+  /** Switches flow mode on or off (models only). */
+  onFlowModeChange?: (on: boolean) => void;
   preferences: DiagramCanvasPreferences;
   playback: ReturnType<typeof useFlowPlayback>;
   selectedNodeIds: string[];
@@ -31,6 +33,7 @@ export interface CanvasToolbarProps {
 export function CanvasToolbar({
   displayMode,
   onDisplayModeChange,
+  onFlowModeChange,
   preferences,
   playback,
   selectedNodeIds,
@@ -117,6 +120,7 @@ export function CanvasToolbar({
       showBackgroundDots={showBackgroundDots}
       showNodeDescriptions={showNodeDescriptions}
       isFlowMode={isFlowMode}
+      onFlowModeChange={onFlowModeChange}
       isFlowRunning={isFlowRunning}
       canSetFlowStart={Boolean(selectedNodeId)}
       canSetFlowEnd={Boolean(selectedNodeId)}
