@@ -309,3 +309,33 @@ test("multiplicities count the relationships of all the model's diagrams, each o
   // Only elements of the open diagram are reported: "baking" (1 product) is not shown here.
   assert.ok(!short.some((issue) => issue.id === "baking"));
 });
+
+test("reports list, multiselect and date values the attribute cannot hold (#150)", () => {
+  const typed = {
+    ...metamodel,
+    typeNodes: [
+      ...metamodel.typeNodes,
+      { id: "station", label: "Station", attributes: [{ id: "t-zones", name: "zones", type: "multiselect", options: ["1", "2", "3", "4"] }] },
+    ],
+  };
+  const station = (id: string, attributes: Array<Record<string, unknown>>) => ({
+    id,
+    type: "part",
+    data: { label: id, typeId: "station", attributes },
+  });
+  const grade = (value: string) => ({ id: "grade", name: "grade", type: "list", value, options: ["underground", "elevated", "at grade"] });
+  // The element's zones have no options of their own: the type's count.
+  const zones = (value: string) => ({ id: "zones", name: "zones", type: "multiselect", value, inheritedFrom: { attrId: "t-zones" } });
+  const opened = (value: string) => ({ id: "opened", name: "opened", type: "date", value });
+  const messages = (attributes: Array<Record<string, unknown>>) =>
+    validateInstanceModel({ nodes: [station("Probe", attributes)], edges: [] }, typed).map((issue) => issue.message);
+
+  assert.deepEqual(messages([grade("elevated"), zones('["1","2"]'), opened("2019-09-29"), grade("")]), []);
+  assert.deepEqual(messages([grade("subway"), zones('["2","5"]'), opened("2030-13-45")]), [
+    'Node "Probe": "grade" holds "subway", which is not one of its options (underground, elevated, at grade). Rules and formulas cannot use it: choose from the options, or add it as an option to the type.',
+    'Node "Probe": "zones" holds "5", which is not one of its options (1, 2, 3, 4). Rules and formulas cannot use it: choose from the options, or add it as an option to the type.',
+    'Node "Probe": "opened" holds "2030-13-45", which is not a valid date (write it as YYYY-MM-DD). Rules and formulas cannot use it: enter a valid date.',
+  ]);
+  // February has no 30th.
+  assert.equal(messages([zones(""), opened("2022-02-30")]).length, 1);
+});
