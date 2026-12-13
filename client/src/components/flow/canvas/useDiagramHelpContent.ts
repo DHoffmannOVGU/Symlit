@@ -25,7 +25,8 @@ const FORMULAS: string[] = [
   )
     .map((fn) => `${fn.signature}, ${fn.description}`)
     .join("; ")}. They work on the attributes of the same element, not across elements.`,
-  'if(condition, a, b) gives a when the element meets the condition, else b. The condition is written as after where: if([shape] = "ring", 1, 2). That is how a list, yes/no or multiselect value enters a calculation; count([zones]) counts the options chosen in a multiselect.',
+  'if(condition, a, b) gives a when the element meets the condition, else b. The condition is written as after where: if([shape] = "ring", 1, 2). That is how a list, yes/no or multiselect value enters a calculation; count([zones]) counts the options chosen in a multiselect. Its values can also be texts, which the formula then gives: if([hardness] < 8.4, "soft", "hard").',
+  "A date counts in days: [end] - [start] is a duration. A date plus or minus days is a date, shown and stored as one: [brew date] + [lead time] / 24.",
   "A formula can use another calculated attribute, so a calculation can be built up in steps. It cannot use itself, directly or in a circle.",
   "When an attribute it uses has no value yet, or it would divide by zero, the result is not calculated yet: it stays empty, and nothing is blocked.",
   "Results follow their inputs wherever those are edited: in the element's editor, in the table, and for a new element of a type.",

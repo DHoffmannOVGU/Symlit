@@ -223,7 +223,7 @@ export function formulaResult(formula: string, values: Record<string, number>): 
       if (found === undefined) throw new Error(`Unknown attribute "${name}".`);
       return found;
     });
-    return Number.isFinite(value) ? value : null;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
   } catch {
     return null;
   }

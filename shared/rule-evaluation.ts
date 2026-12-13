@@ -5,7 +5,7 @@
  * calculated with the same calculator.
  */
 import type { ModelRule } from "./contracts";
-import { formulaReferenceNames, type ConditionNode } from "./formula";
+import { FormulaDate, formulaReferenceNames, type ConditionNode } from "./formula";
 import {
   formatCalculatedValue,
   isCalculatedAttribute,
@@ -122,7 +122,11 @@ function holdsComparison(
   }
   // A calculation on at least one side: numbers, or a text in quotes.
   const valueOf = (operand: RuleOperand): number | string => {
-    if (operand.kind === "value") return calculator.evaluateFor(element, operand.node);
+    if (operand.kind === "value") {
+      // A calculated date compares as a date (#165).
+      const value = calculator.evaluateFor(element, operand.node);
+      return value instanceof FormulaDate ? formatCalculatedValue(value) : value;
+    }
     const literal = literalValue(operand);
     if (literal !== null) return literal;
     const { field } = operand as Extract<RuleOperand, { kind: "field" }>;

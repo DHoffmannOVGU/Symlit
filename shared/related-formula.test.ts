@@ -614,3 +614,62 @@ test("Validate names formulas that can never give a value (#162)", () => {
     [],
   );
 });
+
+test("a formula can give a date: shown and stored as one, compared as one in rules (#165)", async () => {
+  const { ruleHolds } = await import("./rule-evaluation");
+  const { parseRuleCondition } = await import("./rule-text");
+  const { formatFormulaValue, FormulaDate } = await import("./formula");
+  const date = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "date", value });
+  const batch = (id: string, brewed: string, hours: string) =>
+    element(id, "Batch", [
+      date("brew date", brewed),
+      number("lead time", hours),
+      derived("ready date", "[brew date] + [lead time] / 24"),
+      derived("days to ready", "[ready date] - [brew date]"),
+      derived("ready day", "floor([ready date])"),
+    ]);
+  const graph: RelatedGraph = {
+    elements: [
+      batch("B1", "2027-01-01", "60"),
+      batch("B2", "2027-02-20", "480"),
+      element("Plan", "Plan", [related("last ready", 'max([ready date] of "brews")'), related("first brew", 'min([brew date] of "brews")')]),
+    ],
+    relationships: [link("Plan", "B1", "brews"), link("Plan", "B2", "brews")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  const ready = calculator.value("B1", "ready date");
+  assert.ok(ready instanceof FormulaDate);
+  assert.equal(formatFormulaValue(ready), "2027-01-03T12:00", "a date, not 20821.5");
+  assert.equal(calculator.value("B1", "days to ready"), 2.5, "the difference of two dates is days");
+  assert.equal(calculator.calculatedValues("B1").get("ready day"), "2027-01-03");
+  assert.equal(calculator.calculatedValues("B2").get("ready date"), "2027-03-12");
+  assert.equal(calculator.calculatedValues("Plan").get("last ready"), "2027-03-12", "max of dates is a date");
+  assert.equal(calculator.calculatedValues("Plan").get("first brew"), "2027-01-01");
+  // The rule from the brewery run used to be always false.
+  const before = parseRuleCondition('[ready date] < "2027-03-01"');
+  assert.equal(ruleHolds(before, calculator.element("B1")!, calculator), true);
+  assert.equal(ruleHolds(before, calculator.element("B2")!, calculator), false);
+  assert.equal(ruleHolds(parseRuleCondition('[ready date] + 30 > "2027-04-01"'), calculator.element("B2")!, calculator), true);
+});
+
+test("a formula can give a text: if(…) picks a class by a calculated value (#168)", () => {
+  const HARDNESS = 'if([hardness] < 8.4, "soft", if([hardness] <= 14, "medium", "hard"))';
+  const zone = (id: string, hardness: string) => element(id, "Zone", [number("hardness", hardness), derived("range", HARDNESS)]);
+  const graph: RelatedGraph = {
+    elements: [
+      zone("Z1", "6"),
+      zone("Z2", "11.2"),
+      zone("Z3", "16"),
+      element("Net", "Net", [related("hard zones", 'count(of "supplies" where [range] = "hard")')]),
+    ],
+    relationships: ["Z1", "Z2", "Z3"].map((id) => link("Net", id, "supplies")),
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.deepEqual(["Z1", "Z2", "Z3"].map((id) => calculator.value(id, "range")), ["soft", "medium", "hard"]);
+  assert.equal(calculator.calculatedValues("Z2").get("range"), "medium");
+  assert.equal(calculator.value("Net", "hard zones"), 1, "a where compares the text");
+  // A text cannot be calculated with: shown when the formula is written.
+  for (const formula of ['"soft" + 1', 'if([hardness] < 8, "soft", 2) * 3', 'sum([range] of "supplies") + "x"']) {
+    assert.throws(() => calc(graph, "Net", formula), /cannot be calculated with/, formula);
+  }
+});

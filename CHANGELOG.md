@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- A formula can give a text or a date. `if()` can choose between texts
+  (`if([hardness] < 8.4, "soft", "hard")`), so a class that follows from a
+  calculated value no longer needs number codes (#168). A date plus or minus
+  days is a date (`[brew date] + [lead time] / 24`), shown, stored and
+  exported as a date instead of a day count, and rules such as
+  `[ready date] < "2027-03-01"` compare it as a date; they were always false
+  before. `min`, `max` and `avg` of dates are a date too (#165).
 - Formulas can choose a value by a condition: `if([shape] = "ring", 1, 2)`.
   The condition is written as after `where` and is about the element itself,
   so List, Yes/No and Multiselect values can now enter a calculation; only
