@@ -6,7 +6,7 @@ import { type CustomEdgeData } from "../edges/CustomEdges";
 import { evaluateModelRuleResults, supportsModelRules } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useNodeContent } from "../state/node-content";
-import { formatFlowTime, isActiveAt, type FlowRun } from "../utils/flow-schedule";
+import { formatFlowTime, isActiveAt, type FlowRun } from "@shared/flow-schedule";
 
 export interface UseCanvasDisplayGraphParams {
   connectingFromNodeId: string | null;

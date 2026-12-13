@@ -11,6 +11,7 @@ import { formulaLoopIssues, invalidFormulaIssues, readAttributeKeys, validateIns
 import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
+import { flowIssues } from "@shared/flow-checks";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 
 export type { ValidationIssue };
@@ -28,7 +29,7 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
+  const { projectType, availablePartDefNodes, relationEdges, parentMap, isFlowDiagram } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const [validationOpen, setValidationOpen] = useState(false);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>(
@@ -163,12 +164,26 @@ export function useDiagramValidation({
     issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
     // A loop of formulas leaves values empty: say so, rather than let them be blank.
     if (ruleGraph) issues.push(...formulaLoopIssues(new RelatedCalculator(ruleGraph), nodes.map((node) => node.id)));
+    // A flow diagram is also checked as a flow: steps connected, one start, durations.
+    if (isFlowDiagram) {
+      issues.push(
+        ...flowIssues(
+          nodes.map((node) => ({ id: node.id, type: node.type, data: node.data })),
+          edges.map((edge) => {
+            const edgeData = edge.data as CustomEdgeData | undefined;
+            return { id: edge.id, source: edge.source, target: edge.target, edgeType: edge.type ?? edgeData?.edgeType, data: edgeData };
+          }),
+          new Map(availablePartDefNodes.map((typeNode) => [typeNode.id, typeNode.type])),
+        ),
+      );
+    }
 
     showResult(issues);
   }, [
     showResult,
     availablePartDefNodes,
     edges,
+    isFlowDiagram,
     nodes,
     parentMap,
     projectType,

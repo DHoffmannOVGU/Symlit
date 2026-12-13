@@ -80,7 +80,7 @@ export function useDiagramHelpContent(
     if (isFlowMode) {
       return {
         title: "Help: flow mode",
-        description: "Flow mode plays the behaviour of your model, from a start element to an end element.",
+        description: "Flow mode plays the behaviour of a flow diagram (set in the diagram's settings), from a start element to an end element.",
         shortcuts: editing,
         functions: [
           "Select an element and Mark Start, another and Mark End, then Start Flow or step through it from the toolbar. Flow in the header or Back to editing leaves flow mode.",
