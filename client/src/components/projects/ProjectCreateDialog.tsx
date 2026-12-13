@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,10 +11,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Select,
   SelectContent,
@@ -23,16 +19,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { Project } from "@shared/schema";
-import {
-  getMetamodelPurposeRecommendation,
-  magicNodeTypeCatalog,
-  setupRelationTypeCatalog,
-  metamodelPurposeCatalog,
-  normalizeMetamodelSetup,
-  type MagicNodeType,
-  type MagicRelationType,
-  type MetamodelPurpose,
-} from "@shared/metamodel-setup";
+import { normalizeMetamodelSetup } from "@shared/metamodel-setup";
+import { draftForPurpose, MetamodelSetupFields, type MetamodelSetupDraft } from "./MetamodelSetupFields";
 import { BLANK_METAMODEL, isBlankStart, type ProjectStartOption } from "@/lib/project-templates";
 import { getProjectTypeMeta } from "./project-types";
 import type { CreateProjectRequest } from "./useProjectCreation";
@@ -72,12 +60,7 @@ export function ProjectCreateDialog({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [basedOn, setBasedOn] = useState<number | null>(null);
-  const [purpose, setPurpose] = useState<MetamodelPurpose>("custom");
-  const [setupDescription, setSetupDescription] = useState("");
-  const [nodeTypes, setNodeTypes] = useState<MagicNodeType[]>(getMetamodelPurposeRecommendation("custom").nodeTypes);
-  const [relationTypes, setRelationTypes] = useState<MagicRelationType[]>(
-    getMetamodelPurposeRecommendation("custom").relationTypes,
-  );
+  const [setup, setSetup] = useState<MetamodelSetupDraft>(() => draftForPurpose("custom"));
 
   const choose = (id: string) => {
     const option = options.find((candidate) => candidate.id === id);
@@ -89,11 +72,7 @@ export function ProjectCreateDialog({
   // Every opening starts fresh, on the requested start if there is one.
   useEffect(() => {
     if (!open) return;
-    const recommendation = getMetamodelPurposeRecommendation("custom");
-    setPurpose("custom");
-    setSetupDescription("");
-    setNodeTypes(recommendation.nodeTypes);
-    setRelationTypes(recommendation.relationTypes);
+    setSetup(draftForPurpose("custom"));
     setBasedOn(initialBasedOn);
     setStartId(null);
     setName("");
@@ -119,13 +98,7 @@ export function ProjectCreateDialog({
         basedOn: start.projectType === "instance" ? basedOn : null,
         metamodelSetup:
           start.id === BLANK_METAMODEL
-            ? normalizeMetamodelSetup({
-                version: 1,
-                purpose,
-                description: setupDescription,
-                nodeTypes,
-                relationTypes,
-              })
+            ? normalizeMetamodelSetup({ version: 1, ...setup })
             : null,
       });
     } else {
@@ -252,100 +225,11 @@ export function ProjectCreateDialog({
             )}
 
             {start.id === BLANK_METAMODEL && (
-              <div className="space-y-3 rounded-2xl border border-violet-200/70 bg-violet-50/50 p-4 dark:border-violet-900/60 dark:bg-violet-950/20">
-                <div className="space-y-1">
-                  <Label className="text-sm">What is the metamodel for?</Label>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    Pick the closest purpose; it suggests which kinds and relationship types to offer. You can change this at any time.
-                  </p>
-                </div>
-                <RadioGroup
-                  value={purpose}
-                  onValueChange={(value) => {
-                    const next = value as MetamodelPurpose;
-                    const recommendation = getMetamodelPurposeRecommendation(next);
-                    setPurpose(next);
-                    setNodeTypes(recommendation.nodeTypes);
-                    setRelationTypes(recommendation.relationTypes);
-                  }}
-                  className="grid gap-2 sm:grid-cols-2"
-                >
-                  {metamodelPurposeCatalog.map((item) => (
-                    <div key={item.id}>
-                      <RadioGroupItem value={item.id} id={`metamodel-purpose-${item.id}`} className="peer sr-only" />
-                      <Label
-                        htmlFor={`metamodel-purpose-${item.id}`}
-                        className="block cursor-pointer rounded-xl border border-border bg-background p-3 transition-colors hover:border-violet-300 peer-data-[state=checked]:border-violet-500 peer-data-[state=checked]:bg-violet-100/70 dark:peer-data-[state=checked]:bg-violet-950/40"
-                      >
-                        <span className="block text-sm font-medium">{item.label}</span>
-                        <span className="mt-1 block text-xs leading-5 text-muted-foreground">{item.description}</span>
-                      </Label>
-                    </div>
-                  ))}
-                </RadioGroup>
-                <Collapsible>
-                  <CollapsibleTrigger
-                    className="group flex items-center gap-1 text-xs font-medium text-violet-700 dark:text-violet-300"
-                    data-testid="button-adjust-vocabulary"
-                  >
-                    <ChevronDown className="h-3.5 w-3.5 transition-transform group-data-[state=open]:rotate-180" />
-                    Customize kinds and relationship types
-                    <span className="font-normal text-muted-foreground">
-                      ({nodeTypes.length} of {magicNodeTypeCatalog.length} kinds, {relationTypes.length} of{" "}
-                      {setupRelationTypeCatalog.length} relationship types)
-                    </span>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="space-y-4 pt-3">
-                    <div className="space-y-2">
-                      <Label htmlFor="metamodel-setup-description">
-                        Describe it briefly <span className="font-normal text-muted-foreground">(optional)</span>
-                      </Label>
-                      <Textarea
-                        id="metamodel-setup-description"
-                        value={setupDescription}
-                        onChange={(event) => setSetupDescription(event.target.value)}
-                        placeholder="e.g. A language for modeling autonomous warehouse systems"
-                        className="resize-none bg-background"
-                        rows={2}
-                        data-testid="input-metamodel-setup-description"
-                      />
-                    </div>
-                    <div className="grid gap-5 sm:grid-cols-2">
-                      <TypeSelectionList
-                        title="Kinds"
-                        description="The kinds of types you will define."
-                        items={magicNodeTypeCatalog}
-                        selected={nodeTypes}
-                        onToggle={(type) =>
-                          setNodeTypes((current) =>
-                            current.includes(type)
-                              ? current.length > 1
-                                ? current.filter((item) => item !== type)
-                                : current
-                              : [...current, type],
-                          )
-                        }
-                        testIdPrefix="checkbox-metamodel-node"
-                      />
-                      <TypeSelectionList
-                        title="Relationship types"
-                        description="How your types can be connected."
-                        items={setupRelationTypeCatalog}
-                        selected={relationTypes}
-                        onToggle={(type) =>
-                          setRelationTypes((current) =>
-                            current.includes(type) ? current.filter((item) => item !== type) : [...current, type],
-                          )
-                        }
-                        testIdPrefix="checkbox-metamodel-relation"
-                      />
-                    </div>
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      This only decides what the Add elements tab offers. You can change it later, and nothing is removed.
-                    </p>
-                  </CollapsibleContent>
-                </Collapsible>
-              </div>
+              <MetamodelSetupFields
+                value={setup}
+                onChange={setSetup}
+                hint="Pick the closest purpose; it suggests which kinds and relationship types to offer. You can change this later under Edit on the project."
+              />
             )}
 
             <DialogFooter>
@@ -360,51 +244,5 @@ export function ProjectCreateDialog({
         )}
       </DialogContent>
     </Dialog>
-  );
-}
-
-type TypeSelectionListProps<T extends { id: string; label: string; description: string }> = {
-  title: string;
-  description: string;
-  items: readonly T[];
-  selected: string[];
-  onToggle: (id: T["id"]) => void;
-  testIdPrefix: string;
-};
-
-function TypeSelectionList<T extends { id: string; label: string; description: string }>({
-  title,
-  description,
-  items,
-  selected,
-  onToggle,
-  testIdPrefix,
-}: TypeSelectionListProps<T>) {
-  return (
-    <div className="space-y-2">
-      <div>
-        <Label>{title}</Label>
-        <p className="text-xs text-muted-foreground">{description}</p>
-      </div>
-      <div className="space-y-1.5">
-        {items.map((item) => (
-          <label
-            key={item.id}
-            className="flex cursor-pointer items-start gap-2 rounded-lg border border-border/70 bg-background p-2.5 hover:border-violet-300"
-          >
-            <Checkbox
-              checked={selected.includes(item.id)}
-              onCheckedChange={() => onToggle(item.id)}
-              aria-label={item.label}
-              data-testid={`${testIdPrefix}-${item.id}`}
-            />
-            <span className="min-w-0">
-              <span className="block text-sm font-medium">{item.label}</span>
-              <span className="block text-[11px] leading-4 text-muted-foreground">{item.description}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </div>
   );
 }

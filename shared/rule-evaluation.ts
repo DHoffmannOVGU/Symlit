@@ -5,7 +5,18 @@
  * calculated with the same calculator.
  */
 import type { ModelRule } from "./contracts";
-import { formatCalculatedValue, resolveAttributeReference, typeMatches, type GraphAttribute, type GraphElement, RelatedCalculator } from "./related-formula";
+import { FormulaDate, formulaReferenceNames, type ConditionNode } from "./formula";
+import {
+  formatCalculatedValue,
+  isCalculatedAttribute,
+  resolveAttributeReference,
+  resolveRelatedAttribute,
+  typeMatches,
+  type GraphAttribute,
+  type GraphElement,
+  type RelatedElement,
+  RelatedCalculator,
+} from "./related-formula";
 import { literalValue, parseRuleCondition, ruleFromModelCondition, type RuleCondition, type RuleOperand } from "./rule-text";
 import { compareValue, type ComparisonOperator } from "./value-comparison";
 
@@ -111,7 +122,11 @@ function holdsComparison(
   }
   // A calculation on at least one side: numbers, or a text in quotes.
   const valueOf = (operand: RuleOperand): number | string => {
-    if (operand.kind === "value") return calculator.evaluateFor(element, operand.node);
+    if (operand.kind === "value") {
+      // A calculated date compares as a date (#165).
+      const value = calculator.evaluateFor(element, operand.node);
+      return value instanceof FormulaDate ? formatCalculatedValue(value) : value;
+    }
     const literal = literalValue(operand);
     if (literal !== null) return literal;
     const { field } = operand as Extract<RuleOperand, { kind: "field" }>;
@@ -157,4 +172,71 @@ export function ruleHolds(condition: RuleCondition | null, element: GraphElement
       return matching.length > 0;
     }
   }
+}
+
+/**
+ * The calculated values a rule reads for an element that cannot be
+ * calculated, with why (#151): `"shortest station box" of M4 (None of the
+ * related elements has a value to take.)`. Such a rule silently does not
+ * hold for the element; Validate says it could not be checked. Values
+ * entered empty are not listed: an empty value is a value a rule can test.
+ */
+export function ruleBlockers(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): string[] {
+  const found = new Map<string, string>();
+  const check = (owner: GraphElement, attribute: GraphAttribute | null) => {
+    if (!attribute || !isCalculatedAttribute(attribute) || calculator.hasValue(owner, attribute)) return;
+    const key = `${owner.id}\u0000${attribute.id}`;
+    if (found.has(key)) return;
+    const why = calculator.explain(owner.id, attribute.id).problem?.message?.trim();
+    found.set(key, `"${attribute.name}" of ${owner.name || "an element"}${why ? ` (${why.replace(/\.$/, "")})` : ""}`);
+  };
+  const operand = (side: RuleOperand | null) => {
+    if (!side) return;
+    const plain = plainOf(side);
+    if (plain?.kind === "attribute") return check(element, attributeOf(element, plain.name));
+    if (side.kind === "value") {
+      for (const name of formulaReferenceNames(side.node)) check(element, attributeOf(element, name));
+    }
+  };
+  const where = (node: ConditionNode | null | undefined, candidate: RelatedElement) => {
+    if (!node) return;
+    if (node.kind !== "compare") {
+      where(node.left, candidate);
+      where(node.right, candidate);
+      return;
+    }
+    if (node.own) check(element, attributeOf(element, node.own.name));
+    if (node.field.kind !== "attribute") return;
+    try {
+      const { owner, attribute } = resolveRelatedAttribute(node.field.name, candidate);
+      check(owner, attribute);
+    } catch {
+      // Without the attribute, the comparison is about a missing value: nothing to calculate.
+    }
+  };
+  const walk = (node: RuleCondition | null) => {
+    if (!node) return;
+    switch (node.kind) {
+      case "and":
+      case "or":
+        walk(node.left);
+        walk(node.right);
+        return;
+      case "not":
+        walk(node.operand);
+        return;
+      case "compare":
+        operand(node.left);
+        operand(node.right);
+        return;
+      case "related":
+        for (const candidate of calculator.related(element.id, node.selector)) {
+          where(node.where, candidate);
+          where(node.has, candidate);
+        }
+        return;
+    }
+  };
+  walk(condition);
+  return Array.from(found.values());
 }

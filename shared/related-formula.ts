@@ -7,12 +7,18 @@
  * Everything here works on a plain graph of elements and relationships, so
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
+import { parseMultiselectValue } from "./attribute-values";
 import { metaRelationIdOf } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
 import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
 import {
+  aggregateValues,
   evaluateFormula,
+  formatFormulaValue,
+  FormulaDate,
   FormulaPendingError,
+  type FormulaValue,
+  type FormulaElement,
   formulaReferenceNames,
   isFormulaPending,
   parseFormula,
@@ -333,11 +339,26 @@ export function resolveAttributeReference<A extends GraphAttribute>(
 }
 
 /** A calculated number as it is shown and stored: no trailing float noise. */
-export const formatCalculatedValue = (value: number) => {
-  if (!Number.isFinite(value)) return "";
-  if (Number.isInteger(value)) return String(value);
-  return Number(value.toFixed(6)).toString();
-};
+export const formatCalculatedValue = (value: FormulaValue) => formatFormulaValue(value);
+
+/**
+ * An entered or stored value as a formula reads it: a date attribute's value
+ * as a date; a stored calculated value as the date, number or text it shows
+ * (#165, #168); anything else as a number (NaN when it is none).
+ */
+export function storedFormulaValue(raw: string, type?: string): FormulaValue {
+  if (type === "date") {
+    const days = formulaNumberOf(raw, "date");
+    return Number.isFinite(days) ? new FormulaDate(days) : Number.NaN;
+  }
+  if (type === "derived" || type === "related") {
+    const number = Number(raw);
+    if (Number.isFinite(number)) return number;
+    const days = formulaNumberOf(raw, "date");
+    return Number.isFinite(days) ? new FormulaDate(days) : raw;
+  }
+  return formulaNumberOf(raw, type);
+}
 
 /** What one aggregate of a formula looked at, for the editor to show. */
 export interface AggregateExplanation {
@@ -350,13 +371,13 @@ export interface AggregateExplanation {
 }
 
 export interface CalculationResult {
-  value: number | null;
+  value: FormulaValue | null;
   /** Why there is no value: a mistake (error) or something still missing (pending). */
   problem: { message: string; pending: boolean } | null;
   explanations: AggregateExplanation[];
 }
 
-type Memo = { value: number } | { error: unknown };
+type Memo = { value: FormulaValue } | { error: unknown };
 
 /** A calculated attribute of an element. */
 export interface FormulaPlace {
@@ -502,7 +523,7 @@ export class RelatedCalculator {
   }
 
   /** The value of an attribute of an element: entered, or calculated. Throws when there is none. */
-  value(elementId: string, attributeId: string): number {
+  value(elementId: string, attributeId: string): FormulaValue {
     const element = this.elements.get(elementId);
     const attribute = element?.attributes.find((candidate) => candidate.id === attributeId);
     if (!element || !attribute) throw new Error("Referenced attribute no longer exists.");
@@ -688,7 +709,7 @@ export class RelatedCalculator {
     return parsed;
   }
 
-  private attributeValue(element: GraphElement, attribute: GraphAttribute): number {
+  private attributeValue(element: GraphElement, attribute: GraphAttribute): FormulaValue {
     if (!isCalculatedAttribute(attribute)) {
       const raw = attribute.value == null ? "" : String(attribute.value).trim();
       // An empty input is "not known yet", not zero.
@@ -705,7 +726,7 @@ export class RelatedCalculator {
           { elementId: element.id, attributeId: attribute.id },
         );
       }
-      return number;
+      return attribute.type === "date" ? new FormulaDate(number) : number;
     }
     const key = this.key(element.id, attribute.id);
     const known = this.memo.get(key);
@@ -755,6 +776,7 @@ export class RelatedCalculator {
           explaining?.push(result.explanation);
           return result.value;
         },
+        this.formulaElement(element, element, attribute.id),
       );
       this.remember(key, { value });
       return value;
@@ -792,7 +814,7 @@ export class RelatedCalculator {
    * one that grows or swings for ever has no value: null, and the loop is
    * reported as before. Runs inside attributeValue's frame for the attribute.
    */
-  private solveLoop(element: GraphElement, attribute: GraphAttribute, key: string, loop: CircularFormulaError): number | null {
+  private solveLoop(element: GraphElement, attribute: GraphAttribute, key: string, loop: CircularFormulaError): FormulaValue | null {
     const ROUNDS = 1000;
     // What the failed first try remembered is the loop's error: forget it.
     for (const [memoKey, memo] of Array.from(this.memo)) {
@@ -809,23 +831,25 @@ export class RelatedCalculator {
     const round = (): Map<string, number> | null => {
       for (const stale of written) this.memo.delete(stale);
       this.solving = { guesses, from, written: [] };
-      let value: number;
+      let value: FormulaValue;
       try {
         value = evaluateFormula(
           node,
           (name) => this.attributeValue(element, references.get(name)!),
           (aggregate) => this.aggregate(element, aggregate).value,
+          this.formulaElement(element, element, attribute.id),
         );
       } finally {
         written = this.solving.written;
         this.solving = null;
       }
-      if (!Number.isFinite(value)) return null;
+      // Only numbers go round a loop; a date or a text does not settle.
+      if (typeof value !== "number" || !Number.isFinite(value)) return null;
       const next = new Map<string, number>([[key, value]]);
       for (const guessed of Array.from(guesses.keys())) {
         if (guessed === key) continue;
         const memo = this.memo.get(guessed);
-        if (!memo || !("value" in memo) || !Number.isFinite(memo.value)) return null;
+        if (!memo || !("value" in memo) || typeof memo.value !== "number" || !Number.isFinite(memo.value)) return null;
         next.set(guessed, memo.value);
       }
       return next;
@@ -864,7 +888,7 @@ export class RelatedCalculator {
     return null;
   }
 
-  private aggregate(element: GraphElement, node: AggregateNode): { value: number; explanation: AggregateExplanation } {
+  private aggregate(element: GraphElement, node: AggregateNode): { value: FormulaValue; explanation: AggregateExplanation } {
     const related = this.related(element.id, node.selector);
     const matching = node.where ? related.filter((candidate) => this.holds(candidate, node.where!, true, element)) : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };
@@ -872,7 +896,7 @@ export class RelatedCalculator {
       explanation.used = matching.map((candidate) => candidate.name);
       return { value: matching.length, explanation };
     }
-    const values: number[] = [];
+    const values: FormulaValue[] = [];
     for (const candidate of matching) {
       // A related element without the attribute added up (nor its relationship) does not take part.
       let references: Map<string, { owner: GraphElement; attribute: GraphAttribute }>;
@@ -885,14 +909,19 @@ export class RelatedCalculator {
         continue;
       }
       values.push(
-        evaluateFormula(node.value!, (name) => {
-          const { owner, attribute } = references.get(name)!;
-          return this.attributeValue(owner, attribute);
-        }),
+        evaluateFormula(
+          node.value!,
+          (name) => {
+            const { owner, attribute } = references.get(name)!;
+            return this.attributeValue(owner, attribute);
+          },
+          undefined,
+          this.formulaElement(candidate, element),
+        ),
       );
       explanation.used.push(candidate.name);
     }
-    if (node.fn === "sum") return { value: values.reduce((total, value) => total + value, 0), explanation };
+    if (node.fn === "sum") return { value: aggregateValues("sum", values), explanation };
     if (values.length === 0 && this.probe) {
       const owner = this.stack[this.stack.length - 1]?.label ?? `a value of ${element.name || "an element"}`;
       this.probe.waits.push(`${owner} (${related.length === 0 ? "no related elements to take it from" : "none of its related elements has a value"})`);
@@ -903,8 +932,7 @@ export class RelatedCalculator {
         related.length === 0 ? "There are no related elements yet." : "None of the related elements has a value to take.",
       );
     }
-    if (node.fn === "avg") return { value: values.reduce((total, value) => total + value, 0) / values.length, explanation };
-    return { value: node.fn === "min" ? Math.min(...values) : Math.max(...values), explanation };
+    return { value: aggregateValues(node.fn, values), explanation };
   }
 
   /** An element of the graph. */
@@ -917,7 +945,7 @@ export class RelatedCalculator {
    * element's attributes, its aggregates go over the element's related
    * elements. Throws as a formula does (FormulaPendingError when a value is missing).
    */
-  evaluateFor(element: GraphElement, node: FormulaNode): number {
+  evaluateFor(element: GraphElement, node: FormulaNode): FormulaValue {
     const references = new Map(
       formulaReferenceNames(node).map((name) => [name, resolveAttributeReference(name, element.attributes)]),
     );
@@ -925,7 +953,30 @@ export class RelatedCalculator {
       node,
       (name) => this.attributeValue(element, references.get(name)!),
       (aggregate) => this.aggregate(element, aggregate).value,
+      this.formulaElement(element, element),
     );
+  }
+
+  /**
+   * What `if(…)` and `count([attribute])` read (#148): the element a value
+   * is calculated for (`subject`: the formula's element, or in an aggregate
+   * a related element), whose `own [attribute]` is `self`'s. An empty value
+   * a condition compares makes the formula not calculated yet, as in `where`.
+   */
+  private formulaElement(subject: GraphElement, self: GraphElement, currentAttributeId?: string): FormulaElement {
+    return {
+      meets: (condition) => this.holds(subject as RelatedElement, condition, true, self),
+      chosen: (name) => {
+        const attribute =
+          subject === self
+            ? resolveAttributeReference(name, subject.attributes, currentAttributeId)
+            : resolveRelatedAttribute(name, subject as RelatedElement).attribute;
+        if (attribute.type !== "multiselect") {
+          throw new Error(`count([${attribute.name}]) counts the options chosen in a multiselect attribute; "${attribute.name}" is not one.`);
+        }
+        return parseMultiselectValue(attribute.value).length;
+      },
+    };
   }
 
   /**

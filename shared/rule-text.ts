@@ -91,7 +91,7 @@ const QUANTIFIER_WORDS: Record<string, RuleQuantifier> = {
 };
 const FIELD_WORDS = new Set<string>(["name", "description", "type"]);
 const TRUTH_WORDS = new Set(["yes", "no", "true", "false"]);
-const KNOWN_FUNCTIONS = new Set([...Object.keys(FORMULA_FUNCTIONS), ...AGGREGATE_FUNCTIONS, "average"]);
+const KNOWN_FUNCTIONS = new Set([...Object.keys(FORMULA_FUNCTIONS), ...AGGREGATE_FUNCTIONS, "average", "if"]);
 
 /**
  * Reads a rule's condition (what follows `where`) into its structure. Empty
@@ -188,7 +188,7 @@ export function parseRuleCondition(text: string, options: { placeholders?: boole
   // After a condition in parentheses: does a comparison go on (then it was a value)?
   const continuesAsValue = (token: FormulaToken | undefined) =>
     !!token &&
-    ((token.type === "symbol" && (token.value in COMPARISON_SYMBOLS || "+-*/".includes(token.value))) ||
+    ((token.type === "symbol" && (token.value in COMPARISON_SYMBOLS || "+-*/^".includes(token.value))) ||
       isWord(token, "is") ||
       isWord(token, "contains"));
 

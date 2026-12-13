@@ -1,6 +1,10 @@
-import { formulaNumberOf } from "@shared/value-comparison";
+import { parseMultiselectValue } from "@shared/attribute-values";
+import { RelatedCalculator, storedFormulaValue, type GraphAttribute, type GraphElement } from "@shared/related-formula";
 import {
   evaluateFormula,
+  formatFormulaValue,
+  type FormulaElement,
+  type FormulaValue,
   FormulaPendingError,
   formulaReferenceNames,
   parseFormula,
@@ -18,7 +22,8 @@ export interface FormulaReference {
 }
 
 export interface EvaluatedAttributeResult {
-  value: number;
+  /** A number, a text (#168) or a date (#165). */
+  value: FormulaValue;
   references: string[];
 }
 
@@ -233,7 +238,7 @@ export const evaluateDerivedAttribute = (
   );
   const value = evaluateFormula(parsed, (name) => {
     const { attribute: referenced, displayName } = resolved.get(name)!;
-    let nextValue: number;
+    let nextValue: FormulaValue;
     if (referenced.type === "derived") {
       nextValue = evaluateDerivedAttribute(referenced, attributes, [...stack, attribute.id]).value;
     } else {
@@ -242,14 +247,14 @@ export const evaluateDerivedAttribute = (
       if (raw === "") {
         throw new FormulaPendingError(`"${displayName}" has no value yet.`);
       }
-      // A date reads as days, so that the difference of two dates is a duration.
-      nextValue = formulaNumberOf(raw, referenced.type);
+      // A date reads as a date (days in a calculation), so that the difference of two dates is a duration.
+      nextValue = storedFormulaValue(raw, referenced.type);
     }
-    if (!Number.isFinite(nextValue)) {
+    if (typeof nextValue === "number" && !Number.isFinite(nextValue)) {
       throw new Error(`Attribute "${displayName}" is not numeric.`);
     }
     return nextValue;
-  });
+  }, undefined, ownElement(attributes, resolved));
 
   return {
     value,
@@ -257,11 +262,27 @@ export const evaluateDerivedAttribute = (
   };
 };
 
-export const formatDerivedValue = (value: number) => {
-  if (!Number.isFinite(value)) return "";
-  if (Number.isInteger(value)) return String(value);
-  return Number(value.toFixed(6)).toString();
+/**
+ * What `if(…)` and `count([attribute])` read: the element's own attributes,
+ * compared as a Related Formula's `where` compares them (#148).
+ */
+const ownElement = (attributes: NodeAttribute[], resolved: Map<string, ResolvedReference>): FormulaElement => {
+  const self: GraphElement = { id: "self", name: "", type: "", attributes: attributes as unknown as GraphAttribute[] };
+  let calculator: RelatedCalculator | null = null;
+  return {
+    meets: (condition) => (calculator ??= new RelatedCalculator({ elements: [self], relationships: [] })).meets(self, condition, true, self),
+    chosen: (name) => {
+      const { attribute, displayName } = resolved.get(name)!;
+      if (attribute.type !== "multiselect") {
+        throw new Error(`count([${displayName}]) counts the options chosen in a multiselect attribute; "${displayName}" is not one.`);
+      }
+      return parseMultiselectValue(attribute.value).length;
+    },
+  };
 };
+
+/** A calculated value as it is shown and stored: a number without float noise, a text, a date. */
+export const formatDerivedValue = (value: FormulaValue) => formatFormulaValue(value);
 
 /**
  * The attributes with every calculated value brought up to date. A formula

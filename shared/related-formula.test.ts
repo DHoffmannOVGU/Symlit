@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isFormulaPending } from "./formula";
-import { formulaLoopIssues } from "./model-validation";
+import { formulaLoopIssues, invalidFormulaIssues } from "./model-validation";
 import { RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedGraph } from "./related-formula";
 
 const number = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "number", value });
@@ -192,11 +192,12 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.equal(message("sum(1, 2)"), "ok", "the function sum is still there");
   assert.match(message('sum([mass] of "x")', false), /Related Formula/);
   assert.match(message('sum(count(of "a") of "b")'), /one step only/);
-  assert.match(message("count([x])"), /count\(of "relationship"\)/);
+  assert.match(message("count([x] + 1)"), /count\(of "relationship"\)/);
+  assert.equal(message("count([x])"), "ok", "the options chosen in a multiselect (#148)");
   assert.match(message('sum(of "x")'), /needs a value before "of"/);
   assert.match(message("sum([a] of x)"), /name in quotes/);
   assert.match(message('sum([a] of "x", 2)'), /one value/);
-  assert.match(message("[a] = 3"), /only in a condition after where/);
+  assert.match(message("[a] = 3"), /only in a condition: after where, or in if\(…\)/);
   assert.match(message('count(of "x" where [a] ~ 3)'), /Unexpected token/);
   assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, yes\/no, or own \[attribute\]/);
   assert.match(message('count(of "x" where [a] is)'), /is set/);
@@ -533,4 +534,173 @@ test("a loop that an empty value keeps from being calculated is reported, with w
     relationships: [],
   };
   assert.deepEqual(new RelatedCalculator(chain).formulaLoopProblems(["X"]), []);
+});
+
+test("if(…) picks a value by a condition on the element, and count([…]) counts chosen options (#148)", async () => {
+  const { parseFormula, printFormula } = await import("./formula");
+  const list = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "list", value });
+  const multi = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "multiselect", value });
+  const line = (id: string, shape: string, zones: string) =>
+    element(id, "Line", [
+      list("shape", shape),
+      multi("zones", zones),
+      number("one way", "24"),
+      number("turnaround", ""),
+      derived("passes", 'if([shape] = "ring", 1, 2)'),
+      derived("cycle", 'if([shape] = "ring", [one way], 2 * [one way] + [turnaround])'),
+      derived("zone count", "count([zones])"),
+    ]);
+  const graph: RelatedGraph = {
+    elements: [line("M3", "ring", '["1","2"]'), line("M4", "out and back", ""), element("Station", "Station", [number("x", "1")])],
+    relationships: [
+      { source: "Station", target: "M3", name: "on" },
+      { source: "Station", target: "M4", name: "on" },
+    ],
+  };
+  graph.elements[2].attributes.push(related("ring lines", 'sum(if([shape] = "ring", 1, 0) of "on")'));
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.value("M3", "passes"), 1);
+  assert.equal(calculator.value("M4", "passes"), 2);
+  // The branch not taken is not calculated: no turnaround is entered, and M3 still has a cycle.
+  assert.equal(calculator.value("M3", "cycle"), 24);
+  assert.throws(() => calculator.value("M4", "cycle"), isFormulaPending);
+  assert.equal(calculator.value("M3", "zone count"), 2);
+  assert.equal(calculator.value("M4", "zone count"), 0);
+  // Inside an aggregate the condition is about each related element.
+  assert.equal(calculator.value("Station", "ring lines"), 1);
+
+  // Compared as where compares: an empty list value is not "ring"; an empty number compared by size is not calculated yet.
+  const empty = new RelatedCalculator({ elements: [line("M5", "", "")], relationships: [] });
+  assert.equal(empty.value("M5", "passes"), 2);
+  const bySize = new RelatedCalculator({ elements: [element("E", "T", [number("n", ""), derived("c", "if([n] > 2, 1, 0)")])], relationships: [] });
+  assert.throws(() => bySize.value("E", "c"), isFormulaPending);
+  // count([…]) is for multiselect attributes.
+  const wrong = new RelatedCalculator({ elements: [element("E", "T", [number("n", "2"), derived("c", "count([n])")])], relationships: [] });
+  assert.throws(() => wrong.value("E", "c"), /counts the options chosen in a multiselect attribute/);
+
+  assert.equal(printFormula(parseFormula('if([shape] = "ring" and [n] > 2, 1, 2 * [x])')), 'if([shape] = "ring" and [n] > 2, 1, 2 * [x])');
+  assert.equal(printFormula(parseFormula("count([zones]) + 1")), "count([zones]) + 1");
+  // ^ prints back as it reads (#164).
+  for (const text of ["2 ^ 3 ^ 2", "(2 ^ 3) ^ 2", "-2 ^ 2", "(-2) ^ 2", "2 ^ -1", "(1 + [x]) ^ 2 * 3", "-[x] ^ 0.5 / ln([x])"]) {
+    assert.equal(printFormula(parseFormula(text)), text);
+  }
+  assert.throws(() => parseFormula('if([shape] = "ring", 1)'), /if takes a condition and two values/);
+  assert.throws(() => parseFormula('[shape] = "ring"'), /in if\(…\)/);
+});
+
+test("Validate names formulas that can never give a value (#162)", () => {
+  const holders = [
+    element("Mash-in", "Step", [
+      number("kind", "1"),
+      related("volume", 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'),
+      derived("double", "[kind] * 2"),
+      derived("missing", "[nothing] * 2"),
+      derived("empty", ""),
+    ]),
+    element("Boil", "Step", [
+      number("kind", "2"),
+      related("volume", 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'),
+    ]),
+  ];
+  const issues = invalidFormulaIssues(holders);
+  assert.deepEqual(
+    issues.map((issue) => [issue.id, issue.relatedNodeIds]),
+    [
+      ["Mash-in", ["Mash-in", "Boil"]],
+      ["Mash-in", undefined],
+    ],
+  );
+  assert.match(issues[0].message, /^"volume" of 2 elements \(Mash-in, Boil\) has an invalid formula and stays empty, with every value and rule that reads it: .+\. Formula: sum\(/);
+  assert.match(issues[1].message, /^"missing" of Mash-in has an invalid formula .*Unknown attribute "nothing"/);
+  // A formula that reads, and a related formula with the operands the right way round, are not reported.
+  assert.deepEqual(
+    invalidFormulaIssues([element("Lautering", "Step", [number("kind", "1"), related("v", 'sum([m] of incoming "includes step" where [kind] = own [kind])')])]),
+    [],
+  );
+});
+
+test("a formula can give a date: shown and stored as one, compared as one in rules (#165)", async () => {
+  const { ruleHolds } = await import("./rule-evaluation");
+  const { parseRuleCondition } = await import("./rule-text");
+  const { formatFormulaValue, FormulaDate } = await import("./formula");
+  const date = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "date", value });
+  const batch = (id: string, brewed: string, hours: string) =>
+    element(id, "Batch", [
+      date("brew date", brewed),
+      number("lead time", hours),
+      derived("ready date", "[brew date] + [lead time] / 24"),
+      derived("days to ready", "[ready date] - [brew date]"),
+      derived("ready day", "floor([ready date])"),
+    ]);
+  const graph: RelatedGraph = {
+    elements: [
+      batch("B1", "2027-01-01", "60"),
+      batch("B2", "2027-02-20", "480"),
+      element("Plan", "Plan", [related("last ready", 'max([ready date] of "brews")'), related("first brew", 'min([brew date] of "brews")')]),
+    ],
+    relationships: [link("Plan", "B1", "brews"), link("Plan", "B2", "brews")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  const ready = calculator.value("B1", "ready date");
+  assert.ok(ready instanceof FormulaDate);
+  assert.equal(formatFormulaValue(ready), "2027-01-03T12:00", "a date, not 20821.5");
+  assert.equal(calculator.value("B1", "days to ready"), 2.5, "the difference of two dates is days");
+  assert.equal(calculator.calculatedValues("B1").get("ready day"), "2027-01-03");
+  assert.equal(calculator.calculatedValues("B2").get("ready date"), "2027-03-12");
+  assert.equal(calculator.calculatedValues("Plan").get("last ready"), "2027-03-12", "max of dates is a date");
+  assert.equal(calculator.calculatedValues("Plan").get("first brew"), "2027-01-01");
+  // The rule from the brewery run used to be always false.
+  const before = parseRuleCondition('[ready date] < "2027-03-01"');
+  assert.equal(ruleHolds(before, calculator.element("B1")!, calculator), true);
+  assert.equal(ruleHolds(before, calculator.element("B2")!, calculator), false);
+  assert.equal(ruleHolds(parseRuleCondition('[ready date] + 30 > "2027-04-01"'), calculator.element("B2")!, calculator), true);
+});
+
+test("a formula can give a text: if(…) picks a class by a calculated value (#168)", () => {
+  const HARDNESS = 'if([hardness] < 8.4, "soft", if([hardness] <= 14, "medium", "hard"))';
+  const zone = (id: string, hardness: string) => element(id, "Zone", [number("hardness", hardness), derived("range", HARDNESS)]);
+  const graph: RelatedGraph = {
+    elements: [
+      zone("Z1", "6"),
+      zone("Z2", "11.2"),
+      zone("Z3", "16"),
+      element("Net", "Net", [related("hard zones", 'count(of "supplies" where [range] = "hard")')]),
+    ],
+    relationships: ["Z1", "Z2", "Z3"].map((id) => link("Net", id, "supplies")),
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.deepEqual(["Z1", "Z2", "Z3"].map((id) => calculator.value(id, "range")), ["soft", "medium", "hard"]);
+  assert.equal(calculator.calculatedValues("Z2").get("range"), "medium");
+  assert.equal(calculator.value("Net", "hard zones"), 1, "a where compares the text");
+  // A text cannot be calculated with: shown when the formula is written.
+  for (const formula of ['"soft" + 1', 'if([hardness] < 8, "soft", 2) * 3', 'sum([range] of "supplies") + "x"']) {
+    assert.throws(() => calc(graph, "Net", formula), /cannot be calculated with/, formula);
+  }
+  // ifempty can give a text too.
+  const fresh = { ...graph, elements: graph.elements.map((candidate) => (candidate.id === "Net" ? element("Net", "Net") : candidate)) };
+  assert.equal(calc(fresh, "Net", 'ifempty(max([hardness] of "supplies" where [range] = "none"), "no such zone")'), "no such zone");
+});
+
+test("ifempty gives a default where a value is not calculated yet, so a chain's first step starts at 0 (#163)", () => {
+  const START = 'ifempty(max([end] of incoming "followed by"), 0)';
+  const step = (id: string, duration: string) =>
+    element(id, "Step", [related("start", START), number("duration", duration), derived("end", "[start] + [duration]")]);
+  const graph: RelatedGraph = {
+    elements: [step("Mash", "2"), step("Boil", "1.5"), step("Ferment", "240")],
+    relationships: [link("Mash", "Boil", "followed by"), link("Boil", "Ferment", "followed by")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.value("Mash", "start"), 0, "no step before it");
+  assert.equal(calculator.value("Boil", "start"), 2);
+  assert.equal(calculator.value("Ferment", "end"), 243.5);
+  // Without ifempty the whole chain stays empty.
+  assert.throws(() => calc(machine(), "Tank", 'max([mass] of "consists of")'), isFormulaPending);
+  assert.equal(calc(machine(), "Tank", 'ifempty(max([mass] of "consists of"), -1)'), -1);
+  const tank = machine();
+  tank.elements.find((candidate) => candidate.id === "Tank")!.attributes.push(number("level", ""));
+  assert.equal(calc(tank, "Tank", "ifempty([level], 5) * 2"), 10, "an input without a value");
+  assert.equal(calc(machine(), "Tank", "ifempty([volume] / 0, 1)"), 1, "a division by zero");
+  assert.equal(calc(machine(), "Tank", "ifempty([volume], 5)"), 1.8, "a value is kept");
+  // A mistake is not hidden behind the default.
+  assert.throws(() => calc(machine(), "Tank", "ifempty([weight], 0)"), (error) => !isFormulaPending(error));
 });

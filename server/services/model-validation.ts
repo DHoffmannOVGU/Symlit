@@ -8,6 +8,7 @@ import {
 } from "@shared/metamodel-inheritance";
 import {
   formulaLoopIssues,
+  invalidFormulaIssues,
   readAttributeKeys,
   validateInstanceModel,
   wholeModelOf,
@@ -18,6 +19,7 @@ import {
 } from "@shared/model-validation";
 import { canonicalizeReferencedModelRule, modelRuleIssues } from "@shared/model-rules";
 import {
+  graphElementOf,
   graphFromFlows,
   linkRelationships,
   metamodelRelationsOf,
@@ -252,10 +254,15 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
   });
 
   if (project.projectType === "metamodel" && view.viewType !== "pattern") {
-    if (ownRules.length === 0) return [];
-    return modelRuleIssues(ownRules, model.nodes, model.edges, await projectRuleGraph(project), {
-      projectType: "metamodel",
-    });
+    // A type's formula that cannot give a value leaves it empty on every element (#162).
+    const formulaIssues = invalidFormulaIssues(model.nodes.map(graphElementOf));
+    if (ownRules.length === 0) return formulaIssues;
+    return [
+      ...modelRuleIssues(ownRules, model.nodes, model.edges, await projectRuleGraph(project), {
+        projectType: "metamodel",
+      }),
+      ...formulaIssues,
+    ];
   }
 
   // A metamodel's pattern is a model of that metamodel.
@@ -326,6 +333,7 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
       project.projectType === "instance" ? wholeModelOf(graph) : undefined,
     ),
   );
+  issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
   if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
   return issues;
 }
