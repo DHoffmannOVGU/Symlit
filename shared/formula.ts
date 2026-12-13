@@ -1,6 +1,6 @@
 /**
  * The formula language of calculated attributes: numbers (with a point:
- * 0.5), references to other attributes in square brackets, + - * /,
+ * 0.5), references to other attributes in square brackets, + - * / and ^,
  * parentheses, a leading minus, and the functions below. Parsing and
  * evaluating live here, apart from where the referenced values come from, so
  * the editor and the tutorial checks calculate the same way.
@@ -24,7 +24,7 @@ export type FormulaNode =
   /** `start`/`end`: where the reference, brackets included, stands in the formula's text. */
   | { kind: "reference"; name: string; start?: number; end?: number }
   | { kind: "negate"; operand: FormulaNode }
-  | { kind: "binary"; operator: "+" | "-" | "*" | "/"; left: FormulaNode; right: FormulaNode }
+  | { kind: "binary"; operator: "+" | "-" | "*" | "/" | "^"; left: FormulaNode; right: FormulaNode }
   | { kind: "call"; name: string; args: FormulaNode[] }
   /**
    * `if([shape] = "ring", 1, 2)`: `then` when the element meets the
@@ -213,7 +213,56 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
       return Math.sqrt(value);
     },
   },
+  pow: {
+    signature: "pow(x, y)",
+    description: "x to the power of y, the same as x ^ y",
+    minArgs: 2,
+    maxArgs: 2,
+    apply: ([base, exponent]) => power(base, exponent),
+  },
+  exp: {
+    signature: "exp(x)",
+    description: "e to the power of x",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => finite(Math.exp(value), "exp: the result is too large."),
+  },
+  ln: {
+    signature: "ln(x)",
+    description: "the natural logarithm (base e)",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => {
+      if (value <= 0) throw new Error("ln: the value must be greater than 0.");
+      return Math.log(value);
+    },
+  },
+  log: {
+    signature: "log(x) or log(x, base)",
+    description: "the logarithm to base 10, or to the base given",
+    minArgs: 1,
+    maxArgs: 2,
+    apply: ([value, base = 10]) => {
+      if (value <= 0) throw new Error("log: the value must be greater than 0.");
+      if (base <= 0 || base === 1) throw new Error("log: the base must be greater than 0 and not 1.");
+      return base === 10 ? Math.log10(value) : Math.log(value) / Math.log(base);
+    },
+  },
 };
+
+const finite = (value: number, message: string) => {
+  if (!Number.isFinite(value)) throw new Error(message);
+  return value;
+};
+
+/** x ^ y. Zero to a negative power divides by zero, so it is pending, as a division by zero is. */
+function power(base: number, exponent: number): number {
+  if (base === 0 && exponent < 0) throw new FormulaPendingError("Cannot divide by zero (0 to a negative power).");
+  if (base < 0 && !Number.isInteger(exponent)) {
+    throw new Error("^: a negative value has no power with a fractional exponent.");
+  }
+  return finite(base ** exponent, "^: the result is too large.");
+}
 
 /** `average` is accepted for `avg`. */
 const FUNCTION_ALIASES: Record<string, string> = { average: "avg" };
@@ -223,7 +272,7 @@ const functionNamed = (name: string) => {
   return FORMULA_FUNCTIONS[FUNCTION_ALIASES[key] ?? key];
 };
 
-type Symbol = "+" | "-" | "*" | "/" | "(" | ")" | "," | "=" | "!=" | "<" | ">" | "<=" | ">=";
+type Symbol = "+" | "-" | "*" | "/" | "^" | "(" | ")" | "," | "=" | "!=" | "<" | ">" | "<=" | ">=";
 /** A word, number, reference, quoted text or symbol of a formula, with where it stands in the text. */
 export type FormulaToken = { start: number; end: number } & (
   | { type: "number"; value: number; raw: string }
@@ -269,7 +318,7 @@ export const tokenizeFormula = (formula: string): Token[] => {
       index += 2;
       continue;
     }
-    if ("+-*/(),=<>".includes(char)) {
+    if ("+-*/^(),=<>".includes(char)) {
       tokens.push({ type: "symbol", value: char as Symbol, start: index, end: index + 1 });
       index += 1;
       continue;
@@ -532,13 +581,21 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     if (token.value in COMPARISON_SYMBOLS) throw new Error(`"${token.value}" compares values only in a condition: after where, or in if(…).`);
     throw new Error("Formula is incomplete.");
   };
-  // A minus in front of a value: "-3", "2 * -3", "-[mass]".
+  // A minus in front of a value: "-3", "2 * -3", "-[mass]". It binds less
+  // tightly than ^, as in mathematics: -2 ^ 2 is -4.
   const unary = (): FormulaNode => {
     if (isSymbol(peek(), "-")) {
       position += 1;
       return { kind: "negate", operand: unary() };
     }
-    return primary();
+    return exponentiation();
+  };
+  // x ^ y, read from the right: 2 ^ 3 ^ 2 is 2 ^ 9. The exponent may have a minus: 2 ^ -1.
+  const exponentiation = (): FormulaNode => {
+    const base = primary();
+    if (!isSymbol(peek(), "^")) return base;
+    position += 1;
+    return { kind: "binary", operator: "^", left: base, right: unary() };
   };
   const product = (): FormulaNode => {
     let node = unary();
@@ -671,6 +728,7 @@ export function evaluateFormula(
         if (current.operator === "+") return left + right;
         if (current.operator === "-") return left - right;
         if (current.operator === "*") return left * right;
+        if (current.operator === "^") return power(left, right);
         if (right === 0) throw new FormulaPendingError("Cannot divide by zero.");
         return left / right;
       }
@@ -845,7 +903,7 @@ export function printCondition(condition: ConditionNode, nested = false): string
   return nested ? `(${text})` : text;
 }
 
-const PRECEDENCE: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2 };
+const PRECEDENCE: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 4 };
 
 /** A formula as written, from its structure. */
 export function printFormula(node: FormulaNode): string {
@@ -855,13 +913,17 @@ export function printFormula(node: FormulaNode): string {
         return String(current.value);
       case "reference":
         return `[${current.name}]`;
-      case "negate":
-        return `-${print(current.operand, 3)}`;
+      case "negate": {
+        const text = `-${print(current.operand, 3)}`;
+        // (-2) ^ 2 keeps its parentheses: -2 ^ 2 is -(2 ^ 2).
+        return context >= 4 && !right ? `(${text})` : text;
+      }
       case "binary": {
         const own = PRECEDENCE[current.operator];
         const text = `${print(current.left, own)} ${current.operator} ${print(current.right, own, true)}`;
-        // a - (b - c) and a / (b * c) keep their parentheses.
-        return own < context || (right && own === context) ? `(${text})` : text;
+        // a - (b - c) and a / (b * c) keep their parentheses; ^ reads from the right, so (a ^ b) ^ c does.
+        const rightToLeft = current.operator === "^";
+        return own < context || (own === context && right !== rightToLeft) ? `(${text})` : text;
       }
       case "call":
         return `${current.name}(${current.args.map((arg) => print(arg)).join(", ")})`;
