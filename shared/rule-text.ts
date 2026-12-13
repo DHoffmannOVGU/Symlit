@@ -91,7 +91,7 @@ const QUANTIFIER_WORDS: Record<string, RuleQuantifier> = {
 };
 const FIELD_WORDS = new Set<string>(["name", "description", "type"]);
 const TRUTH_WORDS = new Set(["yes", "no", "true", "false"]);
-const KNOWN_FUNCTIONS = new Set([...Object.keys(FORMULA_FUNCTIONS), ...AGGREGATE_FUNCTIONS, "average"]);
+const KNOWN_FUNCTIONS = new Set([...Object.keys(FORMULA_FUNCTIONS), ...AGGREGATE_FUNCTIONS, "average", "if"]);
 
 /**
  * Reads a rule's condition (what follows `where`) into its structure. Empty

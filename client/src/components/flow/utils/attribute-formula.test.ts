@@ -173,3 +173,15 @@ test("two dates give a duration in days (#50)", () => {
   assert.equal(calc("[end] - [start]", [date("start", "2024-02-01"), date("end", "2024-03-01")]), 29);
   assert.equal(calc("([end] - [start]) / 7", [date("start", "2024-01-01"), date("end", "2024-01-15")]), 2);
 });
+
+test("if(…) and count([…]) in the element editor, as in the model (#148)", () => {
+  const shape: NodeAttribute = { id: "shape", name: "shape", value: "ring", unit: "", type: "list", options: ["ring", "out and back"] };
+  const zones: NodeAttribute = { id: "zones", name: "zones", value: '["1","2"]', unit: "", type: "multiselect", options: ["1", "2", "3"] };
+  const twice = derived("twice", "twice", "[mass] * 2");
+  assert.equal(calc('if([shape] = "ring", 1, 2)', [shape]), 1);
+  assert.equal(calc('if([shape] = "out and back", 1, 2)', [shape]), 2);
+  // A calculated attribute in the condition is calculated.
+  assert.equal(calc("if([twice] > 200, [twice], 0)", [...job, twice]), 240);
+  assert.equal(calc("count([zones]) * 10", [zones]), 20);
+  assert.throws(() => calc("count([mass])", job), /counts the options chosen in a multiselect attribute/);
+});

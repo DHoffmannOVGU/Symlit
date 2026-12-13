@@ -26,6 +26,14 @@ export type FormulaNode =
   | { kind: "negate"; operand: FormulaNode }
   | { kind: "binary"; operator: "+" | "-" | "*" | "/"; left: FormulaNode; right: FormulaNode }
   | { kind: "call"; name: string; args: FormulaNode[] }
+  /**
+   * `if([shape] = "ring", 1, 2)`: `then` when the element meets the
+   * condition (written as after where, about the element itself), else
+   * `otherwise`. Only the branch taken is calculated (#148).
+   */
+  | { kind: "if"; condition: ConditionNode; then: FormulaNode; otherwise: FormulaNode }
+  /** `count([zones])`: how many options of a multiselect attribute are chosen (#148). */
+  | { kind: "chosen"; name: string; start?: number; end?: number }
   | AggregateNode;
 
 /** The functions that also aggregate over related elements. */
@@ -105,6 +113,8 @@ export interface ParseOptions {
    */
   aggregates?: boolean;
 }
+
+const IF_SIGNATURE = 'if takes a condition and two values: if([shape] = "ring", 1, 2).';
 
 export const RELATED_ONLY_MESSAGE =
   'Values of related elements ("… of …") need an attribute of the type Related Formula; a Derived Formula sees only its own element.';
@@ -453,6 +463,23 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     if (token.type === "string") throw new Error("Text in quotes only names a relationship or a value in a condition.");
     if (token.type === "name") {
       const lower = token.value.toLowerCase();
+      if (lower === "if" && isSymbol(peek(), "(")) {
+        position += 1;
+        const test = condition();
+        if (!isSymbol(tokens[position++], ",")) throw new Error(IF_SIGNATURE);
+        const then = sum();
+        if (!isSymbol(tokens[position++], ",")) throw new Error(IF_SIGNATURE);
+        const otherwise = sum();
+        if (isSymbol(peek(), ",")) throw new Error(IF_SIGNATURE);
+        expectClose();
+        return { kind: "if", condition: test, then, otherwise };
+      }
+      // count([zones]): the options chosen in a multiselect attribute.
+      if (lower === "count" && isSymbol(peek(), "(") && peek(1)?.type === "reference" && isSymbol(peek(2), ")")) {
+        const reference = peek(1) as { value: string; start: number; end: number };
+        position += 3;
+        return { kind: "chosen", name: reference.value, start: reference.start, end: reference.end };
+      }
       const fnName = FUNCTION_ALIASES[lower] ?? lower;
       const isAggregate = (AGGREGATE_FUNCTIONS as readonly string[]).includes(fnName);
       if (isAggregate && isSymbol(peek(), "(")) {
@@ -502,7 +529,7 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     }
     if (isSymbol(token, ")")) throw new Error(position === 1 ? "Mismatched parentheses." : "Formula is incomplete.");
     if (isSymbol(token, ",")) throw new Error("A comma only separates the values of a function.");
-    if (token.value in COMPARISON_SYMBOLS) throw new Error(`"${token.value}" compares values only in a condition after where.`);
+    if (token.value in COMPARISON_SYMBOLS) throw new Error(`"${token.value}" compares values only in a condition: after where, or in if(…).`);
     throw new Error("Formula is incomplete.");
   };
   // A minus in front of a value: "-3", "2 * -3", "-[mass]".
@@ -559,7 +586,7 @@ export function parseFormula(formula: string, options: ParseOptions = {}): Formu
     if (reader.isSymbol(rest, ")")) throw new Error("Mismatched parentheses.");
     if (reader.isSymbol(rest, ",")) throw new Error("A comma only separates the values of a function.");
     if (rest.type === "symbol" && rest.value in COMPARISON_SYMBOLS) {
-      throw new Error(`"${rest.value}" compares values only in a condition after where.`);
+      throw new Error(`"${rest.value}" compares values only in a condition: after where, or in if(…). For example if([shape] = "ring", 1, 2).`);
     }
     if (reader.isWord(rest, "of") || reader.isWord(rest, "where")) {
       throw new Error(options.aggregates ? `"${rest.value}" belongs inside an aggregate such as sum([attribute] of "relationship").` : RELATED_ONLY_MESSAGE);
@@ -587,7 +614,17 @@ export function formulaReferenceNames(node: FormulaNode): string[] {
       return [...formulaReferenceNames(node.left), ...formulaReferenceNames(node.right)];
     case "call":
       return node.args.flatMap(formulaReferenceNames);
+    case "chosen":
+      return [node.name];
+    case "if":
+      return [...conditionReferenceNames(node.condition), ...formulaReferenceNames(node.then), ...formulaReferenceNames(node.otherwise)];
   }
+}
+
+/** The attributes a condition about the element itself reads: its fields and `own` values. */
+function conditionReferenceNames(condition: ConditionNode): string[] {
+  if (condition.kind !== "compare") return [...conditionReferenceNames(condition.left), ...conditionReferenceNames(condition.right)];
+  return [...(condition.field.kind === "attribute" ? [condition.field.name] : []), ...(condition.own ? [condition.own.name] : [])];
 }
 
 /** The aggregates of a formula, in the order they are written. */
@@ -601,6 +638,8 @@ export function formulaAggregates(node: FormulaNode): AggregateNode[] {
       return [...formulaAggregates(node.left), ...formulaAggregates(node.right)];
     case "call":
       return node.args.flatMap(formulaAggregates);
+    case "if":
+      return [...formulaAggregates(node.then), ...formulaAggregates(node.otherwise)];
     default:
       return [];
   }
@@ -616,6 +655,7 @@ export function evaluateFormula(
   node: FormulaNode,
   valueOf: (name: string) => number,
   aggregateOf?: (node: AggregateNode) => number,
+  element?: FormulaElement,
 ): number {
   const evaluate = (current: FormulaNode): number => {
     switch (current.kind) {
@@ -639,9 +679,23 @@ export function evaluateFormula(
       case "aggregate":
         if (!aggregateOf) throw new Error(RELATED_ONLY_MESSAGE);
         return aggregateOf(current);
+      case "if":
+        if (!element) throw new Error("if(…) cannot be calculated here.");
+        return element.meets(current.condition) ? evaluate(current.then) : evaluate(current.otherwise);
+      case "chosen":
+        if (!element) throw new Error("count([attribute]) cannot be calculated here.");
+        return element.chosen(current.name);
     }
   };
   return evaluate(node);
+}
+
+/** What `if(…)` and `count([attribute])` ask of the element a formula belongs to. */
+export interface FormulaElement {
+  /** Whether the element meets a condition (throws FormulaPendingError when a value it compares is empty). */
+  meets(condition: ConditionNode): boolean;
+  /** How many options of a multiselect attribute are chosen. */
+  chosen(name: string): number;
 }
 
 /** A reference in a formula's text, and whose attribute it names. */
@@ -673,6 +727,30 @@ export function scopedReferences(node: FormulaNode): ScopedReference[] {
       case "call":
         current.args.forEach((arg) => visit(arg, aggregate));
         return;
+      case "chosen":
+        if (current.start !== undefined && current.end !== undefined) {
+          found.push({ name: current.name, start: current.start, end: current.end, aggregate });
+        }
+        return;
+      case "if": {
+        // The condition is about this element.
+        const own = (condition: ConditionNode) => {
+          if (condition.kind !== "compare") {
+            own(condition.left);
+            own(condition.right);
+            return;
+          }
+          for (const place of [condition.field.kind === "attribute" ? condition.field : null, condition.own ?? null]) {
+            if (place?.start !== undefined && place.end !== undefined) {
+              found.push({ name: place.name, start: place.start, end: place.end, aggregate });
+            }
+          }
+        };
+        own(current.condition);
+        visit(current.then, aggregate);
+        visit(current.otherwise, aggregate);
+        return;
+      }
       case "aggregate": {
         if (current.value) visit(current.value, current);
         const conditions = (condition: ConditionNode | null) => {
@@ -787,6 +865,10 @@ export function printFormula(node: FormulaNode): string {
       }
       case "call":
         return `${current.name}(${current.args.map((arg) => print(arg)).join(", ")})`;
+      case "chosen":
+        return `count([${current.name}])`;
+      case "if":
+        return `if(${printCondition(current.condition)}, ${print(current.then)}, ${print(current.otherwise)})`;
       case "aggregate": {
         const value = current.value ? `${print(current.value)} ` : "";
         const where = current.where ? ` where ${printCondition(current.where)}` : "";
