@@ -219,3 +219,26 @@ test("if(…) and count([…]) in the element editor, as in the model (#148)", (
   assert.equal(calc("count([zones]) * 10", [zones]), 20);
   assert.throws(() => calc("count([mass])", job), /counts the options chosen in a multiselect attribute/);
 });
+
+test("a formula can give a text or a date, stored as it is shown (#165, #168)", () => {
+  const date = (id: string, name: string, value: string): NodeAttribute => ({ id, name, value, unit: "", type: "date" });
+  const attributes = [
+    number("hardness", "hardness", "11.2"),
+    derived("range", "range", 'if([attr:hardness] < 8.4, "soft", if([attr:hardness] <= 14, "medium", "hard"))'),
+    date("brewed", "brew date", "2027-01-01"),
+    number("lead", "lead time", "60"),
+    derived("ready", "ready date", "[attr:brewed] + [attr:lead] / 24"),
+    derived("days", "days", "[attr:ready] - [attr:brewed]"),
+    derived("label", "label", 'ifempty([attr:hardness], "unknown")'),
+  ];
+  const fresh = recalculateDerivedAttributes(attributes);
+  const value = (id: string) => fresh.find((attribute) => attribute.id === id)!.value;
+  assert.equal(value("range"), "medium");
+  assert.equal(value("ready"), "2027-01-03T12:00");
+  assert.equal(value("days"), "2.5");
+  assert.equal(calc('if([mass] > 200, "a", "b")', job), "b");
+  assert.equal(formatDerivedValue(calc("[brew date] + 1", attributes) as never), "2027-01-02");
+  // A text is a result only; calculating with one is a mistake.
+  assert.throws(() => calc('"soft" * 2'), /cannot be calculated with/);
+  assert.throws(() => calc('max(1, "two")'), /cannot be calculated with/);
+});

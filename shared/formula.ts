@@ -19,8 +19,56 @@ export class FormulaPendingError extends Error {
 export const isFormulaPending = (error: unknown): error is FormulaPendingError =>
   error instanceof FormulaPendingError;
 
+/**
+ * A date a formula gives (#165): days since 1970-01-01 UTC, as a date reads
+ * in a formula, but shown and stored as a date. A date plus or minus a number
+ * of days is a date; the difference of two dates is a number of days.
+ */
+export class FormulaDate {
+  constructor(readonly days: number) {}
+}
+
+/** What a formula gives: a number, a text in quotes (#168) or a date (#165). */
+export type FormulaValue = number | string | FormulaDate;
+
+const MINUTES_PER_DAY = 24 * 60;
+
+/**
+ * A formula's value as it is shown and stored: a number without float noise,
+ * a text as it is, a date as an ISO date (with the time to the minute when it
+ * is not midnight). "" when there is none.
+ */
+export function formatFormulaValue(value: FormulaValue): string {
+  if (typeof value === "string") return value;
+  if (value instanceof FormulaDate) {
+    if (!Number.isFinite(value.days)) return "";
+    const minutes = Math.round(value.days * MINUTES_PER_DAY);
+    const date = new Date(minutes * 60_000);
+    if (Number.isNaN(date.getTime())) return "";
+    const iso = date.toISOString();
+    return minutes % MINUTES_PER_DAY === 0 ? iso.slice(0, 10) : iso.slice(0, 16);
+  }
+  if (!Number.isFinite(value)) return "";
+  if (Number.isInteger(value)) return String(value);
+  return Number(value.toFixed(6)).toString();
+}
+
+const TEXT_RESULT_EXAMPLE = 'as in if([hardness] < 8.4, "soft", "hard")';
+
+/** The error for a text in quotes where a calculation needs a number. */
+const textInCalculation = (text: string) =>
+  new Error(`Text in quotes cannot be calculated with: ${quoteText(text)}. A text can only be what a formula gives, ${TEXT_RESULT_EXAMPLE}.`);
+
+/** A formula value as a number: a date as its days; a text cannot be one. */
+function numberOf(value: FormulaValue): number {
+  if (typeof value === "string") throw textInCalculation(value);
+  return value instanceof FormulaDate ? value.days : value;
+}
+
 export type FormulaNode =
   | { kind: "number"; value: number }
+  /** `"soft"`: a text a formula gives, only where it is the result: if(…)'s values, ifempty's (#168). */
+  | { kind: "text"; value: string }
   /** `start`/`end`: where the reference, brackets included, stands in the formula's text. */
   | { kind: "reference"; name: string; start?: number; end?: number }
   | { kind: "negate"; operand: FormulaNode }
@@ -112,6 +160,8 @@ export interface ParseOptions {
    * Related Formula may use them; a Derived Formula sees its own element.
    */
   aggregates?: boolean;
+  /** Allows a text in quotes as a value a formula gives (#168). parseFormula sets it. */
+  texts?: boolean;
 }
 
 const IF_SIGNATURE = 'if takes a condition and two values: if([shape] = "ring", 1, 2).';
@@ -517,7 +567,10 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     if (!token) throw new Error("Formula is incomplete.");
     if (token.type === "number") return { kind: "number", value: token.value };
     if (token.type === "reference") return { kind: "reference", name: token.value, start: token.start, end: token.end };
-    if (token.type === "string") throw new Error("Text in quotes only names a relationship or a value in a condition.");
+    if (token.type === "string") {
+      if (options.texts) return { kind: "text", value: token.value };
+      throw new Error("Text in quotes only names a relationship or a value in a condition.");
+    }
     if (token.type === "name") {
       const lower = token.value.toLowerCase();
       if (lower === "if" && isSymbol(peek(), "(")) {
@@ -644,7 +697,7 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
 export function parseFormula(formula: string, options: ParseOptions = {}): FormulaNode {
   const tokens = tokenizeFormula(formula);
   if (tokens.length === 0) throw new Error("Formula is required.");
-  const reader = formulaReader(tokens, options);
+  const reader = formulaReader(tokens, { texts: true, ...options });
   const node = reader.expression();
   const rest = reader.peek();
   if (rest) {
@@ -658,7 +711,40 @@ export function parseFormula(formula: string, options: ParseOptions = {}): Formu
     }
     throw new Error("Formula is incomplete.");
   }
+  checkTexts(node, true);
   return node;
+}
+
+/**
+ * A text in quotes can only be what the formula gives: the formula itself,
+ * a value of if(…) or of ifempty(…) that is. Anywhere else it would be
+ * calculated with, which is a mistake to show when the formula is written.
+ */
+function checkTexts(node: FormulaNode, isResult: boolean): void {
+  switch (node.kind) {
+    case "text":
+      if (!isResult) throw textInCalculation(node.value);
+      return;
+    case "negate":
+      checkTexts(node.operand, false);
+      return;
+    case "binary":
+      checkTexts(node.left, false);
+      checkTexts(node.right, false);
+      return;
+    case "call":
+      node.args.forEach((arg) => checkTexts(arg, isResult && node.name === "ifempty"));
+      return;
+    case "if":
+      checkTexts(node.then, isResult);
+      checkTexts(node.otherwise, isResult);
+      return;
+    case "aggregate":
+      if (node.value) checkTexts(node.value, false);
+      return;
+    default:
+      return;
+  }
 }
 
 /**
@@ -669,6 +755,7 @@ export function parseFormula(formula: string, options: ParseOptions = {}): Formu
 export function formulaReferenceNames(node: FormulaNode): string[] {
   switch (node.kind) {
     case "number":
+    case "text":
     case "aggregate":
       return [];
     case "reference":
@@ -718,23 +805,30 @@ export function formulaAggregates(node: FormulaNode): AggregateNode[] {
  */
 export function evaluateFormula(
   node: FormulaNode,
-  valueOf: (name: string) => number,
-  aggregateOf?: (node: AggregateNode) => number,
+  valueOf: (name: string) => FormulaValue,
+  aggregateOf?: (node: AggregateNode) => FormulaValue,
   element?: FormulaElement,
-): number {
-  const evaluate = (current: FormulaNode): number => {
+): FormulaValue {
+  const evaluate = (current: FormulaNode): FormulaValue => {
     switch (current.kind) {
       case "number":
+        return current.value;
+      case "text":
         return current.value;
       case "reference":
         return valueOf(current.name);
       case "negate":
-        return -evaluate(current.operand);
+        return -numberOf(evaluate(current.operand));
       case "binary": {
-        const left = evaluate(current.left);
-        const right = evaluate(current.right);
-        if (current.operator === "+") return left + right;
-        if (current.operator === "-") return left - right;
+        const leftValue = evaluate(current.left);
+        const rightValue = evaluate(current.right);
+        const left = numberOf(leftValue);
+        const right = numberOf(rightValue);
+        const leftDate = leftValue instanceof FormulaDate;
+        const rightDate = rightValue instanceof FormulaDate;
+        // A date plus or minus days is a date; two dates' difference is days (#165).
+        if (current.operator === "+") return leftDate !== rightDate ? new FormulaDate(left + right) : left + right;
+        if (current.operator === "-") return leftDate && !rightDate ? new FormulaDate(left - right) : left - right;
         if (current.operator === "*") return left * right;
         if (current.operator === "^") return power(left, right);
         if (right === 0) throw new FormulaPendingError("Cannot divide by zero.");
@@ -750,7 +844,7 @@ export function evaluateFormula(
             return evaluate(current.args[1]);
           }
         }
-        return functionNamed(current.name)!.apply(current.args.map(evaluate));
+        return applyFunction(current.name, current.args.map(evaluate));
       case "aggregate":
         if (!aggregateOf) throw new Error(RELATED_ONLY_MESSAGE);
         return aggregateOf(current);
@@ -763,6 +857,36 @@ export function evaluateFormula(
     }
   };
   return evaluate(node);
+}
+
+/**
+ * A function over calculated values. min and max of dates are a date, and so
+ * is a date rounded to whole days (round, floor, ceil); otherwise a date
+ * counts as its days.
+ */
+function applyFunction(name: string, args: FormulaValue[]): FormulaValue {
+  const value = functionNamed(name)!.apply(args.map(numberOf));
+  const keepsDate =
+    ((name === "min" || name === "max") && args.every((arg) => arg instanceof FormulaDate)) ||
+    ((name === "round" || name === "floor" || name === "ceil") && args[0] instanceof FormulaDate);
+  return keepsDate ? new FormulaDate(value) : value;
+}
+
+/**
+ * What an aggregate gives over the values it took: sum adds them up as
+ * numbers (a date as its days); min, max and avg of dates are a date.
+ * `values` is not empty for min, max and avg.
+ */
+export function aggregateValues(fn: Exclude<AggregateFunction, "count">, values: FormulaValue[]): FormulaValue {
+  const numbers = values.map(numberOf);
+  if (fn === "sum") return numbers.reduce((total, value) => total + value, 0);
+  const value =
+    fn === "avg"
+      ? numbers.reduce((total, current) => total + current, 0) / numbers.length
+      : fn === "min"
+        ? Math.min(...numbers)
+        : Math.max(...numbers);
+  return values.every((current) => current instanceof FormulaDate) ? new FormulaDate(value) : value;
 }
 
 /** What `if(…)` and `count([attribute])` ask of the element a formula belongs to. */
@@ -928,6 +1052,8 @@ export function printFormula(node: FormulaNode): string {
     switch (current.kind) {
       case "number":
         return String(current.value);
+      case "text":
+        return quoteText(current.value);
       case "reference":
         return `[${current.name}]`;
       case "negate": {
