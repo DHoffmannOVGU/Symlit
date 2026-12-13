@@ -418,6 +418,22 @@ function power(base: number, exponent: number): number {
   return finite(base ** exponent, "^: the result is too large.");
 }
 
+/**
+ * Why a condition (after where, has, or in if) cannot start with `token`,
+ * pointing at what to write instead (#183).
+ */
+function conditionStartMessage(token: { type: string; value?: unknown } | undefined): string {
+  const word = token?.type === "name" ? String(token.value).toLowerCase() : "";
+  if (word && ((AGGREGATE_FUNCTIONS as readonly string[]).includes(word) || word === "average" || word in FORMULA_FUNCTIONS)) {
+    return `A condition compares a value as it is and cannot calculate with ${word}(…). Calculate it in its own attribute (a Related Formula for a value over related elements) and compare that attribute: [suppliers in China] > 0.`;
+  }
+  if (word === "own") return "own [attribute] goes on the right of a comparison: [price] < own [spare price].";
+  if (token?.type === "number" || (token?.type === "symbol" && token.value === "(")) {
+    return "A condition starts with an attribute in square brackets, type, name or description, and compares it with a value: [mass] > 10. It cannot calculate.";
+  }
+  return "A condition starts with an attribute in square brackets, type, name or description.";
+}
+
 /** `average` is accepted for `avg`. */
 const FUNCTION_ALIASES: Record<string, string> = { average: "avg" };
 
@@ -589,7 +605,7 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     else if (isWord(token, "type")) field = { kind: "type" };
     else if (isWord(token, "name")) field = { kind: "name" };
     else if (isWord(token, "description")) field = { kind: "description" };
-    else throw new Error("A condition starts with an attribute in square brackets, type, name or description.");
+    else throw new Error(conditionStartMessage(token));
     if (isWord(peek(), "is")) {
       position += 1;
       const negated = isWord(peek(), "not");
@@ -650,6 +666,12 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     if (isWord(peek(), "where")) {
       position += 1;
       node.where = condition();
+    }
+    if (isWord(peek(), "of")) {
+      // sum([x] of "made by" of "contains"): two steps (#183).
+      throw new Error(
+        `An aggregate follows one relationship only, not "of … of …". Give the elements in between a Related Formula that ${fn === "count" ? "counts" : "takes"} the second step, and ${fn === "count" ? "add it up" : `${fn} that`} here.`,
+      );
     }
     if (!isSymbol(peek(), ")")) {
       throw new Error(isSymbol(peek(), ",") ? "An aggregate takes one value: sum([attribute] of …)." : "Mismatched parentheses.");

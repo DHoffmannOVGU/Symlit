@@ -49,3 +49,23 @@ test("today() is today's date, and a date in quotes calculates as a date (#175)"
   assert.match(message('"2026-13-45" + 1'), /Text in quotes cannot be calculated with/);
   assert.match(message('"soft" * 2'), /Text in quotes cannot be calculated with/);
 });
+
+test("unsupported forms are refused with a message that says what to write instead (#183)", () => {
+  const refusal = (formula: string) => {
+    try {
+      parseFormula(formula, { aggregates: true });
+      return "accepted";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  assert.match(refusal('sum([living wage bonus] of "made by" of "contains")'), /one relationship only, not "of … of …".*Related Formula/);
+  assert.match(refusal('count(of "made by" of "contains")'), /one relationship only/);
+  assert.match(
+    refusal('if(count(of "made by" where [country] = "China") > 0, [production CO2], 0)'),
+    /cannot calculate with count\(…\)\. Calculate it in its own attribute/,
+  );
+  assert.match(refusal("if(round([mass]) > 2, 1, 0)"), /cannot calculate with round\(…\)/);
+  assert.match(refusal('sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'), /own \[attribute\] goes on the right/);
+  assert.equal(refusal('sum([grist mass] of incoming "includes step" where [kind] = own [kind])'), "accepted");
+});

@@ -155,6 +155,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- Clearer refusals for formula forms that are not supported: two steps in
+  one aggregate (`sum([x] of "made by" of "contains")`) no longer says
+  "Mismatched parentheses", and a calculation in an `if` or `where` condition
+  (`if(count(of …) > 0, …)`) or `own` on the left say what to write instead.
+  (#183)
 - The relationships CSV export has an `attributes` column with each
   relationship's attribute values as JSON (a share on `feeds`, a quantity on
   `consists of`), as the elements CSV has. (#169)
