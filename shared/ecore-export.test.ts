@@ -83,6 +83,8 @@ test("a model becomes XMI whose elements are instances of the exported classes",
   // The station contains the machine (Composition), so the machine is written inside it.
   assert.match(xmi, /<linetypes:Station xmi:id="s1" name="Station 1">\s*<machines xsi:type="linetypes:Machine" xmi:id="m1" name="Drill" leadTime="45" safetyChecked="false" status="in_use" processes="p1">\s*<capabilities>drill<\/capabilities>\s*<capabilities>mill<\/capabilities>\s*<\/machines>/);
   assert.match(xmi, /<linetypes:Part xmi:id="p1" name="Bracket" mass="0.2"\/>/);
+  // A relationship's values: an object of its link class, naming both ends (#64).
+  assert.match(xmi, /<linetypes:MachineProcessesLink xmi:id="e2" source="m1" target="p1" rate="12"\/>/);
   // What the metamodel does not define is counted, not exported.
   assert.match(xmi, /1 element\(s\) without a type of the metamodel are written as Element/);
   assert.match(xmi, /1 value\(s\) without an attribute/);

@@ -99,6 +99,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- The XMI export keeps relationship attribute values: each relationship with
+  values is written as an object of its link class (for example
+  `CareStepFollowedByLink` with `share`), naming its source and target, and
+  importing the XMI puts the values back on the relationship (#64).
 - A list value that is not one of its options, a multiselect option that
   does not exist and an impossible date (2030-13-45), as a project file can
   hold them, are no longer silent: Validate reports each one, and the
