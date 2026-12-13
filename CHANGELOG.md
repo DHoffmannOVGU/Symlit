@@ -11,7 +11,13 @@
   (radians), `rad(degrees)` and `deg(radians)`, `pi`, and `today()`. A date
   in quotes calculates as a date: `("2026-12-13" - [launch date]) / 365.25`.
   (#175)
-- Flow mode is back: **Flow** in a model's header plays its behaviour from a
+- Flow diagrams: a diagram of a model can be marked as a flow diagram in its
+  settings. Only flow diagrams show the Flow button, and Validate checks them
+  as a flow: a Behavior or Event not connected to it, a flow that begins in
+  several places, steps on a loop nothing enters, a step that flows to
+  itself, and durations that are not numbers or are missing beside timed
+  steps. The setting travels in the project file. (part of #62)
+- Flow mode is back: **Flow** in a flow diagram's header plays its behaviour from a
   marked start to a marked end element. It follows only relationships with a
   Behavior or Event at one end (control flow, and object flows such as a
   passenger handed from one step to the next); the rest of the diagram fades.
@@ -29,6 +35,17 @@
   picture. Also without the editor: `POST /api/views/:id/layout` lays out a
   stored diagram and saves it. Moving an element afterwards redraws its
   relationships the ordinary way.
+  In a model with Behaviors or Events, Magic layout follows the flow: steps
+  and the objects they hand on run left to right in flow order, the other
+  relationships run the same way, and parts of the diagram the flow does not
+  reach are placed below it.
+  Busy diagrams read better: four or more relationships of one kind on one
+  element (a brewery operating fourteen vessels, a phone containing thirteen
+  materials) run as one bus with its label shown once, the steps of several
+  flows (one batch each) stay in lanes, long diagrams are no longer cut into
+  rows joined by lines round the picture, and labels of lines that arrive side
+  by side get room of their own (#152). A relationship from an element to
+  itself is a loop beside it with a readable label (#166).
 - Custom symbols: upload an SVG or PNG in the icon picker (Styling) and use
   it as the icon of a type or element. Symbols belong to the project; a
   model also shows the symbols of its metamodels. A symbol is drawn in the

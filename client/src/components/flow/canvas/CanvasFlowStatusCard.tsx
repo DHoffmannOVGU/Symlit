@@ -5,7 +5,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { formatFlowTime } from "../utils/flow-schedule";
+import { formatFlowTime } from "@shared/flow-schedule";
 
 export interface CanvasFlowStatusCardProps {
   completed: boolean;
