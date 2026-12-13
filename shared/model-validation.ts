@@ -1,7 +1,8 @@
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
-import type { RelatedCalculator, RelatedGraph } from "./related-formula";
+import { formulaReferenceNames, parseFormula } from "./formula";
+import { isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import {
   formatMultiplicityRange,
   isConstraining,
@@ -429,6 +430,61 @@ function checkMultiplicities(
  * the loop; what depends on it is one more issue listing those values (#132),
  * rather than one issue per value each repeating the loop.
  */
+/** An element or type as invalidFormulaIssues reads it. */
+export interface FormulaHolder {
+  id: string;
+  name?: string;
+  attributes?: Array<{ id?: string; name?: string; type?: string; formula?: string }>;
+}
+
+/**
+ * Formulas that can never give a value (#162): text that does not parse, or
+ * a reference to an attribute the element does not have. Every value built
+ * on such a formula stays empty, and rules over those values check nothing,
+ * so Validate says so. One issue per attribute, formula and error, naming
+ * the elements it leaves empty (a type's formula is copied to each element).
+ * An empty formula is not reported: it is an attribute still being written.
+ */
+export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): ValidationIssue[] {
+  const groups = new Map<string, { attribute: string; formula: string; error: string; ids: string[]; names: string[] }>();
+  for (const holder of Array.from(holders)) {
+    const attributes = (holder.attributes ?? []).filter(
+      (attribute): attribute is { id: string; name: string; type?: string; formula?: string } =>
+        typeof attribute?.id === "string" && typeof attribute.name === "string",
+    );
+    for (const attribute of attributes) {
+      if (!isCalculatedAttribute(attribute)) continue;
+      const formula = typeof attribute.formula === "string" ? attribute.formula.trim() : "";
+      if (!formula) continue;
+      let error: string | null = null;
+      try {
+        const node = parseFormula(formula, { aggregates: attribute.type === "related" });
+        for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, attributes, attribute.id);
+      } catch (caught) {
+        error = (caught instanceof Error ? caught.message : String(caught)).trim() || "The formula cannot be read.";
+      }
+      if (!error) continue;
+      const key = `${attribute.name.trim().toLowerCase()}\u0000${formula}\u0000${error}`;
+      const group = groups.get(key) ?? { attribute: attribute.name, formula, error, ids: [], names: [] };
+      group.ids.push(holder.id);
+      group.names.push(holder.name?.trim() || "an element");
+      groups.set(key, group);
+    }
+  }
+  const LISTED = 5;
+  return Array.from(groups.values()).map((group) => {
+    const count = group.ids.length;
+    const listed = group.names.slice(0, LISTED).join(", ") + (count > LISTED ? ` and ${count - LISTED} more` : "");
+    const where = count === 1 ? `of ${listed}` : `of ${count} elements (${listed})`;
+    return {
+      type: "node" as const,
+      id: group.ids[0],
+      message: `"${group.attribute}" ${where} has an invalid formula and stays empty, with every value and rule that reads it: ${group.error.replace(/\.$/, "")}. Formula: ${group.formula}`,
+      ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
+    };
+  });
+}
+
 export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
   const problems = calculator.formulaLoopProblems(elementIds);
   const names = new Map<string, string>();

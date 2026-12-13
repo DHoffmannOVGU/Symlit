@@ -7,12 +7,14 @@
  * Everything here works on a plain graph of elements and relationships, so
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
+import { parseMultiselectValue } from "./attribute-values";
 import { metaRelationIdOf } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
 import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
 import {
   evaluateFormula,
   FormulaPendingError,
+  type FormulaElement,
   formulaReferenceNames,
   isFormulaPending,
   parseFormula,
@@ -755,6 +757,7 @@ export class RelatedCalculator {
           explaining?.push(result.explanation);
           return result.value;
         },
+        this.formulaElement(element, element, attribute.id),
       );
       this.remember(key, { value });
       return value;
@@ -815,6 +818,7 @@ export class RelatedCalculator {
           node,
           (name) => this.attributeValue(element, references.get(name)!),
           (aggregate) => this.aggregate(element, aggregate).value,
+          this.formulaElement(element, element, attribute.id),
         );
       } finally {
         written = this.solving.written;
@@ -885,10 +889,15 @@ export class RelatedCalculator {
         continue;
       }
       values.push(
-        evaluateFormula(node.value!, (name) => {
-          const { owner, attribute } = references.get(name)!;
-          return this.attributeValue(owner, attribute);
-        }),
+        evaluateFormula(
+          node.value!,
+          (name) => {
+            const { owner, attribute } = references.get(name)!;
+            return this.attributeValue(owner, attribute);
+          },
+          undefined,
+          this.formulaElement(candidate, element),
+        ),
       );
       explanation.used.push(candidate.name);
     }
@@ -925,7 +934,30 @@ export class RelatedCalculator {
       node,
       (name) => this.attributeValue(element, references.get(name)!),
       (aggregate) => this.aggregate(element, aggregate).value,
+      this.formulaElement(element, element),
     );
+  }
+
+  /**
+   * What `if(…)` and `count([attribute])` read (#148): the element a value
+   * is calculated for (`subject`: the formula's element, or in an aggregate
+   * a related element), whose `own [attribute]` is `self`'s. An empty value
+   * a condition compares makes the formula not calculated yet, as in `where`.
+   */
+  private formulaElement(subject: GraphElement, self: GraphElement, currentAttributeId?: string): FormulaElement {
+    return {
+      meets: (condition) => this.holds(subject as RelatedElement, condition, true, self),
+      chosen: (name) => {
+        const attribute =
+          subject === self
+            ? resolveAttributeReference(name, subject.attributes, currentAttributeId)
+            : resolveRelatedAttribute(name, subject as RelatedElement).attribute;
+        if (attribute.type !== "multiselect") {
+          throw new Error(`count([${attribute.name}]) counts the options chosen in a multiselect attribute; "${attribute.name}" is not one.`);
+        }
+        return parseMultiselectValue(attribute.value).length;
+      },
+    };
   }
 
   /**

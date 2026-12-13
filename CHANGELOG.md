@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Formulas can choose a value by a condition: `if([shape] = "ring", 1, 2)`.
+  The condition is written as after `where` and is about the element itself,
+  so List, Yes/No and Multiselect values can now enter a calculation; only
+  the value taken is calculated. `count([zones])` counts the options chosen
+  in a Multiselect attribute (#148).
 - A relationship can be shown in several diagrams as one relationship. Showing
   an element offers its relationships from other diagrams to elements already
   there, and a "+N hidden" badge marks the ones not shown yet. Changing a
@@ -103,6 +108,11 @@
   values is written as an object of its link class (for example
   `CareStepFollowedByLink` with `share`), naming its source and target, and
   importing the XMI puts the values back on the relationship (#64).
+- Validate reports a formula that can never give a value: text that does
+  not parse, or a reference to an attribute the element does not have. It
+  names the attribute, the elements it leaves empty and the reason, in the
+  editor and in `POST /api/views/:id/validate`, for models and metamodels.
+  Before, every value and rule built on it stayed empty without a word (#162).
 - A rule that cannot be checked for an element, because a calculated value
   it reads cannot be calculated, is no longer skipped silently: Validate says
   the rule could not be checked for that element and names the value and
