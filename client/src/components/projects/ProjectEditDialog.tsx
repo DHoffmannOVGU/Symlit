@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Project } from "@shared/schema";
+import { MetamodelSetupFields, type MetamodelSetupDraft } from "./MetamodelSetupFields";
 
 export interface ProjectEditDialogProps {
   project: Project | null;
@@ -19,6 +20,9 @@ export interface ProjectEditDialogProps {
   isSaving: boolean;
   onNameChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
+  /** A metamodel's purpose, kinds and relationship types (#101); null for a model. */
+  metamodelSetup?: MetamodelSetupDraft | null;
+  onMetamodelSetupChange?: (value: MetamodelSetupDraft) => void;
   onClose: () => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
 }
@@ -30,16 +34,21 @@ export function ProjectEditDialog({
   isSaving,
   onNameChange,
   onDescriptionChange,
+  metamodelSetup,
+  onMetamodelSetupChange,
   onClose,
   onSubmit,
 }: ProjectEditDialogProps) {
+  const isMetamodel = project?.projectType === "metamodel" && !!metamodelSetup && !!onMetamodelSetupChange;
   return (
     <Dialog open={!!project} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent className={isMetamodel ? "w-[95vw] max-h-[90vh] overflow-y-auto sm:max-w-[620px]" : undefined}>
         <DialogHeader>
           <DialogTitle>Edit Project</DialogTitle>
           <DialogDescription>
-            Update the project name and description.
+            {isMetamodel
+              ? "Update the metamodel's name, description, and the kinds and relationship types it offers."
+              : "Update the project name and description."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4">
@@ -64,6 +73,14 @@ export function ProjectEditDialog({
               data-testid="textarea-edit-project-description"
             />
           </div>
+          {isMetamodel && (
+            <MetamodelSetupFields
+              value={metamodelSetup}
+              onChange={onMetamodelSetupChange}
+              hint="Choosing a purpose suggests kinds and relationship types again; customize them below."
+              customizeOpen
+            />
+          )}
           <DialogFooter>
             <Button
               type="button"

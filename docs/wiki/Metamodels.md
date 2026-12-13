@@ -15,7 +15,8 @@ a unit for its value; formulas and rules use it like any other type's attributes
 Formula on, say, a Process can sum the measures linked to it.
 
 When you create the metamodel you choose its purpose, which decides the kinds and
-relationships offered in the palette.
+relationships offered in the palette. To change them later, use **Edit** on the metamodel's card
+in the project list: nothing already drawn is removed, only what the palette offers changes.
 
 Double-click a type to edit it:
 
@@ -56,6 +57,13 @@ element:
 - `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
+  A date plus or minus days is a date: `[brew date] + [lead time] / 24` gives `2027-01-03T12:00`,
+  shown and stored as a date, and a rule `[ready date] < "2027-03-01"` compares it as one.
+  `min`, `max` and `avg` of dates are a date, and `floor`, `ceil` and `round` of a date give a
+  whole day.
+- a formula can give a text: `if([hardness] < 8.4, "soft", if([hardness] <= 14, "medium",
+  "hard"))`. A text in quotes can only be the result (a value of `if` or `ifempty`, or the whole
+  formula), not be calculated with. Rules and `where` compare it like any text.
 - `ifempty(x, default)`: `x`, or `default` when `x` is *not calculated yet* (an input without a
   value, a division by zero, `max` over no related elements). A mistake in `x` still shows.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not

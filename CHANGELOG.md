@@ -12,6 +12,17 @@
   67. The full set is fetched on first use, so the editor starts as fast as
   before. Icon names in imported files that were shown as the cube because
   they were not in the short list are now drawn (#57).
+- A metamodel's purpose, kinds and relationship types can be changed after
+  creating it: Edit on its card in the project list shows the same choices as
+  the create dialog, which promised this. Nothing already drawn is removed;
+  only what the Add elements tab offers changes. (#101)
+- A formula can give a text or a date. `if()` can choose between texts
+  (`if([hardness] < 8.4, "soft", "hard")`), so a class that follows from a
+  calculated value no longer needs number codes (#168). A date plus or minus
+  days is a date (`[brew date] + [lead time] / 24`), shown, stored and
+  exported as a date instead of a day count, and rules such as
+  `[ready date] < "2027-03-01"` compare it as a date; they were always false
+  before. `min`, `max` and `avg` of dates are a date too (#165).
 - `ifempty(x, default)` gives a default where a formula's value is not
   calculated yet: an input without a value, or `max`, `min` or `avg` over no
   related elements. The first step of a chain can now start at 0 with
