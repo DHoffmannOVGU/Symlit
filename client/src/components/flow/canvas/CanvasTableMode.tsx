@@ -29,7 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { getNodeIcon } from "@/lib/node-icons";
+import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { ArrowDownRight as ArrowDownRightIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ProjectType } from "@shared/schema";
@@ -325,8 +325,6 @@ export function CanvasTableMode({
                     </TableRow>
                   ) : (
                     filteredNodeTableRows.map((row) => {
-                      const NodeIcon =
-                        getNodeIcon(row.icon);
                       const isSelected = selectedNodeId === row.id;
                       const isReadOnly = row.isReadOnly;
                       const nodeTypeValue =
@@ -370,7 +368,7 @@ export function CanvasTableMode({
                                     : "#cbd5e1",
                                 }}
                               >
-                                <NodeIcon className="h-4 w-4" />
+                                <ElementIcon name={row.icon} className="h-4 w-4" />
                               </div>
                               <Input
                                 value={row.name}

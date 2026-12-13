@@ -4,7 +4,7 @@ import { useDiagramStore } from "../state/DiagramStoreProvider";
 /** Space the canvas toolbar takes at the top of the canvas, plus the bar itself. */
 const ACTION_BAR_CLEARANCE = 110;
 import { Handle, Position, NodeProps, NodeResizer } from "@xyflow/react";
-import { getNodeIcon } from "@/lib/node-icons";
+import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { AlertTriangle as AlertTriangleIcon, BadgeAlert as BadgeAlertIcon, BadgeCheck as BadgeCheckIcon, Copy as CopyIcon, Pencil as PencilIcon, Trash2 as Trash2Icon } from "lucide-react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { elementCardAppearance, pickElementStyle, showsDescription } from "@/lib/element-style";
@@ -106,7 +106,6 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const nodeData = data as unknown as PartNodeData;
   const hiddenRelationships = useHiddenRelationships();
   const hiddenRelationshipCount = hiddenRelationships?.countFor(id) ?? 0;
-  const IconComponent = getNodeIcon(nodeData.icon);
   const accentColor =
     nodeData.ruleAccentColor || nodeData.color || config.defaultAccentColor;
   const appearance = elementCardAppearance(pickElementStyle(nodeData), nodeData.color || config.defaultAccentColor);
@@ -280,7 +279,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
             className="p-1.5 rounded"
             style={{ backgroundColor: iconBg, color: onSolid ? "#ffffff" : accentColor }}
           >
-            <IconComponent className="w-4 h-4" />
+            <ElementIcon name={nodeData.icon} className="w-4 h-4" />
           </div>
 
           {appearance.showTypeLabel ? (

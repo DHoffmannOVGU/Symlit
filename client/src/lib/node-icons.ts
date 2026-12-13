@@ -68,7 +68,11 @@ import {
 /*
  * Icons elements can show, by the name stored in their data (`icon`/`iconName`).
  * Only these are bundled: importing all of lucide-react to look names up
- * added ~750 kB to the editor. Add a name here before using it anywhere.
+ * added ~750 kB to the editor. Add a name here before using it in the code.
+ *
+ * Elements can show more than these: any other Lucide icon, loaded on demand
+ * (all-icons.ts), and a project's own symbols (shared/symbols.ts). Draw an
+ * element's icon with <ElementIcon>, which knows all three.
  */
 
 
@@ -157,7 +161,12 @@ const iconsByName = new Map<string, LucideIcon>(
 /** Names that `getNodeIcon` knows. */
 export const NODE_ICON_NAMES: readonly string[] = Array.from(iconsByName.keys());
 
-/** The icon stored under `name`, or the default box for unknown or missing names. */
+/** The bundled icon stored under `name`, if there is one. */
+export function getBundledIcon(name: string | null | undefined): LucideIcon | undefined {
+  return name ? iconsByName.get(name) : undefined;
+}
+
+/** The bundled icon stored under `name`, or the default box for unknown or missing names. */
 export function getNodeIcon(name: string | null | undefined): LucideIcon {
   return (name && iconsByName.get(name)) || Box;
 }

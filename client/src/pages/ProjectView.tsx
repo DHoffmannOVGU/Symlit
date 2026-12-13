@@ -45,6 +45,9 @@ import { WorkspaceUnavailable } from "@/components/WorkspaceUnavailable";
 import { ModelingTimeline } from "@/components/timeline/ModelingTimeline";
 import { useTimeline } from "@/hooks/use-timeline";
 import type { TimelineMarker } from "@shared/timeline";
+import { ProjectSymbolsProvider } from "@/components/symbols/ProjectSymbols";
+
+const NO_PROJECTS: Project[] = [];
 
 // Loads when the timeline's marker is first moved back.
 const TimelinePreviewCanvas = lazyNamed(() => import("@/components/timeline/TimelinePreviewCanvas"), "TimelinePreviewCanvas");
@@ -257,6 +260,7 @@ export default function ProjectView() {
           referencedMetamodels: [],
           templateId: null,
           metamodelSetup: null,
+          symbols: [],
           createdAt: null,
           updatedAt: null,
         }),
@@ -279,6 +283,12 @@ export default function ProjectView() {
   const canvasProjectType = (editingMetamodelPattern ? "instance" : project.projectType) as ProjectType;
 
   return (
+    <ProjectSymbolsProvider
+      project={project}
+      projects={allProjects ?? NO_PROJECTS}
+      canEdit={project.userId === userId || role !== "viewer"}
+      onSave={(symbols) => updateProject.mutateAsync({ id: projectId, symbols })}
+    >
     <SidebarProvider>
       <div className="flex h-svh w-full overflow-hidden bg-background">
         <Sidebar
@@ -603,5 +613,6 @@ export default function ProjectView() {
         )}
       </div>
     </SidebarProvider>
+    </ProjectSymbolsProvider>
   );
 }

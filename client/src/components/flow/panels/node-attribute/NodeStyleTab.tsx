@@ -4,7 +4,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
-import { extendedNodeIcons, getNodeIcon, quickNodeIcons } from "@/lib/node-icons";
+import { ElementIcon } from "@/components/symbols/ElementIcon";
+import { IconPicker } from "@/components/symbols/IconPicker";
 import {
   borderStyles,
   borderWidths,
@@ -31,8 +32,6 @@ export interface NodeStyleTabProps {
   onStyleChange: (patch: ElementStyle) => void;
 }
 
-const allIcons = [...quickNodeIcons, ...extendedNodeIcons];
-
 const shapeLabels = { square: "Square", rounded: "Rounded", pill: "Pill" } as const;
 const fillLabels = { plain: "Plain", tint: "Tint", solid: "Solid" } as const;
 const descriptionLabels = { canvas: "Canvas setting", show: "Show", hide: "Hide" } as const;
@@ -41,7 +40,6 @@ const borderStyleLabels = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" }
 /** A small card that shows the style as it will look on the canvas. */
 function StylePreview({ style, color, typeLabel }: { style: ElementStyle; color: string; typeLabel: string }) {
   const look = elementCardAppearance(style, color);
-  const Icon = getNodeIcon(style.icon);
   return (
     <div className="flex items-center justify-center rounded-lg border border-dashed bg-muted/30 p-4" data-testid="style-preview">
       <div
@@ -60,7 +58,7 @@ function StylePreview({ style, color, typeLabel }: { style: ElementStyle; color:
             className="rounded p-1.5"
             style={{ backgroundColor: look.onSolid ? "rgba(255,255,255,0.22)" : `${color}25`, color: look.onSolid ? "#fff" : color }}
           >
-            <Icon className="h-4 w-4" />
+            <ElementIcon name={style.icon} className="h-4 w-4" />
           </div>
           {look.showTypeLabel ? (
             <span className={cn("truncate font-mono text-xs uppercase tracking-wider", look.onSolid ? "text-white/80" : "text-muted-foreground")}>
@@ -137,7 +135,6 @@ export function NodeStyleTab({
   onStyleChange,
 }: NodeStyleTabProps) {
   const color = style.color || defaultColor;
-  const CurrentIcon = getNodeIcon(style.icon);
   const colorName = nodeColors.find((preset) => preset.value && preset.value === style.color)?.label
     ?? (style.color ? style.color.toUpperCase() : "Default");
 
@@ -166,40 +163,7 @@ export function NodeStyleTab({
 
       <div className="space-y-3">
         <SettingRow label="Icon">
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-2.5 text-sm hover:bg-muted"
-                data-testid="button-pick-icon"
-              >
-                <CurrentIcon className="h-4 w-4" style={{ color }} />
-                <span>{style.icon || "Box"}</span>
-                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="w-[296px] p-2" align="start">
-              <div className="grid max-h-[260px] grid-cols-7 gap-1 overflow-y-auto">
-                {allIcons.map(({ value, icon: IconComponent }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    title={value}
-                    aria-label={value}
-                    aria-pressed={style.icon === value}
-                    className={cn(
-                      "flex h-9 w-9 items-center justify-center rounded-md border border-transparent hover:bg-muted",
-                      style.icon === value && "border-primary bg-primary/10 text-primary",
-                    )}
-                    onClick={() => onStyleChange({ icon: value })}
-                    data-testid={`button-icon-${value}`}
-                  >
-                    <IconComponent className="h-4 w-4" />
-                  </button>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
+          <IconPicker value={style.icon} color={color} onChange={(icon) => onStyleChange({ icon })} />
         </SettingRow>
 
         <SettingRow label="Colour">

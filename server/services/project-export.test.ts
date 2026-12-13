@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { storage } from "../storage";
 import { withTestDatabase } from "../testing/test-db";
+import { ecoreToProjectFile } from "@shared/ecore-import";
+import { duplicateProject } from "./project-duplicate";
+import { importProjectFile } from "./project-import";
 import { buildProjectExport, csvCell, ProjectExportError, toCsv } from "./project-export";
 
 withTestDatabase();
@@ -68,6 +71,39 @@ test("JSON export includes selected content and readable referenced metamodels",
     (await buildProjectExport(instance.id, { ...defaults, includeReferencedMetamodels: true }, async () => false)).body,
   );
   assert.deepEqual(hidden.referencedMetamodels, [], "unreadable metamodels are left out");
+});
+
+test("custom symbols survive the project file, with or without project details, and Ecore", async () => {
+  const { metamodel, instance } = await seedProjectWithReference();
+  const tank = {
+    id: "tank01",
+    name: "Tank",
+    kind: "svg" as const,
+    data: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">\n  <path d="M4 4h16v16H4z" fill="#0a0"/>\n</svg>',
+    followColour: false,
+  };
+  const logo = { id: "logo01", name: "Logo & co", kind: "png" as const, data: "iVBORw0KGgoAAAANSUhEUg==", followColour: true };
+  await storage.updateProject(metamodel.id, { symbols: [tank, logo] });
+  await storage.updateProject(instance.id, { symbols: [logo] });
+
+  for (const includeProjectDetails of [true, false]) {
+    const file = JSON.parse(
+      (await buildProjectExport(instance.id, { ...defaults, includeProjectDetails, includeReferencedMetamodels: true }, async () => true)).body,
+    );
+    assert.deepEqual(file.project.symbols, [logo]);
+    assert.deepEqual(file.referencedMetamodels[0].project.symbols, [tank, logo]);
+    const imported = await importProjectFile(file, { userId: instance.userId });
+    assert.deepEqual(imported.project.symbols, [logo]);
+    assert.deepEqual(imported.projects.get(metamodel.id)?.symbols, [tank, logo]);
+  }
+
+  const copy = await duplicateProject(metamodel.id, metamodel.userId);
+  assert.deepEqual(copy.project.symbols, [tank, logo]);
+
+  const ecore = (await buildProjectExport(metamodel.id, { ...defaults, format: "ecore" }, async () => true)).body;
+  assert.match(ecore, /<eAnnotations source="urn:symlit:symbol">/);
+  const back = ecoreToProjectFile(ecore);
+  assert.deepEqual(back.file.project.symbols, [tank, logo]);
 });
 
 test("a deleted referenced metamodel does not break the export", async () => {
