@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isFormulaPending } from "./formula";
-import { formulaLoopIssues } from "./model-validation";
+import { formulaLoopIssues, invalidFormulaIssues } from "./model-validation";
 import { RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedGraph } from "./related-formula";
 
 const number = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "number", value });
@@ -582,4 +582,35 @@ test("if(…) picks a value by a condition on the element, and count([…]) coun
   assert.equal(printFormula(parseFormula("count([zones]) + 1")), "count([zones]) + 1");
   assert.throws(() => parseFormula('if([shape] = "ring", 1)'), /if takes a condition and two values/);
   assert.throws(() => parseFormula('[shape] = "ring"'), /in if\(…\)/);
+});
+
+test("Validate names formulas that can never give a value (#162)", () => {
+  const holders = [
+    element("Mash-in", "Step", [
+      number("kind", "1"),
+      related("volume", 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'),
+      derived("double", "[kind] * 2"),
+      derived("missing", "[nothing] * 2"),
+      derived("empty", ""),
+    ]),
+    element("Boil", "Step", [
+      number("kind", "2"),
+      related("volume", 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'),
+    ]),
+  ];
+  const issues = invalidFormulaIssues(holders);
+  assert.deepEqual(
+    issues.map((issue) => [issue.id, issue.relatedNodeIds]),
+    [
+      ["Mash-in", ["Mash-in", "Boil"]],
+      ["Mash-in", undefined],
+    ],
+  );
+  assert.match(issues[0].message, /^"volume" of 2 elements \(Mash-in, Boil\) has an invalid formula and stays empty, with every value and rule that reads it: .+\. Formula: sum\(/);
+  assert.match(issues[1].message, /^"missing" of Mash-in has an invalid formula .*Unknown attribute "nothing"/);
+  // A formula that reads, and a related formula with the operands the right way round, are not reported.
+  assert.deepEqual(
+    invalidFormulaIssues([element("Lautering", "Step", [number("kind", "1"), related("v", 'sum([m] of incoming "includes step" where [kind] = own [kind])')])]),
+    [],
+  );
 });
