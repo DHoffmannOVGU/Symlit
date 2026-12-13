@@ -1,3 +1,4 @@
+import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
 import type { RelatedCalculator, RelatedGraph } from "./related-formula";
@@ -21,6 +22,10 @@ export interface ValidationAttribute {
   name?: string;
   /** On an element: the type attribute it was copied from. */
   inheritedFrom?: { attrId?: string } | null;
+  type?: string;
+  value?: unknown;
+  /** A list's or multiselect's options. */
+  options?: unknown;
 }
 
 export interface ValidationModelNode {
@@ -137,6 +142,8 @@ export function validateInstanceModel(
         message: `Node "${nodeLabel}" has the abstract type "${typeLabelById.get(data.typeId) || data.typeId}". Choose a type that specializes it.`,
       });
     }
+
+    issues.push(...invalidValueIssues(node.id, nodeLabel, data.attributes, data.typeId, attributesByType, metamodel.parentMap));
 
     const missing = missingTypeAttributeNames(data.attributes, data.typeId, attributesByType, metamodel.parentMap, metamodel.readAttributes);
     if (missing.length > 0) {
@@ -256,6 +263,48 @@ function realizeEdges(
     }
   });
 
+  return issues;
+}
+
+/**
+ * Values an element holds that its attributes cannot (a list value that is
+ * not an option, a multiselect option that does not exist, an impossible
+ * date), one issue per attribute (#150). The table would show something
+ * else, and rules would read them as nothing. An element's attribute uses
+ * its own options, or else those of the type attribute it comes from.
+ */
+function invalidValueIssues(
+  nodeId: string,
+  nodeLabel: string,
+  own: ValidationAttribute[] | undefined,
+  typeId: string,
+  attributesByType: Map<string, ValidationAttribute[]>,
+  parentMap: Map<string, Set<string>>,
+): ValidationIssue[] {
+  const attributes = Array.isArray(own) ? own.filter((attribute) => !!attribute && typeof attribute === "object") : [];
+  if (attributes.length === 0) return [];
+  const typeAttributes = Array.from(getTypeAncestors(typeId, parentMap)).flatMap((ancestor) => attributesByType.get(ancestor) ?? []);
+  const issues: ValidationIssue[] = [];
+  for (const attribute of attributes) {
+    if (attribute.type !== "list" && attribute.type !== "multiselect" && attribute.type !== "date") continue;
+    let options = attribute.options;
+    if (!Array.isArray(options) || options.length === 0) {
+      const name = (attribute.name ?? "").trim().toLowerCase();
+      const fromType = typeAttributes.find(
+        (candidate) =>
+          (!!candidate.id && (candidate.id === attribute.inheritedFrom?.attrId || candidate.id === attribute.id)) ||
+          (!!name && (candidate.name ?? "").trim().toLowerCase() === name),
+      );
+      options = fromType?.options;
+    }
+    const problem = invalidAttributeValue({ type: attribute.type, value: attribute.value, options });
+    if (!problem) continue;
+    issues.push({
+      type: "node",
+      id: nodeId,
+      message: `Node "${nodeLabel}": "${attribute.name || "an attribute"}" ${problem}. Rules and formulas cannot use it: ${attribute.type === "date" ? "enter a valid date" : "choose from the options, or add it as an option to the type"}.`,
+    });
+  }
   return issues;
 }
 
@@ -391,7 +440,12 @@ export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Ite
   const loops = new Map<string, typeof problems>();
   const others: ValidationIssue[] = [];
   const causes = new Map<string, typeof problems>();
+  const waitingLoops = new Map<number, typeof problems>();
   for (const problem of problems) {
+    if (problem.waitingLoop) {
+      waitingLoops.set(problem.waitingLoop.id, [...(waitingLoops.get(problem.waitingLoop.id) ?? []), problem]);
+      continue;
+    }
     const at = problem.message.indexOf("Circular formula:");
     if (at < 0) {
       // A value left empty by a text in a number: grouped by that text, as loops are.
@@ -441,6 +495,20 @@ export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Ite
         members.length === 1
           ? members[0].message
           : `${members.length} values cannot be calculated: ${cause.replace(/\.$/, "")}. They are ${listed.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+      relatedNodeIds: unique(members.map((problem) => problem.elementId)),
+    });
+  }
+  // A loop that an empty value keeps from being calculated (#63): once, saying what it waits for.
+  for (const members of Array.from(waitingLoops.values())) {
+    const { waitsFor, path } = members[0].waitingLoop!;
+    const waits = waitsFor.length > 0 ? waitsFor.join(", ") : "a value";
+    issues.push({
+      type: "node",
+      id: members[0].elementId,
+      message:
+        members.length === 1
+          ? members[0].message
+          : `${members.length} values cannot be calculated: they are in a loop of formulas that waits for ${waits}. Give ${waitsFor.length === 1 ? "it" : "them"} a value, or change the formulas, to calculate the loop. Loop: ${path}.`,
       relatedNodeIds: unique(members.map((problem) => problem.elementId)),
     });
   }

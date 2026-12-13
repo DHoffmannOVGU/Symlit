@@ -104,6 +104,16 @@
   serves to Station" while 17 are drawn in the line's diagram). The project
   graph the editor reads dropped its elements' type ids, so they matched no
   type; it now agrees with `POST /api/views/:id/validate` (#61).
+- A list value that is not one of its options, a multiselect option that
+  does not exist and an impossible date (2030-13-45), as a project file can
+  hold them, are no longer silent: Validate reports each one, and the
+  elements table shows the stored value with a warning instead of the first
+  option or an empty field. An empty list value shows as "–" (#150).
+- A loop of formulas that an empty value keeps from being calculated (a
+  dead-end station whose travel time has no segment to come from) is no
+  longer silent: Validate reports the loop's values once, with the value the
+  loop waits for. Before, the empty value hid the loop and every value round
+  it stayed empty without a message (#63).
 - Dates compare in rules and in a Related Formula's `where`: `[commissioned] >
   "2022-01-01"` was always false; two ISO dates now compare in time (#50).
 - A loop of Related Formulas no longer empties values silently: Validate
