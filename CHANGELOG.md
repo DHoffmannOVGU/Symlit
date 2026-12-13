@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Formulas: `sin`, `cos`, `tan`, `asin`, `acos`, `atan(x)` / `atan(y, x)`
+  (radians), `rad(degrees)` and `deg(radians)`, `pi`, and `today()`. A date
+  in quotes calculates as a date: `("2026-12-13" - [launch date]) / 365.25`.
+  (#175)
 - Flow mode is back: **Flow** in a model's header plays its behaviour from a
   marked start to a marked end element. It follows only relationships with a
   Behavior or Event at one end (control flow, and object flows such as a
