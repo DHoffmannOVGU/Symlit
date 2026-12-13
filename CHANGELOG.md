@@ -12,6 +12,15 @@
   67. The full set is fetched on first use, so the editor starts as fast as
   before. Icon names in imported files that were shown as the cube because
   they were not in the short list are now drawn (#57).
+- `ifempty(x, default)` gives a default where a formula's value is not
+  calculated yet: an input without a value, or `max`, `min` or `avg` over no
+  related elements. The first step of a chain can now start at 0 with
+  `ifempty(max([end] of incoming "followed by"), 0)`, without a helper
+  attribute. A mistake in `x` still shows. (#163)
+- Formulas can raise to a power and use exponentials and logarithms: `^`
+  (`1.4922 * [MCU] ^ 0.6859`), `pow(x, y)`, `exp(x)`, `ln(x)` and `log(x)` or
+  `log(x, base)`. `^` is read from the right and before a minus sign, as in
+  mathematics (`-2 ^ 2` is -4). (#164)
 - Formulas can choose a value by a condition: `if([shape] = "ring", 1, 2)`.
   The condition is written as after `where` and is about the element itself,
   so List, Yes/No and Multiselect values can now enter a calculation; only

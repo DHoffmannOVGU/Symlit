@@ -38,10 +38,13 @@ type gained. Later changes to the style reach every element that still matches i
 An attribute of the kind **Derived Formula** is calculated from other attributes of the same
 element:
 
-- numbers (written with a point, `0.5`), `+ - * /`, parentheses and minus signs (`2 * -3`);
+- numbers (written with a point, `0.5`), `+ - * /`, `^` for a power (`[MCU] ^ 0.6859`, read
+  from the right, and before a minus sign: `-2 ^ 2` is -4), parentheses and minus signs (`2 * -3`);
 - functions, their values separated by commas: `min`, `max`, `sum`, `avg` (or `average`) over
   any number of values, `round(x)` or `round(x, decimals)` (halves away from zero), `floor`,
-  `ceil`, `abs` and `sqrt`. For example `max([price], 10)` or `round([mass] / 7, 1)`;
+  `ceil`, `abs`, `sqrt`, `pow(x, y)` (the same as `x ^ y`), `exp(x)` (e to the power of x),
+  `ln(x)` (natural logarithm) and `log(x)` (base 10) or `log(x, base)`. For example
+  `max([price], 10)`, `round([mass] / 7, 1)` or `1 - exp(-0.04 * [boil time])`;
 - other attributes in square brackets, by name: `[print time] * [machine rate]`. Typing `[`
   offers them. A formula can use another calculated attribute, but not itself.
 - `if(condition, a, b)`: `a` when the element meets the condition, else `b`. The condition is
@@ -53,6 +56,8 @@ element:
 - `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
+- `ifempty(x, default)`: `x`, or `default` when `x` is *not calculated yet* (an input without a
+  value, a division by zero, `max` over no related elements). A mistake in `x` still shows.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -98,7 +103,9 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   elements, which look at the open diagram.
 - Over no related elements, `count` and `sum` give 0 and `avg`, `min` and `max` are *not
   calculated yet*. Related elements without the attribute do not take part; one whose value is
-  still empty makes the result not calculated yet.
+  still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:
+  the first step of a chain starts at 0 with
+  `ifempty(max([end] of incoming "followed by"), 0)`.
 - References are linked, as in a Derived Formula: a renamed attribute or relationship keeps working and
   shows by its new name. This element's own attributes are always linked. Inside an aggregate, a
   reference is linked when the related elements share the attribute, because they got it from one type

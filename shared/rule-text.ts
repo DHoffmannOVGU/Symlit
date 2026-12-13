@@ -188,7 +188,7 @@ export function parseRuleCondition(text: string, options: { placeholders?: boole
   // After a condition in parentheses: does a comparison go on (then it was a value)?
   const continuesAsValue = (token: FormulaToken | undefined) =>
     !!token &&
-    ((token.type === "symbol" && (token.value in COMPARISON_SYMBOLS || "+-*/".includes(token.value))) ||
+    ((token.type === "symbol" && (token.value in COMPARISON_SYMBOLS || "+-*/^".includes(token.value))) ||
       isWord(token, "is") ||
       isWord(token, "contains"));
 
