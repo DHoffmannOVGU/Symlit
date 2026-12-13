@@ -159,6 +159,12 @@ used wherever the general type is allowed) and its **attributes** (a new element
 well as the specialised type's own; an attribute the specialised type defines itself wins). The
 style is not inherited: each type has its own.
 
+**Same as** says that two types, often from metamodels made separately, mean the same thing. Model
+rules treat them as each other's supertype: a rule for Staff member also looks at Nurse team
+elements when Nurse team is Same as Staff member, and `type = "Staff member"` holds for them. It
+converts nothing: attributes keep their own names and units (say in its correspondences which
+ones match).
+
 ### Attributes on relationships
 
 A relationship can carry data of its own, such as the cost of where a process's input comes from, the

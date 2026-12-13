@@ -185,11 +185,13 @@ export async function resolveMetamodel(
   for (const mmId of Array.from(metamodelIdsToLoad)) {
     const mmViews = await storage.getViews(mmId);
     for (const view of mmViews) {
+      const flow = await storage.getFlow(view.id);
+      // A type shown from a metamodel this one builds on belongs to that one.
+      const shownFrom = new Map(flow.nodes.flatMap((n) => (typeof n.projectId === "number" ? [[n.id, n.projectId] as const] : [])));
       for (const candidate of Array.isArray(view.modelRules) ? view.modelRules : []) {
         const parsed = modelRuleSchema.safeParse(candidate);
-        if (parsed.success) modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id));
+        if (parsed.success) modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id, (id) => shownFrom.get(id)));
       }
-      const flow = await storage.getFlow(view.id);
       const canonicalIdByRawId = new Map<string, string>();
       const nodeProjectIdByRawId = new Map<string, number>();
 
@@ -249,10 +251,10 @@ export async function projectRuleGraph(
   const graph = graphFromFlows(data.views);
   if (project.projectType === "instance") {
     const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
-    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames);
+    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);
   }
   const own = metamodelRelationsOf(graph);
-  return linkRelationships(graph, own.relations, own.parentMap, own.typeNames);
+  return linkRelationships(graph, own.relations, own.parentMap, own.typeNames, own.sameAs);
 }
 
 /**
@@ -322,6 +324,7 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
             knowledge.relations,
             knowledge.parentMap,
             knowledge.typeNames,
+            knowledge.sameAs,
           );
         })();
   const rules = project.projectType === "instance" ? [...modelRules, ...ownRules] : modelRules;

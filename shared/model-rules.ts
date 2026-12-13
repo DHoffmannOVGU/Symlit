@@ -47,28 +47,40 @@ const NODE_TARGET_PREFIX = "node:";
 export const getModelRuleNodeTarget = (nodeId: string) =>
   `${NODE_TARGET_PREFIX}${nodeId}`;
 
-const canonicalRuleTarget = (target: string | undefined, projectId: number) =>
-  target?.startsWith(NODE_TARGET_PREFIX)
-    ? `${NODE_TARGET_PREFIX}mm:${projectId}:${target.slice(NODE_TARGET_PREFIX.length)}`
-    : target;
+/**
+ * A referenced metamodel's rule target as a model refers to it. A type the
+ * metamodel shows from another metamodel it builds on (`ownerOf` gives that
+ * project) belongs to that metamodel: a rule `for Staff member` made in the
+ * metamodel that builds on it looks at Staff member elements.
+ */
+const canonicalRuleTarget = (target: string | undefined, projectId: number, ownerOf?: (nodeId: string) => number | undefined) => {
+  if (!target?.startsWith(NODE_TARGET_PREFIX)) return target;
+  const nodeId = target.slice(NODE_TARGET_PREFIX.length);
+  return `${NODE_TARGET_PREFIX}mm:${ownerOf?.(nodeId) ?? projectId}:${nodeId}`;
+};
 
-const canonicalizeCondition = (condition: ModelRuleCondition, projectId: number): ModelRuleCondition =>
+const canonicalizeCondition = (
+  condition: ModelRuleCondition,
+  projectId: number,
+  ownerOf?: (nodeId: string) => number | undefined,
+): ModelRuleCondition =>
   condition.kind === "group"
-    ? { ...condition, conditions: condition.conditions.map((child) => canonicalizeCondition(child, projectId)) } as ModelRuleCondition
-    : { ...condition, targetType: canonicalRuleTarget(condition.targetType, projectId) };
+    ? { ...condition, conditions: condition.conditions.map((child) => canonicalizeCondition(child, projectId, ownerOf)) } as ModelRuleCondition
+    : { ...condition, targetType: canonicalRuleTarget(condition.targetType, projectId, ownerOf) };
 
 export const canonicalizeReferencedModelRule = (
   rule: ModelRule,
   projectId: number,
   viewId: number,
+  ownerOf?: (nodeId: string) => number | undefined,
 ): ModelRule => ({
   ...rule,
   id: `mm:${projectId}:${viewId}:${rule.id}`,
-  targetType: canonicalRuleTarget(rule.targetType, projectId) ?? "all",
-  condition: rule.condition ? canonicalizeCondition(rule.condition, projectId) : undefined,
+  targetType: canonicalRuleTarget(rule.targetType, projectId, ownerOf) ?? "all",
+  condition: rule.condition ? canonicalizeCondition(rule.condition, projectId, ownerOf) : undefined,
   // The types its text names are the metamodel's: as a model refers to them.
   ...(rule.expression !== undefined
-    ? { expression: remapRuleIds(rule.expression, { type: (target) => canonicalRuleTarget(target, projectId) ?? target }) }
+    ? { expression: remapRuleIds(rule.expression, { type: (target) => canonicalRuleTarget(target, projectId, ownerOf) ?? target }) }
     : {}),
 });
 

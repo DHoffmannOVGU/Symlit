@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { buildParentMap, buildParentMapFromNodes, mergeParentMaps } from "@shared/metamodel-inheritance";
-import { deriveRelationId, graphRelationshipOf, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
+import { deriveRelationId, graphRelationshipOf, sameAsPairsOf, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
 import { edges, nodes, projects, views } from "@shared/schema";
 import { db } from "../db";
 import { storage } from "../storage";
@@ -21,7 +21,7 @@ const recordOf = (value: unknown): Record<string, unknown> =>
  * The relationships and Generalizations of metamodels (and of the metamodels
  * they build on), with type ids as models refer to them (`mm:<project>:<type>`).
  */
-export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames">>> {
+export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs">>> {
   const relations: MetaRelation[] = [];
   const typeNames = new Map<string, string>();
   const specializations: Array<{ id: string; data: { typeId: string } }> = [];
@@ -64,6 +64,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: mergeParentMaps(buildParentMap(relations), buildParentMapFromNodes(specializations)),
     typeNames,
+    sameAs: sameAsPairsOf(relations),
   };
 }
 

@@ -208,3 +208,36 @@ test("list() and only() take a text from related elements (#182)", async () => {
     messages.join("\n"),
   );
 });
+
+test("a rule for a type looks at elements of a type that is Same as it (#68)", async () => {
+  const { linkRelationships, sameAsPairsOf } = await import("./related-formula");
+  const graph: RelatedGraph = {
+    elements: [
+      { id: "ann", name: "Ann", type: "Staff member", typeId: "staff", attributes: [{ id: "h", name: "hours", type: "number", value: "50" }] },
+      { id: "team", name: "Night nurses", type: "Nurse team", typeId: "team", attributes: [{ id: "h", name: "hours", type: "number", value: "60" }] },
+      { id: "bed", name: "Bed 1", type: "Bed", typeId: "bed", attributes: [{ id: "h", name: "hours", type: "number", value: "70" }] },
+    ],
+    relationships: [],
+  };
+  const relations = [
+    { id: "same", edgeType: "equivalence", sourceTypeId: "team", targetTypeId: "staff" },
+    { id: "gen", edgeType: "generalization", sourceTypeId: "staff", targetTypeId: "person" },
+  ];
+  const linked = linkRelationships(graph, [], new Map([["staff", new Set(["person"])]]), new Map([["staff", "Staff member"], ["team", "Nurse team"], ["person", "Person"]]), sameAsPairsOf(relations));
+  const nodes = graph.elements.map((element) => ({ id: element.id, type: "part", data: { label: element.name, typeId: element.typeId, type: element.type } }));
+  const rule = (targetType: string, expression = "[hours] > 40") =>
+    ({ id: targetType, name: "Over 40 hours", enabled: true, targetType, expression, outcome: { kind: "issue", severity: "warning" } }) as ModelRule;
+  const flagged = (target: string, expression?: string) =>
+    modelRuleIssues([rule(target, expression)], nodes, [], linked, { projectType: "metamodel" }).map((issue) => issue.id);
+  assert.deepEqual(flagged("node:staff"), ["ann", "team"]);
+  // Both ways, and through the Same as type's supertypes, as for a subtype.
+  assert.deepEqual(flagged("node:team"), ["ann", "team"]);
+  assert.deepEqual(flagged("node:person"), ["ann", "team"]);
+  assert.deepEqual(flagged("all", 'type = "Staff member" and [hours] > 40'), ["ann", "team"]);
+  // Without the Same as, only the staff member.
+  const plain = linkRelationships(graph, [], new Map([["staff", new Set(["person"])]]));
+  assert.deepEqual(
+    modelRuleIssues([rule("node:staff")], nodes, [], plain, { projectType: "metamodel" }).map((issue) => issue.id),
+    ["ann"],
+  );
+});

@@ -159,6 +159,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- Same as has an effect in models: a rule for a type also looks at elements
+  of a type that is Same as it (and `type = "…"` holds for them), as for a
+  subtype. A rule made for a type a metamodel shows from another metamodel
+  it builds on now looks at that type's elements (it matched none). (#68)
 - A rule's issue names the related elements that made it hold, with the
   values it compared, and marks them: *Galileo matches this condition.
   Because of Full service (minimum usable satellites = 30, usable satellites

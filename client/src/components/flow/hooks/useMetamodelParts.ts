@@ -190,21 +190,27 @@ async function loadReferencedParts(
     const mmViews = await viewsRes.json();
     if (isCancelled()) return null;
     for (const view of mmViews) {
-      if (Array.isArray(view.modelRules)) {
-        view.modelRules.forEach((candidate: unknown) => {
-          const parsed = modelRuleSchema.safeParse(candidate);
-          if (parsed.success) parts.modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id));
-        });
-      }
       const flowRes = await apiRequest("GET", `/api/views/${view.id}/flow`, undefined, { allowNotFound: true });
       if (isCancelled()) return null;
-      if (!flowRes) continue;
-
-      const flow = (await flowRes.json()) as {
+      const flow = (flowRes ? await flowRes.json() : {}) as {
         nodes?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["nodes"];
         edges?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["edges"];
       };
       if (isCancelled()) return null;
+      // A type shown from a metamodel this one builds on belongs to that one (#68).
+      const shownFrom = new Map(
+        (flow.nodes ?? []).flatMap((node) => {
+          const owner = (node as { projectId?: unknown }).projectId;
+          return typeof owner === "number" ? [[node.id, owner] as const] : [];
+        }),
+      );
+      if (Array.isArray(view.modelRules)) {
+        view.modelRules.forEach((candidate: unknown) => {
+          const parsed = modelRuleSchema.safeParse(candidate);
+          if (parsed.success) parts.modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id, (id) => shownFrom.get(id)));
+        });
+      }
+      if (!flowRes) continue;
       const resolved = resolveReferencedMetamodelFlow({
         metamodelId: mmId,
         viewId: view.id,
