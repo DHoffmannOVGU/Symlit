@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- A metamodel's purpose, kinds and relationship types can be changed after
+  creating it: Edit on its card in the project list shows the same choices as
+  the create dialog, which promised this. Nothing already drawn is removed;
+  only what the Add elements tab offers changes. (#101)
 - A formula can give a text or a date. `if()` can choose between texts
   (`if([hardness] < 8.4, "soft", "hard")`), so a class that follows from a
   calculated value no longer needs number codes (#168). A date plus or minus

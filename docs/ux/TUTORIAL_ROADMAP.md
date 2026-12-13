@@ -40,7 +40,8 @@ Where the result differs from section 3:
 - **Tutorial 4** calls its type *Component*, not *Part*: the app reads a type named Part as the
   built-in kind Object when a diagram is loaded (an old rename), which would confuse every list.
 - **Tutorial 5** takes Composition and Generalization from its metamodel's setup; a metamodel
-  created in the UI with the default purpose offers neither, and the setup cannot be changed later.
+  created in the UI with the default purpose offers neither (the setup can be changed later with
+  Edit on the project card).
   It does not practise reversing a relationship (hints name the way back). Pump is a Component
   from the start; the learner makes the Grinder one in a guided lesson, and the unguided lesson
   adds a steam wand.
