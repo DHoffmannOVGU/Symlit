@@ -151,6 +151,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- Validate reports an icon an element or type cannot show, which it shows
+  as the default box: a misspelt Lucide name (`Satelite`) or a custom symbol
+  the project and its metamodels do not have. Each name once, with the
+  elements that use it. (#57)
 - Validate lists a rule that could not be checked once for all the elements
   it could not be checked for, naming the values it reads and why, instead
   of one line per element (one invalid formula gave 27 lines for one rule).
