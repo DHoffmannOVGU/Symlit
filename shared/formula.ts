@@ -263,6 +263,14 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
       return Math.sqrt(value);
     },
   },
+  ifempty: {
+    signature: "ifempty(x, default)",
+    description: "x, or default when x is not calculated yet (an empty input, max over no related elements)",
+    minArgs: 2,
+    maxArgs: 2,
+    // Calculated lazily by evaluateFormula: the default only when x has no value.
+    apply: ([value]) => value,
+  },
   pow: {
     signature: "pow(x, y)",
     description: "x to the power of y, the same as x ^ y",
@@ -827,6 +835,15 @@ export function evaluateFormula(
         return left / right;
       }
       case "call":
+        if (current.name === "ifempty") {
+          // Only a value not calculated yet falls back (#163); a mistake still shows.
+          try {
+            return evaluate(current.args[0]);
+          } catch (error) {
+            if (!isFormulaPending(error)) throw error;
+            return evaluate(current.args[1]);
+          }
+        }
         return applyFunction(current.name, current.args.map(evaluate));
       case "aggregate":
         if (!aggregateOf) throw new Error(RELATED_ONLY_MESSAGE);

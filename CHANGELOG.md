@@ -10,6 +10,11 @@
   exported as a date instead of a day count, and rules such as
   `[ready date] < "2027-03-01"` compare it as a date; they were always false
   before. `min`, `max` and `avg` of dates are a date too (#165).
+- `ifempty(x, default)` gives a default where a formula's value is not
+  calculated yet: an input without a value, or `max`, `min` or `avg` over no
+  related elements. The first step of a chain can now start at 0 with
+  `ifempty(max([end] of incoming "followed by"), 0)`, without a helper
+  attribute. A mistake in `x` still shows. (#163)
 - Formulas can raise to a power and use exponentials and logarithms: `^`
   (`1.4922 * [MCU] ^ 0.6859`), `pow(x, y)`, `exp(x)`, `ln(x)` and `log(x)` or
   `log(x, base)`. `^` is read from the right and before a minus sign, as in

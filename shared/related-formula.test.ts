@@ -676,4 +676,31 @@ test("a formula can give a text: if(…) picks a class by a calculated value (#1
   for (const formula of ['"soft" + 1', 'if([hardness] < 8, "soft", 2) * 3', 'sum([range] of "supplies") + "x"']) {
     assert.throws(() => calc(graph, "Net", formula), /cannot be calculated with/, formula);
   }
+  // ifempty can give a text too.
+  const fresh = { ...graph, elements: graph.elements.map((candidate) => (candidate.id === "Net" ? element("Net", "Net") : candidate)) };
+  assert.equal(calc(fresh, "Net", 'ifempty(max([hardness] of "supplies" where [range] = "none"), "no such zone")'), "no such zone");
+});
+
+test("ifempty gives a default where a value is not calculated yet, so a chain's first step starts at 0 (#163)", () => {
+  const START = 'ifempty(max([end] of incoming "followed by"), 0)';
+  const step = (id: string, duration: string) =>
+    element(id, "Step", [related("start", START), number("duration", duration), derived("end", "[start] + [duration]")]);
+  const graph: RelatedGraph = {
+    elements: [step("Mash", "2"), step("Boil", "1.5"), step("Ferment", "240")],
+    relationships: [link("Mash", "Boil", "followed by"), link("Boil", "Ferment", "followed by")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.value("Mash", "start"), 0, "no step before it");
+  assert.equal(calculator.value("Boil", "start"), 2);
+  assert.equal(calculator.value("Ferment", "end"), 243.5);
+  // Without ifempty the whole chain stays empty.
+  assert.throws(() => calc(machine(), "Tank", 'max([mass] of "consists of")'), isFormulaPending);
+  assert.equal(calc(machine(), "Tank", 'ifempty(max([mass] of "consists of"), -1)'), -1);
+  const tank = machine();
+  tank.elements.find((candidate) => candidate.id === "Tank")!.attributes.push(number("level", ""));
+  assert.equal(calc(tank, "Tank", "ifempty([level], 5) * 2"), 10, "an input without a value");
+  assert.equal(calc(machine(), "Tank", "ifempty([volume] / 0, 1)"), 1, "a division by zero");
+  assert.equal(calc(machine(), "Tank", "ifempty([volume], 5)"), 1.8, "a value is kept");
+  // A mistake is not hidden behind the default.
+  assert.throws(() => calc(machine(), "Tank", "ifempty([weight], 0)"), (error) => !isFormulaPending(error));
 });
