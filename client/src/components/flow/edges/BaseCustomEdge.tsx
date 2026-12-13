@@ -129,6 +129,9 @@ export const BaseCustomEdge = ({
     });
   }
 
+  // A branch of a bus: the bus's trunk shows the label all its lines share.
+  const labelShown = !(routed && edgeData?.route?.labelShared && !selected);
+
   const finalStrokeWidth = edgeData?.strokeWidth ?? (selected ? 3 : 2);
   const finalStrokeColor =
     edgeData?.strokeColor || (selected ? "hsl(var(--primary))" : DEFAULT_EDGE_STROKE_COLOR);
@@ -187,7 +190,7 @@ export const BaseCustomEdge = ({
           className="animate-edge-flow"
         />
       )}
-      {(edgeData?.label || edgeData?.multiplicity || config.fallbackLabel) && (
+      {labelShown && (edgeData?.label || edgeData?.multiplicity || config.fallbackLabel) && (
         <EdgeLabelRenderer>
           {(() => {
             const labelOffsetY =

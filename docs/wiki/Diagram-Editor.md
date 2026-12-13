@@ -11,6 +11,10 @@ The same editor is used for metamodels and models.
   horizontal and vertical lines around the elements, attached to the sides that face where they
   go, with a place for every label. Many like elements that hang on the same elements become a
   grid with one trunk line per row; elements that hang on one element alone are listed below it.
+  Four or more relationships of one kind on one element (a brewery that operates fourteen
+  vessels) run as one bus: a trunk that branches off to each element, with the label shown once
+  on the trunk (select a branch to see its own). A relationship from an element to itself is a
+  loop beside the element with its label next to it.
   When you move an element afterwards, its relationships are drawn the ordinary way again; click
   Magic layout once more to tidy up. It can be undone like any other change.
   Without the editor: `POST /api/views/:id/layout` lays out the stored diagram and saves it
