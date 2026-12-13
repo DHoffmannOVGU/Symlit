@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { useUpdateView, useDeleteView } from "@/hooks/use-views";
 import { useToast } from "@/hooks/use-toast";
@@ -38,6 +39,8 @@ import { useLocation } from "wouter";
 
 interface EditViewDialogProps {
   view: View | null;
+  /** In a model a diagram can be marked as a flow diagram. */
+  projectType?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -45,23 +48,26 @@ interface EditViewDialogProps {
 const editViewSchema = z.object({
   name: z.string().min(1, "Name is required").max(50),
   description: z.string().max(200).optional(),
+  isFlow: z.boolean().optional(),
 });
 
 type EditViewValues = z.infer<typeof editViewSchema>;
 
-export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps) {
+export function EditViewDialog({ view, projectType, open, onOpenChange }: EditViewDialogProps) {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const updateView = useUpdateView();
   const deleteView = useDeleteView();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const isPattern = view?.viewType === "pattern";
+  const canBeFlow = projectType === "instance" && !isPattern;
 
   const form = useForm<EditViewValues>({
     resolver: zodResolver(editViewSchema),
     defaultValues: {
       name: "",
       description: "",
+      isFlow: false,
     },
   });
 
@@ -70,6 +76,7 @@ export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps
       form.reset({
         name: view.name,
         description: view.description || "",
+        isFlow: view.isFlow === true,
       });
     }
   }, [view, open, form]);
@@ -81,7 +88,9 @@ export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps
       await updateView.mutateAsync({
         id: view.id,
         projectId: view.projectId,
-        ...data,
+        name: data.name,
+        description: data.description,
+        ...(canBeFlow ? { isFlow: data.isFlow === true } : {}),
       });
       toast({
         title: "Diagram updated",
@@ -169,6 +178,31 @@ export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps
                 </FormItem>
               )}
             />
+
+            {canBeFlow && (
+              <FormField
+                control={form.control}
+                name="isFlow"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start justify-between gap-4 rounded-md border p-3">
+                    <div className="space-y-1">
+                      <FormLabel>Flow diagram</FormLabel>
+                      <p className="text-xs text-muted-foreground">
+                        The diagram shows behaviour: steps (Behaviors and Events) and the objects handed between them.
+                        Flow mode can play it, and Validate checks that the steps form a proper flow.
+                      </p>
+                    </div>
+                    <FormControl>
+                      <Switch
+                        checked={field.value === true}
+                        onCheckedChange={field.onChange}
+                        data-testid="switch-view-flow"
+                      />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+            )}
 
             <DialogFooter>
               <Button

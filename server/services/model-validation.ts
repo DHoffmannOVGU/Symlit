@@ -1,3 +1,4 @@
+import { flowIssues } from "@shared/flow-checks";
 import { storage } from "../storage";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
@@ -69,6 +70,7 @@ function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {
         label,
         ...(data.abstract === true ? { abstract: true } : {}),
         attributes: attributesOf(data),
+        nodeType: n.type,
       });
     }
     typeParents.push({ id: n.id, data: { typeId: data.typeId as string | undefined } });
@@ -187,11 +189,11 @@ export async function resolveMetamodel(
           const mappedTypeId = rawTypeId ? `mm:${ownerProjectId}:${rawTypeId}` : undefined;
           const label = rawData.label as string | undefined;
           if (!label) return null;
-          return { id, label, typeId: mappedTypeId, attributes: attributesOf(rawData) };
+          return { id, label, typeId: mappedTypeId, attributes: attributesOf(rawData), nodeType: n.type };
         })
         .filter((def) => def !== null);
 
-      allTypeNodes.push(...mmPartDefs.map((d) => ({ id: d.id, label: d.label, attributes: d.attributes })));
+      allTypeNodes.push(...mmPartDefs.map((d) => ({ id: d.id, label: d.label, attributes: d.attributes, nodeType: d.nodeType })));
       allTypeParents.push(
         ...mmPartDefs.map((d) => ({ id: d.id, data: { typeId: d.typeId } })),
       );
@@ -335,6 +337,15 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
   );
   issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
   if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
+  if (project.projectType === "instance" && view.isFlow) {
+    issues.push(
+      ...flowIssues(
+        model.nodes.map((n) => ({ id: n.id, type: n.type, data: (n.data ?? {}) as Record<string, unknown> })),
+        model.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, edgeType: e.edgeType, data: (e.data ?? {}) as Record<string, unknown> })),
+        new Map(typeNodes.map((typeNode) => [typeNode.id, typeNode.nodeType])),
+      ),
+    );
+  }
   return issues;
 }
 

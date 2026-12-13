@@ -51,6 +51,8 @@ export interface ValidationTypeNode {
   abstract?: boolean;
   /** The attributes the type defines; its elements are expected to have them. */
   attributes?: ValidationAttribute[];
+  /** The type's kind as a node type (`actiondef` for a Behavior, …). */
+  nodeType?: string;
 }
 
 export interface ValidationRelationEdge {

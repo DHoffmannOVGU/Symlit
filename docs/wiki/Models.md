@@ -41,7 +41,11 @@ show its type.
 
 ## Flow mode: playing a behaviour
 
-**Flow** in the header of a model switches to flow mode; pressing it again or **Back to editing** leaves it. Select an
+A diagram that shows behaviour is marked as a **flow diagram** in its settings (the gear beside
+the diagram in the sidebar, then *Flow diagram*). Only flow diagrams get flow mode and the flow
+checks; a model without behaviour never sees them.
+
+**Flow** in the header of a flow diagram switches to flow mode; pressing it again or **Back to editing** leaves it. Select an
 element and **Mark Start**, another and **Mark End**, then **Start Flow**, or step forward and back.
 
 - Flow mode follows relationships with a **Behavior** or **Event** element at one end: Behavior to
@@ -58,6 +62,15 @@ element and **Mark Start**, another and **Mark End**, then **Start Flow**, or st
 
 Flow mode has no decisions with conditions, no swimlanes, and does not count items; it is a way of
 looking at the model, and changes nothing in it except the start and end marks.
+
+**Validate** on a flow diagram also checks the flow:
+
+- a Behavior or Event that no relationship connects to the flow;
+- a flow that begins in several places (a run starts from one; the others run only where a flow
+  reaches them). An Object handed in at the start does not count;
+- steps on a loop that no start leads to;
+- a step that flows to itself (flow mode ignores it);
+- a `duration` that is not a number, or is empty while other steps have one.
 
 ## Checking the model
 

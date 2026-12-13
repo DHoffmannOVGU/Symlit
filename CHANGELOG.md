@@ -3,7 +3,13 @@
 ## Unreleased
 
 ### Added
-- Flow mode is back: **Flow** in a model's header plays its behaviour from a
+- Flow diagrams: a diagram of a model can be marked as a flow diagram in its
+  settings. Only flow diagrams show the Flow button, and Validate checks them
+  as a flow: a Behavior or Event not connected to it, a flow that begins in
+  several places, steps on a loop nothing enters, a step that flows to
+  itself, and durations that are not numbers or are missing beside timed
+  steps. The setting travels in the project file. (part of #62)
+- Flow mode is back: **Flow** in a flow diagram's header plays its behaviour from a
   marked start to a marked end element. It follows only relationships with a
   Behavior or Event at one end (control flow, and object flows such as a
   passenger handed from one step to the next); the rest of the diagram fades.

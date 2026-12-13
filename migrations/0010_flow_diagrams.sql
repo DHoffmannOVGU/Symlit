@@ -1,0 +1,1 @@
+ALTER TABLE "views" ADD COLUMN "is_flow" boolean DEFAULT false NOT NULL;
