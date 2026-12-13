@@ -151,6 +151,9 @@
   available under Apache-2.0.
 
 ### Fixed
+- The relationships CSV export has an `attributes` column with each
+  relationship's attribute values as JSON (a share on `feeds`, a quantity on
+  `consists of`), as the elements CSV has. (#169)
 - Validate reports an icon an element or type cannot show, which it shows
   as the default box: a misspelt Lucide name (`Satelite`) or a custom symbol
   the project and its metamodels do not have. Each name once, with the
