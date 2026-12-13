@@ -103,6 +103,16 @@
   it reads cannot be calculated, is no longer skipped silently: Validate says
   the rule could not be checked for that element and names the value and
   why ("box length" of Orientkaj has no value yet) (#151).
+- The editor's Validate no longer reports false multiplicity errors for
+  relationships to elements that are not in the open diagram ("M3 has 0
+  serves to Station" while 17 are drawn in the line's diagram). The project
+  graph the editor reads dropped its elements' type ids, so they matched no
+  type; it now agrees with `POST /api/views/:id/validate` (#61).
+- A list value that is not one of its options, a multiselect option that
+  does not exist and an impossible date (2030-13-45), as a project file can
+  hold them, are no longer silent: Validate reports each one, and the
+  elements table shows the stored value with a warning instead of the first
+  option or an empty field. An empty list value shows as "–" (#150).
 - A loop of formulas that an empty value keeps from being calculated (a
   dead-end station whose travel time has no segment to come from) is no
   longer silent: Validate reports the loop's values once, with the value the
