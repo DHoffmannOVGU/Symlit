@@ -499,7 +499,12 @@ export const api = {
             z.object({
               id: z.string(),
               name: z.string(),
+              description: z.string().optional(),
+              /** The type's name, and its id: rules, formulas and multiplicities match types by id (#61). */
               type: z.string(),
+              typeId: z.string().optional(),
+              /** What kind of element it is on the canvas (part, port, …): Validate counts parts. */
+              kind: z.string().optional(),
               attributes: z.array(z.record(z.unknown())),
             }),
           ),

@@ -34,6 +34,7 @@ import { ArrowDownRight as ArrowDownRightIcon, Boxes as BoxesIcon, Diamond as Di
 import { cn } from "@/lib/utils";
 import type { ProjectType } from "@shared/schema";
 import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
+import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
 
 export type NodeTableRow = {
   id: string;
@@ -143,6 +144,7 @@ function AttributeCell({
     );
   } else if (attribute.type === "boolean" || attribute.type === "list") {
     const options = attribute.type === "boolean" ? ["true", "false"] : (attribute.options ?? []);
+    const stored = attribute.value == null ? "" : String(attribute.value);
     field = (
       <select
         value={attribute.value}
@@ -154,6 +156,9 @@ function AttributeCell({
         className={cn(fieldClass, "rounded-md text-sm")}
         aria-label={attribute.name}
       >
+        {/* The value as stored, even when it is none or not an option, rather than the first option (#150). */}
+        {stored === "" ? <option value="">–</option> : null}
+        {stored !== "" && !options.includes(stored) ? <option value={stored}>{stored} (not an option)</option> : null}
         {options.map((option) => (
           <option key={option} value={option}>
             {attribute.type === "boolean" ? (option === "true" ? "Yes" : "No") : option}
@@ -176,11 +181,30 @@ function AttributeCell({
       />
     );
   }
+  // A value the attribute cannot hold (an option that does not exist, an impossible date): shown as it is stored.
+  const invalid = invalidAttributeValue(attribute);
   return (
     <TableCell data-testid={`table-attribute-${attribute.name}`}>
       <div className="flex items-center gap-1">
         {field}
         {unit ? <span className="whitespace-nowrap text-xs text-muted-foreground">{unit}</span> : null}
+        {invalid ? (
+          <span
+            className="whitespace-nowrap text-xs text-destructive"
+            title={`"${attribute.name}" ${invalid}.`}
+            data-testid={`table-invalid-value-${attribute.name}`}
+          >
+            ⚠{" "}
+            {attribute.type === "date"
+              ? `"${String(attribute.value).trim()}" is not a date`
+              : attribute.type === "multiselect"
+                ? `${parseMultiselectValue(attribute.value)
+                    .filter((option) => !(attribute.options ?? []).includes(option))
+                    .map((option) => `"${option}"`)
+                    .join(", ")} not an option`
+                : "not an option"}
+          </span>
+        ) : null}
       </div>
     </TableCell>
   );
