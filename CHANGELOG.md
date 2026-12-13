@@ -99,6 +99,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- A list value that is not one of its options, a multiselect option that
+  does not exist and an impossible date (2030-13-45), as a project file can
+  hold them, are no longer silent: Validate reports each one, and the
+  elements table shows the stored value with a warning instead of the first
+  option or an empty field. An empty list value shows as "–" (#150).
 - A loop of formulas that an empty value keeps from being calculated (a
   dead-end station whose travel time has no segment to come from) is no
   longer silent: Validate reports the loop's values once, with the value the

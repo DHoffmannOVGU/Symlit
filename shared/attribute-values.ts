@@ -3,6 +3,7 @@
  * string; a multiselect attribute stores its chosen options as a JSON array
  * of strings (`["PLA","PETG"]`), so that an option may contain a comma.
  */
+import { parseIsoDate } from "./value-comparison";
 
 /** The options chosen in a multiselect value. Tolerates a plain or comma-separated string. */
 export function parseMultiselectValue(value: unknown): string[] {
@@ -42,4 +43,38 @@ export function displayAttributeValue(attribute: { type?: string; value?: unknow
   if (attribute.type === "multiselect") return parseMultiselectValue(raw).join(", ");
   if (attribute.type === "boolean") return raw === "true" ? "Yes" : raw === "false" ? "No" : raw;
   return raw;
+}
+
+/**
+ * Why an entered value is not one its attribute can hold, or null when it
+ * is fine (or empty): a list value that is not one of its options, a
+ * multiselect option that does not exist, a date that is not a valid ISO
+ * date (2030-13-45). A project file or an older
+ * element can hold such values; the table and rules would otherwise read
+ * them as something else, or as nothing (#150).
+ */
+export function invalidAttributeValue(attribute: { type?: string; value?: unknown; options?: unknown }): string | null {
+  const raw = attribute.value == null ? "" : String(attribute.value).trim();
+  if (!raw) return null;
+  const options = Array.isArray(attribute.options)
+    ? Array.from(new Set(attribute.options.map((option) => String(option).trim()).filter(Boolean)))
+    : [];
+  const listed = (values: string[]) => {
+    const shown = values.slice(0, 6).join(", ");
+    return values.length > 6 ? `${shown}, …` : shown;
+  };
+  if (attribute.type === "list") {
+    if (options.length === 0 || options.includes(raw)) return null;
+    return `holds "${raw}", which is not one of its options (${listed(options)})`;
+  }
+  if (attribute.type === "multiselect") {
+    if (options.length === 0) return null;
+    const unknown = parseMultiselectValue(raw).filter((option) => !options.includes(option));
+    if (unknown.length === 0) return null;
+    return `holds ${unknown.map((option) => `"${option}"`).join(", ")}, which ${unknown.length === 1 ? "is not one of its options" : "are not among its options"} (${listed(options)})`;
+  }
+  if (attribute.type === "date") {
+    return parseIsoDate(raw) === null ? `holds "${raw}", which is not a valid date (write it as YYYY-MM-DD)` : null;
+  }
+  return null;
 }
