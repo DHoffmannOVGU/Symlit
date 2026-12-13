@@ -271,8 +271,7 @@ export function DiagramToolbar(props: Props) {
                 <ToolbarButton
                   icon={Workflow}
                   id="flow-mode"
-                  label="Flow"
-                  showLabel
+                  label="Flow mode: play the behaviour"
                   onClick={() => onFlowModeChange(true)}
                 />
               )}
