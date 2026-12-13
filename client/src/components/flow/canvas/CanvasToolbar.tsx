@@ -23,6 +23,7 @@ export interface CanvasToolbarProps {
   /** Offered when the diagram holds copies of patterns. */
   onUpdateFromPattern?: () => void;
   onAutoLayout: () => void;
+  onMagicLayout: () => void;
   onLayoutSelected: (direction: "TB" | "LR", nodeIds: string[]) => void;
   onCenterSelected: (axis: "x" | "y", nodeIds: string[]) => void;
   onScreenshot: () => void;
@@ -42,6 +43,7 @@ export function CanvasToolbar({
   onCompleteWithPattern,
   onUpdateFromPattern,
   onAutoLayout,
+  onMagicLayout,
   onLayoutSelected,
   onCenterSelected,
   onScreenshot,
@@ -143,6 +145,7 @@ export function CanvasToolbar({
         onAutoLayout();
         emitTutorialSignal("auto-layout");
       }}
+      onMagicLayout={onMagicLayout}
       onLayoutSelectedVertical={() => onLayoutSelected("TB", selectedNodeIds)}
       onLayoutSelectedHorizontal={() => onLayoutSelected("LR", selectedNodeIds)}
       onCenterSelectedVertical={() => onCenterSelected("x", selectedNodeIds)}

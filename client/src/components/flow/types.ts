@@ -1,5 +1,6 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { MagicRelationType } from "@shared/metamodel-setup";
+import type { EdgeRoute } from "@shared/edge-route";
 
 export type AnchorSide = "top" | "right" | "bottom" | "left";
 
@@ -84,6 +85,8 @@ export interface CustomEdgeData {
   animated?: boolean;
   sourceAnchor?: EdgeAnchor;
   targetAnchor?: EdgeAnchor;
+  /** The right-angled line Magic layout drew (see shared/edge-route.ts). */
+  route?: EdgeRoute;
   /** In a model: the metamodel relationship it was made from (that relationship's id). */
   relationId?: string;
   /** The relationship's attributes: definitions in a metamodel, values in a model. */

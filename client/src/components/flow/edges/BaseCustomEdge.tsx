@@ -22,6 +22,7 @@ import {
   type CustomEdgeData,
 } from "../utils/edge-utils";
 import { EdgeRelationConfirmationControl } from "./EdgeRelationConfirmation";
+import { fitRoute, routeLabelPoint, routePath } from "@shared/edge-route";
 
 export type EdgeAction =
   | "edit"
@@ -98,19 +99,35 @@ export const BaseCustomEdge = ({
   const anchoredSourcePosition = sideToPosition(resolvedSourceAnchor.side);
   const anchoredTargetPosition = sideToPosition(resolvedTargetAnchor.side);
 
-  const pathFn = getPathFunctionForAnchors(
-    edgeData?.pathType,
-    resolvedSourceAnchor,
-    resolvedTargetAnchor,
+  // A route from Magic layout is followed while both ends are where it expects them.
+  const routed = fitRoute(
+    edgeData?.route,
+    anchoredSource,
+    resolvedSourceAnchor.side,
+    anchoredTarget,
+    resolvedTargetAnchor.side,
   );
-  const [edgePath, labelX, labelY] = pathFn({
-    sourceX: anchoredSource.x,
-    sourceY: anchoredSource.y,
-    sourcePosition: anchoredSourcePosition,
-    targetX: anchoredTarget.x,
-    targetY: anchoredTarget.y,
-    targetPosition: anchoredTargetPosition,
-  });
+  let edgePath: string;
+  let labelX: number;
+  let labelY: number;
+  if (routed) {
+    edgePath = routePath(routed);
+    ({ x: labelX, y: labelY } = edgeData?.route?.label ?? routeLabelPoint(routed));
+  } else {
+    const pathFn = getPathFunctionForAnchors(
+      edgeData?.pathType,
+      resolvedSourceAnchor,
+      resolvedTargetAnchor,
+    );
+    [edgePath, labelX, labelY] = pathFn({
+      sourceX: anchoredSource.x,
+      sourceY: anchoredSource.y,
+      sourcePosition: anchoredSourcePosition,
+      targetX: anchoredTarget.x,
+      targetY: anchoredTarget.y,
+      targetPosition: anchoredTargetPosition,
+    });
+  }
 
   const finalStrokeWidth = edgeData?.strokeWidth ?? (selected ? 3 : 2);
   const finalStrokeColor =

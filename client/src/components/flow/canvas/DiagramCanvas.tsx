@@ -122,17 +122,18 @@ function FlowInner({
   isTutorialProject = false,
 }: DiagramCanvasProps) {
   const { fitView } = useReactFlow();
+  const diagramStore = useDiagramStoreApi();
   // Re-fit when an overlay (the tutorial coach) appears or changes size, unless
   // the user has moved the view since the last fit: then their view stays.
   const userMovedViewport = useRef(false);
   useEffect(() => {
     const refit = () => {
       if (userMovedViewport.current) return;
-      requestAnimationFrame(() => void fitView(canvasFitOptions(300)));
+      requestAnimationFrame(() => void fitView(canvasFitOptions(300, diagramStore.getState())));
     };
     window.addEventListener(CANVAS_OVERLAY_CHANGED, refit);
     return () => window.removeEventListener(CANVAS_OVERLAY_CHANGED, refit);
-  }, [fitView]);
+  }, [diagramStore, fitView]);
   useEffect(() => {
     userMovedViewport.current = false;
   }, [viewId]);
@@ -147,7 +148,7 @@ function FlowInner({
     isSaving,
     isDirty,
   } = useDiagramSaving();
-  const { autoLayout, layoutSelected, centerSelected } = useLayoutActions();
+  const { autoLayout, magicLayout, layoutSelected, centerSelected } = useLayoutActions(viewId);
   const handleAddNode = useAddElement();
 
   const {
@@ -167,7 +168,6 @@ function FlowInner({
   // Decided when the canvas mounts and then kept: changing React Flow's
   // `fitView` prop later would trigger another fit.
   const [fitViewOnMount, setFitViewOnMount] = useState(false);
-  const diagramStore = useDiagramStoreApi();
   const preferences = useDiagramCanvasPreferences();
   const { snapNodesEnabled, showBackgroundDots, alwaysShowAccent, showNodeDescriptions } = preferences;
   useAutoSave({ enabled: preferences.autoSave, isDirty, isSaving, save: handleSaveAsync });
@@ -479,7 +479,7 @@ function FlowInner({
           onMoveStart={(event) => {
             if (event) userMovedViewport.current = true;
           }}
-          fitViewOptions={fitViewOnMount ? canvasFitOptions() : undefined}
+          fitViewOptions={fitViewOnMount ? canvasFitOptions(undefined, diagramStore.getState()) : undefined}
           className={`bg-slate-50 dark:bg-slate-950${overview ? " flow-overview" : ""}${isConnecting ? " flow-connecting" : ""}${isConnectionValid === true ? " flow-connecting-valid" : ""}${isConnectionValid === false ? " flow-connecting-invalid" : ""}`}
         >
           <AggregationMarkerDefs />
@@ -495,7 +495,7 @@ function FlowInner({
           <CanvasAlignmentGuides guides={alignmentGuides} />
           {/* The fit button keeps the tutorial coach clear like every other fit. */}
           <Controls className="bg-white dark:bg-slate-900 border-border shadow-lg" showFitView={false}>
-            <ControlButton onClick={() => void fitView(canvasFitOptions(300))} title="Fit view" aria-label="Fit view">
+            <ControlButton onClick={() => void fitView(canvasFitOptions(300, diagramStore.getState()))} title="Fit view" aria-label="Fit view">
               <Maximize className="h-3 w-3" />
             </ControlButton>
           </Controls>
@@ -518,6 +518,7 @@ function FlowInner({
               patternUpdate.hasCopies && !patternUpdate.loading ? () => void patternUpdate.start() : undefined
             }
             onAutoLayout={autoLayout}
+            onMagicLayout={() => void magicLayout()}
             onLayoutSelected={layoutSelected}
             onCenterSelected={centerSelected}
             onScreenshot={takeScreenshot}

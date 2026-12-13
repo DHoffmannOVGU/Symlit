@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { magicRelationTypeEnum, type MagicRelationType } from "./metamodel-setup";
 import { correspondencesSchema, relationCorrespondencesSchema } from "./equivalence";
+import { edgeRouteSchema } from "./edge-route";
 
 /*
  * Relationship (edge) data shared by the client and server. Browser-safe: no
@@ -78,6 +79,8 @@ export const relationshipDataSchema = z
     animated: z.boolean().optional(),
     sourceAnchor: anchorSchema.optional(),
     targetAnchor: anchorSchema.optional(),
+    /** The right-angled line Magic layout drew; followed while both ends stay where it expects them. */
+    route: edgeRouteSchema.optional(),
     /** In a model: the id of the metamodel relationship it was made from. */
     relationId: z.string().min(1).optional(),
     /** Shown in another diagram too: the relationship this is a linked copy of (#130). */

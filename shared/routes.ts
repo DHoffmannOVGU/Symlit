@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { insertProjectSchema, insertViewSchema } from './contracts';
 import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
-import { handleInputSchema, relationshipDataSchema } from './relationships';
+import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
+import { edgeRouteSchema } from './edge-route';
 import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
@@ -136,6 +137,77 @@ export const flowSyncInputSchema = z
     baseRevision: z.string().optional(),
   })
   .superRefine(validateFlowIdentity);
+
+const layoutSizeSchema = z.object({ width: z.number().positive().max(5000), height: z.number().positive().max(5000) });
+const layoutAnchorSchema = z.object({ side: z.enum(HANDLE_SIDES), offset: z.number().min(0).max(1) });
+
+/** What Magic layout takes (`POST /api/views/:viewId/layout`). Everything is optional. */
+export const layoutInputSchema = z
+  .object({
+    /** The flow direction. Left out, the layout picks the one that gives the better picture. */
+    direction: z.enum(["DOWN", "RIGHT"]).optional(),
+    /** Element sizes as drawn, by element id. Left out, sizes are estimated from the names. */
+    sizes: z.record(layoutSizeSchema).optional(),
+    /** Refuses with 409 when the stored diagram has moved on since this revision. */
+    baseRevision: z.string().optional(),
+    /**
+     * Lay out this diagram instead of the stored one and save nothing: the
+     * editor sends what is open (saved or not) and applies the answer itself.
+     */
+    preview: z
+      .object({
+        nodes: z
+          .array(
+            z.object({
+              id: nonBlankString,
+              type: z.string().optional(),
+              position: flowPositionSchema.optional(),
+              parentId: nonBlankString.nullable().optional(),
+              width: z.number().positive().max(5000).optional(),
+              height: z.number().positive().max(5000).optional(),
+              /** Only `label` and `typeId` are read. */
+              data: z.object({ label: z.string().optional(), typeId: z.string().optional() }).passthrough().optional(),
+            }),
+          )
+          .max(20000),
+        edges: z
+          .array(
+            z.object({
+              id: nonBlankString,
+              source: nonBlankString,
+              target: nonBlankString,
+              edgeType: z.string().optional(),
+              /** Only `label`, `multiplicity` and `edgeType` are read. */
+              data: z.record(z.unknown()).nullable().optional(),
+            }),
+          )
+          .max(50000),
+      })
+      .optional(),
+  })
+  .strict();
+
+/** Where Magic layout puts every element and how it draws every relationship. */
+export const layoutResponseSchema = z.object({
+  /** The flow direction used. */
+  direction: z.enum(["DOWN", "RIGHT"]),
+  /** Grids made of repeated elements: how many elements each holds. */
+  grids: z.array(z.number()),
+  nodes: z.array(z.object({ id: z.string(), position: flowPositionSchema })),
+  edges: z.array(
+    z.object({
+      id: z.string(),
+      sourceHandle: z.enum(HANDLE_SIDES),
+      targetHandle: z.enum(HANDLE_SIDES),
+      sourceAnchor: layoutAnchorSchema,
+      targetAnchor: layoutAnchorSchema,
+      route: edgeRouteSchema,
+    }),
+  ),
+  /** False for a preview: nothing was stored. */
+  saved: z.boolean(),
+  revision: z.string().nullable().optional(),
+});
 
 const flowNodeRecordSchema = z.object({
   id: nonBlankString,
@@ -875,6 +947,24 @@ export const api = {
       responses: {
         200: flowRecoveryResponseSchema,
         404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * Magic layout: places the diagram's elements, picks the side each
+     * relationship attaches to and routes the relationships in right angles
+     * around the elements. The stored diagram is laid out and saved (one
+     * step of the timeline); with `preview` the given diagram is laid out
+     * and nothing is saved.
+     */
+    layout: {
+      method: 'POST' as const,
+      path: '/api/views/:viewId/layout',
+      input: layoutInputSchema,
+      responses: {
+        200: layoutResponseSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
       },
     },
     /**

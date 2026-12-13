@@ -68,9 +68,9 @@ export function useDiagramLoading(suspended: boolean) {
     if (!flowData || lastFittedViewId.current === viewId) return;
     lastFittedViewId.current = viewId;
     requestAnimationFrame(() => {
-      fitView(canvasFitOptions(500));
+      fitView(canvasFitOptions(500, diagramStore.getState()));
     });
-  }, [flowData, fitView, viewId]);
+  }, [diagramStore, flowData, fitView, viewId]);
 
   /** Replaces the canvas with the stored diagram, dropping unsaved edits. */
   const discardAndReload = useCallback(async () => {

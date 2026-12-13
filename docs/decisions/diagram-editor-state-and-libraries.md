@@ -60,3 +60,34 @@ for a clean diagram), see `attachToFacingSides` in `autolayout.ts`.
 **Revisit ELK when** relationships should be routed around elements (bend points), or for large
 diagrams where crossing minimisation matters more than rows. `autolayout-quality.test.ts` keeps
 dagre's current quality as a floor.
+
+## ELK adopted for Magic layout (2026-12)
+
+Revisited for the reason named above: relationships should be routed around elements. The
+modelling experiments (wind farm, emergency department, EV battery, metro) showed the same flaws in
+every diagram: slanted lines, lines attached to the side facing away from where they go, lines
+through elements, labels on top of each other, and fans of dozens of lines from one element.
+
+**Decision:** a second layout, Magic layout, next to Auto Layout. It runs on the server
+(`server/services/magic-layout.ts`, elkjs 0.12, layered, orthogonal routing), so the 1.6 MB engine
+is not part of the client and diagrams can be laid out without the editor
+(`POST /api/views/:viewId/layout`). The editor sends the open diagram with the sizes it draws the
+elements at and applies the answer as one undoable change.
+
+**What ELK does not do, and the layout adds:**
+- Many like elements on the same hubs: a grid with a bus (trunk, one branch per row). ELK would put
+  165 turbines in one layer. A chain or ring of such elements snakes through the grid.
+- Leaf elements: listed below their one neighbour, indented, instead of widening a layer.
+- Labels: placed after routing. With labels, ELK cannot cut a long diagram into pieces (wrapping).
+- Direction: each combination of direction, wrapping and stacks is laid out and scored (crossings,
+  corners, line length, how far the shape is from a screen's); the best is kept.
+
+**Routes are a drawing hint** (`data.route` on the relationship, per diagram). The renderers follow
+a route while both ends are within 48 px of where it expects them and fit the last corners to the
+real attachment points, so estimated element sizes (the server cannot measure) and small moves do no
+harm; beyond that the relationship is drawn as before. Auto Layout keeps its rows (side-to-side
+relationships) and drops routes.
+
+**Revisit when** relationships should keep their routes while elements are dragged (then routing
+has to run in the client, on every move).
+

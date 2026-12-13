@@ -34,6 +34,7 @@ import {
   TableProperties,
   Workflow,
   PencilRuler,
+  WandSparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
@@ -67,6 +68,8 @@ type Props = {
   onToggleBackgroundDots?: () => void;
   onToggleNodeDescriptions?: () => void;
   onAutoLayout: () => void;
+  /** Places the elements and routes the relationships in right angles. */
+  onMagicLayout?: () => void;
   onLayoutSelectedVertical: () => void;
   onLayoutSelectedHorizontal: () => void;
   onCenterSelectedVertical: () => void;
@@ -185,6 +188,7 @@ export function DiagramToolbar(props: Props) {
     onToggleBackgroundDots,
     onToggleNodeDescriptions,
     onAutoLayout,
+    onMagicLayout,
     onLayoutSelectedVertical,
     onLayoutSelectedHorizontal,
     onCenterSelectedVertical,
@@ -293,6 +297,16 @@ export function DiagramToolbar(props: Props) {
             disabled={!canAutoLayout}
             disabledHint="add elements first"
           />
+          {onMagicLayout && (
+            <ToolbarButton
+              icon={WandSparkles}
+              id="magic-layout"
+              label="Magic layout"
+              onClick={onMagicLayout}
+              disabled={!canAutoLayout}
+              disabledHint="add elements first"
+            />
+          )}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
