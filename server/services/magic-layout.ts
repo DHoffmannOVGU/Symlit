@@ -1256,7 +1256,8 @@ export async function magicLayout(
     return candidate;
   };
   for (const direction of directions) {
-    for (const wrap of large ? [false] : [false, true]) {
+    // A long flow is not cut into rows when it is large: its lanes already make it fit, and it saves time.
+    for (const wrap of large || (flow && usable.length > 100) ? [false] : [false, true]) {
       for (const stacked of stacks.length > 0 ? [true, false] : [false]) {
         const candidate = await run(direction, wrap, stacked, [], false);
         if (!best || candidate.quality.value < best.quality.value) {
