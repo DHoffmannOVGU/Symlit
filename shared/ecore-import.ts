@@ -1,5 +1,6 @@
 import { formatMultiselectValue } from "./attribute-values";
 import { ROOT_CLASS, STYLE_KEYS, SYMLIT_SOURCE } from "./ecore-export";
+import { readProjectSymbols } from "./symbols";
 import { isMagicRelationType } from "./metamodel-setup";
 import type { ProjectFileInput } from "./project-file";
 import { parseRuleCondition } from "./rule-text";
@@ -270,6 +271,12 @@ function build(ecore: string): Built {
         description: pkg.description ?? null,
         projectType: "metamodel",
         referencedMetamodels: [],
+        symbols: readProjectSymbols(
+          annotationsOf(pkg.element, SYMLIT_SOURCE.symbol).map((entry) => {
+            const details = detailsOf(entry);
+            return { ...details, followColour: details.followColour === "true" };
+          }),
+        ),
       },
       views: new Map(),
     });

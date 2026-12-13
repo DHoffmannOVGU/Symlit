@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { AlertTriangle, ChevronDown, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { getNodeIcon } from "@/lib/node-icons";
+import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { SidebarGroup, SidebarGroupContent } from "@/components/ui/sidebar";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { currentKindLabel } from "@shared/metamodel-setup";
@@ -68,7 +68,6 @@ function PaletteRow({
   entry: Entry;
   onDragStart: (event: DragEvent<HTMLElement>, payload: SidebarNodeTransfer) => void;
 }) {
-  const Icon = getNodeIcon(entry.iconName);
   const enabled = Boolean(entry.payload);
   return (
     <div
@@ -89,7 +88,7 @@ function PaletteRow({
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
         style={{ backgroundColor: `${entry.color}25`, color: entry.color }}
       >
-        <Icon className="h-4 w-4" />
+        <ElementIcon name={entry.iconName} className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">

@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- Custom symbols: upload an SVG or PNG in the icon picker (Styling) and use
+  it as the icon of a type or element. Symbols belong to the project; a
+  model also shows the symbols of its metamodels. A symbol is drawn in the
+  element's colour or keeps its own colours, and can be renamed and deleted
+  in the picker. They are part of the project file and the Ecore export.
+- The icon picker searches all Lucide icons (about 1,500) instead of offering
+  67. The full set is fetched on first use, so the editor starts as fast as
+  before. Icon names in imported files that were shown as the cube because
+  they were not in the short list are now drawn (#57).
 - Formulas can choose a value by a condition: `if([shape] = "ring", 1, 2)`.
   The condition is written as after `where` and is about the element itself,
   so List, Yes/No and Multiselect values can now enter a calculation; only

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { metamodelSetupSchema } from "./metamodel-setup";
+import { projectSymbolsSchema } from "./symbols";
 import { parseRuleCondition } from "./rule-text";
 
 /*
@@ -163,6 +164,7 @@ export const insertProjectSchema = z.object({
   referencedMetamodels: z.array(z.number()).optional(),
   templateId: z.string().nullable().optional(),
   metamodelSetup: metamodelSetupSchema.optional().nullable(),
+  symbols: projectSymbolsSchema.optional(),
 });
 
 /** Creating a view (mirrors the `views` table; see contracts.test.ts). */
