@@ -21,6 +21,10 @@
   picture. Also without the editor: `POST /api/views/:id/layout` lays out a
   stored diagram and saves it. Moving an element afterwards redraws its
   relationships the ordinary way.
+  In a model with Behaviors or Events, Magic layout follows the flow: steps
+  and the objects they hand on run left to right in flow order, the other
+  relationships run the same way, and parts of the diagram the flow does not
+  reach are placed below it.
 - Custom symbols: upload an SVG or PNG in the icon picker (Styling) and use
   it as the icon of a type or element. Symbols belong to the project; a
   model also shows the symbols of its metamodels. A symbol is drawn in the

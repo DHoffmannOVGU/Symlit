@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { magicLayout, type LayoutEdgeInput, type LayoutNodeInput, type LayoutResult } from "./magic-layout";
+import { findFlowEdges, magicLayout, type LayoutEdgeInput, type LayoutNodeInput, type LayoutResult } from "./magic-layout";
 
 const node = (id: string, extra: Partial<LayoutNodeInput> = {}): LayoutNodeInput => ({
   id,
@@ -164,4 +164,63 @@ test("the layout starts at the given origin, and unknown ends are left out", asy
   assert.equal(Math.min(...nodes.map((item) => result.positions.get(item.id)!.y)), -200);
   assert.equal(result.edges.has("A>Gone"), false);
   assert.deepEqual(await magicLayout([], []).then((empty) => empty.positions.size), 0);
+});
+
+test("a flow runs left to right, with the parts it does not reach after it", async () => {
+  // The flow mode demo: a passenger handed from one ride to the next, and a line serving a station.
+  const nodes = [
+    node("Ride M3", { active: true }),
+    node("Passenger"),
+    node("Ride M4", { active: true }),
+    node("Line M3"),
+    node("Osterport"),
+  ];
+  const edges = [
+    edge("Ride M3", "Passenger", { label: "carries" }),
+    edge("Passenger", "Ride M4", { label: "carries" }),
+    edge("Line M3", "Osterport", { label: "serves" }),
+  ];
+  const result = await magicLayout(nodes, edges);
+  assertClean(nodes, edges, result);
+  assert.equal(result.flow, true);
+  assert.equal(result.direction, "RIGHT");
+  const at = (id: string) => result.positions.get(id)!;
+  assert.ok(at("Ride M3").x < at("Passenger").x && at("Passenger").x < at("Ride M4").x);
+  assert.equal(at("Ride M3").y, at("Ride M4").y);
+  assert.ok(at("Line M3").y > at("Ride M3").y, "the part off the flow sits below it");
+  for (const id of ["Ride M3>Passenger:carries", "Passenger>Ride M4:carries"]) {
+    assert.equal(result.edges.get(id)!.sourceSide, "right");
+    assert.equal(result.edges.get(id)!.targetSide, "left");
+  }
+});
+
+test("flows: object flows count, shortcuts past steps and relationships off the flow do not", () => {
+  const nodes = [
+    node("Batch", { active: true }),
+    node("Milling", { active: true }),
+    node("Mashing", { active: true }),
+    node("Boiling", { active: true }),
+    node("Wort"),
+    node("Mill"),
+  ];
+  const edges = [
+    edge("Batch", "Milling"),
+    edge("Batch", "Mashing"),
+    edge("Batch", "Boiling"),
+    edge("Milling", "Mashing"),
+    edge("Mashing", "Wort"),
+    edge("Wort", "Boiling"),
+    edge("Milling", "Mill"),
+  ];
+  assert.deepEqual(
+    Array.from(findFlowEdges(nodes, edges)).sort(),
+    ["Batch>Milling", "Mashing>Wort", "Milling>Mashing", "Wort>Boiling"],
+  );
+});
+
+test("a diagram without a flow still picks its direction", async () => {
+  const nodes = [node("Ride", { active: true }), node("Line"), node("Station")];
+  const edges = [edge("Ride", "Line"), edge("Line", "Station")];
+  const result = await magicLayout(nodes, edges);
+  assert.equal(result.flow, false);
 });
