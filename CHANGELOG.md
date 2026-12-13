@@ -151,6 +151,14 @@
   available under Apache-2.0.
 
 ### Fixed
+- Validate lists a rule that could not be checked once for all the elements
+  it could not be checked for, naming the values it reads and why, instead
+  of one line per element (one invalid formula gave 27 lines for one rule).
+  Clicking the issue marks those elements and brings them into view. (#132)
+- A rule is no longer reported as "could not be checked" when a side of an
+  `and` is already false (or a side of an `or` already holds) without any
+  missing value: `[spare price] is set and ...` for an element without a
+  spare price. (#180)
 - The XMI export keeps relationship attribute values: each relationship with
   values is written as an object of its link class (for example
   `CareStepFollowedByLink` with `share`), naming its source and target, and

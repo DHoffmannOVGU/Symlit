@@ -62,3 +62,60 @@ test("a rule that cannot be checked because a value it reads cannot be calculate
     ["M3", "M4"],
   );
 });
+
+const moduleGraph = (spare: Record<string, string>): RelatedGraph => ({
+  elements: [
+    { id: "phone", name: "Phone", type: "Phone", attributes: [{ id: "price", name: "price", type: "number", value: "600" }] },
+    ...Object.entries(spare).map(([id, value]) => ({
+      id,
+      name: id,
+      type: "Module",
+      attributes: [
+        { id: "spare", name: "spare price", type: "number", value },
+        { id: "x5", name: "spare price x5", type: "derived", value: "", formula: "[spare price] * 5" },
+      ],
+    })),
+  ],
+  relationships: Object.keys(spare).map((id) => ({ source: "phone", target: id, name: "consists of" })),
+});
+const moduleNodes = (graph: RelatedGraph) =>
+  graph.elements.filter((element) => element.type === "Module").map((element) => ({ id: element.id, type: "part", data: { label: element.name } }));
+const spareRule = (expression: string): ModelRule =>
+  ({
+    id: "spare",
+    name: "Spare part over 20 % of a phone's price",
+    enabled: true,
+    targetType: "all",
+    expression,
+    outcome: { kind: "issue", severity: "warning" },
+  }) as ModelRule;
+
+test("a guard that already fails leaves nothing that could not be checked (#180)", () => {
+  const graph = moduleGraph({ Camera: "150", Speaker: "", Frame: "" });
+  const issues = (expression: string) =>
+    modelRuleIssues([spareRule(expression)], moduleNodes(graph), [], graph, { projectType: "metamodel" }).map((issue) => [issue.id, issue.message]);
+  const guarded = issues('[spare price] is set and any of incoming "consists of" has [price] < own [spare price x5]');
+  assert.deepEqual(guarded, [["Camera", "Spare part over 20 % of a phone's price: Camera matches this condition."]]);
+  // The guard on the right, and an `or` whose other side holds, decide as well.
+  assert.deepEqual(issues('any of incoming "consists of" has [price] < own [spare price x5] and [spare price] is set'), guarded);
+  assert.deepEqual(issues('not ([spare price] is not set or [spare price x5] < 1000)'), []);
+  // Without the guard, the rule depends on the value and says so, once for both modules (#132).
+  const unguarded = issues('any of incoming "consists of" has [price] < own [spare price x5]');
+  assert.equal(unguarded.length, 2);
+  assert.equal(
+    unguarded[1][1],
+    'Spare part over 20 % of a phone\'s price: could not be checked for 2 elements (Speaker, Frame): they read "spare price x5" ("spare price" has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
+  );
+});
+
+test("a rule that cannot be checked for many elements is one issue that marks them all (#132)", () => {
+  const graph = moduleGraph(Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`M${index + 1}`, ""])));
+  const issues = modelRuleIssues([spareRule('any of incoming "consists of" has [price] < own [spare price x5]')], moduleNodes(graph), [], graph, {
+    projectType: "instance",
+    inheritedRuleIds: new Set(["spare"]),
+  });
+  assert.equal(issues.length, 1);
+  assert.match(issues[0].message, /^Meta rule · Spare part over 20 % of a phone's price: could not be checked for 8 elements \(M1, M2, M3, M4, M5 and 3 more\): they read "spare price x5"/);
+  assert.equal(issues[0].id, "M1");
+  assert.deepEqual(issues[0].relatedNodeIds, ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"]);
+});

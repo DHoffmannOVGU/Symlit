@@ -34,6 +34,7 @@ export function ValidationResultsDialog({
   const selectNode = useDiagramStore((state) => state.selectNode);
   const selectEdge = useDiagramStore((state) => state.selectEdge);
   const edges = useDiagramStore((state) => state.edges);
+  const nodes = useDiagramStore((state) => state.nodes);
 
   if (!validationOpen || validationIssues.length === 0) return null;
 
@@ -51,6 +52,9 @@ export function ValidationResultsDialog({
       nodeIds = edge ? [edge.source, edge.target] : [];
     } else {
       selectNode(issue.id);
+      // An issue about several elements brings those of this diagram into view.
+      const shown = new Set(nodes.map((node) => node.id));
+      nodeIds = Array.from(new Set([issue.id, ...(issue.relatedNodeIds ?? [])])).filter((id) => shown.has(id));
     }
     if (nodeIds.length > 0) {
       void fitView({ ...canvasFitOptions(300), nodes: nodeIds.map((id) => ({ id })) });

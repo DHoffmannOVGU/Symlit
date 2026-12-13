@@ -182,13 +182,28 @@ export function ruleHolds(condition: RuleCondition | null, element: GraphElement
  * entered empty are not listed: an empty value is a value a rule can test.
  */
 export function ruleBlockers(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): string[] {
-  const found = new Map<string, string>();
+  return ruleBlockerDetails(condition, element, calculator).map(
+    (blocker) => `"${blocker.attributeName}" of ${blocker.ownerName}${blocker.why ? ` (${blocker.why})` : ""}`,
+  );
+}
+
+/** A calculated value a rule reads that cannot be calculated, and why. */
+export type RuleBlocker = { ownerId: string; ownerName: string; attributeName: string; why: string };
+
+/**
+ * `ruleBlockers`, as parts. A side of an `and` that is false without any
+ * missing value decides the condition, and so does a side of an `or` that
+ * holds (#180): what the other side reads cannot change the result, so it
+ * is not listed (`[spare price] is set and ...` for an element without one).
+ */
+export function ruleBlockerDetails(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): RuleBlocker[] {
+  const found = new Map<string, RuleBlocker>();
   const check = (owner: GraphElement, attribute: GraphAttribute | null) => {
     if (!attribute || !isCalculatedAttribute(attribute) || calculator.hasValue(owner, attribute)) return;
     const key = `${owner.id}\u0000${attribute.id}`;
     if (found.has(key)) return;
-    const why = calculator.explain(owner.id, attribute.id).problem?.message?.trim();
-    found.set(key, `"${attribute.name}" of ${owner.name || "an element"}${why ? ` (${why.replace(/\.$/, "")})` : ""}`);
+    const why = calculator.explain(owner.id, attribute.id).problem?.message?.trim().replace(/\.$/, "") ?? "";
+    found.set(key, { ownerId: owner.id, ownerName: owner.name || "an element", attributeName: attribute.name, why });
   };
   const operand = (side: RuleOperand | null) => {
     if (!side) return;
@@ -218,10 +233,16 @@ export function ruleBlockers(condition: RuleCondition | null, element: GraphElem
     if (!node) return;
     switch (node.kind) {
       case "and":
-      case "or":
+      case "or": {
+        // A side that decides the result on its own leaves nothing to check.
+        const decides = (side: RuleCondition) =>
+          ruleHolds(side, element, calculator) === (node.kind === "or") &&
+          ruleBlockerDetails(side, element, calculator).length === 0;
+        if (decides(node.left) || decides(node.right)) return;
         walk(node.left);
         walk(node.right);
         return;
+      }
       case "not":
         walk(node.operand);
         return;

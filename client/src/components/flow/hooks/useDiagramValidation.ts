@@ -42,7 +42,8 @@ export function useDiagramValidation({
       const issueNodeIds = new Set(
         issues
           .filter((issue) => issue.type === "node")
-          .map((issue) => issue.id),
+          // An issue about several elements marks them all (#132).
+          .flatMap((issue) => [issue.id, ...(issue.relatedNodeIds ?? [])]),
       );
       const issueEdgeIds = new Set(
         issues
