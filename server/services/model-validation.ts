@@ -28,6 +28,25 @@ import {
   type RelatedGraph,
 } from "@shared/related-formula";
 import { metamodelKnowledge } from "./relationship-links";
+import { unknownIconIssues } from "@shared/icon-check";
+import { readProjectSymbols } from "@shared/symbols";
+
+/** The custom symbols a project's elements can show: its own and its metamodels' (#57). */
+async function symbolIdsOf(project: Pick<Project, "symbols" | "referencedMetamodels">): Promise<Set<string>> {
+  const ids = new Set(readProjectSymbols(project.symbols).map((symbol) => symbol.id));
+  const seen = new Set<number>();
+  const queue = [...((project.referencedMetamodels as number[] | null) ?? [])];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const metamodel = await storage.getProject(id);
+    if (!metamodel) continue;
+    readProjectSymbols(metamodel.symbols).forEach((symbol) => ids.add(symbol.id));
+    queue.push(...((metamodel.referencedMetamodels as number[] | null) ?? []));
+  }
+  return ids;
+}
 
 // Mirrors client/src/components/flow/hooks/useMetamodelParts.ts's node-type
 // filter and default-type fallback for "instance" projects with no
@@ -168,11 +187,13 @@ export async function resolveMetamodel(
   for (const mmId of Array.from(metamodelIdsToLoad)) {
     const mmViews = await storage.getViews(mmId);
     for (const view of mmViews) {
+      const flow = await storage.getFlow(view.id);
+      // A type shown from a metamodel this one builds on belongs to that one.
+      const shownFrom = new Map(flow.nodes.flatMap((n) => (typeof n.projectId === "number" ? [[n.id, n.projectId] as const] : [])));
       for (const candidate of Array.isArray(view.modelRules) ? view.modelRules : []) {
         const parsed = modelRuleSchema.safeParse(candidate);
-        if (parsed.success) modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id));
+        if (parsed.success) modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id, (id) => shownFrom.get(id)));
       }
-      const flow = await storage.getFlow(view.id);
       const canonicalIdByRawId = new Map<string, string>();
       const nodeProjectIdByRawId = new Map<string, number>();
 
@@ -232,10 +253,10 @@ export async function projectRuleGraph(
   const graph = graphFromFlows(data.views);
   if (project.projectType === "instance") {
     const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
-    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames);
+    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);
   }
   const own = metamodelRelationsOf(graph);
-  return linkRelationships(graph, own.relations, own.parentMap, own.typeNames);
+  return linkRelationships(graph, own.relations, own.parentMap, own.typeNames, own.sameAs);
 }
 
 /**
@@ -257,7 +278,10 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
 
   if (project.projectType === "metamodel" && view.viewType !== "pattern") {
     // A type's formula that cannot give a value leaves it empty on every element (#162).
-    const formulaIssues = invalidFormulaIssues(model.nodes.map(graphElementOf));
+    const formulaIssues = [
+      ...invalidFormulaIssues(model.nodes.map(graphElementOf)),
+      ...unknownIconIssues(model.nodes, await symbolIdsOf(project)),
+    ];
     if (ownRules.length === 0) return formulaIssues;
     return [
       ...modelRuleIssues(ownRules, model.nodes, model.edges, await projectRuleGraph(project), {
@@ -302,6 +326,7 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
             knowledge.relations,
             knowledge.parentMap,
             knowledge.typeNames,
+            knowledge.sameAs,
           );
         })();
   const rules = project.projectType === "instance" ? [...modelRules, ...ownRules] : modelRules;
@@ -336,6 +361,7 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
     ),
   );
   issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
+  issues.push(...unknownIconIssues(model.nodes, await symbolIdsOf(project)));
   if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
   if (project.projectType === "instance" && view.isFlow) {
     issues.push(

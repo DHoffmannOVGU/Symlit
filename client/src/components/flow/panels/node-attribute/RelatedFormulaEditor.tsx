@@ -90,7 +90,7 @@ export function RelatedFormulaEditor({
           data-testid={`input-attr-formula-${index}`}
         />
         <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`related-formula-syntax-${index}`}>
-          count, sum, avg, min or max of the elements a relationship leads to:{" "}
+          count, sum, avg, min, max, list or only of the elements a relationship leads to:{" "}
           <code>sum([mass] of "consists of")</code>, <code>count(of incoming "feeds")</code>,{" "}
           <code>count(of all)</code>. Add <code>where</code> to keep some:{" "}
           <code>where [status] = "released" and [mass] &gt; 1</code>. Inside, attributes are those of the related

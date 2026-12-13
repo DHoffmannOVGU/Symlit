@@ -9,6 +9,7 @@ import {
   RelatedCalculator,
   graphRelationshipOf,
   linkRelationships,
+  sameAsPairsOf,
   metamodelRelationsOf,
   relatedFormulaContext,
   type CalculationResult,
@@ -78,7 +79,9 @@ export const useRelatedCalculation = () => useContext(RelatedCalculationContext)
  * values are left out of the unsaved-changes signature).
  */
 export function RelatedCalculationProvider({ children }: { children: ReactNode }) {
-  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, activeModelRules } = useDiagramModel();
+  const { projectId, viewId, projectType, availablePartDefNodes, availablePartDefEdges, relationEdges, parentMap, activeModelRules } = useDiagramModel();
+  // Types that are Same as each other: rules for one look at elements of the other (#68).
+  const sameAs = useMemo(() => sameAsPairsOf(availablePartDefEdges), [availablePartDefEdges]);
   // Types define the formula; their elements, in models, calculate it.
   const calculates = projectType === "instance";
   // Formulas and rules depend on what the elements are, not where they are: moving one recalculates nothing.
@@ -152,8 +155,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       ...own,
     ];
     // Which metamodel relationship each one is, where it does not say: worked out as validation does.
-    return linkRelationships({ elements: Array.from(elements.values()), relationships }, relationEdges, parentMap, typeNames);
-  }, [edges, graphQuery.data, nodes, parentMap, relationEdges, typeNames, viewId]);
+    return linkRelationships({ elements: Array.from(elements.values()), relationships }, relationEdges, parentMap, typeNames, sameAs);
+  }, [edges, graphQuery.data, nodes, parentMap, relationEdges, sameAs, typeNames, viewId]);
 
   const calculator = useMemo(() => (graph ? new RelatedCalculator(graph) : null), [graph]);
 
@@ -162,11 +165,11 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       elements: nodes.map(graphElementOf),
       relationships: edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.type })),
     };
-    if (calculates) return graph ?? linkRelationships(base, relationEdges, parentMap, typeNames);
+    if (calculates) return graph ?? linkRelationships(base, relationEdges, parentMap, typeNames, sameAs);
     // In a metamodel, a relationship between types is itself the metamodel relationship.
     const own = metamodelRelationsOf(base);
-    return linkRelationships(base, own.relations, own.parentMap, own.typeNames);
-  }, [calculates, edges, graph, nodes, parentMap, relationEdges, typeNames]);
+    return linkRelationships(base, own.relations, own.parentMap, own.typeNames, own.sameAs);
+  }, [calculates, edges, graph, nodes, parentMap, relationEdges, sameAs, typeNames]);
 
   // Write the calculated values into the open diagram's elements that have Related Formulas.
   useEffect(() => {

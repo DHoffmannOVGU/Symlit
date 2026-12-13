@@ -174,6 +174,8 @@ export async function buildProjectExport(
           data.description,
           data.multiplicity,
           data.variability,
+          // Its attribute values (a share, a quantity), as JSON like the elements CSV (#169).
+          Array.isArray(data.attributes) && data.attributes.length > 0 ? data.attributes : "",
         ];
       }),
     );
@@ -190,6 +192,7 @@ export async function buildProjectExport(
         "description",
         "multiplicity",
         "variability",
+        "attributes",
       ],
       rows,
     );

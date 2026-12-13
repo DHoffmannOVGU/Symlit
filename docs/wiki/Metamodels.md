@@ -44,8 +44,10 @@ element:
 - functions, their values separated by commas: `min`, `max`, `sum`, `avg` (or `average`) over
   any number of values, `round(x)` or `round(x, decimals)` (halves away from zero), `floor`,
   `ceil`, `abs`, `sqrt`, `pow(x, y)` (the same as `x ^ y`), `exp(x)` (e to the power of x),
-  `ln(x)` (natural logarithm) and `log(x)` (base 10) or `log(x, base)`. For example
-  `max([price], 10)`, `round([mass] / 7, 1)` or `1 - exp(-0.04 * [boil time])`;
+  `ln(x)` (natural logarithm) and `log(x)` (base 10) or `log(x, base)`, `sin`, `cos`, `tan`
+  and `asin`, `acos`, `atan(x)` or `atan(y, x)` with angles in radians, `rad(degrees)` and
+  `deg(radians)` to convert, and `pi`. For example `max([price], 10)`, `round([mass] / 7, 1)`,
+  `1 - exp(-0.04 * [boil time])` or `[radius] * sin(rad([elevation]))`;
 - other attributes in square brackets, by name: `[print time] * [machine rate]`. Typing `[`
   offers them. A formula can use another calculated attribute, but not itself.
 - `if(condition, a, b)`: `a` when the element meets the condition, else `b`. The condition is
@@ -60,7 +62,9 @@ element:
   A date plus or minus days is a date: `[brew date] + [lead time] / 24` gives `2027-01-03T12:00`,
   shown and stored as a date, and a rule `[ready date] < "2027-03-01"` compares it as one.
   `min`, `max` and `avg` of dates are a date, and `floor`, `ceil` and `round` of a date give a
-  whole day.
+  whole day. `today()` is today's date, and a date in quotes counts as a date too: an age in
+  years is `(today() - [launch date]) / 365.25`, days left `"2027-03-01" - [ready date]`. A value
+  that uses `today()` changes from day to day.
 - a formula can give a text: `if([hardness] < 8.4, "soft", if([hardness] <= 14, "medium",
   "hard"))`. A text in quotes can only be the result (a value of `if` or `ifempty`, or the whole
   formula), not be calculated with. Rules and `where` compare it like any text.
@@ -89,7 +93,7 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 [mass] + sum([total mass] of "consists of")
 ```
 
-- `count`, `sum`, `avg` (or `average`), `min` and `max`, then `of` and which related elements:
+- `count`, `sum`, `avg` (or `average`), `min`, `max`, `list` and `only`, then `of` and which related elements:
   `of "name"` follows relationships of that name to the elements they lead to, `of incoming
   "name"` to the elements they come from, `of all` takes every related element (`of all
   outgoing`, `of all incoming`). Names are matched in any case.
@@ -109,6 +113,11 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
+- `list` and `only` take any value, also a text: `list([country] of "made by")` gives the
+  different values in alphabetical order, comma-separated (`China, Taiwan`);
+  `only([country] of "made by")` gives the value when all related elements have the same one,
+  and stays empty when they differ (Validate names the values). Both leave out related elements
+  without a value.
 - Over no related elements, `count` and `sum` give 0 and `avg`, `min` and `max` are *not
   calculated yet*. Related elements without the attribute do not take part; one whose value is
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:
@@ -149,6 +158,12 @@ specialised type inherits the general type's **allowed relationships** (an eleme
 used wherever the general type is allowed) and its **attributes** (a new element gets them as
 well as the specialised type's own; an attribute the specialised type defines itself wins). The
 style is not inherited: each type has its own.
+
+**Same as** says that two types, often from metamodels made separately, mean the same thing. Model
+rules treat them as each other's supertype: a rule for Staff member also looks at Nurse team
+elements when Nurse team is Same as Staff member, and `type = "Staff member"` holds for them. It
+converts nothing: attributes keep their own names and units (say in its correspondences which
+ones match).
 
 ### Attributes on relationships
 

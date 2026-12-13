@@ -13,6 +13,7 @@ import { relationshipKey } from "./relationship-copies";
 import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
 import {
   aggregateValues,
+  DifferingValuesError,
   evaluateFormula,
   formatFormulaValue,
   FormulaDate,
@@ -234,9 +235,11 @@ export function linkRelationships<G extends RelatedGraph>(
   relations: MetaRelation[],
   parentMap: Map<string, Set<string>>,
   typeNames?: TypeNames,
+  sameAs?: ReadonlyArray<readonly [string, string]>,
 ): G {
   const named = typeNames && typeNames.size > 0 && !graph.typeNames ? { ...graph, typeNames } : graph;
-  const withParents = parentMap.size > 0 && !named.typeParents ? { ...named, typeParents: parentMap } : named;
+  const ruleParents = withSameAs(parentMap, sameAs);
+  const withParents = ruleParents.size > 0 && !named.typeParents ? { ...named, typeParents: ruleParents } : named;
   if (relations.length === 0) return withParents;
   const ownIds = new Set(relations.map((relation) => metaRelationIdOf(relation.id)));
   const typeOf = new Map(graph.elements.map((element) => [element.id, element.typeId ?? element.id]));
@@ -256,6 +259,36 @@ export function linkRelationships<G extends RelatedGraph>(
     }),
   };
 }
+
+/**
+ * The type hierarchy as rules see it (#68): two types that are Same as each
+ * other count as each other's supertypes, so a rule `for Staff member` also
+ * looks at Nurse team elements, and `type = "Staff member"` holds for them.
+ * Only rules and type tests read it; relationships are linked with the
+ * Generalizations alone.
+ */
+export function withSameAs(
+  parentMap: Map<string, Set<string>>,
+  sameAs?: ReadonlyArray<readonly [string, string]>,
+): Map<string, Set<string>> {
+  if (!sameAs || sameAs.length === 0) return parentMap;
+  const merged = new Map(Array.from(parentMap, ([type, parents]) => [type, new Set(parents)] as const));
+  const add = (type: string, parent: string) => {
+    if (type === parent) return;
+    const parents = merged.get(type) ?? new Set<string>();
+    parents.add(parent);
+    merged.set(type, parents);
+  };
+  for (const [a, b] of sameAs) {
+    add(a, b);
+    add(b, a);
+  }
+  return merged;
+}
+
+/** The Same as pairs among a metamodel's relationships, by type id. */
+export const sameAsPairsOf = (relations: Array<Pick<MetaRelation, "edgeType" | "sourceTypeId" | "targetTypeId">>): Array<[string, string]> =>
+  relations.filter((relation) => relation.edgeType === "equivalence").map((relation) => [relation.sourceTypeId, relation.targetTypeId]);
 
 /** A project's elements and the relationships of all its diagrams. */
 export interface RelatedGraph {
@@ -579,7 +612,7 @@ export class RelatedCalculator {
             waiting.push({ elementId, attribute });
             continue;
           }
-          if (error instanceof NotANumberError) {
+          if (error instanceof NotANumberError || error instanceof DifferingValuesError) {
             problems.push({
               elementId,
               attributeId: attribute.id,
@@ -908,17 +941,33 @@ export class RelatedCalculator {
         explanation.without += 1;
         continue;
       }
-      values.push(
-        evaluateFormula(
+      const texts = node.fn === "list" || node.fn === "only";
+      let value: FormulaValue;
+      try {
+        value = evaluateFormula(
           node.value!,
           (name) => {
             const { owner, attribute } = references.get(name)!;
+            // list and only take a text as it is entered (a supplier's country) (#182).
+            if (texts && !isCalculatedAttribute(attribute) && attribute.type !== "date" && attribute.type !== "number") {
+              const raw = attribute.value == null ? "" : String(attribute.value).trim();
+              if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "an element"} has no value yet.`);
+              return raw;
+            }
             return this.attributeValue(owner, attribute);
           },
           undefined,
           this.formulaElement(candidate, element),
-        ),
-      );
+        );
+      } catch (error) {
+        // list and only leave out related elements without a value, as min and max leave none to take.
+        if (texts && isFormulaPending(error)) {
+          explanation.without += 1;
+          continue;
+        }
+        throw error;
+      }
+      values.push(value);
       explanation.used.push(candidate.name);
     }
     if (node.fn === "sum") return { value: aggregateValues("sum", values), explanation };
@@ -1183,12 +1232,12 @@ export function withoutCalculatedValues(data: unknown): unknown {
  */
 export function withCalculatedValues<F extends FlowLike>(
   flows: F[],
-  knowledge?: Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames">,
+  knowledge?: Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs">,
 ): F[] {
   const graph = graphFromFlows(flows);
   if (!hasRelatedFormulas(graph.elements)) return flows;
   const calculator = new RelatedCalculator(
-    knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames) : graph,
+    knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs) : graph,
   );
   const valuesOf = new Map<string, Map<string, string>>();
   const calculated = (id: string) => {
@@ -1411,6 +1460,8 @@ export interface RelationKnowledge {
   typeNames?: Map<string, string>;
   /** The element's type (a model's element); a metamodel's type is its own. */
   typeId?: string;
+  /** Types that are Same as each other (#68), for rules. */
+  sameAs?: Array<[string, string]>;
 }
 
 /**
@@ -1429,7 +1480,7 @@ export function relatedFormulaContext(
 ): RelatedFormulaContext {
   const relations = knowledge?.relations ?? [];
   const parentMap = knowledge?.parentMap ?? new Map<string, Set<string>>();
-  const linked = graph ? linkRelationships(graph, relations, parentMap, knowledge?.typeNames) : null;
+  const linked = graph ? linkRelationships(graph, relations, parentMap, knowledge?.typeNames, knowledge?.sameAs) : null;
   // Which elements an aggregate reaches. Unlike in a calculation, an element
   // related to itself counts: in a metamodel, "Part consists of Part" is how a
   // roll-up is defined.
@@ -1497,7 +1548,7 @@ export function relatedFormulaContext(
  */
 export function metamodelRelationsOf(
   graph: RelatedGraph,
-): Pick<RelationKnowledge, "relations" | "parentMap"> & { typeNames: Map<string, string> } {
+): Pick<RelationKnowledge, "relations" | "parentMap"> & { typeNames: Map<string, string>; sameAs: Array<[string, string]> } {
   const relations: MetaRelation[] = graph.relationships
     .filter((relationship) => relationship.id)
     .map((relationship) => ({
@@ -1510,6 +1561,7 @@ export function metamodelRelationsOf(
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: buildParentMap(relations),
+    sameAs: sameAsPairsOf(relations),
     // In a metamodel its elements are the types.
     typeNames: new Map(graph.elements.map((element) => [element.id, element.name])),
   };

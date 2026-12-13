@@ -122,6 +122,27 @@ test("CSV exports neutralise formulas in element names", async () => {
   assert.equal(rels.body.split("\n").length, 2);
 });
 
+test("the relationships CSV carries relationship attribute values (#169)", async () => {
+  const { instance, view } = await seedProjectWithReference();
+  const share = { id: "share", name: "share", type: "number", unit: "%", value: "40" };
+  await storage.syncFlow(
+    view.id,
+    [
+      { id: `a-${instance.id}`, type: "part", position: { x: 0, y: 0 }, data: { label: "Works" } },
+      { id: `b-${instance.id}`, type: "part", position: { x: 200, y: 0 }, data: { label: "Town" } },
+    ],
+    [
+      { id: `e-${instance.id}`, source: `a-${instance.id}`, target: `b-${instance.id}`, edgeType: "association", data: { label: "feeds", attributes: [share] } },
+      { id: `f-${instance.id}`, source: `b-${instance.id}`, target: `a-${instance.id}`, edgeType: "association", data: { label: "reports to" } },
+    ],
+  );
+  const file = await buildProjectExport(instance.id, { ...defaults, format: "relationships-csv" }, async () => true);
+  const [header, feeds, reports] = file.body.trim().split("\n");
+  assert.match(header, /"variability","attributes"$/);
+  assert.match(feeds, /"feeds".*"\[\{""id"":""share"",""name"":""share"",""type"":""number"",""unit"":""%"",""value"":""40""\}\]"$/);
+  assert.match(reports, /"reports to".*,(""|)$/);
+});
+
 test("a metamodel exports as Ecore and a model as XMI of its classes", async () => {
   const { metamodel, instance, view } = await seedProjectWithReference();
   await storage.syncFlow(
