@@ -4,7 +4,7 @@ import { useMemo, useState, type DragEvent } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { getNodeIcon } from "@/lib/node-icons";
+import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { currentKindLabel } from "@shared/metamodel-setup";
 import type {
   SidebarCreateMetamodelNodeDetail,
@@ -112,7 +112,6 @@ export function MetamodelCreatePalette({
     });
 
   const renderRow = (entry: Entry) => {
-    const Icon = getNodeIcon(entry.iconName);
     return (
       <button
         key={entry.key}
@@ -136,7 +135,7 @@ export function MetamodelCreatePalette({
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
           style={{ backgroundColor: `${entry.color}25`, color: entry.color }}
         >
-          <Icon className="h-4 w-4" />
+          <ElementIcon name={entry.iconName} className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">

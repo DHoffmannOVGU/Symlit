@@ -125,6 +125,26 @@ describe("configuration and identity", () => {
 });
 
 describe("projects", () => {
+  test("custom symbols are saved with the project and checked", async () => {
+    const project = await createProject({ name: "Brewery", projectType: "metamodel" });
+    const tank = {
+      id: "tank01",
+      name: "Tank",
+      kind: "svg",
+      data: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>',
+      followColour: true,
+    };
+    const saved = await request("PATCH", `/api/projects/${project.id}`, { symbols: [tank] });
+    assert.equal(saved.status, 200, saved.text);
+    assert.deepEqual(saved.json.symbols, [tank]);
+    assert.equal(saved.json.name, "Brewery", "nothing else changes");
+
+    const refused = await request("PATCH", `/api/projects/${project.id}`, { symbols: [{ ...tank, data: "<script>alert(1)</script>" }] });
+    assert.equal(refused.status, 400);
+    assert.match(refused.json.message, /not an SVG/);
+    assert.deepEqual((await request("GET", `/api/projects/${project.id}`)).json.symbols, [tank]);
+  });
+
   test("create, list, get, update and delete", async () => {
     const project = await createProject({ name: "Rover" });
     assert.equal(project.userId, localUserId);
@@ -139,6 +159,7 @@ describe("projects", () => {
 
     const fetched = await request("GET", `/api/projects/${project.id}`);
     assert.equal(fetched.json.name, "Rover v2");
+    assert.deepEqual(fetched.json.symbols, [], "a project starts without custom symbols");
 
     const deleted = await request("DELETE", `/api/projects/${project.id}`);
     assert.equal(deleted.status, 204);

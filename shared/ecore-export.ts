@@ -1,3 +1,4 @@
+import { readProjectSymbols } from "./symbols";
 import { relationshipKey } from "./relationship-copies";
 import type { ModelRule } from "./contracts";
 import { displayRuleCondition, type RuleTextContext } from "./rule-text";
@@ -40,6 +41,7 @@ export const SYMLIT_SOURCE = {
   rule: "urn:symlit:rule",
   sameAs: "urn:symlit:same-as",
   link: "urn:symlit:link",
+  symbol: "urn:symlit:symbol",
 } as const;
 /** The class every exported class specializes. */
 export const ROOT_CLASS = "Element";
@@ -77,6 +79,8 @@ export interface EcoreSourceProject {
     description?: string | null;
     projectType?: string;
     referencedMetamodels?: number[] | null;
+    /** Custom symbols (shared/symbols.ts), written once per package. */
+    symbols?: unknown;
   };
   views: EcoreSourceView[];
 }
@@ -800,6 +804,20 @@ function writeClassifiers(plan: EcorePlan, key: number) {
 export function metamodelToEcore(main: EcoreSourceProject, referenced: EcoreSourceProject[] = []): string {
   const plan = planEcore(main, referenced);
   ruleAnnotations(plan, main, referenced);
+  for (const entry of [main, ...referenced]) {
+    const pkg = plan.packages.get(entry.project.id);
+    for (const symbol of pkg ? readProjectSymbols(entry.project.symbols) : []) {
+      pkg!.annotations.push(
+        annotation(SYMLIT_SOURCE.symbol, {
+          id: symbol.id,
+          name: symbol.name,
+          kind: symbol.kind,
+          followColour: String(symbol.followColour),
+          data: symbol.data,
+        }),
+      );
+    }
+  }
   const root = plan.root;
   const subPackages = Array.from(plan.packages.values()).filter((pkg) => pkg.key !== root.key);
   const packageBody = (pkg: PackagePlan) =>

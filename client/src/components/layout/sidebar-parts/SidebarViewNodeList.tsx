@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Box, Settings2, ChevronRight, ArrowRight, Check, GripVertical } from "lucide-react";
-import { getNodeIcon } from "@/lib/node-icons";
+import { ElementIcon } from "@/components/symbols/ElementIcon";
 import type { FlowNode, View } from "@shared/schema";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import {
@@ -254,7 +254,6 @@ export function SidebarViewNodeList({
               )}
             {nodes.map((node) => {
               const meta = getNodeMeta(node);
-              const IconComponent = getNodeIcon(meta.iconName);
               const iconBg = meta.color
                 ? `${meta.color}25`
                 : "rgba(255,255,255,0.08)";
@@ -313,7 +312,7 @@ export function SidebarViewNodeList({
                         className="h-5 w-5 rounded flex items-center justify-center shrink-0"
                         style={{ backgroundColor: iconBg, color: iconColor }}
                       >
-                        <IconComponent className="h-3.5 w-3.5" />
+                        <ElementIcon name={meta.iconName} className="h-3.5 w-3.5" />
                       </span>
                       <span className="flex-1 min-w-0">
                         <span className="block truncate text-[13px] leading-tight">

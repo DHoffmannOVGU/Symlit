@@ -50,6 +50,8 @@ const fileProjectSchema = z.object({
   projectType: z.enum(["metamodel", "instance"]),
   metamodelSetup: metamodelSetupSchema.nullable().optional(),
   referencedMetamodels: z.array(z.number().int()).nullable().optional(),
+  /** Custom symbols (shared/symbols.ts). Read leniently: an unusable symbol is left out. */
+  symbols: z.unknown().optional(),
 });
 
 const bundledProjectSchema = z.object({
