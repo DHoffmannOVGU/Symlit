@@ -261,3 +261,68 @@ export function ruleBlockerDetails(condition: RuleCondition | null, element: Gra
   walk(condition);
   return Array.from(found.values());
 }
+
+/** A related element that made a rule hold, with the values its condition compared. */
+export type RuleWitness = { id: string; name: string; values: string[] };
+
+/**
+ * The related elements that make a rule hold for an element (#176): for
+ * `any of "must meet" has [minimum usable satellites] > own [usable
+ * satellites]`, the requirements that meet `has`, each with the values it
+ * compared (`minimum usable satellites = 30`, `usable satellites of
+ * Galileo = 28`). `none of` and conditions under `not` name none: no related element
+ * makes those hold. Call it only for an element the rule holds for.
+ */
+export function ruleWitnesses(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): RuleWitness[] {
+  const found = new Map<string, RuleWitness>();
+  const shown = (owner: GraphElement, attribute: GraphAttribute) => {
+    const value = calculator.currentValue(owner, attribute);
+    return value === undefined || value === null || value === "" ? "no value" : String(value);
+  };
+  const compared = (node: ConditionNode, candidate: RelatedElement, values: string[]) => {
+    if (node.kind !== "compare") {
+      compared(node.left, candidate, values);
+      compared(node.right, candidate, values);
+      return;
+    }
+    if (node.field.kind === "attribute") {
+      try {
+        const { owner, attribute } = resolveRelatedAttribute(node.field.name, candidate);
+        values.push(`${attribute.name} = ${shown(owner, attribute)}`);
+      } catch {
+        // Not an attribute of this element: nothing to show.
+      }
+    }
+    if (node.own) {
+      const own = attributeOf(element, node.own.name);
+      if (own) values.push(`${own.name} of ${element.name || "this element"} = ${shown(element, own)}`);
+    }
+  };
+  const walk = (node: RuleCondition | null) => {
+    if (!node || !ruleHolds(node, element, calculator)) return;
+    switch (node.kind) {
+      case "and":
+      case "or":
+        walk(node.left);
+        walk(node.right);
+        return;
+      case "related": {
+        if (node.quantifier === "none") return;
+        const candidates = calculator.related(element.id, node.selector);
+        const kept = node.where ? candidates.filter((candidate) => calculator.meets(candidate, node.where!, false, element)) : candidates;
+        const matching = node.has ? kept.filter((candidate) => calculator.meets(candidate, node.has!, false, element)) : kept;
+        for (const candidate of matching) {
+          if (found.has(candidate.id)) continue;
+          const values: string[] = [];
+          if (node.has) compared(node.has, candidate, values);
+          found.set(candidate.id, { id: candidate.id, name: candidate.name || "an element", values: Array.from(new Set(values)) });
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  };
+  walk(condition);
+  return Array.from(found.values());
+}

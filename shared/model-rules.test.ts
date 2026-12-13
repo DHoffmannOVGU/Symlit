@@ -47,7 +47,7 @@ test("a rule that cannot be checked because a value it reads cannot be calculate
   assert.deepEqual(
     issues.map((issue) => [issue.id, issue.message]),
     [
-      ["M3", "Instance rule · Train longer than a station box: M3 matches this condition."],
+      ["M3", "Instance rule · Train longer than a station box: M3 matches this condition. Because of Train (length = 130, shortest station box of M3 = 120)."],
       [
         "M4",
         'Instance rule · Train longer than a station box: could not be checked for M4: it reads "shortest station box" of M4 ("box length" of Orientkaj has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
@@ -95,7 +95,9 @@ test("a guard that already fails leaves nothing that could not be checked (#180)
   const issues = (expression: string) =>
     modelRuleIssues([spareRule(expression)], moduleNodes(graph), [], graph, { projectType: "metamodel" }).map((issue) => [issue.id, issue.message]);
   const guarded = issues('[spare price] is set and any of incoming "consists of" has [price] < own [spare price x5]');
-  assert.deepEqual(guarded, [["Camera", "Spare part over 20 % of a phone's price: Camera matches this condition."]]);
+  assert.deepEqual(guarded, [
+    ["Camera", "Spare part over 20 % of a phone's price: Camera matches this condition. Because of Phone (price = 600, spare price x5 of Camera = 750)."],
+  ]);
   // The guard on the right, and an `or` whose other side holds, decide as well.
   assert.deepEqual(issues('any of incoming "consists of" has [price] < own [spare price x5] and [spare price] is set'), guarded);
   assert.deepEqual(issues('not ([spare price] is not set or [spare price x5] < 1000)'), []);
@@ -118,4 +120,43 @@ test("a rule that cannot be checked for many elements is one issue that marks th
   assert.match(issues[0].message, /^Meta rule · Spare part over 20 % of a phone's price: could not be checked for 8 elements \(M1, M2, M3, M4, M5 and 3 more\): they read "spare price x5"/);
   assert.equal(issues[0].id, "M1");
   assert.deepEqual(issues[0].relatedNodeIds, ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"]);
+});
+
+test("a rule's issue names the related elements that made it hold, with the values compared (#176)", () => {
+  const requirement = (id: string, minimum: string) => ({
+    id,
+    name: id,
+    type: "Requirement",
+    attributes: [{ id: "min", name: "minimum usable satellites", type: "number", value: minimum }],
+  });
+  const graph: RelatedGraph = {
+    elements: [
+      { id: "Galileo", name: "Galileo", type: "Constellation", attributes: [{ id: "usable", name: "usable satellites", type: "number", value: "28" }] },
+      requirement("Initial service", "24"),
+      requirement("Full service", "30"),
+      requirement("Extended service", "32"),
+    ],
+    relationships: ["Initial service", "Full service", "Extended service"].map((target) => ({ source: "Galileo", target, name: "must meet" })),
+  };
+  const rule: ModelRule = {
+    id: "service",
+    name: "Constellation misses a service requirement",
+    enabled: true,
+    targetType: "all",
+    expression: 'any of "must meet" has [minimum usable satellites] > own [usable satellites]',
+    outcome: { kind: "issue", severity: "warning" },
+  } as ModelRule;
+  const nodes = [{ id: "Galileo", type: "part", data: { label: "Galileo" } }];
+  const [issue] = modelRuleIssues([rule], nodes, [], graph, { projectType: "instance", inheritedRuleIds: new Set(["service"]) });
+  assert.equal(
+    issue.message,
+    "Meta rule · Constellation misses a service requirement: Galileo matches this condition. Because of Full service (minimum usable satellites = 30, usable satellites of Galileo = 28); Extended service (minimum usable satellites = 32, usable satellites of Galileo = 28).",
+  );
+  assert.deepEqual(issue.relatedNodeIds, ["Galileo", "Full service", "Extended service"]);
+
+  // none of: no related element makes it hold, so none is named.
+  const none = { ...rule, expression: 'none of "must meet" has [minimum usable satellites] > 40' } as ModelRule;
+  const [plain] = modelRuleIssues([none], nodes, [], graph, { projectType: "metamodel" });
+  assert.equal(plain.message, "Constellation misses a service requirement: Galileo matches this condition.");
+  assert.equal(plain.relatedNodeIds, undefined);
 });

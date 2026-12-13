@@ -84,7 +84,9 @@ test("supports nested all/any condition groups and diagnostic outcomes", () => {
   const violations = evaluateModelRules([rule], nodes, edges);
   assert.equal(violations.length, 1);
   // The message names the element, so a list of issues says where each one is.
-  assert.equal(violations[0]?.message, "Crate: Needs handling review.");
+  assert.equal(violations[0]?.message, "Crate: Needs handling review. Because of Handling safety (Risk = At risk).");
+  // The related element that made it hold is named and marked (#176).
+  assert.deepEqual(violations[0]?.relatedNodeIds, ["concern-1"]);
 });
 
 test("continues to evaluate rules saved by the original MVP", () => {

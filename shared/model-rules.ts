@@ -12,7 +12,7 @@ import {
   type TypeNames,
   type TypeParents,
 } from "./related-formula";
-import { ruleBlockerDetails, ruleConditionOf, ruleHolds, type RuleBlocker } from "./rule-evaluation";
+import { ruleBlockerDetails, ruleConditionOf, ruleHolds, ruleWitnesses, type RuleBlocker } from "./rule-evaluation";
 import { remapRuleIds, type RuleCondition } from "./rule-text";
 import type { ModelRule, ModelRuleCondition, ModelRuleOutcome, ProjectType } from "./schema";
 
@@ -29,6 +29,8 @@ export type ModelRuleResult = {
   nodeLabel: string;
   outcome: ModelRuleOutcome;
   message: string;
+  /** The related elements that made the rule hold (#176). */
+  relatedNodeIds?: string[];
 };
 
 export type ModelRuleViolation = ModelRuleResult & {
@@ -161,17 +163,37 @@ export function evaluateModelRuleResults(
     const condition = readRuleCondition(rule);
     // A rule whose text cannot be read gives nothing (the panel says why).
     if (condition instanceof Error) return [];
-    return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames)).flatMap((node) => {
+    return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames)).flatMap((node): ModelRuleResult[] => {
       const element = calculate().element(node.id) ?? graphElementOf(node);
       if (!ruleHolds(condition, element, calculate())) return [];
       const data = node.data as RuleNodeData | undefined;
       const nodeLabel = data?.label?.trim() || "Unnamed node";
-      const message = rule.outcome!.kind === "tag"
-        ? `${nodeLabel} is classified as ${rule.outcome!.label}.`
-        : rule.outcome!.message?.trim()
-          ? `${nodeLabel}: ${rule.outcome!.message.trim()}`
-          : `${nodeLabel} matches this condition.`;
-      return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message }];
+      if (rule.outcome!.kind === "tag") {
+        const message = `${nodeLabel} is classified as ${rule.outcome!.label}.`;
+        return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message }];
+      }
+      const custom = rule.outcome!.message?.trim();
+      const base = custom ? `${nodeLabel}: ${custom.replace(/\.$/, "")}.` : `${nodeLabel} matches this condition.`;
+      // An issue names the related elements that made it hold, with the values compared (#176).
+      const witnesses = ruleWitnesses(condition, element, calculate());
+      if (witnesses.length === 0) {
+        return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message: custom ? `${nodeLabel}: ${custom}` : base }];
+      }
+      const LISTED = 3;
+      const listed = witnesses
+        .slice(0, LISTED)
+        .map((witness) => (witness.values.length > 0 ? `${witness.name} (${witness.values.join(", ")})` : witness.name))
+        .join("; ");
+      const more = witnesses.length > LISTED ? `; and ${witnesses.length - LISTED} more` : "";
+      return [{
+        ruleId: rule.id,
+        ruleName: rule.name,
+        nodeId: node.id,
+        nodeLabel,
+        outcome: rule.outcome!,
+        message: `${base} Because of ${listed}${more}.`,
+        relatedNodeIds: witnesses.map((witness) => witness.id),
+      }];
     });
   });
 }
@@ -210,6 +232,7 @@ export function modelRuleIssues(
       type: "node",
       id: violation.nodeId,
       message: `${prefix({ id: violation.ruleId, name: violation.ruleName })}${violation.message}`,
+      ...(violation.relatedNodeIds ? { relatedNodeIds: [violation.nodeId, ...violation.relatedNodeIds] } : {}),
     }),
   );
   // One issue per rule and the values it cannot read (#132): a type's formula

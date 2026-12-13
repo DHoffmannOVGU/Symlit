@@ -155,6 +155,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- A rule's issue names the related elements that made it hold, with the
+  values it compared, and marks them: *Galileo matches this condition.
+  Because of Full service (minimum usable satellites = 30, usable satellites
+  of Galileo = 28).* (#176)
 - Clearer refusals for formula forms that are not supported: two steps in
   one aggregate (`sum([x] of "made by" of "contains")`) no longer says
   "Mismatched parentheses", and a calculation in an `if` or `where` condition
