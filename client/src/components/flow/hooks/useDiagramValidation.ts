@@ -7,7 +7,7 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import type {
 } from "../types";
-import { formulaLoopIssues, invalidFormulaIssues, readAttributeKeys, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { formulaLoopIssues, invalidFormulaIssues, readAttributeKeys, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
 import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
@@ -162,7 +162,17 @@ export function useDiagramValidation({
     issues.push(...structuralIssues);
     issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
     // A loop of formulas leaves values empty: say so, rather than let them be blank.
-    if (ruleGraph) issues.push(...formulaLoopIssues(new RelatedCalculator(ruleGraph), nodes.map((node) => node.id)));
+    if (ruleGraph) {
+      const calculator = new RelatedCalculator(ruleGraph);
+      // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
+      issues.push(
+        ...unmatchedAggregateIssues(ruleGraph, calculator, nodes.map((node) => node.id), {
+          relationNames: relationEdges.map((edge) => edge.label),
+          attributeNames: typeNodes.flatMap((type) => type.attributes.map((attribute: { name?: string }) => attribute.name)),
+        }),
+      );
+      issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
+    }
 
     showResult(issues);
   }, [

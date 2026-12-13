@@ -151,6 +151,13 @@
   available under Apache-2.0.
 
 ### Fixed
+- Validate now reports a Related Formula aggregate that can only add up
+  nothing because a name is misspelt: a relationship name that no
+  relationship (and no metamodel relationship) has, such as
+  `count(of "consist of")`, or an attribute that none of the related elements
+  has, such as `sum([mas] of "consists of")`. Before, these gave 0 without a
+  word. An element without the attribute still just does not take part as
+  long as another related element has it. (#179)
 - The XMI export keeps relationship attribute values: each relationship with
   values is written as an object of its link class (for example
   `CareStepFollowedByLink` with `share`), naming its source and target, and

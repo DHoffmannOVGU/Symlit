@@ -10,6 +10,7 @@ import {
   formulaLoopIssues,
   invalidFormulaIssues,
   readAttributeKeys,
+  unmatchedAggregateIssues,
   validateInstanceModel,
   wholeModelOf,
   type ValidationAttribute,
@@ -334,7 +335,15 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
     ),
   );
   issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
-  if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(new RelatedCalculator(graph), model.nodes.map((node) => node.id)));
+  const calculator = new RelatedCalculator(graph);
+  // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
+  issues.push(
+    ...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), {
+      relationNames: nonGeneralizationEdges.map((edge) => edge.label),
+      attributeNames: typeNodes.flatMap((type) => (type.attributes ?? []).map((attribute) => attribute.name)),
+    }),
+  );
+  if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
   return issues;
 }
 
