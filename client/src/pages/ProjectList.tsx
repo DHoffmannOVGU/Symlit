@@ -69,6 +69,8 @@ import type { Project, ProjectType } from "@shared/schema";
 import { ProjectCreateDialog } from "@/components/projects/ProjectCreateDialog";
 import { useProjectCreation, type CreateProjectRequest, type CreatedProject } from "@/components/projects/useProjectCreation";
 import { ProjectEditDialog } from "@/components/projects/ProjectEditDialog";
+import { metamodelSetupDraftOf, type MetamodelSetupDraft } from "@/components/projects/MetamodelSetupFields";
+import { normalizeMetamodelSetup } from "@shared/metamodel-setup";
 import { getProjectTypeMeta } from "@/components/projects/project-types";
 
 type ProjectSort = "edited" | "name" | "created";
@@ -492,6 +494,7 @@ export default function ProjectList() {
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [editProjectName, setEditProjectName] = useState("");
   const [editProjectDesc, setEditProjectDesc] = useState("");
+  const [editMetamodelSetup, setEditMetamodelSetup] = useState<MetamodelSetupDraft | null>(null);
   const [recentProjectEntries, setRecentProjectEntries] = useState<RecentProject[]>([]);
   // The create dialog: open, optionally on a given start (and metamodel).
   const [createDialog, setCreateDialog] = useState<{ open: boolean; start?: string; basedOn?: number | null }>({
@@ -502,6 +505,7 @@ export default function ProjectList() {
     if (editingProject) {
       setEditProjectName(editingProject.name);
       setEditProjectDesc(editingProject.description || "");
+      setEditMetamodelSetup(editingProject.projectType === "metamodel" ? metamodelSetupDraftOf(editingProject.metamodelSetup) : null);
     }
   }, [editingProject]);
 
@@ -643,6 +647,9 @@ export default function ProjectList() {
         id: editingProject.id,
         name: editProjectName.trim(),
         description: editProjectDesc.trim(),
+        ...(editingProject.projectType === "metamodel" && editMetamodelSetup
+          ? { metamodelSetup: normalizeMetamodelSetup({ version: 1, ...editMetamodelSetup }) }
+          : {}),
       });
       toast({ title: "Project updated", description: "Project details were saved." });
       setEditingProject(null);
@@ -828,6 +835,8 @@ export default function ProjectList() {
         isSaving={updateProject.isPending}
         onNameChange={setEditProjectName}
         onDescriptionChange={setEditProjectDesc}
+        metamodelSetup={editMetamodelSetup}
+        onMetamodelSetupChange={setEditMetamodelSetup}
         onClose={() => setEditingProject(null)}
         onSubmit={handleEditSave}
       />

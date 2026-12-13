@@ -15,7 +15,8 @@ a unit for its value; formulas and rules use it like any other type's attributes
 Formula on, say, a Process can sum the measures linked to it.
 
 When you create the metamodel you choose its purpose, which decides the kinds and
-relationships offered in the palette.
+relationships offered in the palette. To change them later, use **Edit** on the metamodel's card
+in the project list: nothing already drawn is removed, only what the palette offers changes.
 
 Double-click a type to edit it:
 

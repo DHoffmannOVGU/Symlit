@@ -73,3 +73,38 @@ test("a project file exported from one project imports as a new one", async ({ p
   await page.getByTestId("input-import-project").setInputFiles({ name: "notes.json", mimeType: "application/json", buffer: Buffer.from("not json") });
   await expect(page.getByText("Not a project file", { exact: true })).toBeVisible();
 });
+
+test("a metamodel's kinds and relationship types can be changed after creating it (#101)", async ({ page, request }) => {
+  const metamodel = await (
+    await request.post("/api/projects", {
+      data: {
+        name: "Setup: types",
+        projectType: "metamodel",
+        metamodelSetup: { version: 1, purpose: "custom", description: "", nodeTypes: ["partdef"], relationTypes: ["association"] },
+      },
+    })
+  ).json();
+
+  await page.goto("/projects");
+  await page.getByTestId(`card-project-${metamodel.id}`).hover();
+  await page.getByTestId(`button-edit-project-${metamodel.id}`).click();
+  const dialog = page.getByRole("dialog");
+  // The kinds and relationship types are shown as they are now, ready to change.
+  await expect(dialog.getByTestId("checkbox-metamodel-node-partdef")).toBeChecked();
+  await expect(dialog.getByTestId("checkbox-metamodel-node-actiondef")).not.toBeChecked();
+  await dialog.getByTestId("checkbox-metamodel-node-actiondef").click();
+  await dialog.getByTestId("checkbox-metamodel-relation-composition").click();
+  await dialog.getByTestId("button-save-project-changes").click();
+  await expect(dialog).toBeHidden();
+
+  const saved = await (await request.get(`/api/projects/${metamodel.id}`)).json();
+  expect(saved.metamodelSetup.nodeTypes).toEqual(["partdef", "actiondef"]);
+  expect(saved.metamodelSetup.relationTypes).toEqual(["association", "composition"]);
+
+  // A model has no such fields.
+  const model = await (await request.post("/api/projects", { data: { name: "Setup: model", projectType: "instance" } })).json();
+  await page.reload();
+  await page.getByTestId(`card-project-${model.id}`).hover();
+  await page.getByTestId(`button-edit-project-${model.id}`).click();
+  await expect(page.getByRole("dialog").getByTestId("button-adjust-vocabulary")).toHaveCount(0);
+});

@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- A metamodel's purpose, kinds and relationship types can be changed after
+  creating it: Edit on its card in the project list shows the same choices as
+  the create dialog, which promised this. Nothing already drawn is removed;
+  only what the Add elements tab offers changes. (#101)
 - Formulas can raise to a power and use exponentials and logarithms: `^`
   (`1.4922 * [MCU] ^ 0.6859`), `pow(x, y)`, `exp(x)`, `ln(x)` and `log(x)` or
   `log(x, base)`. `^` is read from the right and before a minus sign, as in
