@@ -119,7 +119,7 @@ export const model: EcoreSourceProject = {
       ],
       edges: [
         { id: "e1", source: "s1", target: "m1", edgeType: "composition", data: { label: "has", relationId: "station-machine" } },
-        { id: "e2", source: "m1", target: "p1", edgeType: "association", data: { label: "processes" } },
+        { id: "e2", source: "m1", target: "p1", edgeType: "association", data: { label: "processes", attributes: [{ id: "r1", name: "rate", type: "number", unit: "1/h", value: "12" }] } },
         { id: "e3", source: "p1", target: "s1", edgeType: "association", data: { label: "unknown" } },
       ],
     },

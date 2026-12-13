@@ -7,8 +7,8 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import type {
 } from "../types";
-import { formulaLoopIssues, readAttributeKeys, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
-import { RelatedCalculator } from "@shared/related-formula";
+import { formulaLoopIssues, invalidFormulaIssues, readAttributeKeys, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
@@ -107,7 +107,11 @@ export function useDiagramValidation({
 
   const handleValidate = useCallback(() => {
     if (projectType === "metamodel") {
-      showResult(modelRuleIssues(modelRules, nodes, edges, ruleGraph, { projectType }));
+      showResult([
+        ...modelRuleIssues(modelRules, nodes, edges, ruleGraph, { projectType }),
+        // A type's formula that cannot give a value leaves it empty on every element (#162).
+        ...invalidFormulaIssues(nodes.map(graphElementOf)),
+      ]);
       return;
     }
 
@@ -156,6 +160,7 @@ export function useDiagramValidation({
       ruleGraph ? wholeModelOf(ruleGraph) : undefined,
     );
     issues.push(...structuralIssues);
+    issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
     // A loop of formulas leaves values empty: say so, rather than let them be blank.
     if (ruleGraph) issues.push(...formulaLoopIssues(new RelatedCalculator(ruleGraph), nodes.map((node) => node.id)));
 

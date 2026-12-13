@@ -89,8 +89,8 @@ test("mistakes in a formula are errors, and say what is wrong", () => {
   assert.match(message("[weight] * 2"), /Unknown attribute "weight"/);
   assert.match(message("[mass] * "), /incomplete/);
   assert.match(message("(1 + 2"), /parentheses/);
-  assert.match(message("[mass] ^ 2"), /Unexpected token/);
-  assert.match(message("pow([mass], 2)"), /Unknown function "pow"/);
+  assert.match(message("[mass] % 2"), /Unexpected token/);
+  assert.match(message("power([mass], 2)"), /Unknown function "power"/);
   assert.match(message("mass * 2"), /Unknown function "mass".*square brackets/);
   assert.match(message("max"), /parentheses/);
   assert.match(message("round([mass], 1, 2)"), /round takes/);
@@ -148,6 +148,40 @@ test("functions: min, max, sum, avg, round, floor, ceil, abs, sqrt", () => {
   assert.equal(calc("-max(1, min(5, 3)) * 2"), -6);
 });
 
+test("powers, exponentials and logarithms (#164)", () => {
+  const message = (formula: string) => {
+    try {
+      calc(formula);
+      return "no error";
+    } catch (error) {
+      assert.ok(!isFormulaPending(error), `${formula} is a mistake, not a missing value`);
+      return (error as Error).message;
+    }
+  };
+  assert.equal(calc("2 ^ 3"), 8);
+  assert.equal(calc("2 ^ 3 ^ 2"), 512, "read from the right");
+  assert.equal(calc("-2 ^ 2"), -4, "the minus sign applies to the power");
+  assert.equal(calc("(-2) ^ 2"), 4);
+  assert.equal(calc("2 ^ -1"), 0.5);
+  assert.equal(calc("2 * 3 ^ 2"), 18, "before * and /");
+  assert.equal(calc("[print time] ^ 2", job), 36);
+  assert.equal(calc("pow(2, 10)"), 1024);
+  assert.equal(calc("exp(0)"), 1);
+  assert.equal(calc("ln(exp(2))"), 2);
+  assert.equal(calc("log(1000)"), 3, "base 10");
+  assert.equal(calc("log(8, 2)"), 3);
+  // Tinseth's hop utilization and Morey's colour from the brewery run.
+  assert.ok(Math.abs(calc("1.65 * 0.000125 ^ (1.048 - 1) * (1 - exp(-0.04 * 60)) / 4.15") - 0.2348) < 0.0001);
+  assert.ok(Math.abs(calc("1.4922 * 10 ^ 0.6859") - 7.24) < 0.01);
+  assert.match(message("(-8) ^ 0.5"), /negative/);
+  assert.match(message("ln(0)"), /greater than 0/);
+  assert.match(message("log(10, 1)"), /base/);
+  assert.match(message("pow(2)"), /pow takes/);
+  assert.match(message("exp(1000)"), /too large/);
+  assert.match(message("2 ^"), /incomplete/);
+  assert.throws(() => calc("0 ^ -1"), isFormulaPending, "like a division by zero");
+});
+
 test("a function with an input that has no value yet is not calculated yet", () => {
   const empty = [number("a", "a", "3"), number("b", "b", "")];
   assert.throws(() => calc("max([a], [b])", empty), isFormulaPending);
@@ -172,4 +206,39 @@ test("two dates give a duration in days (#50)", () => {
   const date = (id: string, value: string): NodeAttribute => ({ id, name: id, value, unit: "", type: "date" });
   assert.equal(calc("[end] - [start]", [date("start", "2024-02-01"), date("end", "2024-03-01")]), 29);
   assert.equal(calc("([end] - [start]) / 7", [date("start", "2024-01-01"), date("end", "2024-01-15")]), 2);
+});
+
+test("if(…) and count([…]) in the element editor, as in the model (#148)", () => {
+  const shape: NodeAttribute = { id: "shape", name: "shape", value: "ring", unit: "", type: "list", options: ["ring", "out and back"] };
+  const zones: NodeAttribute = { id: "zones", name: "zones", value: '["1","2"]', unit: "", type: "multiselect", options: ["1", "2", "3"] };
+  const twice = derived("twice", "twice", "[mass] * 2");
+  assert.equal(calc('if([shape] = "ring", 1, 2)', [shape]), 1);
+  assert.equal(calc('if([shape] = "out and back", 1, 2)', [shape]), 2);
+  // A calculated attribute in the condition is calculated.
+  assert.equal(calc("if([twice] > 200, [twice], 0)", [...job, twice]), 240);
+  assert.equal(calc("count([zones]) * 10", [zones]), 20);
+  assert.throws(() => calc("count([mass])", job), /counts the options chosen in a multiselect attribute/);
+});
+
+test("a formula can give a text or a date, stored as it is shown (#165, #168)", () => {
+  const date = (id: string, name: string, value: string): NodeAttribute => ({ id, name, value, unit: "", type: "date" });
+  const attributes = [
+    number("hardness", "hardness", "11.2"),
+    derived("range", "range", 'if([attr:hardness] < 8.4, "soft", if([attr:hardness] <= 14, "medium", "hard"))'),
+    date("brewed", "brew date", "2027-01-01"),
+    number("lead", "lead time", "60"),
+    derived("ready", "ready date", "[attr:brewed] + [attr:lead] / 24"),
+    derived("days", "days", "[attr:ready] - [attr:brewed]"),
+    derived("label", "label", 'ifempty([attr:hardness], "unknown")'),
+  ];
+  const fresh = recalculateDerivedAttributes(attributes);
+  const value = (id: string) => fresh.find((attribute) => attribute.id === id)!.value;
+  assert.equal(value("range"), "medium");
+  assert.equal(value("ready"), "2027-01-03T12:00");
+  assert.equal(value("days"), "2.5");
+  assert.equal(calc('if([mass] > 200, "a", "b")', job), "b");
+  assert.equal(formatDerivedValue(calc("[brew date] + 1", attributes) as never), "2027-01-02");
+  // A text is a result only; calculating with one is a mistake.
+  assert.throws(() => calc('"soft" * 2'), /cannot be calculated with/);
+  assert.throws(() => calc('max(1, "two")'), /cannot be calculated with/);
 });

@@ -2150,6 +2150,46 @@ describe("validating through the API (#51, #52)", () => {
     ]);
   });
 
+  test("Validate reports a formula that cannot be read, for a model and a metamodel (#162)", async () => {
+    const formula = 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering") / 100';
+    const steps = (prefix: string) =>
+      ["Mash-in", "Lautering", "Boil"].map((label, index) => ({
+        id: `${prefix}${index}`,
+        type: "part",
+        position: { x: 0, y: index * 100 },
+        data: {
+          label,
+          attributes: [
+            { id: "kind", name: "kind", type: "string", value: "" },
+            { id: "volume", name: "volume", type: "related", formula, value: "" },
+            { id: "ok", name: "ok", type: "derived", formula: "[kind] + 1", value: "" },
+          ],
+        },
+      }));
+    const model = await createProject({ name: "Brewery", projectType: "instance" });
+    const view = await createView(model.id);
+    const saved = await request("POST", `/api/views/${view.id}/sync`, { nodes: steps(`s${model.id}-`), edges: [] });
+    assert.equal(saved.status, 200, saved.text);
+    const { issues } = (await request("POST", `/api/views/${view.id}/validate`)).json as {
+      issues: Array<{ id: string; message: string; relatedNodeIds?: string[] }>;
+    };
+    const invalid = issues.filter((issue) => issue.message.includes("invalid formula"));
+    assert.equal(invalid.length, 1, JSON.stringify(issues));
+    assert.equal(invalid[0].id, `s${model.id}-0`);
+    assert.deepEqual(invalid[0].relatedNodeIds, [0, 1, 2].map((index) => `s${model.id}-${index}`));
+    assert.match(invalid[0].message, /^"volume" of 3 elements \(Mash-in, Lautering, Boil\) has an invalid formula and stays empty/);
+    assert.ok(invalid[0].message.endsWith(`Formula: ${formula}`));
+
+    // In a metamodel, the type's formula is reported though it has no rules.
+    const metamodel = await createProject({ name: "Brewery types", projectType: "metamodel" });
+    const typesView = await createView(metamodel.id);
+    const [type] = steps(`t${metamodel.id}-`);
+    assert.equal((await request("POST", `/api/views/${typesView.id}/sync`, { nodes: [type], edges: [] })).status, 200);
+    const meta = (await request("POST", `/api/views/${typesView.id}/validate`)).json as { issues: Array<{ message: string }> };
+    assert.equal(meta.issues.length, 1, JSON.stringify(meta.issues));
+    assert.match(meta.issues[0].message, /^"volume" of Mash-in has an invalid formula/);
+  });
+
   test("a whole model is validated at once, each issue once (#132)", async () => {
     const model = await createProject({ name: "Two diagrams", projectType: "instance" });
     const first = await createView(model.id, "First");

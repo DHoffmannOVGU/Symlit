@@ -1,6 +1,6 @@
 /**
  * The formula language of calculated attributes: numbers (with a point:
- * 0.5), references to other attributes in square brackets, + - * /,
+ * 0.5), references to other attributes in square brackets, + - * / and ^,
  * parentheses, a leading minus, and the functions below. Parsing and
  * evaluating live here, apart from where the referenced values come from, so
  * the editor and the tutorial checks calculate the same way.
@@ -19,13 +19,69 @@ export class FormulaPendingError extends Error {
 export const isFormulaPending = (error: unknown): error is FormulaPendingError =>
   error instanceof FormulaPendingError;
 
+/**
+ * A date a formula gives (#165): days since 1970-01-01 UTC, as a date reads
+ * in a formula, but shown and stored as a date. A date plus or minus a number
+ * of days is a date; the difference of two dates is a number of days.
+ */
+export class FormulaDate {
+  constructor(readonly days: number) {}
+}
+
+/** What a formula gives: a number, a text in quotes (#168) or a date (#165). */
+export type FormulaValue = number | string | FormulaDate;
+
+const MINUTES_PER_DAY = 24 * 60;
+
+/**
+ * A formula's value as it is shown and stored: a number without float noise,
+ * a text as it is, a date as an ISO date (with the time to the minute when it
+ * is not midnight). "" when there is none.
+ */
+export function formatFormulaValue(value: FormulaValue): string {
+  if (typeof value === "string") return value;
+  if (value instanceof FormulaDate) {
+    if (!Number.isFinite(value.days)) return "";
+    const minutes = Math.round(value.days * MINUTES_PER_DAY);
+    const date = new Date(minutes * 60_000);
+    if (Number.isNaN(date.getTime())) return "";
+    const iso = date.toISOString();
+    return minutes % MINUTES_PER_DAY === 0 ? iso.slice(0, 10) : iso.slice(0, 16);
+  }
+  if (!Number.isFinite(value)) return "";
+  if (Number.isInteger(value)) return String(value);
+  return Number(value.toFixed(6)).toString();
+}
+
+const TEXT_RESULT_EXAMPLE = 'as in if([hardness] < 8.4, "soft", "hard")';
+
+/** The error for a text in quotes where a calculation needs a number. */
+const textInCalculation = (text: string) =>
+  new Error(`Text in quotes cannot be calculated with: ${quoteText(text)}. A text can only be what a formula gives, ${TEXT_RESULT_EXAMPLE}.`);
+
+/** A formula value as a number: a date as its days; a text cannot be one. */
+function numberOf(value: FormulaValue): number {
+  if (typeof value === "string") throw textInCalculation(value);
+  return value instanceof FormulaDate ? value.days : value;
+}
+
 export type FormulaNode =
   | { kind: "number"; value: number }
+  /** `"soft"`: a text a formula gives, only where it is the result: if(…)'s values, ifempty's (#168). */
+  | { kind: "text"; value: string }
   /** `start`/`end`: where the reference, brackets included, stands in the formula's text. */
   | { kind: "reference"; name: string; start?: number; end?: number }
   | { kind: "negate"; operand: FormulaNode }
-  | { kind: "binary"; operator: "+" | "-" | "*" | "/"; left: FormulaNode; right: FormulaNode }
+  | { kind: "binary"; operator: "+" | "-" | "*" | "/" | "^"; left: FormulaNode; right: FormulaNode }
   | { kind: "call"; name: string; args: FormulaNode[] }
+  /**
+   * `if([shape] = "ring", 1, 2)`: `then` when the element meets the
+   * condition (written as after where, about the element itself), else
+   * `otherwise`. Only the branch taken is calculated (#148).
+   */
+  | { kind: "if"; condition: ConditionNode; then: FormulaNode; otherwise: FormulaNode }
+  /** `count([zones])`: how many options of a multiselect attribute are chosen (#148). */
+  | { kind: "chosen"; name: string; start?: number; end?: number }
   | AggregateNode;
 
 /** The functions that also aggregate over related elements. */
@@ -104,7 +160,11 @@ export interface ParseOptions {
    * Related Formula may use them; a Derived Formula sees its own element.
    */
   aggregates?: boolean;
+  /** Allows a text in quotes as a value a formula gives (#168). parseFormula sets it. */
+  texts?: boolean;
 }
+
+const IF_SIGNATURE = 'if takes a condition and two values: if([shape] = "ring", 1, 2).';
 
 export const RELATED_ONLY_MESSAGE =
   'Values of related elements ("… of …") need an attribute of the type Related Formula; a Derived Formula sees only its own element.';
@@ -203,7 +263,64 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
       return Math.sqrt(value);
     },
   },
+  ifempty: {
+    signature: "ifempty(x, default)",
+    description: "x, or default when x is not calculated yet (an empty input, max over no related elements)",
+    minArgs: 2,
+    maxArgs: 2,
+    // Calculated lazily by evaluateFormula: the default only when x has no value.
+    apply: ([value]) => value,
+  },
+  pow: {
+    signature: "pow(x, y)",
+    description: "x to the power of y, the same as x ^ y",
+    minArgs: 2,
+    maxArgs: 2,
+    apply: ([base, exponent]) => power(base, exponent),
+  },
+  exp: {
+    signature: "exp(x)",
+    description: "e to the power of x",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => finite(Math.exp(value), "exp: the result is too large."),
+  },
+  ln: {
+    signature: "ln(x)",
+    description: "the natural logarithm (base e)",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => {
+      if (value <= 0) throw new Error("ln: the value must be greater than 0.");
+      return Math.log(value);
+    },
+  },
+  log: {
+    signature: "log(x) or log(x, base)",
+    description: "the logarithm to base 10, or to the base given",
+    minArgs: 1,
+    maxArgs: 2,
+    apply: ([value, base = 10]) => {
+      if (value <= 0) throw new Error("log: the value must be greater than 0.");
+      if (base <= 0 || base === 1) throw new Error("log: the base must be greater than 0 and not 1.");
+      return base === 10 ? Math.log10(value) : Math.log(value) / Math.log(base);
+    },
+  },
 };
+
+const finite = (value: number, message: string) => {
+  if (!Number.isFinite(value)) throw new Error(message);
+  return value;
+};
+
+/** x ^ y. Zero to a negative power divides by zero, so it is pending, as a division by zero is. */
+function power(base: number, exponent: number): number {
+  if (base === 0 && exponent < 0) throw new FormulaPendingError("Cannot divide by zero (0 to a negative power).");
+  if (base < 0 && !Number.isInteger(exponent)) {
+    throw new Error("^: a negative value has no power with a fractional exponent.");
+  }
+  return finite(base ** exponent, "^: the result is too large.");
+}
 
 /** `average` is accepted for `avg`. */
 const FUNCTION_ALIASES: Record<string, string> = { average: "avg" };
@@ -213,7 +330,7 @@ const functionNamed = (name: string) => {
   return FORMULA_FUNCTIONS[FUNCTION_ALIASES[key] ?? key];
 };
 
-type Symbol = "+" | "-" | "*" | "/" | "(" | ")" | "," | "=" | "!=" | "<" | ">" | "<=" | ">=";
+type Symbol = "+" | "-" | "*" | "/" | "^" | "(" | ")" | "," | "=" | "!=" | "<" | ">" | "<=" | ">=";
 /** A word, number, reference, quoted text or symbol of a formula, with where it stands in the text. */
 export type FormulaToken = { start: number; end: number } & (
   | { type: "number"; value: number; raw: string }
@@ -259,7 +376,7 @@ export const tokenizeFormula = (formula: string): Token[] => {
       index += 2;
       continue;
     }
-    if ("+-*/(),=<>".includes(char)) {
+    if ("+-*/^(),=<>".includes(char)) {
       tokens.push({ type: "symbol", value: char as Symbol, start: index, end: index + 1 });
       index += 1;
       continue;
@@ -450,9 +567,29 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     if (!token) throw new Error("Formula is incomplete.");
     if (token.type === "number") return { kind: "number", value: token.value };
     if (token.type === "reference") return { kind: "reference", name: token.value, start: token.start, end: token.end };
-    if (token.type === "string") throw new Error("Text in quotes only names a relationship or a value in a condition.");
+    if (token.type === "string") {
+      if (options.texts) return { kind: "text", value: token.value };
+      throw new Error("Text in quotes only names a relationship or a value in a condition.");
+    }
     if (token.type === "name") {
       const lower = token.value.toLowerCase();
+      if (lower === "if" && isSymbol(peek(), "(")) {
+        position += 1;
+        const test = condition();
+        if (!isSymbol(tokens[position++], ",")) throw new Error(IF_SIGNATURE);
+        const then = sum();
+        if (!isSymbol(tokens[position++], ",")) throw new Error(IF_SIGNATURE);
+        const otherwise = sum();
+        if (isSymbol(peek(), ",")) throw new Error(IF_SIGNATURE);
+        expectClose();
+        return { kind: "if", condition: test, then, otherwise };
+      }
+      // count([zones]): the options chosen in a multiselect attribute.
+      if (lower === "count" && isSymbol(peek(), "(") && peek(1)?.type === "reference" && isSymbol(peek(2), ")")) {
+        const reference = peek(1) as { value: string; start: number; end: number };
+        position += 3;
+        return { kind: "chosen", name: reference.value, start: reference.start, end: reference.end };
+      }
       const fnName = FUNCTION_ALIASES[lower] ?? lower;
       const isAggregate = (AGGREGATE_FUNCTIONS as readonly string[]).includes(fnName);
       if (isAggregate && isSymbol(peek(), "(")) {
@@ -502,16 +639,24 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     }
     if (isSymbol(token, ")")) throw new Error(position === 1 ? "Mismatched parentheses." : "Formula is incomplete.");
     if (isSymbol(token, ",")) throw new Error("A comma only separates the values of a function.");
-    if (token.value in COMPARISON_SYMBOLS) throw new Error(`"${token.value}" compares values only in a condition after where.`);
+    if (token.value in COMPARISON_SYMBOLS) throw new Error(`"${token.value}" compares values only in a condition: after where, or in if(…).`);
     throw new Error("Formula is incomplete.");
   };
-  // A minus in front of a value: "-3", "2 * -3", "-[mass]".
+  // A minus in front of a value: "-3", "2 * -3", "-[mass]". It binds less
+  // tightly than ^, as in mathematics: -2 ^ 2 is -4.
   const unary = (): FormulaNode => {
     if (isSymbol(peek(), "-")) {
       position += 1;
       return { kind: "negate", operand: unary() };
     }
-    return primary();
+    return exponentiation();
+  };
+  // x ^ y, read from the right: 2 ^ 3 ^ 2 is 2 ^ 9. The exponent may have a minus: 2 ^ -1.
+  const exponentiation = (): FormulaNode => {
+    const base = primary();
+    if (!isSymbol(peek(), "^")) return base;
+    position += 1;
+    return { kind: "binary", operator: "^", left: base, right: unary() };
   };
   const product = (): FormulaNode => {
     let node = unary();
@@ -552,21 +697,54 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
 export function parseFormula(formula: string, options: ParseOptions = {}): FormulaNode {
   const tokens = tokenizeFormula(formula);
   if (tokens.length === 0) throw new Error("Formula is required.");
-  const reader = formulaReader(tokens, options);
+  const reader = formulaReader(tokens, { texts: true, ...options });
   const node = reader.expression();
   const rest = reader.peek();
   if (rest) {
     if (reader.isSymbol(rest, ")")) throw new Error("Mismatched parentheses.");
     if (reader.isSymbol(rest, ",")) throw new Error("A comma only separates the values of a function.");
     if (rest.type === "symbol" && rest.value in COMPARISON_SYMBOLS) {
-      throw new Error(`"${rest.value}" compares values only in a condition after where.`);
+      throw new Error(`"${rest.value}" compares values only in a condition: after where, or in if(…). For example if([shape] = "ring", 1, 2).`);
     }
     if (reader.isWord(rest, "of") || reader.isWord(rest, "where")) {
       throw new Error(options.aggregates ? `"${rest.value}" belongs inside an aggregate such as sum([attribute] of "relationship").` : RELATED_ONLY_MESSAGE);
     }
     throw new Error("Formula is incomplete.");
   }
+  checkTexts(node, true);
   return node;
+}
+
+/**
+ * A text in quotes can only be what the formula gives: the formula itself,
+ * a value of if(…) or of ifempty(…) that is. Anywhere else it would be
+ * calculated with, which is a mistake to show when the formula is written.
+ */
+function checkTexts(node: FormulaNode, isResult: boolean): void {
+  switch (node.kind) {
+    case "text":
+      if (!isResult) throw textInCalculation(node.value);
+      return;
+    case "negate":
+      checkTexts(node.operand, false);
+      return;
+    case "binary":
+      checkTexts(node.left, false);
+      checkTexts(node.right, false);
+      return;
+    case "call":
+      node.args.forEach((arg) => checkTexts(arg, isResult && node.name === "ifempty"));
+      return;
+    case "if":
+      checkTexts(node.then, isResult);
+      checkTexts(node.otherwise, isResult);
+      return;
+    case "aggregate":
+      if (node.value) checkTexts(node.value, false);
+      return;
+    default:
+      return;
+  }
 }
 
 /**
@@ -577,6 +755,7 @@ export function parseFormula(formula: string, options: ParseOptions = {}): Formu
 export function formulaReferenceNames(node: FormulaNode): string[] {
   switch (node.kind) {
     case "number":
+    case "text":
     case "aggregate":
       return [];
     case "reference":
@@ -587,7 +766,17 @@ export function formulaReferenceNames(node: FormulaNode): string[] {
       return [...formulaReferenceNames(node.left), ...formulaReferenceNames(node.right)];
     case "call":
       return node.args.flatMap(formulaReferenceNames);
+    case "chosen":
+      return [node.name];
+    case "if":
+      return [...conditionReferenceNames(node.condition), ...formulaReferenceNames(node.then), ...formulaReferenceNames(node.otherwise)];
   }
+}
+
+/** The attributes a condition about the element itself reads: its fields and `own` values. */
+function conditionReferenceNames(condition: ConditionNode): string[] {
+  if (condition.kind !== "compare") return [...conditionReferenceNames(condition.left), ...conditionReferenceNames(condition.right)];
+  return [...(condition.field.kind === "attribute" ? [condition.field.name] : []), ...(condition.own ? [condition.own.name] : [])];
 }
 
 /** The aggregates of a formula, in the order they are written. */
@@ -601,6 +790,8 @@ export function formulaAggregates(node: FormulaNode): AggregateNode[] {
       return [...formulaAggregates(node.left), ...formulaAggregates(node.right)];
     case "call":
       return node.args.flatMap(formulaAggregates);
+    case "if":
+      return [...formulaAggregates(node.then), ...formulaAggregates(node.otherwise)];
     default:
       return [];
   }
@@ -614,34 +805,96 @@ export function formulaAggregates(node: FormulaNode): AggregateNode[] {
  */
 export function evaluateFormula(
   node: FormulaNode,
-  valueOf: (name: string) => number,
-  aggregateOf?: (node: AggregateNode) => number,
-): number {
-  const evaluate = (current: FormulaNode): number => {
+  valueOf: (name: string) => FormulaValue,
+  aggregateOf?: (node: AggregateNode) => FormulaValue,
+  element?: FormulaElement,
+): FormulaValue {
+  const evaluate = (current: FormulaNode): FormulaValue => {
     switch (current.kind) {
       case "number":
+        return current.value;
+      case "text":
         return current.value;
       case "reference":
         return valueOf(current.name);
       case "negate":
-        return -evaluate(current.operand);
+        return -numberOf(evaluate(current.operand));
       case "binary": {
-        const left = evaluate(current.left);
-        const right = evaluate(current.right);
-        if (current.operator === "+") return left + right;
-        if (current.operator === "-") return left - right;
+        const leftValue = evaluate(current.left);
+        const rightValue = evaluate(current.right);
+        const left = numberOf(leftValue);
+        const right = numberOf(rightValue);
+        const leftDate = leftValue instanceof FormulaDate;
+        const rightDate = rightValue instanceof FormulaDate;
+        // A date plus or minus days is a date; two dates' difference is days (#165).
+        if (current.operator === "+") return leftDate !== rightDate ? new FormulaDate(left + right) : left + right;
+        if (current.operator === "-") return leftDate && !rightDate ? new FormulaDate(left - right) : left - right;
         if (current.operator === "*") return left * right;
+        if (current.operator === "^") return power(left, right);
         if (right === 0) throw new FormulaPendingError("Cannot divide by zero.");
         return left / right;
       }
       case "call":
-        return functionNamed(current.name)!.apply(current.args.map(evaluate));
+        if (current.name === "ifempty") {
+          // Only a value not calculated yet falls back (#163); a mistake still shows.
+          try {
+            return evaluate(current.args[0]);
+          } catch (error) {
+            if (!isFormulaPending(error)) throw error;
+            return evaluate(current.args[1]);
+          }
+        }
+        return applyFunction(current.name, current.args.map(evaluate));
       case "aggregate":
         if (!aggregateOf) throw new Error(RELATED_ONLY_MESSAGE);
         return aggregateOf(current);
+      case "if":
+        if (!element) throw new Error("if(…) cannot be calculated here.");
+        return element.meets(current.condition) ? evaluate(current.then) : evaluate(current.otherwise);
+      case "chosen":
+        if (!element) throw new Error("count([attribute]) cannot be calculated here.");
+        return element.chosen(current.name);
     }
   };
   return evaluate(node);
+}
+
+/**
+ * A function over calculated values. min and max of dates are a date, and so
+ * is a date rounded to whole days (round, floor, ceil); otherwise a date
+ * counts as its days.
+ */
+function applyFunction(name: string, args: FormulaValue[]): FormulaValue {
+  const value = functionNamed(name)!.apply(args.map(numberOf));
+  const keepsDate =
+    ((name === "min" || name === "max") && args.every((arg) => arg instanceof FormulaDate)) ||
+    ((name === "round" || name === "floor" || name === "ceil") && args[0] instanceof FormulaDate);
+  return keepsDate ? new FormulaDate(value) : value;
+}
+
+/**
+ * What an aggregate gives over the values it took: sum adds them up as
+ * numbers (a date as its days); min, max and avg of dates are a date.
+ * `values` is not empty for min, max and avg.
+ */
+export function aggregateValues(fn: Exclude<AggregateFunction, "count">, values: FormulaValue[]): FormulaValue {
+  const numbers = values.map(numberOf);
+  if (fn === "sum") return numbers.reduce((total, value) => total + value, 0);
+  const value =
+    fn === "avg"
+      ? numbers.reduce((total, current) => total + current, 0) / numbers.length
+      : fn === "min"
+        ? Math.min(...numbers)
+        : Math.max(...numbers);
+  return values.every((current) => current instanceof FormulaDate) ? new FormulaDate(value) : value;
+}
+
+/** What `if(…)` and `count([attribute])` ask of the element a formula belongs to. */
+export interface FormulaElement {
+  /** Whether the element meets a condition (throws FormulaPendingError when a value it compares is empty). */
+  meets(condition: ConditionNode): boolean;
+  /** How many options of a multiselect attribute are chosen. */
+  chosen(name: string): number;
 }
 
 /** A reference in a formula's text, and whose attribute it names. */
@@ -673,6 +926,30 @@ export function scopedReferences(node: FormulaNode): ScopedReference[] {
       case "call":
         current.args.forEach((arg) => visit(arg, aggregate));
         return;
+      case "chosen":
+        if (current.start !== undefined && current.end !== undefined) {
+          found.push({ name: current.name, start: current.start, end: current.end, aggregate });
+        }
+        return;
+      case "if": {
+        // The condition is about this element.
+        const own = (condition: ConditionNode) => {
+          if (condition.kind !== "compare") {
+            own(condition.left);
+            own(condition.right);
+            return;
+          }
+          for (const place of [condition.field.kind === "attribute" ? condition.field : null, condition.own ?? null]) {
+            if (place?.start !== undefined && place.end !== undefined) {
+              found.push({ name: place.name, start: place.start, end: place.end, aggregate });
+            }
+          }
+        };
+        own(current.condition);
+        visit(current.then, aggregate);
+        visit(current.otherwise, aggregate);
+        return;
+      }
       case "aggregate": {
         if (current.value) visit(current.value, current);
         const conditions = (condition: ConditionNode | null) => {
@@ -767,7 +1044,7 @@ export function printCondition(condition: ConditionNode, nested = false): string
   return nested ? `(${text})` : text;
 }
 
-const PRECEDENCE: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2 };
+const PRECEDENCE: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 4 };
 
 /** A formula as written, from its structure. */
 export function printFormula(node: FormulaNode): string {
@@ -775,18 +1052,28 @@ export function printFormula(node: FormulaNode): string {
     switch (current.kind) {
       case "number":
         return String(current.value);
+      case "text":
+        return quoteText(current.value);
       case "reference":
         return `[${current.name}]`;
-      case "negate":
-        return `-${print(current.operand, 3)}`;
+      case "negate": {
+        const text = `-${print(current.operand, 3)}`;
+        // (-2) ^ 2 keeps its parentheses: -2 ^ 2 is -(2 ^ 2).
+        return context >= 4 && !right ? `(${text})` : text;
+      }
       case "binary": {
         const own = PRECEDENCE[current.operator];
         const text = `${print(current.left, own)} ${current.operator} ${print(current.right, own, true)}`;
-        // a - (b - c) and a / (b * c) keep their parentheses.
-        return own < context || (right && own === context) ? `(${text})` : text;
+        // a - (b - c) and a / (b * c) keep their parentheses; ^ reads from the right, so (a ^ b) ^ c does.
+        const rightToLeft = current.operator === "^";
+        return own < context || (own === context && right !== rightToLeft) ? `(${text})` : text;
       }
       case "call":
         return `${current.name}(${current.args.map((arg) => print(arg)).join(", ")})`;
+      case "chosen":
+        return `count([${current.name}])`;
+      case "if":
+        return `if(${printCondition(current.condition)}, ${print(current.then)}, ${print(current.otherwise)})`;
       case "aggregate": {
         const value = current.value ? `${print(current.value)} ` : "";
         const where = current.where ? ` where ${printCondition(current.where)}` : "";

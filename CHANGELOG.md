@@ -14,6 +14,31 @@
   picture. Also without the editor: `POST /api/views/:id/layout` lays out a
   stored diagram and saves it. Moving an element afterwards redraws its
   relationships the ordinary way.
+- A metamodel's purpose, kinds and relationship types can be changed after
+  creating it: Edit on its card in the project list shows the same choices as
+  the create dialog, which promised this. Nothing already drawn is removed;
+  only what the Add elements tab offers changes. (#101)
+- A formula can give a text or a date. `if()` can choose between texts
+  (`if([hardness] < 8.4, "soft", "hard")`), so a class that follows from a
+  calculated value no longer needs number codes (#168). A date plus or minus
+  days is a date (`[brew date] + [lead time] / 24`), shown, stored and
+  exported as a date instead of a day count, and rules such as
+  `[ready date] < "2027-03-01"` compare it as a date; they were always false
+  before. `min`, `max` and `avg` of dates are a date too (#165).
+- `ifempty(x, default)` gives a default where a formula's value is not
+  calculated yet: an input without a value, or `max`, `min` or `avg` over no
+  related elements. The first step of a chain can now start at 0 with
+  `ifempty(max([end] of incoming "followed by"), 0)`, without a helper
+  attribute. A mistake in `x` still shows. (#163)
+- Formulas can raise to a power and use exponentials and logarithms: `^`
+  (`1.4922 * [MCU] ^ 0.6859`), `pow(x, y)`, `exp(x)`, `ln(x)` and `log(x)` or
+  `log(x, base)`. `^` is read from the right and before a minus sign, as in
+  mathematics (`-2 ^ 2` is -4). (#164)
+- Formulas can choose a value by a condition: `if([shape] = "ring", 1, 2)`.
+  The condition is written as after `where` and is about the element itself,
+  so List, Yes/No and Multiselect values can now enter a calculation; only
+  the value taken is calculated. `count([zones])` counts the options chosen
+  in a Multiselect attribute (#148).
 - A relationship can be shown in several diagrams as one relationship. Showing
   an element offers its relationships from other diagrams to elements already
   there, and a "+N hidden" badge marks the ones not shown yet. Changing a
@@ -110,6 +135,19 @@
   available under Apache-2.0.
 
 ### Fixed
+- The XMI export keeps relationship attribute values: each relationship with
+  values is written as an object of its link class (for example
+  `CareStepFollowedByLink` with `share`), naming its source and target, and
+  importing the XMI puts the values back on the relationship (#64).
+- Validate reports a formula that can never give a value: text that does
+  not parse, or a reference to an attribute the element does not have. It
+  names the attribute, the elements it leaves empty and the reason, in the
+  editor and in `POST /api/views/:id/validate`, for models and metamodels.
+  Before, every value and rule built on it stayed empty without a word (#162).
+- A rule that cannot be checked for an element, because a calculated value
+  it reads cannot be calculated, is no longer skipped silently: Validate says
+  the rule could not be checked for that element and names the value and
+  why ("box length" of Orientkaj has no value yet) (#151).
 - The editor's Validate no longer reports false multiplicity errors for
   relationships to elements that are not in the open diagram ("M3 has 0
   serves to Station" while 17 are drawn in the line's diagram). The project

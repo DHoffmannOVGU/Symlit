@@ -252,7 +252,7 @@ export interface EcorePlan {
   links: LinkPlan[];
   enums: EnumPlan[];
   /** The metamodel relationship (edge id) each reference was made from. */
-  referenceByEdge: Map<string, { owner: string; name: string; containment: boolean }>;
+  referenceByEdge: Map<string, { owner: string; name: string; containment: boolean; edgeId: string }>;
   /** Relationships of the metamodels, for matching a model's relationships by label. */
   relationships: Array<{ edgeId: string; kind: string; label: string; source: string; target: string }>;
   notes: string[];
@@ -559,7 +559,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       details,
     };
     source.references.push(reference);
-    referenceByEdge.set(edge.id, { owner: source.nodeId, name, containment });
+    referenceByEdge.set(edge.id, { owner: source.nodeId, name, containment, edgeId: edge.id });
 
     const sourceRole = text(data.sourceRole);
     if (sourceRole || multiplicity.source || containment) {
@@ -860,6 +860,8 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   };
 
   // Relationships -> references (by the metamodel relationship they were made from, else by label and types).
+  const linkByEdge = new Map(plan.links.map((link) => [link.edgeId, link]));
+  const linkValues: Array<{ id: string; link: LinkPlan; source: string; target: string; values: unknown[] }> = [];
   const refs = new Map<string, Map<string, string[]>>();
   const contained = new Map<string, string[]>();
   const containerOf = new Map<string, string>();
@@ -892,6 +894,11 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
         skipped.relationships += 1;
         continue;
       }
+      // Its values, as an instance of the relationship's link class (#64).
+      const link = linkByEdge.get(reference.edgeId);
+      if (link && Array.isArray(data.attributes) && data.attributes.length > 0) {
+        linkValues.push({ id: text(edge.id) || `${edge.source}-${edge.target}`, link, source: edge.source, target: edge.target, values: data.attributes });
+      }
       if (reference.containment) {
         if (containerOf.has(edge.target) || edge.target === edge.source) {
           skipped.containers += 1;
@@ -923,6 +930,47 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     }
   }
 
+  /** An element's (or a relationship's) values as XMI: attributes in `scalar`, a multiselect's options as `children`. */
+  const writeValues = (values: unknown, plans: AttributePlan[], scalar: Record<string, string>, children: string[]) => {
+    const attributesById = new Map<string, AttributePlan>();
+    const attributesByName = new Map<string, AttributePlan>();
+    for (const attribute of plans) {
+      attributesById.set(attribute.id, attribute);
+      attributesByName.set(attribute.original.toLowerCase(), attribute);
+    }
+    for (const raw of (Array.isArray(values) ? values : []).map(recordOf)) {
+      const inheritedId = text(recordOf(raw.inheritedFrom).attrId);
+      const attribute =
+        (inheritedId && attributesById.get(inheritedId)) || attributesById.get(text(raw.id)) || attributesByName.get(text(raw.name).toLowerCase());
+      const value = typeof raw.value === "string" ? raw.value.trim() : raw.value === undefined || raw.value === null ? "" : String(raw.value);
+      if (!attribute) {
+        if (value) skipped.values += 1;
+        continue;
+      }
+      if (attribute.derived || !value) continue;
+      if (attribute.many) {
+        for (const option of parseMultiselectValue(raw.value)) {
+          const literal = attribute.literals?.find((entry) => entry.original === option);
+          if (literal) children.push(`<${attribute.name}>${xmlEscape(literal.name)}</${attribute.name}>`);
+          else skipped.values += 1;
+        }
+        continue;
+      }
+      if (attribute.type === "number") {
+        if (Number.isFinite(Number(value))) scalar[attribute.name] = String(Number(value));
+        else skipped.values += 1;
+      } else if (attribute.type === "boolean") {
+        scalar[attribute.name] = /^(true|yes|ja|1)$/i.test(value) ? "true" : "false";
+      } else if (attribute.type === "list") {
+        const literal = attribute.literals?.find((entry) => entry.original === value);
+        if (literal) scalar[attribute.name] = literal.name;
+        else skipped.values += 1;
+      } else {
+        scalar[attribute.name] = value;
+      }
+    }
+  };
+
   const xmiId = (id: string) => id;
   const write = (id: string, tag: string): string => {
     const { node, cls } = elements.get(id)!;
@@ -933,45 +981,9 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     if (text(data.label)) scalar.name = text(data.label);
     if (text(data.description)) scalar.description = text(data.description);
     if (cls) {
-      const attributesById = new Map<string, AttributePlan>();
-      const attributesByName = new Map<string, AttributePlan>();
-      for (const ancestor of ancestorsOf(cls.nodeId)) {
-        for (const attribute of plan.classes.get(ancestor)?.attributes ?? []) {
-          attributesById.set(attribute.id, attribute);
-          attributesByName.set(attribute.original.toLowerCase(), attribute);
-        }
-      }
-      for (const raw of (Array.isArray(data.attributes) ? data.attributes : []).map(recordOf)) {
-        const inheritedId = text(recordOf(raw.inheritedFrom).attrId);
-        const attribute =
-          (inheritedId && attributesById.get(inheritedId)) || attributesById.get(text(raw.id)) || attributesByName.get(text(raw.name).toLowerCase());
-        const value = typeof raw.value === "string" ? raw.value.trim() : raw.value === undefined || raw.value === null ? "" : String(raw.value);
-        if (!attribute) {
-          if (value) skipped.values += 1;
-          continue;
-        }
-        if (attribute.derived || !value) continue;
-        if (attribute.many) {
-          for (const option of parseMultiselectValue(raw.value)) {
-            const literal = attribute.literals?.find((entry) => entry.original === option);
-            if (literal) children.push(`<${attribute.name}>${xmlEscape(literal.name)}</${attribute.name}>`);
-            else skipped.values += 1;
-          }
-          continue;
-        }
-        if (attribute.type === "number") {
-          if (Number.isFinite(Number(value))) scalar[attribute.name] = String(Number(value));
-          else skipped.values += 1;
-        } else if (attribute.type === "boolean") {
-          scalar[attribute.name] = /^(true|yes|ja|1)$/i.test(value) ? "true" : "false";
-        } else if (attribute.type === "list") {
-          const literal = attribute.literals?.find((entry) => entry.original === value);
-          if (literal) scalar[attribute.name] = literal.name;
-          else skipped.values += 1;
-        } else {
-          scalar[attribute.name] = value;
-        }
-      }
+      const plans: AttributePlan[] = [];
+      for (const ancestor of ancestorsOf(cls.nodeId)) plans.push(...(plan.classes.get(ancestor)?.attributes ?? []));
+      writeValues(data.attributes, plans, scalar, children);
     }
     const referenceAttrs: Record<string, string> = {};
     for (const [name, targets] of refs.get(id) ?? []) referenceAttrs[name] = targets.map(xmiId).join(" ");
@@ -988,12 +1000,26 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
 
   const roots = Array.from(elements.keys()).filter((id) => !containerOf.has(id));
   // Written first: writing counts the values that are left out.
-  const body = roots
-    .map((id) => {
-      const cls = elements.get(id)!.cls;
-      return write(id, cls ? `${prefixOf(cls.packageKey)}:${cls.name}` : `${plan.root.nsPrefix}:${ROOT_CLASS}`);
-    })
-    .join("");
+  const body =
+    roots
+      .map((id) => {
+        const cls = elements.get(id)!.cls;
+        return write(id, cls ? `${prefixOf(cls.packageKey)}:${cls.name}` : `${plan.root.nsPrefix}:${ROOT_CLASS}`);
+      })
+      .join("") +
+    // A relationship's values: an object of its link class, after the elements (#64).
+    linkValues
+      .map(({ id, link, source, target, values }) => {
+        const scalar: Record<string, string> = {};
+        const children: string[] = [];
+        writeValues(values, link.attributes, scalar, children);
+        if (Object.keys(scalar).length === 0 && children.length === 0) return "";
+        used.add(link.packageKey);
+        const tag = `${prefixOf(link.packageKey)}:${link.name}`;
+        const open = `<${tag} xmi:id="${xmlEscape(xmiId(id))}"${attrs({ source: xmiId(source), target: xmiId(target) })}${attrs(scalar)}`;
+        return children.length > 0 ? `${open}>${children.join("")}</${tag}>` : `${open}/>`;
+      })
+      .join("");
   const namespaces = Array.from(used)
     .map((key) => {
       const pkg = key === plan.root.key ? plan.root : plan.packages.get(key)!;

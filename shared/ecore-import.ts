@@ -388,13 +388,16 @@ function build(ecore: string): Built {
 
   // Relationship attributes: link classes by the relationship they stand for.
   const linkAttributes = new Map<string, Rec[]>();
-  for (const info of model.classes.values()) {
+  for (const [path, info] of model.classes) {
     if (info.role !== "link") continue;
     const link = annotationOf(info.element, SYMLIT_SOURCE.link) ?? {};
     if (!link.relationship) continue;
+    const read = featuresOf(info.element, "EAttribute").map((feature) => readAttribute(model, feature, info));
+    // For reading a model's relationship values from XMI (#64).
+    attributes.set(path, read);
     linkAttributes.set(
       link.relationship,
-      featuresOf(info.element, "EAttribute").map((feature) => readAttribute(model, feature, info).raw),
+      read.map((attribute) => attribute.raw),
     );
   }
 
@@ -671,11 +674,48 @@ export function xmiToProjectFile(
   let generated = 0;
   let unknown = 0;
 
+  /** The values an object holds for the attributes its class (at `classPath`) defines. */
+  const valuesOf = (element: XmlElement, classPath: string) =>
+    (built.attributes.get(classPath) ?? []).map((attribute) => {
+      const raw = attribute.raw;
+      const options = (raw.options as string[] | undefined) ?? [];
+      const literal = (name: string) => attribute.literals?.find((entry) => entry.name === name || entry.original === name)?.original ?? name;
+      let value = "";
+      if (raw.type === "multiselect") {
+        const chosen = childrenNamed(element, attribute.ecoreName).map((child) => literal(child.text.trim()));
+        if (element.attributes[attribute.ecoreName]) chosen.push(...element.attributes[attribute.ecoreName].split(/\s+/).filter(Boolean).map(literal));
+        value = chosen.length > 0 ? formatMultiselectValue(chosen, options) : "";
+      } else if (raw.type !== "derived" && raw.type !== "related") {
+        const written = element.attributes[attribute.ecoreName] ?? childrenNamed(element, attribute.ecoreName)[0]?.text;
+        // Not written: the default, as in EMF (which leaves out values equal to it).
+        if (written === undefined) value = typeof raw.value === "string" ? raw.value : "";
+        else if (raw.type === "list") value = literal(written);
+        else if (raw.type === "number" && written.trim() !== "" && Number.isFinite(Number(written))) value = String(Number(written));
+        else value = written;
+      }
+      return { raw, value };
+    });
+  /** Relationship values: objects of a link class, put on their relationship once it is read (#64). */
+  const linkObjects: Array<{ id: string; relationship: string; source: string; target: string; values: Rec[] }> = [];
+
   const read = (element: XmlElement, fallbackPath?: string) => {
     collectPrefixes(element);
     const declared = element.attributes["xsi:type"];
     let path = declared ? classPathOf(declared) : element.name.includes(":") ? classPathOf(element.name) : fallbackPath;
     if (path && model.classes.get(path)?.role === "root") path = undefined;
+    const linkInfo = path ? model.classes.get(path) : undefined;
+    if (path && linkInfo?.role === "link") {
+      const relationship = annotationOf(linkInfo.element, SYMLIT_SOURCE.link)?.relationship ?? "";
+      const end = (name: string) => (element.attributes[name] ?? "").trim().replace(/^.*#/, "");
+      linkObjects.push({
+        id: element.attributes["xmi:id"] || element.attributes.id || "",
+        relationship,
+        source: end("source"),
+        target: end("target"),
+        values: valuesOf(element, path).map(({ raw, value }) => ({ ...raw, value })),
+      });
+      return "";
+    }
     const info = path ? model.classes.get(path) : undefined;
     if (path && (!info || info.role !== "type")) {
       unknown++;
@@ -692,23 +732,7 @@ export function xmiToProjectFile(
       const values: Rec[] = [];
       for (const classPath of ancestry(path)) {
         const owner = model.classes.get(classPath)!;
-        for (const attribute of built.attributes.get(classPath) ?? []) {
-          const raw = attribute.raw;
-          const options = (raw.options as string[] | undefined) ?? [];
-          const literal = (name: string) => attribute.literals?.find((entry) => entry.name === name || entry.original === name)?.original ?? name;
-          let value = "";
-          if (raw.type === "multiselect") {
-            const chosen = childrenNamed(element, attribute.ecoreName).map((child) => literal(child.text.trim()));
-            if (element.attributes[attribute.ecoreName]) chosen.push(...element.attributes[attribute.ecoreName].split(/\s+/).filter(Boolean).map(literal));
-            value = chosen.length > 0 ? formatMultiselectValue(chosen, options) : "";
-          } else if (raw.type !== "derived" && raw.type !== "related") {
-            const written = element.attributes[attribute.ecoreName] ?? childrenNamed(element, attribute.ecoreName)[0]?.text;
-            // Not written: the default, as in EMF (which leaves out values equal to it).
-            if (written === undefined) value = typeof raw.value === "string" ? raw.value : "";
-            else if (raw.type === "list") value = literal(written);
-            else if (raw.type === "number" && written.trim() !== "" && Number.isFinite(Number(written))) value = String(Number(written));
-            else value = written;
-          }
+        for (const { raw, value } of valuesOf(element, classPath)) {
           values.push({ ...raw, value, inheritedFrom: { nodeId: owner.nodeId, attrId: raw.id } });
         }
       }
@@ -769,6 +793,19 @@ export function xmiToProjectFile(
         data: { edgeType: ref.kind, ...(ref.label ? { label: ref.label } : {}), relationId: ref.edgeId },
       });
     }
+  }
+  for (const link of linkObjects) {
+    const edge = edges.find(
+      (candidate) =>
+        (candidate.data as Rec | undefined)?.relationId === link.relationship && candidate.source === link.source && candidate.target === link.target,
+    );
+    if (!edge) {
+      notes.push(`The values of a relationship from "${link.source}" to "${link.target}" that is not in the file were left out.`);
+      continue;
+    }
+    edge.data = { ...(edge.data as Rec), attributes: link.values };
+    // The relationship keeps the id the export gave it (the link object's).
+    if (link.id && !edges.some((other) => other.id === link.id)) edge.id = link.id;
   }
   if (unknown > 0) notes.push(`${unknown} element(s) of classes this Ecore model does not define were read without a type.`);
 
