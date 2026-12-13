@@ -15,10 +15,16 @@ export type RouteSide = "top" | "right" | "bottom" | "left";
 
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
 
-/** `points` run from the source's side to the target's side; `label` is the label's centre. */
+/**
+ * `points` run from the source's side to the target's side; `label` is the
+ * label's centre. `labelShared`: the line is a branch of a bus whose lines all
+ * carry the same label, and the label is shown once, on the bus's trunk (by
+ * another line of the bus); this line shows its own only while selected.
+ */
 export const edgeRouteSchema = z.object({
   points: z.array(pointSchema).min(2).max(64),
   label: pointSchema.optional(),
+  labelShared: z.boolean().optional(),
 });
 export type EdgeRoute = z.infer<typeof edgeRouteSchema>;
 

@@ -224,3 +224,91 @@ test("a diagram without a flow still picks its direction", async () => {
   const result = await magicLayout(nodes, edges);
   assert.equal(result.flow, false);
 });
+
+test("a relationship from an element to itself is a loop beside it, with room for its label (#166)", async () => {
+  const nodes = [node("Process step"), node("Batch"), node("Equipment"), node("Recipe")];
+  const edges = [
+    edge("Process step", "Process step", { label: "followed by · [0..1]" }),
+    edge("Batch", "Process step", { label: "includes step" }),
+    edge("Batch", "Recipe", { label: "brews" }),
+    edge("Process step", "Equipment", { label: "runs in" }),
+  ];
+  for (const direction of ["DOWN", "RIGHT"] as const) {
+    const result = await magicLayout(nodes, edges, { direction });
+    assertClean(nodes, edges, result);
+    const loop = result.edges.get("Process step>Process step:followed by · [0..1]")!;
+    const step = result.positions.get("Process step")!;
+    const points = loop.route.points;
+    assert.equal(points.length, 4);
+    // Big enough to see: it reaches well out of the element.
+    const reach = direction === "DOWN" ? points[1].x - (step.x + 184) : points[1].y - (step.y + 119);
+    assert.ok(reach >= 24, `${direction}: the loop reaches ${reach} px out`);
+    // Its label is clear of every element.
+    const label = loop.route.label!;
+    const width = "followed by · [0..1]".length * 6.4 + 20;
+    for (const item of nodes) {
+      const at = result.positions.get(item.id)!;
+      const apart =
+        label.x + width / 2 <= at.x || label.x - width / 2 >= at.x + 184 || label.y + 12 <= at.y || label.y - 12 >= at.y + 119;
+      assert.ok(apart, `${direction}: the loop's label lies on ${item.id}`);
+    }
+  }
+});
+
+test("many relationships of one kind from one element run as a bus that shows its label once", async () => {
+  const materials = ["Copper", "Tin", "Gold", "Cobalt", "Lithium", "Nickel"].map((id) => node(id));
+  const modules = ["Battery", "Frame", "Speaker"].map((id) => node(id));
+  const nodes = [node("Phone A"), node("Phone B"), ...modules, ...materials];
+  const edges = [
+    ...materials.map((material) => edge("Phone A", material.id, { label: "contains material" })),
+    ...materials.map((material) => edge("Phone B", material.id, { label: "contains material" })),
+    edge("Battery", "Cobalt", { label: "uses" }),
+    edge("Battery", "Lithium", { label: "uses" }),
+    edge("Battery", "Nickel", { label: "uses" }),
+    edge("Frame", "Copper", { label: "uses" }),
+    edge("Speaker", "Copper", { label: "uses" }),
+    edge("Speaker", "Tin", { label: "uses" }),
+  ];
+  const result = await magicLayout(nodes, edges);
+  assertClean(nodes, edges, result);
+  for (const phone of ["Phone A", "Phone B"]) {
+    const lines = materials.map((material) => result.edges.get(`${phone}>${material.id}:contains material`)!);
+    // One way out of the phone: all lines leave it at the same point.
+    const starts = new Set(lines.map((line) => `${line.route.points[0].x},${line.route.points[0].y}`));
+    assert.equal(starts.size, 1, `${phone}'s lines leave it at ${starts.size} points`);
+    // One label on the trunk; the branches share it.
+    assert.equal(lines.filter((line) => line.route.label).length, 1);
+    assert.equal(lines.filter((line) => line.route.labelShared).length, materials.length - 1);
+  }
+  // Different relationships keep their own labels.
+  assert.ok(result.edges.get("Battery>Cobalt:uses")!.route.label);
+  assert.ok(!result.edges.get("Battery>Cobalt:uses")!.route.labelShared);
+});
+
+test("labels of lines that arrive side by side do not cover each other (#152)", async () => {
+  const nodes = ["Organisation", "Network", "Line", "Track segment", "Station"].map((id) => node(id));
+  const edges = [
+    edge("Organisation", "Network", { label: "owns" }),
+    edge("Network", "Line", { label: "has line · [1..*]" }),
+    edge("Line", "Track segment", { label: "runs over · [1..*]" }),
+    edge("Line", "Station", { label: "serves · [2..*]" }),
+    edge("Network", "Station", { label: "has station · [1..*]" }),
+    edge("Track segment", "Station", { label: "starts at · [1]" }),
+    edge("Track segment", "Station", { label: "ends at · [1]", id: "Track segment>Station:ends" }),
+  ];
+  for (const direction of ["DOWN", "RIGHT"] as const) {
+    const result = await magicLayout(nodes, edges, { direction });
+    assertClean(nodes, edges, result);
+    const boxes = edges.map((item) => {
+      const at = result.edges.get(item.id)!.route.label!;
+      const width = item.label!.length * 6.4 + 20;
+      return { id: item.id, x: at.x - width / 2, y: at.y - 12, width, height: 24 };
+    });
+    boxes.forEach((a, index) =>
+      boxes.slice(index + 1).forEach((b) => {
+        const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+        assert.ok(apart, `${direction}: the labels of ${a.id} and ${b.id} overlap`);
+      }),
+    );
+  }
+});

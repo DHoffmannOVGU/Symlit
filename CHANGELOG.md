@@ -25,6 +25,13 @@
   and the objects they hand on run left to right in flow order, the other
   relationships run the same way, and parts of the diagram the flow does not
   reach are placed below it.
+  Busy diagrams read better: four or more relationships of one kind on one
+  element (a brewery operating fourteen vessels, a phone containing thirteen
+  materials) run as one bus with its label shown once, the steps of several
+  flows (one batch each) stay in lanes, long diagrams are no longer cut into
+  rows joined by lines round the picture, and labels of lines that arrive side
+  by side get room of their own (#152). A relationship from an element to
+  itself is a loop beside it with a readable label (#166).
 - Custom symbols: upload an SVG or PNG in the icon picker (Styling) and use
   it as the icon of a type or element. Symbols belong to the project; a
   model also shows the symbols of its metamodels. A symbol is drawn in the

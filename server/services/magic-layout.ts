@@ -12,6 +12,11 @@
  *  - Many elements of one type that all hang on the same elements (165 turbines
  *    of one wind farm) become a grid, and their relationships a bus: one trunk
  *    with a branch per row, instead of a fan of 165 lines.
+ *  - Four or more relationships of one kind on one element (a brewery that
+ *    operates fourteen vessels) are drawn after everything else as a bus, by
+ *    the router in orthogonal-router.ts; the label is shown once, on the trunk.
+ *  - A relationship from an element to itself is a loop beside it, in room
+ *    kept free for it and its label.
  *
  * Pure: takes sizes and connections, returns positions and routes. The view
  * endpoint (routes/flow.ts) applies the result to a stored diagram.
@@ -19,6 +24,7 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { simplifyRoute, type EdgeRoute, type RoutePoint, type RouteSide } from "@shared/edge-route";
+import { OrthogonalRouter, type RouterRect, type RouterSegment } from "./orthogonal-router";
 
 export type LayoutDirection = "DOWN" | "RIGHT";
 
@@ -76,6 +82,8 @@ const GRID_MIN_MEMBERS = 8;
 const TRACK = 14;
 const LABEL_HEIGHT = 24;
 const GRID_GAP_X = 36;
+/** How much wider or taller than a screen (1.6 : 1) a picture may be before its shape counts against it. */
+const SHAPE_TOLERANCE = 1.8;
 
 type Rect = { x: number; y: number; width: number; height: number };
 
@@ -306,21 +314,36 @@ function score(
   /** Relationships of one grid form a bus; where its lines cross each other is by design. */
   busOf: Map<string, string>,
   bounds: Rect,
+  /** Buses whose lines share their way (fans): a crossing or corner they share counts once. */
+  shared: Set<string> = new Set(),
 ) {
+  const groupOf = (edge: string) => (shared.has(busOf.get(edge) ?? "") ? busOf.get(edge)! : edge);
+  const seenCorners = new Set<string>();
   const horizontal: Segment[] = [];
   const vertical: Segment[] = [];
   let corners = 0;
   let length = 0;
+  /** How much longer the lines are than the straight (right-angled) way between their ends: lines that go round. */
+  let detour = 0;
   routes.forEach((points, edge) => {
-    corners += Math.max(0, points.length - 2);
+    const group = groupOf(edge);
+    for (let i = 1; i < points.length - 1; i += 1) {
+      const key = `${group}|${Math.round(points[i].x)}|${Math.round(points[i].y)}`;
+      if (group === edge || !seenCorners.has(key)) corners += 1;
+      seenCorners.add(key);
+    }
+    const [first, last] = [points[0], points[points.length - 1]];
+    detour -= Math.abs(first.x - last.x) + Math.abs(first.y - last.y);
     for (let i = 1; i < points.length; i += 1) {
       const a = points[i - 1];
       const b = points[i];
       length += Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+      detour += Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
       (Math.abs(a.y - b.y) < 0.5 ? horizontal : vertical).push({ a, b, edge });
     }
   });
   let crossings = 0;
+  const seenCrossings = new Set<string>();
   for (const h of horizontal) {
     const [hx1, hx2] = h.a.x < h.b.x ? [h.a.x, h.b.x] : [h.b.x, h.a.x];
     for (const v of vertical) {
@@ -332,14 +355,27 @@ function score(
         const [vs, vt] = endpoints.get(v.edge)!;
         if (hs === vs || hs === vt || ht === vs || ht === vt) continue;
         if (busOf.has(h.edge) && busOf.get(h.edge) === busOf.get(v.edge)) continue;
+        const [gh, gv] = [groupOf(h.edge), groupOf(v.edge)];
+        if (gh !== h.edge || gv !== v.edge) {
+          const key = `${gh}|${gv}|${Math.round(v.a.x)}|${Math.round(h.a.y)}`;
+          if (seenCrossings.has(key)) continue;
+          seenCrossings.add(key);
+        }
         crossings += 1;
       }
     }
   }
   const aspect = bounds.width / Math.max(1, bounds.height);
-  const shape = Math.abs(Math.log(aspect / 1.6));
+  // A picture somewhat wider or taller than a screen still fits well; only beyond that does the shape count.
+  const shape = Math.max(0, Math.abs(Math.log(aspect / 1.6)) - Math.log(SHAPE_TOLERANCE));
   const edgeCount = Math.max(1, routes.size);
-  return { crossings, corners, aspect: Math.round(aspect * 100) / 100, value: crossings * 10 + corners + length / edgeCount / 150 + shape * edgeCount * 1.5 + shape * 4 };
+  return {
+    crossings,
+    corners,
+    aspect: Math.round(aspect * 100) / 100,
+    // Far too wide or too tall (a strip of tiny elements at fit) counts more and more.
+    value: crossings * 10 + corners + length / edgeCount / 150 + detour / 200 + (shape + shape * shape * 2) * edgeCount * 1.5 + shape * 4,
+  };
 }
 
 const overlap = (a: Rect, b: Rect, margin = 0) =>
@@ -350,7 +386,15 @@ const overlap = (a: Rect, b: Rect, margin = 0) =>
  * segment long enough to hold it, clear of elements and of other labels, and
  * preferably where no other relationship passes.
  */
-function placeLabels(edges: LayoutEdgeInput[], results: Map<string, LayoutEdgeResult>, nodeRects: Rect[]) {
+function placeLabels(
+  edges: LayoutEdgeInput[],
+  results: Map<string, LayoutEdgeResult>,
+  nodeRects: Rect[],
+  /** Lines of one bus: they share segments, which do not count as crossing the label. */
+  busOf: Map<string, string> = new Map(),
+  /** Per line: the segments (by index) its label should go on, where it fits. */
+  preferred: Map<string, number[]> = new Map(),
+) {
   const placed: Rect[] = [];
   const segments: Array<{ a: RoutePoint; b: RoutePoint; edge: string }> = [];
   results.forEach((result, id) => {
@@ -366,6 +410,7 @@ function placeLabels(edges: LayoutEdgeInput[], results: Map<string, LayoutEdgeRe
     segments.filter(
       (segment) =>
         segment.edge !== own &&
+        !(busOf.has(own) && busOf.get(segment.edge) === busOf.get(own)) &&
         overlap(box, {
           x: Math.min(segment.a.x, segment.b.x),
           y: Math.min(segment.a.y, segment.b.y),
@@ -375,7 +420,7 @@ function placeLabels(edges: LayoutEdgeInput[], results: Map<string, LayoutEdgeRe
     ).length;
   // Short relationships have the fewest places to choose from: they go first.
   const order = edges
-    .filter((edge) => edge.label && results.has(edge.id) && !results.get(edge.id)!.route.label)
+    .filter((edge) => edge.label && results.has(edge.id) && !results.get(edge.id)!.route.label && !results.get(edge.id)!.route.labelShared)
     .map((edge) => {
       const points = results.get(edge.id)!.route.points;
       let length = 0;
@@ -388,6 +433,7 @@ function placeLabels(edges: LayoutEdgeInput[], results: Map<string, LayoutEdgeRe
     const points = result.route.points;
     const width = labelWidth(edge.label!);
     let best: { box: Rect; cost: number } | undefined;
+    const wanted = preferred.get(edge.id);
     for (let i = 1; i < points.length; i += 1) {
       const a = points[i - 1];
       const b = points[i];
@@ -402,6 +448,7 @@ function placeLabels(edges: LayoutEdgeInput[], results: Map<string, LayoutEdgeRe
         const centre = { x: a.x + (b.x - a.x) * at, y: a.y + (b.y - a.y) * at };
         const box = { x: centre.x - width / 2, y: centre.y - LABEL_HEIGHT / 2, width, height: LABEL_HEIGHT };
         const cost =
+          (wanted && !wanted.includes(i) ? 150 : 0) +
           (fits ? 0 : 40) +
           nodeRects.filter((rect) => overlap(box, rect, 2)).length * 200 +
           placed.filter((other) => overlap(box, other, 3)).length * 120 +
@@ -481,6 +528,191 @@ function isFlowDiagram(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[], flows
   return onFlow.size >= 2;
 }
 
+/** From this many relationships of one kind on one element, they are drawn as a bus. */
+const FAN_MIN = 4;
+
+/** Many relationships of one kind between one element and others: drawn as one bus. */
+interface Fan {
+  id: string;
+  hub: string;
+  edges: LayoutEdgeInput[];
+}
+
+/**
+ * Finds the fans: an element with FAN_MIN or more relationships of the same
+ * kind (same label, same direction) to elements that are not in a grid or a
+ * stack. A relationship that could belong to two fans goes to the larger one.
+ */
+function findFans(edges: LayoutEdgeInput[], aside: Set<string>, flows: Set<string>): Fan[] {
+  const groups = new Map<string, { hub: string; edges: LayoutEdgeInput[] }>();
+  for (const edge of edges) {
+    if (edge.source === edge.target || flows.has(edge.id) || aside.has(edge.source) || aside.has(edge.target)) continue;
+    for (const [hub, role] of [
+      [edge.source, "out"],
+      [edge.target, "in"],
+    ] as const) {
+      const key = `${hub}\u0000${role}\u0000${edge.label ?? ""}`;
+      const group = groups.get(key) ?? { hub, edges: [] };
+      group.edges.push(edge);
+      groups.set(key, group);
+    }
+  }
+  const taken = new Set<string>();
+  const fans: Fan[] = [];
+  Array.from(groups.values())
+    .filter((group) => group.edges.length >= FAN_MIN)
+    .sort((a, b) => b.edges.length - a.edges.length || naturalCompare(a.hub, b.hub))
+    .forEach((group) => {
+      const own = group.edges.filter((edge) => !taken.has(edge.id));
+      if (own.length < FAN_MIN) return;
+      own.forEach((edge) => taken.add(edge.id));
+      fans.push({ id: `fan:${fans.length}`, hub: group.hub, edges: own });
+    });
+  return fans;
+}
+
+/**
+ * Draws the fans' relationships around everything already drawn: each fan's
+ * lines leave its element together and branch off to their other ends.
+ */
+function routeFans(
+  fans: Fan[],
+  edges: LayoutEdgeInput[],
+  rects: Map<string, Rect>,
+  byId: Map<string, LayoutNodeInput>,
+  results: Map<string, LayoutEdgeResult>,
+  routes: Map<string, RoutePoint[]>,
+  finish: (edge: LayoutEdgeInput, points: RoutePoint[]) => void,
+): Map<string, number[]> {
+  const preferred = new Map<string, number[]>();
+  const inFan = new Set(fans.flatMap((fan) => fan.edges.map((edge) => edge.id)));
+  const drawn: RouterSegment[] = [];
+  const ends: Array<{ id: string; point: RoutePoint }> = [];
+  const endpoints = new Map(edges.map((edge) => [edge.id, edge]));
+  routes.forEach((points, id) => {
+    if (inFan.has(id)) return;
+    for (let i = 1; i < points.length; i += 1) drawn.push({ a: points[i - 1], b: points[i] });
+    const edge = endpoints.get(id);
+    if (!edge) return;
+    ends.push({ id: edge.source, point: points[0] }, { id: edge.target, point: points[points.length - 1] });
+  });
+  const elements = new Map<string, RouterRect>();
+  rects.forEach((rect, id) => {
+    if (byId.has(id)) elements.set(id, rect);
+  });
+  const router = new OrthogonalRouter(elements, drawn, ends);
+  for (const fan of fans) {
+    const hub = rects.get(fan.hub);
+    if (!hub) continue;
+    const centre = (id: string) => {
+      const rect = rects.get(id)!;
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    };
+    const from = centre(fan.hub);
+    const others = fan.edges
+      .filter((edge) => rects.has(edge.source) && rects.has(edge.target))
+      .map((edge) => ({ edge, at: centre(edge.source === fan.hub ? edge.target : edge.source) }));
+    if (others.length === 0) continue;
+    // First the line to the middle of the other ends: the trunk heads there.
+    // Then the farthest first: they lay the branches the nearer ones join.
+    const middle = {
+      x: others.reduce((sum, other) => sum + other.at.x, 0) / others.length,
+      y: others.reduce((sum, other) => sum + other.at.y, 0) / others.length,
+    };
+    const distance = (a: RoutePoint, b: RoutePoint) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+    const first = others.reduce((best, other) => (distance(other.at, middle) < distance(best.at, middle) ? other : best));
+    const order = [first, ...others.filter((other) => other !== first).sort((a, b) => distance(b.at, from) - distance(a.at, from))];
+    const routed: Array<{ edge: LayoutEdgeInput; points: RoutePoint[] }> = [];
+    for (const { edge } of order) {
+      const outgoing = edge.source === fan.hub;
+      const points = router.route(fan.id, fan.hub, outgoing ? edge.target : edge.source);
+      if (!points || points.length > 64) continue;
+      results.delete(edge.id);
+      routes.delete(edge.id);
+      finish(edge, outgoing ? points : [...points].reverse());
+      if (results.has(edge.id)) routed.push({ edge, points });
+    }
+    // The label, the same on every line of the bus, is shown once: on the
+    // trunk, the segment of the first line that most lines of the bus share.
+    if (routed.length < 2 || !routed[0].edge.label || routed[0].edge !== first.edge) continue;
+    const [lead, ...rest] = routed;
+    const onSegment = (a: RoutePoint, b: RoutePoint, points: RoutePoint[]) => {
+      for (let i = 1; i < points.length; i += 1) {
+        const [c, d] = [points[i - 1], points[i]];
+        if (Math.abs(a.x - b.x) < 0.5 && Math.abs(c.x - d.x) < 0.5 && Math.abs(a.x - c.x) < 0.5) {
+          if (Math.min(c.y, d.y) < Math.max(a.y, b.y) - 1 && Math.max(c.y, d.y) > Math.min(a.y, b.y) + 1) return true;
+        } else if (Math.abs(a.y - b.y) < 0.5 && Math.abs(c.y - d.y) < 0.5 && Math.abs(a.y - c.y) < 0.5) {
+          if (Math.min(c.x, d.x) < Math.max(a.x, b.x) - 1 && Math.max(c.x, d.x) > Math.min(a.x, b.x) + 1) return true;
+        }
+      }
+      return false;
+    };
+    let most = 0;
+    const shares: number[] = [];
+    for (let i = 1; i < lead.points.length; i += 1) {
+      const count = rest.filter((other) => onSegment(lead.points[i - 1], lead.points[i], other.points)).length;
+      shares.push(count);
+      most = Math.max(most, count);
+    }
+    if (most === 0) continue;
+    // In the line's own direction (it was routed from the hub).
+    const outgoing = lead.edge.source === fan.hub;
+    const indexes = shares.flatMap((count, k) => (count === most ? [outgoing ? k + 1 : lead.points.length - 1 - k] : []));
+    preferred.set(lead.edge.id, indexes);
+    for (const other of rest) {
+      const result = results.get(other.edge.id);
+      if (result && other.edge.label === lead.edge.label) result.route.labelShared = true;
+    }
+  }
+  return preferred;
+}
+
+/** How far a relationship from an element to itself reaches out of the element, and the next one further. */
+const LOOP_REACH = 28;
+const LOOP_STEP = 14;
+
+/**
+ * The room a relationship from an element to itself needs beside the
+ * element: top to bottom, the loops go on the right with their labels to the
+ * right of them; left to right, below with the labels below them.
+ */
+function loopRoom(loops: LayoutEdgeInput[], direction: LayoutDirection) {
+  const widest = Math.max(0, ...loops.map((loop) => (loop.label ? labelWidth(loop.label) : 0)));
+  const reach = LOOP_REACH + (loops.length - 1) * LOOP_STEP;
+  return direction === "DOWN"
+    ? { right: reach + (widest > 0 ? widest + 10 : 8), bottom: 0 }
+    : { right: 0, bottom: reach + (widest > 0 ? loops.length * (LABEL_HEIGHT + 4) + 10 : 8) };
+}
+
+/** The loops of one element, drawn beside it (see loopRoom). */
+function loopRoutes(rect: Rect, loops: LayoutEdgeInput[], direction: LayoutDirection) {
+  return loops.map((loop, index) => {
+    const reach = LOOP_REACH + index * LOOP_STEP;
+    const spread = 0.12 * index;
+    const width = loop.label ? labelWidth(loop.label) : 0;
+    if (direction === "DOWN") {
+      const [y1, y2] = [rect.y + rect.height * (0.3 - spread), rect.y + rect.height * (0.7 + spread)];
+      const x = rect.x + rect.width + reach;
+      const outer = rect.x + rect.width + LOOP_REACH + (loops.length - 1) * LOOP_STEP;
+      return {
+        loop,
+        points: [{ x: rect.x + rect.width, y: y1 }, { x, y: y1 }, { x, y: y2 }, { x: rect.x + rect.width, y: y2 }],
+        label: loop.label
+          ? { x: outer + 6 + width / 2, y: rect.y + rect.height / 2 + (index - (loops.length - 1) / 2) * (LABEL_HEIGHT + 4) }
+          : undefined,
+      };
+    }
+    const [x1, x2] = [rect.x + rect.width * (0.3 - spread), rect.x + rect.width * (0.7 + spread)];
+    const y = rect.y + rect.height + reach;
+    const outer = rect.y + rect.height + LOOP_REACH + (loops.length - 1) * LOOP_STEP;
+    return {
+      loop,
+      points: [{ x: x1, y: rect.y + rect.height }, { x: x1, y }, { x: x2, y }, { x: x2, y: rect.y + rect.height }],
+      label: loop.label ? { x: rect.x + rect.width / 2, y: outer + 6 + LABEL_HEIGHT / 2 + index * (LABEL_HEIGHT + 4) } : undefined,
+    };
+  });
+}
+
 const elk = new ELK();
 
 async function layoutOnce(
@@ -494,11 +726,21 @@ async function layoutOnce(
   portOrder?: Map<string, number>,
   /** The relationships a flow runs along (see findFlowEdges): they point the main direction and stay short. */
   flows: Set<string> = new Set(),
+  /** Relationships drawn as buses, after everything else. */
+  fans: Fan[] = [],
+  /** Leave the fans' lines out of placing the elements (but one per fan): the rest of the diagram decides. */
+  detach = false,
 ) {
   const gridOf = new Map<string, Grid>();
   grids.forEach((grid) => grid.members.forEach((member) => gridOf.set(member.id, grid)));
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const stackOf = new Map(stacks.map((stack) => [stack.parent.id, stack]));
+  /** Relationships from an element to itself, drawn as loops beside it in room kept for them. */
+  const loopsOf = new Map<string, LayoutEdgeInput[]>();
+  for (const edge of edges) {
+    if (edge.source !== edge.target || !byId.has(edge.source) || gridOf.has(edge.source)) continue;
+    loopsOf.set(edge.source, [...(loopsOf.get(edge.source) ?? []), edge]);
+  }
   const leafOf = new Map<string, Stack>();
   stacks.forEach((stack) => stack.leaves.forEach((leaf) => leafOf.set(leaf.id, stack)));
 
@@ -506,11 +748,16 @@ async function layoutOnce(
   // inside a grid or a stack are drawn afterwards.
   const elkEdges: ElkExtendedEdge[] = [];
   const elkLabels: string[] = [];
+  /** Per element: how many labelled relationships end at it. */
+  const labelledAt = new Map<string, number>();
   const trunks = new Map<string, string>();
   /** Per stack parent: the lines that arrive at it and leave it (as ELK sees their direction). */
   const arriving = new Map<string, string[]>();
   const leaving = new Map<string, string[]>();
+  /** Per ELK line: the elements it runs from and to, as ELK sees them. */
+  const elkEdgeEnds = new Map<string, [string, string]>();
   const addElkEdge = (id: string, from: string, to: string) => {
+    elkEdgeEnds.set(id, [from, to]);
     if (stackOf.has(from)) leaving.set(from, [...(leaving.get(from) ?? []), id]);
     if (stackOf.has(to)) arriving.set(to, [...(arriving.get(to) ?? []), id]);
     elkEdges.push({
@@ -522,9 +769,12 @@ async function layoutOnce(
         : {}),
     });
   };
+  // In a flow, the flow decides where the steps go: of a fan, only one line takes part in placing them.
+  const detached = new Set(detach ? fans.flatMap((fan) => fan.edges.slice(1).map((edge) => edge.id)) : []);
   for (const edge of edges) {
     if (!byId.has(edge.source) || !byId.has(edge.target)) continue;
     if (leafOf.has(edge.source) || leafOf.has(edge.target)) continue;
+    if (detached.has(edge.id) || loopsOf.has(edge.source) && edge.source === edge.target) continue;
     const sourceGrid = gridOf.get(edge.source);
     const targetGrid = gridOf.get(edge.target);
     const grid = sourceGrid ?? targetGrid;
@@ -538,7 +788,10 @@ async function layoutOnce(
       addElkEdge(trunks.get(key)!, hub, grid.id);
       continue;
     }
-    if (edge.label) elkLabels.push(edge.label);
+    if (edge.label) {
+      elkLabels.push(edge.label);
+      for (const end of [edge.source, edge.target]) labelledAt.set(end, (labelledAt.get(end) ?? 0) + 1);
+    }
     addElkEdge(edge.id, edge.reversed ? edge.target : edge.source, edge.reversed ? edge.source : edge.target);
   }
 
@@ -554,7 +807,8 @@ async function layoutOnce(
     if (gridOf.has(node.id) || leafOf.has(node.id)) continue;
     const stack = stackOf.get(node.id);
     if (!stack) {
-      children.push({ id: node.id, width: node.width, height: node.height });
+      const room = loopsOf.has(node.id) ? loopRoom(loopsOf.get(node.id)!, direction) : { right: 0, bottom: 0 };
+      children.push({ id: node.id, width: node.width + room.right, height: node.height + room.bottom });
       continue;
     }
     const ins = sorted(arriving.get(node.id) ?? [], "in");
@@ -603,13 +857,63 @@ async function layoutOnce(
       if (part.has(a) && part.has(b) && root(a) !== root(b)) part.set(root(a), root(b));
     }
     const onFlow = new Set(edges.filter((edge) => flows.has(edge.id) && part.has(boxOf(edge.source))).map((edge) => root(boxOf(edge.source))));
-    children.sort((a, b) => Number(onFlow.has(root(b.id))) - Number(onFlow.has(root(a.id))));
+    // Each flow (the steps one flow links, such as one batch's) is a lane, and
+    // the lanes keep one order across the layers: lane after lane, each other
+    // element with the lane it has most relationships to.
+    const lane = new Map(children.map((child) => [child.id, child.id]));
+    const head = (id: string): string => (lane.get(id) === id ? id : head(lane.get(id)!));
+    for (const edge of edges) {
+      if (!flows.has(edge.id)) continue;
+      const [a, b] = [boxOf(edge.source), boxOf(edge.target)];
+      if (lane.has(a) && lane.has(b) && head(a) !== head(b)) lane.set(head(a), head(b));
+    }
+    const members = new Map<string, string[]>();
+    children.forEach((child) => members.set(head(child.id), [...(members.get(head(child.id)) ?? []), child.id]));
+    const labelOf = (id: string) => byId.get(id)?.label ?? id;
+    const lanes = Array.from(members.entries())
+      .filter(([, ids]) => ids.length > 1 && ids.some((id) => onFlow.has(root(id))))
+      .map(([key, ids]) => ({ key, first: ids.map(labelOf).sort(naturalCompare)[0] }))
+      .sort((a, b) => naturalCompare(a.first, b.first));
+    // One flow alone keeps the order the elements came in.
+    const laneIndex = new Map(lanes.length > 1 ? lanes.map((item, index) => [item.key, index]) : []);
+    const rank = new Map<string, number>();
+    children.forEach((child) => {
+      const own = laneIndex.get(head(child.id));
+      if (own !== undefined) return rank.set(child.id, own);
+      const votes = new Map<number, number>();
+      for (const edge of edges) {
+        const [a, b] = [boxOf(edge.source), boxOf(edge.target)];
+        const other = a === child.id ? b : b === child.id ? a : undefined;
+        const index = other === undefined ? undefined : laneIndex.get(head(other));
+        if (index !== undefined) votes.set(index, (votes.get(index) ?? 0) + 1);
+      }
+      const best = Array.from(votes.entries()).sort((x, y) => y[1] - x[1] || x[0] - y[0])[0];
+      rank.set(child.id, best ? best[0] + 0.5 : lanes.length);
+    });
+    const position = new Map(children.map((child, index) => [child.id, index]));
+    children.sort(
+      (a, b) =>
+        Number(onFlow.has(root(b.id))) - Number(onFlow.has(root(a.id))) ||
+        rank.get(a.id)! - rank.get(b.id)! ||
+        position.get(a.id)! - position.get(b.id)!,
+    );
   }
 
   // ELK is not given the labels (it cannot cut a long diagram into pieces when
   // it has to place them), so the layers get room for them here.
   const widestLabel = Math.max(0, ...elkLabels.map(labelWidth));
   const layerGap = direction === "RIGHT" ? Math.max(90, Math.min(widestLabel, 170) + 48) : 96;
+  // The labels sit on the ends of the lines, between an element and the lines
+  // running across between two layers: room for them there. Left to right, a
+  // label's width; top to bottom, labels of lines side by side are put at
+  // different heights, so each one gets a row.
+  const crowd = Math.min(4, Math.max(0, ...Array.from(labelledAt.values())));
+  const endRoom =
+    widestLabel === 0
+      ? 28
+      : direction === "RIGHT"
+        ? Math.min(widestLabel, 170) + 16
+        : Math.max(28, Math.ceil(crowd / 2) * (LABEL_HEIGHT + 4) + 12);
 
   const graph: ElkNode = {
     id: "root",
@@ -621,7 +925,7 @@ async function layoutOnce(
       "elk.spacing.nodeNode": "56",
       "elk.spacing.edgeNode": "28",
       "elk.spacing.edgeEdge": "16",
-      "elk.layered.spacing.edgeNodeBetweenLayers": "28",
+      "elk.layered.spacing.edgeNodeBetweenLayers": String(endRoom),
       "elk.layered.spacing.edgeEdgeBetweenLayers": "16",
       "elk.spacing.componentComponent": "80",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
@@ -648,6 +952,14 @@ async function layoutOnce(
   for (const child of laidOut.children ?? []) {
     rects.set(child.id, { x: child.x ?? 0, y: child.y ?? 0, width: child.width ?? 0, height: child.height ?? 0 });
   }
+  const boxes = new Map<string, Rect>();
+  loopsOf.forEach((_, id) => {
+    const box = rects.get(id);
+    const node = byId.get(id)!;
+    if (!box || stackOf.has(id)) return;
+    boxes.set(id, box);
+    rects.set(id, { x: box.x, y: box.y, width: node.width, height: node.height });
+  });
   for (const stack of stacks) {
     const box = rects.get(stack.parent.id);
     if (!box) continue;
@@ -691,6 +1003,31 @@ async function layoutOnce(
     const from = exit ? Array.from(stackOf.keys()).find((id) => (leaving.get(id) ?? []).includes(edge.id)) : undefined;
     const origin = from ? rects.get(from) : undefined;
     if (exit && origin) points.unshift(...exit.map((point) => ({ x: origin.x + point.x, y: origin.y + point.y })));
+    // An element with loops was a larger box for ELK: lines end on the element, clear of the loops.
+    const original = elkEdgeEnds.get(edge.id);
+    if (original) {
+      for (const [end, id] of [
+        [0, original[0]],
+        [points.length - 1, original[1]],
+      ] as const) {
+        const box = boxes.get(id);
+        const rect = rects.get(id);
+        if (!box || !rect) continue;
+        const neighbour = end === 0 ? 1 : points.length - 2;
+        const point = points[end];
+        const along = Math.abs(point.y - points[neighbour].y) < 0.5 ? "x" : "y";
+        if (along === "y") {
+          // Arrives at the top or bottom.
+          const x = Math.min(Math.max(point.x, rect.x + 12), rect.x + rect.width - 12);
+          points[end] = { x, y: Math.abs(point.y - box.y) < Math.abs(point.y - box.y - box.height) ? rect.y : rect.y + rect.height };
+          points[neighbour] = { ...points[neighbour], x };
+        } else {
+          const y = Math.min(Math.max(point.y, rect.y + 12), rect.y + rect.height - 12);
+          points[end] = { x: Math.abs(point.x - box.x) < Math.abs(point.x - box.x - box.width) ? rect.x : rect.x + rect.width, y };
+          points[neighbour] = { ...points[neighbour], y };
+        }
+      }
+    }
     sections.set(edge.id, { points: simplifyRoute(points) });
   }
 
@@ -848,9 +1185,25 @@ async function layoutOnce(
     finish(edge, sourceGrid ? [...points].reverse() : points, label);
   }
 
-  placeLabels(edges, results, Array.from(rects.entries()).filter(([id]) => byId.has(id)).map(([, rect]) => rect));
+  loopsOf.forEach((loops, id) => {
+    const rect = rects.get(id);
+    if (!rect) return;
+    for (const { loop, points, label } of loopRoutes(rect, loops, direction)) finish(loop, points, label);
+  });
+
+  const preferred = fans.length > 0 ? routeFans(fans, edges, rects, byId, results, routes, finish) : new Map<string, number[]>();
+  const fanOf = new Map(fans.flatMap((fan) => fan.edges.map((edge) => [edge.id, fan.id] as [string, string])));
+
+  placeLabels(
+    edges,
+    results,
+    Array.from(rects.entries()).filter(([id]) => byId.has(id)).map(([, rect]) => rect),
+    fanOf,
+    preferred,
+  );
 
   const busOf = new Map<string, string>();
+  for (const fan of fans) for (const edge of fan.edges) busOf.set(edge.id, fan.id);
   for (const edge of edges) {
     const grid = gridOf.get(edge.source) ?? gridOf.get(edge.target);
     if (grid) busOf.set(edge.id, grid.id);
@@ -861,7 +1214,7 @@ async function layoutOnce(
     right = Math.max(right, rect.x + rect.width);
     bottom = Math.max(bottom, rect.y + rect.height);
   });
-  const quality = score(routes, endpoints, busOf, { x: 0, y: 0, width: right, height: bottom });
+  const quality = score(routes, endpoints, busOf, { x: 0, y: 0, width: right, height: bottom }, new Set(fans.map((fan) => fan.id)));
   // A flow that turns back (where a long one is cut into rows) reads worse than one that runs on.
   let backward = 0;
   flows.forEach((id) => {
@@ -886,20 +1239,40 @@ export async function magicLayout(
   const flowEdges = findFlowEdges(nodes, usable);
   const flow = isFlowDiagram(nodes, usable, flowEdges);
   const flows = flow ? flowEdges : new Set<string>();
-  const stacks = findStacks(nodes, usable, new Set(grids.flatMap((grid) => grid.members.map((member) => member.id))), flows);
+  const inGrid = new Set(grids.flatMap((grid) => grid.members.map((member) => member.id)));
+  const stacks = findStacks(nodes, usable, inGrid, flows);
+  const aside = new Set([...inGrid, ...stacks.flatMap((stack) => stack.leaves.map((leaf) => leaf.id))]);
+  const fans = findFans(usable, aside, flows);
   // A flow runs left to right, as time does in flow mode and the timeline; the
   // other relationships follow the same direction.
   const directions: LayoutDirection[] = options.direction ? [options.direction] : flow ? ["RIGHT"] : ["DOWN", "RIGHT"];
   // Every combination is tried and the best picture kept; large diagrams get fewer tries.
   const large = nodes.length > 400;
   let best: Awaited<ReturnType<typeof layoutOnce>> | undefined;
+  let bestSetup: { direction: LayoutDirection; wrap: boolean; stacked: boolean } | undefined;
+  const run = async (direction: LayoutDirection, wrap: boolean, stacked: boolean, withFans: Fan[], detach: boolean) => {
+    let candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacked ? stacks : [], undefined, flows, withFans, detach);
+    if (stacked) candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacks, candidate.portCoords, flows, withFans, detach);
+    return candidate;
+  };
   for (const direction of directions) {
-    for (const wrap of large ? [false] : [false, true]) {
+    // A long flow is not cut into rows when it is large: its lanes already make it fit, and it saves time.
+    for (const wrap of large || (flow && usable.length > 100) ? [false] : [false, true]) {
       for (const stacked of stacks.length > 0 ? [true, false] : [false]) {
-        let candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacked ? stacks : [], undefined, flows);
-        if (stacked) candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacks, candidate.portCoords, flows);
-        if (!best || candidate.quality.value < best.quality.value) best = candidate;
+        const candidate = await run(direction, wrap, stacked, [], false);
+        if (!best || candidate.quality.value < best.quality.value) {
+          best = candidate;
+          bestSetup = { direction, wrap, stacked };
+        }
       }
+    }
+  }
+  // The best picture again with the fans drawn as buses; in a flow, also with
+  // the fans left out of placing the steps. Kept where that reads better.
+  if (fans.length > 0 && bestSetup) {
+    for (const detach of flow ? [false, true] : [false]) {
+      const candidate = await run(bestSetup.direction, bestSetup.wrap, bestSetup.stacked, fans, detach);
+      if (candidate.quality.value < best!.quality.value) best = candidate;
     }
   }
   const result = best!;
@@ -911,7 +1284,11 @@ export async function magicLayout(
   result.edges.forEach((edge, id) =>
     moved.set(id, {
       ...edge,
-      route: { points: edge.route.points.map(move), ...(edge.route.label ? { label: move(edge.route.label) } : {}) },
+      route: {
+        points: edge.route.points.map(move),
+        ...(edge.route.label ? { label: move(edge.route.label) } : {}),
+        ...(edge.route.labelShared ? { labelShared: true } : {}),
+      },
     }),
   );
   return { direction: result.direction, positions, edges: moved, grids: grids.map((grid) => grid.members.length), flow };
