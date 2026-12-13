@@ -209,7 +209,7 @@ const projectCreateInputSchema = insertProjectSchema.omit({ userId: true, templa
  * fixed at creation: models typed by a metamodel would break otherwise.
  */
 const projectUpdateInputSchema = projectCreateInputSchema
-  .pick({ name: true, description: true, metamodelSetup: true })
+  .pick({ name: true, description: true, metamodelSetup: true, symbols: true })
   .partial()
   .extend({ referencedMetamodels: z.array(z.number().int().positive()).optional() });
 

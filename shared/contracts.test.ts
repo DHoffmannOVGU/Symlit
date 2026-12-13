@@ -5,6 +5,7 @@ import { z } from "zod";
 import { projects, views } from "./schema";
 import { insertProjectSchema, insertViewSchema, modelRuleSchema, projectTypeEnum } from "./contracts";
 import { metamodelSetupSchema } from "./metamodel-setup";
+import { projectSymbolsSchema } from "./symbols";
 
 // The input schemas in contracts.ts are written by hand so the browser bundle
 // does not include drizzle. These checks keep them in line with the tables.
@@ -17,6 +18,7 @@ const generatedProject = createInsertSchema(projects)
     projectType: z.enum(projectTypeEnum).optional(),
     referencedMetamodels: z.array(z.number()).optional(),
     metamodelSetup: metamodelSetupSchema.optional().nullable(),
+    symbols: projectSymbolsSchema.optional(),
   });
 const generatedView = createInsertSchema(views)
   .omit({ id: true, createdAt: true, viewType: true })

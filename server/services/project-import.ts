@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-setup";
 import { projectFileSchema, type ProjectFile } from "@shared/project-file";
+import { readProjectSymbols } from "@shared/symbols";
 import { normalizeRelationship } from "@shared/relationships";
 import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
@@ -227,6 +228,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
                 : source.metamodelSetup
                   ? normalizeMetamodelSetup(source.metamodelSetup)
                   : null,
+          symbols: readProjectSymbols(source.symbols),
         })
         .returning();
       created.set(source.id, project);

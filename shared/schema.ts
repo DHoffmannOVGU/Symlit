@@ -9,6 +9,7 @@ import {
   type ModelRule,
 } from "./contracts";
 import type { TimelineOp } from "./timeline";
+import type { ProjectSymbol } from "./symbols";
 
 export * from "./contracts";
 
@@ -31,6 +32,8 @@ export const projects = pgTable("projects", {
   /** Template the project was created from (e.g. the tutorial), if any. */
   templateId: text("template_id"),
   metamodelSetup: jsonb("metamodel_setup").$type<MetamodelSetup | null>().default(sql`'null'::jsonb`),
+  /** Custom symbols the project's elements can show (shared/symbols.ts). */
+  symbols: jsonb("symbols").$type<ProjectSymbol[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   /** Last change to the project, its diagrams or their content. */
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),

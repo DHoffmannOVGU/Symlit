@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- Custom symbols: upload an SVG or PNG in the icon picker (Styling) and use
+  it as the icon of a type or element. Symbols belong to the project; a
+  model also shows the symbols of its metamodels. A symbol is drawn in the
+  element's colour or keeps its own colours, and can be renamed and deleted
+  in the picker. They are part of the project file and the Ecore export.
+- The icon picker searches all Lucide icons (about 1,500) instead of offering
+  67. The full set is fetched on first use, so the editor starts as fast as
+  before. Icon names in imported files that were shown as the cube because
+  they were not in the short list are now drawn (#57).
 - A metamodel's purpose, kinds and relationship types can be changed after
   creating it: Edit on its card in the project list shows the same choices as
   the create dialog, which promised this. Nothing already drawn is removed;
