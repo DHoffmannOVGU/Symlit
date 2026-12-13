@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- Flow mode is back: **Flow** in a model's header plays its behaviour from a
+  marked start to a marked end element. It follows only relationships with a
+  Behavior or Event at one end (control flow, and object flows such as a
+  passenger handed from one step to the next); the rest of the diagram fades.
+  An element's `duration` attribute sets how long it takes, an Info flow
+  starts its target at once, and an element with several inputs waits for
+  all of them. The card shows when the end is reached. (part of #62)
 - Magic layout: one click (the wand next to Auto layout) arranges a diagram
   so that it reads well. Relationships run in horizontal and vertical lines
   only, around the elements, and attach to the side that faces where they go;

@@ -6,6 +6,7 @@ import { type CustomEdgeData } from "../edges/CustomEdges";
 import { evaluateModelRuleResults, supportsModelRules } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useNodeContent } from "../state/node-content";
+import { formatFlowTime, isActiveAt, type FlowRun } from "../utils/flow-schedule";
 
 export interface UseCanvasDisplayGraphParams {
   connectingFromNodeId: string | null;
@@ -13,7 +14,11 @@ export interface UseCanvasDisplayGraphParams {
   alwaysShowAccent: boolean;
   showNodeDescriptions: boolean;
   flowCurrentTick: number;
-  flowSchedule: Map<string, number[]> | null;
+  /** The run being played in flow mode, and the moment shown. */
+  flowRun: FlowRun | null;
+  flowCurrentTime: number | null;
+  /** The relationships flow mode follows; the others fade. */
+  flowLinkIds?: ReadonlySet<string>;
   isFlowRunning: boolean;
   flowCompleted: boolean;
   dragPreviewNode: Node | null;
@@ -34,7 +39,9 @@ export function useCanvasDisplayGraph({
   alwaysShowAccent,
   showNodeDescriptions,
   flowCurrentTick,
-  flowSchedule,
+  flowRun,
+  flowCurrentTime,
+  flowLinkIds,
   isFlowRunning,
   flowCompleted,
   dragPreviewNode,
@@ -50,6 +57,17 @@ export function useCanvasDisplayGraph({
   // that did not change keep their displayed copy, so React Flow re-renders only the ones that
   // did: dragging one element in a large diagram no longer re-renders all of them.
   const displayCache = useRef(new WeakMap<Node, { key: string; node: Node }>());
+  // Elements on a flow; in flow mode the others fade.
+  const flowNodeIds = useMemo(() => {
+    if (!isFlowMode || !flowLinkIds) return null;
+    const ids = new Set<string>();
+    edges.forEach((edge) => {
+      if (!flowLinkIds.has(edge.id)) return;
+      ids.add(edge.source);
+      ids.add(edge.target);
+    });
+    return ids;
+  }, [edges, flowLinkIds, isFlowMode]);
   const baseDisplayNodes = useMemo(() => {
     const stripFlowTags = !isFlowMode;
     const selectedNodeCount = nodes.filter((node) => node.selected).length;
@@ -63,7 +81,7 @@ export function useCanvasDisplayGraph({
     ].join("|");
     const cache = displayCache.current;
     return nodes.map((node) => {
-      const key = `${sharedKey}|${node.id === connectingFromNodeId}|${node.id === draggingNodeId}|${isExternalNode(node.id)}|${isFlowMode ? (flowSchedule?.get(node.id) ?? []).join(",") : ""}`;
+      const key = `${sharedKey}|${node.id === connectingFromNodeId}|${node.id === draggingNodeId}|${isExternalNode(node.id)}|${isFlowMode ? `${flowNodeIds?.has(node.id) ?? true}|${(flowRun?.occurrences.get(node.id) ?? []).map((run) => run.start).join(",")}` : ""}`;
       const known = cache.get(node);
       if (known && known.key === key) return known.node;
       const full = displayNode(node);
@@ -127,25 +145,25 @@ export function useCanvasDisplayGraph({
         };
       }
 
-      const hasFlowProgress = flowCurrentTick > 0;
-      const scheduledTicks = flowSchedule?.get(nextNode.id) ?? [];
+      const runs = flowRun?.occurrences.get(nextNode.id) ?? [];
       const visibleTicks =
-        (isFlowRunning || flowCompleted || hasFlowProgress) &&
-        scheduledTicks.length > 0
-          ? scheduledTicks.filter((tick) => tick <= flowCurrentTick)
+        flowCurrentTime !== null
+          ? runs.filter((run) => run.start <= flowCurrentTime).map((run) => formatFlowTime(run.start))
           : [];
       const shouldShowTick = visibleTicks.length > 0;
-      const isFlowActive =
-        (isFlowRunning || flowCompleted || hasFlowProgress) &&
-        scheduledTicks.includes(flowCurrentTick);
+      const isFlowActive = flowCurrentTime !== null && isActiveAt(runs, flowCurrentTime);
+      const flowNode =
+        flowNodeIds && !flowNodeIds.has(nextNode.id)
+          ? { ...nextNode, className: `${nextNode.className ?? ""} flow-dim`.trim() }
+          : nextNode;
       if (!data && !shouldShowTick) {
         return {
-          ...nextNode,
+          ...flowNode,
           connectable: isConnectableNode,
         };
       }
       return {
-        ...nextNode,
+        ...flowNode,
         connectable: isConnectableNode,
         data: {
           ...data,
@@ -165,7 +183,9 @@ export function useCanvasDisplayGraph({
     connectingFromNodeId,
     flowCompleted,
     flowCurrentTick,
-    flowSchedule,
+    flowCurrentTime,
+    flowRun,
+    flowNodeIds,
     isFlowMode,
     isFlowRunning,
     nodes,
@@ -280,9 +300,18 @@ export function useCanvasDisplayGraph({
           edgeData.edgeType === "aggregation"
             ? { ...edge, zIndex: Math.max(edge.zIndex ?? 0, 10) }
             : edge;
-        return baseEdge;
+        if (!isFlowMode || !flowLinkIds) return baseEdge;
+        // Flow mode: relationships the run does not follow fade; the one feeding a running element moves.
+        if (!flowLinkIds.has(edge.id)) {
+          return { ...baseEdge, className: `${baseEdge.className ?? ""} flow-dim`.trim() };
+        }
+        const feeding =
+          flowCurrentTime !== null &&
+          isActiveAt(flowRun?.occurrences.get(edge.target), flowCurrentTime) &&
+          (flowRun?.occurrences.get(edge.source) ?? []).some((run) => run.start <= flowCurrentTime);
+        return feeding ? { ...baseEdge, animated: true, className: `${baseEdge.className ?? ""} flow-active`.trim() } : baseEdge;
       }),
-    [edges],
+    [edges, flowCurrentTime, flowLinkIds, flowRun, isFlowMode],
   );
 
   return {

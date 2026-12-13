@@ -30,7 +30,8 @@ interface PartNodeData {
   isDraft?: boolean;
   flowStart?: boolean;
   flowEnd?: boolean;
-  flowTick?: number | number[];
+  /** In flow mode: when the element started, one entry per run. */
+  flowTick?: number | string | Array<number | string>;
   flowActive?: boolean;
   alwaysShowAccent?: boolean;
   ruleAccentColor?: string;
@@ -118,7 +119,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const flowTick = nodeData.flowTick;
   const flowTicks = Array.isArray(flowTick)
     ? flowTick
-    : typeof flowTick === "number"
+    : typeof flowTick === "number" || typeof flowTick === "string"
       ? [flowTick]
       : [];
   const isFlowActive = Boolean(nodeData.flowActive);
@@ -536,8 +537,12 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
         )}
         {flowTicks.length > 0 && (
           <div className="absolute right-0 top-0 -translate-y-[calc(100%+4px)] translate-x-1 flex flex-col items-end gap-1 pointer-events-none">
-            <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide rounded bg-slate-900 text-slate-100 shadow-sm">
-              T{flowTicks.join(",")}
+            <span
+              className="px-1.5 py-0.5 text-[10px] font-semibold tracking-wide rounded bg-slate-900 text-slate-100 shadow-sm"
+              data-testid="element-flow-time"
+              title="When this element started in the flow run"
+            >
+              t = {flowTicks.join(", ")}
             </span>
           </div>
         )}

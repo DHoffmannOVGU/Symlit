@@ -32,6 +32,7 @@ import {
   SlidersHorizontal,
   CircleHelp,
   TableProperties,
+  PencilRuler,
   WandSparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,8 @@ type Props = {
   canUndo: boolean;
   canRedo: boolean;
   isFlowMode?: boolean;
+  /** Leaves flow mode (the header's Flow button enters it). */
+  onFlowModeChange?: (on: boolean) => void;
   isFlowRunning?: boolean;
   canSetFlowStart?: boolean;
   canSetFlowEnd?: boolean;
@@ -164,6 +167,7 @@ export function DiagramToolbar(props: Props) {
     canUndo,
     canRedo,
     isFlowMode = false,
+    onFlowModeChange,
     isFlowRunning = false,
     canSetFlowStart = false,
     canSetFlowEnd = false,
@@ -230,6 +234,9 @@ export function DiagramToolbar(props: Props) {
       <Panel position="top-right" className="flex max-w-[min(calc(100%-7.5rem),900px)] flex-wrap items-start justify-end gap-2">
       {isFlowMode ? (
         <>
+          {onFlowModeChange && (
+            <ToolbarButton icon={PencilRuler} id="build-mode" label="Back to editing" showLabel onClick={() => onFlowModeChange(false)} />
+          )}
           <ToolbarButton icon={Flag} label="Mark Start" onClick={onSetFlowStart} disabled={!canSetFlowStart} />
           <ToolbarButton icon={FlagTriangleRight} label="Mark End" onClick={onSetFlowEnd} disabled={!canSetFlowEnd} />
           <ToolbarButton icon={StepBack} label="Step Back" onClick={onStepBack} disabled={!canStepBack} />
