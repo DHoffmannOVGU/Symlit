@@ -103,6 +103,11 @@
   values is written as an object of its link class (for example
   `CareStepFollowedByLink` with `share`), naming its source and target, and
   importing the XMI puts the values back on the relationship (#64).
+- The editor's Validate no longer reports false multiplicity errors for
+  relationships to elements that are not in the open diagram ("M3 has 0
+  serves to Station" while 17 are drawn in the line's diagram). The project
+  graph the editor reads dropped its elements' type ids, so they matched no
+  type; it now agrees with `POST /api/views/:id/validate` (#61).
 - A list value that is not one of its options, a multiselect option that
   does not exist and an impossible date (2030-13-45), as a project file can
   hold them, are no longer silent: Validate reports each one, and the
