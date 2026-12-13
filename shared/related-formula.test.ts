@@ -580,6 +580,10 @@ test("if(…) picks a value by a condition on the element, and count([…]) coun
 
   assert.equal(printFormula(parseFormula('if([shape] = "ring" and [n] > 2, 1, 2 * [x])')), 'if([shape] = "ring" and [n] > 2, 1, 2 * [x])');
   assert.equal(printFormula(parseFormula("count([zones]) + 1")), "count([zones]) + 1");
+  // ^ prints back as it reads (#164).
+  for (const text of ["2 ^ 3 ^ 2", "(2 ^ 3) ^ 2", "-2 ^ 2", "(-2) ^ 2", "2 ^ -1", "(1 + [x]) ^ 2 * 3", "-[x] ^ 0.5 / ln([x])"]) {
+    assert.equal(printFormula(parseFormula(text)), text);
+  }
   assert.throws(() => parseFormula('if([shape] = "ring", 1)'), /if takes a condition and two values/);
   assert.throws(() => parseFormula('[shape] = "ring"'), /in if\(…\)/);
 });

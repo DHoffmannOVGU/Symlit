@@ -10,6 +10,10 @@
   exported as a date instead of a day count, and rules such as
   `[ready date] < "2027-03-01"` compare it as a date; they were always false
   before. `min`, `max` and `avg` of dates are a date too (#165).
+- Formulas can raise to a power and use exponentials and logarithms: `^`
+  (`1.4922 * [MCU] ^ 0.6859`), `pow(x, y)`, `exp(x)`, `ln(x)` and `log(x)` or
+  `log(x, base)`. `^` is read from the right and before a minus sign, as in
+  mathematics (`-2 ^ 2` is -4). (#164)
 - Formulas can choose a value by a condition: `if([shape] = "ring", 1, 2)`.
   The condition is written as after `where` and is about the element itself,
   so List, Yes/No and Multiselect values can now enter a calculation; only
