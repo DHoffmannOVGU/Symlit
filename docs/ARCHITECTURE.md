@@ -206,6 +206,7 @@ a step.
   handles drag-to-reorder, and `sidebar-parts/` holds the header, tabs, footer, view element lists
   and the two palettes.
 - `client/src/components/flow/utils/autolayout.ts`: whole-diagram Auto Layout (dagre; side-connected elements share a row, other relationships form a hierarchy; afterwards relationships are re-attached to the sides that face each other).
+- `server/services/magic-layout.ts`: Magic layout (ELK layered with right-angled routing; grids with a bus for many like elements on the same hubs, indented stacks for leaf elements, own label placement; tries both directions and keeps the better picture). `server/services/view-layout.ts` applies it to a diagram (`POST /api/views/:viewId/layout`); `shared/edge-route.ts` is the stored route (`data.route` of a relationship) and how the editor fits and draws it.
 - `client/src/lib/diagram-events.ts`: in-app event bus (context-owned `EventTarget`) between the sidebar, toolbar and canvas.
 - `client/src/components/ui`: shadcn/ui primitives.
 

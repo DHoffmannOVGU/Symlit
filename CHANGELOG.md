@@ -3,6 +3,17 @@
 ## Unreleased
 
 ### Added
+- Magic layout: one click (the wand next to Auto layout) arranges a diagram
+  so that it reads well. Relationships run in horizontal and vertical lines
+  only, around the elements, and attach to the side that faces where they go;
+  several on one side are spread out, and labels get a place of their own.
+  Many like elements on the same elements (165 turbines of a wind farm, the
+  stations of a metro line) become a grid with one trunk line per row instead
+  of a fan of lines (#49), and elements that hang on one element alone are
+  listed below it. The flow direction is the one that gives the better
+  picture. Also without the editor: `POST /api/views/:id/layout` lays out a
+  stored diagram and saves it. Moving an element afterwards redraws its
+  relationships the ordinary way.
 - Custom symbols: upload an SVG or PNG in the icon picker (Styling) and use
   it as the icon of a type or element. Symbols belong to the project; a
   model also shows the symbols of its metamodels. A symbol is drawn in the

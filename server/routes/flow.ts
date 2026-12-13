@@ -12,6 +12,7 @@ import {
 import { recordRelationshipLinks } from "../services/relationship-links";
 import { hiddenRelationshipsOf } from "../services/flow-mutations";
 import { validateProject, validateView } from "../services/model-validation";
+import { layoutView } from "../services/view-layout";
 
 export function registerFlowRoutes(app: Express) {
   // Flow
@@ -87,6 +88,25 @@ export function registerFlowRoutes(app: Express) {
         // Details (constraint and table names) stay in the server log.
         console.error("Flow sync error:", err);
         res.status(500).json({ message: "The diagram could not be saved. Nothing was changed." });
+      }
+    }
+  });
+
+  app.post(api.flow.layout.path, async (req, res) => {
+    try {
+      const input = api.flow.layout.input.parse(req.body ?? {});
+      const result = await layoutView(Number(req.params.viewId), input);
+      if (!result) return res.status(404).json({ message: "View not found" });
+      res.json(result);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        const issue = err.errors[0];
+        res.status(400).json({ message: issue.path.length > 0 ? `${issue.path.join(".")}: ${issue.message}` : issue.message });
+      } else if (err instanceof FlowConflictError) {
+        res.status(409).json({ message: err.message });
+      } else {
+        console.error("Layout error:", err);
+        res.status(500).json({ message: "The diagram could not be laid out. Nothing was changed." });
       }
     }
   });

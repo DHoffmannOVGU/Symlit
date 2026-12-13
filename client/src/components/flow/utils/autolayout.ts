@@ -131,7 +131,8 @@ export function isHorizontalEdge(edge: Edge) {
  * Re-attaches each relationship to the sides of its two elements that face
  * each other, given where the elements are. Handles work in both directions,
  * so only the sides change, never the direction. Anchor offsets saved for the
- * old sides (straightened relationships) are dropped.
+ * old sides (straightened relationships) and routes drawn by Magic layout are
+ * dropped.
  */
 export function attachToFacingSides<TEdge extends Edge>(nodes: Node[], edges: TEdge[]): TEdge[] {
   const boxes = new Map(
@@ -151,9 +152,9 @@ export function attachToFacingSides<TEdge extends Edge>(nodes: Node[], edges: TE
     const horizontal = Math.abs(dx) > Math.abs(dy);
     const sourceHandle = horizontal ? (dx > 0 ? "right" : "left") : dy > 0 ? "bottom" : "top";
     const targetHandle = horizontal ? (dx > 0 ? "left" : "right") : dy > 0 ? "top" : "bottom";
-    if (edge.sourceHandle === sourceHandle && edge.targetHandle === targetHandle) return edge;
     const data = edge.data as Record<string, unknown> | undefined;
-    const { sourceAnchor: _s, targetAnchor: _t, ...rest } = data ?? {};
+    if (edge.sourceHandle === sourceHandle && edge.targetHandle === targetHandle && !data?.route) return edge;
+    const { sourceAnchor: _s, targetAnchor: _t, route: _r, ...rest } = data ?? {};
     return { ...edge, sourceHandle, targetHandle, ...(data ? { data: rest } : {}) };
   });
 }

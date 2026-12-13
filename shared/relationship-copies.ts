@@ -33,6 +33,7 @@ export const DRAWING_KEYS = [
   "animated",
   "sourceAnchor",
   "targetAnchor",
+  "route",
 ] as const;
 const drawingKeys = new Set<string>(DRAWING_KEYS);
 

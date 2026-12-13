@@ -54,6 +54,24 @@ test("drag a relationship onto empty canvas, create the element, undo, and edit 
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(positions).toBe(beforeLayout);
 
+  // Magic layout draws the relationship in right angles only (no slanted line); undo restores the diagram.
+  const slanted = () =>
+    page.locator(".react-flow__edge-path").evaluateAll((paths) =>
+      paths.some((path) => {
+        const numbers = (path.getAttribute("d") ?? "").match(/-?\d+(\.\d+)?/g)!.map(Number);
+        const [x1, y1] = numbers;
+        const [x2, y2] = numbers.slice(-2);
+        const length = (path as SVGPathElement).getTotalLength();
+        // A right-angled line is as long as the way round the corner (rounded corners cut a little off).
+        return Math.abs(x1 - x2) > 2 && Math.abs(y1 - y2) > 2 && length < (Math.abs(x1 - x2) + Math.abs(y1 - y2)) * 0.9;
+      }),
+    );
+  await page.getByTestId("button-toolbar-magic-layout").click();
+  await expect.poll(positions).not.toBe(beforeLayout);
+  await expect.poll(slanted).toBe(false);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(positions).toBe(beforeLayout);
+
   // Undo again removes the new element and its relationship together.
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(1);

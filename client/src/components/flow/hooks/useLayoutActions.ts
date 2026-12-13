@@ -1,11 +1,15 @@
 import { useCallback } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
-import { NODE_HEIGHT, NODE_WIDTH } from "../utils/node-size";
+import { NODE_HEIGHT, NODE_WIDTH, nodeSize } from "../utils/node-size";
+import { api } from "@shared/routes";
+import { apiCall } from "@/lib/api-client";
+import { useToast } from "@/hooks/use-toast";
 import { canvasFitOptions } from "../utils/fit-options";
 
-/** Auto Layout, laying out the selection and aligning selected elements; all undoable. */
-export function useLayoutActions() {
+/** Auto Layout, Magic layout, laying out the selection and aligning selected elements; all undoable. */
+export function useLayoutActions(viewId: number) {
+  const { toast } = useToast();
   const diagramStore = useDiagramStoreApi();
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
@@ -26,6 +30,78 @@ export function useLayoutActions() {
       fitView(canvasFitOptions(800));
     });
   }, [diagramStore, fitView, setEdges, setNodes, takeSnapshot]);
+
+  /**
+   * Magic layout: the server places the elements and routes the relationships
+   * in right angles (server/services/magic-layout.ts). The open diagram is
+   * sent as it is, with the sizes the elements are drawn at; the answer is
+   * applied here, as one undoable change, and saved with the diagram.
+   */
+  const magicLayout = useCallback(async () => {
+    const before = diagramStore.getState();
+    if (before.nodes.length === 0) return;
+    try {
+      const layout = await apiCall(api.flow.layout, {
+        params: { viewId },
+        body: {
+          preview: {
+            nodes: before.nodes.map((node) => ({
+              id: node.id,
+              type: node.type,
+              position: node.position,
+              parentId: node.parentId ?? null,
+              ...nodeSize(node),
+              data: {
+                ...(typeof node.data?.label === "string" ? { label: node.data.label } : {}),
+                ...(typeof node.data?.typeId === "string" ? { typeId: node.data.typeId } : {}),
+              },
+            })),
+            edges: before.edges.map((edge) => ({
+              id: edge.id,
+              source: edge.source,
+              target: edge.target,
+              edgeType: edge.type ?? edge.data?.edgeType,
+              data: { label: edge.data?.label, multiplicity: edge.data?.multiplicity },
+            })),
+          },
+        },
+      });
+      const positions = new Map(layout.nodes.map((node) => [node.id, node.position]));
+      const routed = new Map(layout.edges.map((edge) => [edge.id, edge]));
+      // The diagram may have changed while the server worked: apply to what is there now.
+      const { nodes, edges } = diagramStore.getState();
+      takeSnapshot();
+      setNodes(nodes.map((node) => (positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node)));
+      setEdges(
+        edges.map((edge) => {
+          const next = routed.get(edge.id);
+          if (!next || !edge.data) return edge;
+          return {
+            ...edge,
+            sourceHandle: next.sourceHandle,
+            targetHandle: next.targetHandle,
+            // Right-angled also once an element is moved and the route no longer applies.
+            data: {
+              ...edge.data,
+              pathType: "smoothstep" as const,
+              sourceAnchor: next.sourceAnchor,
+              targetAnchor: next.targetAnchor,
+              route: next.route,
+            },
+          };
+        }),
+      );
+      requestAnimationFrame(() => {
+        fitView(canvasFitOptions(800, diagramStore.getState()));
+      });
+    } catch (error) {
+      toast({
+        title: "Magic layout did not work",
+        description: error instanceof Error ? error.message : "The diagram was not changed.",
+        variant: "destructive",
+      });
+    }
+  }, [diagramStore, fitView, setEdges, setNodes, takeSnapshot, toast, viewId]);
 
   const layoutSelected = useCallback(
     async (direction: "TB" | "LR", selectedNodeIds: string[]) => {
@@ -59,5 +135,5 @@ export function useLayoutActions() {
     [diagramStore, setNodes, takeSnapshot],
   );
 
-  return { autoLayout, layoutSelected, centerSelected };
+  return { autoLayout, magicLayout, layoutSelected, centerSelected };
 }
