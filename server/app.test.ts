@@ -2214,3 +2214,113 @@ describe("validating through the API (#51, #52)", () => {
     assert.equal(total("Treat"), "");
   });
 });
+
+describe("Magic layout", () => {
+  const diagram = (prefix: string) => ({
+    nodes: ["System", "Frame", "Motor", "Battery"].map((label, index) => ({
+      id: `${prefix}-${label}`,
+      type: "part",
+      // All on one spot: the layout has to pull them apart.
+      position: { x: 300 + index, y: 200 },
+      data: { label, type: "Object" },
+    })),
+    edges: [
+      ["System", "Frame"],
+      ["System", "Motor"],
+      ["Motor", "Battery"],
+      ["System", "Battery"],
+    ].map(([source, target]) => ({
+      id: `${prefix}-${source}-${target}`,
+      source: `${prefix}-${source}`,
+      target: `${prefix}-${target}`,
+      edgeType: "association",
+      sourceHandle: "top",
+      targetHandle: "top",
+      data: { label: "has", pathType: "straight" },
+    })),
+  });
+
+  test("POST /api/views/:id/layout places the elements, routes the relationships and saves", async () => {
+    const project = await createProject();
+    const view = await createView(project.id);
+    const flow = diagram("ml1");
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, flow)).status, 200);
+
+    const res = await request("POST", `/api/views/${view.id}/layout`);
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.saved, true);
+    assert.equal(res.json.nodes.length, 4);
+    assert.equal(res.json.edges.length, 4);
+    assert.ok(["DOWN", "RIGHT"].includes(res.json.direction));
+
+    const stored = (await request("GET", `/api/views/${view.id}/flow`)).json;
+    assert.equal(stored.revision, res.json.revision);
+    // The picture stays where it was: its top-left corner is the old one.
+    assert.equal(Math.min(...stored.nodes.map((node: any) => node.position.x)), 300);
+    assert.equal(Math.min(...stored.nodes.map((node: any) => node.position.y)), 200);
+    const spots = new Set(stored.nodes.map((node: any) => `${node.position.x}/${node.position.y}`));
+    assert.equal(spots.size, 4);
+    for (const edge of stored.edges) {
+      const points = edge.data.route.points as Array<{ x: number; y: number }>;
+      assert.ok(points.length >= 2);
+      for (let i = 1; i < points.length; i += 1) {
+        assert.ok(points[i].x === points[i - 1].x || points[i].y === points[i - 1].y, JSON.stringify(points));
+      }
+      assert.equal(edge.data.sourceAnchor.side, edge.sourceHandle);
+      assert.equal(edge.data.targetAnchor.side, edge.targetHandle);
+      assert.equal(edge.data.pathType, "smoothstep");
+      assert.equal(edge.data.label, "has");
+      assert.ok(edge.data.route.label);
+    }
+    // In a hierarchy drawn downwards, a part hangs below its whole.
+    const down = await request("POST", `/api/views/${view.id}/layout`, { direction: "DOWN" });
+    assert.equal(down.json.direction, "DOWN");
+    const y = (label: string) => down.json.nodes.find((node: any) => node.id === `ml1-${label}`).position.y;
+    assert.ok(y("System") < y("Motor") && y("Motor") < y("Battery"));
+  });
+
+  test("a preview lays out the diagram it is given and saves nothing", async () => {
+    const project = await createProject();
+    const view = await createView(project.id);
+    const flow = diagram("ml2");
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, flow)).status, 200);
+    const before = (await request("GET", `/api/views/${view.id}/flow`)).json;
+
+    const res = await request("POST", `/api/views/${view.id}/layout`, {
+      preview: {
+        nodes: [
+          { id: "p-a", width: 400, height: 150, position: { x: 0, y: 0 }, data: { label: "A" } },
+          { id: "p-b", width: 184, height: 119, position: { x: 0, y: 0 }, data: { label: "B" } },
+        ],
+        edges: [{ id: "p-ab", source: "p-a", target: "p-b", data: { label: "feeds" } }],
+      },
+      direction: "RIGHT",
+    });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.saved, false);
+    const a = res.json.nodes.find((node: any) => node.id === "p-a").position;
+    const b = res.json.nodes.find((node: any) => node.id === "p-b").position;
+    // The sizes sent are used: B starts right of A's 400 wide box.
+    assert.ok(b.x >= a.x + 400);
+    assert.equal(res.json.edges[0].sourceHandle, "right");
+    assert.equal(res.json.edges[0].targetHandle, "left");
+
+    const after = (await request("GET", `/api/views/${view.id}/flow`)).json;
+    assert.equal(after.revision, before.revision);
+  });
+
+  test("unknown diagrams, unknown options and outdated revisions are refused", async () => {
+    assert.equal((await request("POST", "/api/views/999999/layout")).status, 404);
+    const project = await createProject();
+    const view = await createView(project.id);
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, diagram("ml3"))).status, 200);
+    assert.equal((await request("POST", `/api/views/${view.id}/layout`, { direction: "UP" })).status, 400);
+    assert.equal((await request("POST", `/api/views/${view.id}/layout`, { sideways: true })).status, 400);
+    assert.equal((await request("POST", `/api/views/${view.id}/layout`, { baseRevision: "outdated" })).status, 409);
+    // An empty diagram is laid out to nothing.
+    const empty = await createView(project.id, "Empty");
+    const res = await request("POST", `/api/views/${empty.id}/layout`);
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.nodes, []);
+  });
+});

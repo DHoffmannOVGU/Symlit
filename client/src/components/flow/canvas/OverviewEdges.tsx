@@ -13,6 +13,7 @@ import {
   type EdgeAnchor,
   type NodeRect,
 } from "../utils/edge-utils";
+import { fitRoute, routePath } from "@shared/edge-route";
 
 const anchorOf = (anchor: EdgeAnchor | undefined, handle: string | null | undefined, end: "source" | "target"): EdgeAnchor =>
   anchor ?? { side: normalizeHandleId(end, handle) ?? (end === "source" ? "bottom" : "top"), offset: 0.5 };
@@ -70,14 +71,17 @@ export function overviewLineGroups(
     const targetAnchor = anchorOf(data?.targetAnchor, edge.targetHandle, "target");
     const source = getAnchorPoint(sourceRect, sourceAnchor);
     const target = getAnchorPoint(targetRect, targetAnchor);
-    const [path] = getPathFunctionForAnchors(data?.pathType, sourceAnchor, targetAnchor)({
-      sourceX: source.x,
-      sourceY: source.y,
-      sourcePosition: sideToPosition(sourceAnchor.side),
-      targetX: target.x,
-      targetY: target.y,
-      targetPosition: sideToPosition(targetAnchor.side),
-    });
+    const routed = fitRoute(data?.route, source, sourceAnchor.side, target, targetAnchor.side);
+    const path = routed
+      ? routePath(routed, 0)
+      : getPathFunctionForAnchors(data?.pathType, sourceAnchor, targetAnchor)({
+          sourceX: source.x,
+          sourceY: source.y,
+          sourcePosition: sideToPosition(sourceAnchor.side),
+          targetX: target.x,
+          targetY: target.y,
+          targetPosition: sideToPosition(targetAnchor.side),
+        })[0];
     const stroke = data?.strokeColor || DEFAULT_EDGE_STROKE_COLOR;
     const strokeWidth = data?.strokeWidth ?? 2;
     const dash = getLineStyle(data?.lineStyle);
