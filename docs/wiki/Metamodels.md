@@ -36,10 +36,13 @@ type gained. Later changes to the style reach every element that still matches i
 An attribute of the kind **Derived Formula** is calculated from other attributes of the same
 element:
 
-- numbers (written with a point, `0.5`), `+ - * /`, parentheses and minus signs (`2 * -3`);
+- numbers (written with a point, `0.5`), `+ - * /`, `^` for a power (`[MCU] ^ 0.6859`, read
+  from the right, and before a minus sign: `-2 ^ 2` is -4), parentheses and minus signs (`2 * -3`);
 - functions, their values separated by commas: `min`, `max`, `sum`, `avg` (or `average`) over
   any number of values, `round(x)` or `round(x, decimals)` (halves away from zero), `floor`,
-  `ceil`, `abs` and `sqrt`. For example `max([price], 10)` or `round([mass] / 7, 1)`;
+  `ceil`, `abs`, `sqrt`, `pow(x, y)` (the same as `x ^ y`), `exp(x)` (e to the power of x),
+  `ln(x)` (natural logarithm) and `log(x)` (base 10) or `log(x, base)`. For example
+  `max([price], 10)`, `round([mass] / 7, 1)` or `1 - exp(-0.04 * [boil time])`;
 - other attributes in square brackets, by name: `[print time] * [machine rate]`. Typing `[`
   offers them. A formula can use another calculated attribute, but not itself.
 - `if(condition, a, b)`: `a` when the element meets the condition, else `b`. The condition is

@@ -19,7 +19,7 @@ export type DiagramHelpContent = {
 /** Calculated attributes (Derived Formula), the same in metamodels and models. */
 const FORMULAS: string[] = [
   "An attribute of the type Derived Formula is calculated from other attributes of the same element, for example [print time] * [machine rate].",
-  "A formula uses numbers (with a point: 0.5), + - * /, parentheses and minus signs (2 * -3). Other attributes go in square brackets, by name; typing [ offers them.",
+  "A formula uses numbers (with a point: 0.5), + - * /, ^ for a power (1.4922 * [MCU] ^ 0.6859), parentheses and minus signs (2 * -3). Other attributes go in square brackets, by name; typing [ offers them.",
   `Functions take values separated by commas, for example max([price], 10) or round([mass] / 7, 1): ${Object.values(
     FORMULA_FUNCTIONS,
   )
