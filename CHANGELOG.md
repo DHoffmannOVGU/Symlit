@@ -104,6 +104,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- Validate reports a formula that can never give a value: text that does
+  not parse, or a reference to an attribute the element does not have. It
+  names the attribute, the elements it leaves empty and the reason, in the
+  editor and in `POST /api/views/:id/validate`, for models and metamodels.
+  Before, every value and rule built on it stayed empty without a word (#162).
 - A rule that cannot be checked for an element, because a calculated value
   it reads cannot be calculated, is no longer skipped silently: Validate says
   the rule could not be checked for that element and names the value and
