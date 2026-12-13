@@ -41,7 +41,7 @@ show its type.
 
 ## Flow mode: playing a behaviour
 
-**Flow** in the toolbar of a model switches to flow mode; **Back to editing** leaves it. Select an
+**Flow** in the header of a model switches to flow mode; pressing it again or **Back to editing** leaves it. Select an
 element and **Mark Start**, another and **Mark End**, then **Start Flow**, or step forward and back.
 
 - Flow mode follows relationships with a **Behavior** or **Event** element at one end: Behavior to

@@ -71,7 +71,7 @@ test("flow mode plays a journey with an object flow and durations", async ({ pag
 
   await page.goto(`/project/${project.id}/view/${firstViewId}`);
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
-  await page.getByTestId("button-toolbar-flow-mode").click();
+  await page.getByTestId("button-flow-mode").click();
   await expect(page.getByRole("button", { name: "Mark Start", exact: true })).toBeVisible();
 
   // Objects off the flow and the relationship between them fade.
@@ -96,6 +96,6 @@ test("flow mode plays a journey with an object flow and durations", async ({ pag
   await expect(forward).toBeDisabled();
 
   await page.getByTestId("button-toolbar-build-mode").click();
-  await expect(page.getByTestId("button-toolbar-flow-mode")).toBeVisible();
+  await expect(page.getByTestId("button-flow-mode")).toBeVisible();
   await expect(page.locator(".react-flow__node.flow-dim")).toHaveCount(0);
 });

@@ -32,7 +32,6 @@ import {
   SlidersHorizontal,
   CircleHelp,
   TableProperties,
-  Workflow,
   PencilRuler,
   WandSparkles,
 } from "lucide-react";
@@ -47,7 +46,7 @@ type Props = {
   canUndo: boolean;
   canRedo: boolean;
   isFlowMode?: boolean;
-  /** Switches flow mode on or off; offered in models. */
+  /** Leaves flow mode (the header's Flow button enters it). */
   onFlowModeChange?: (on: boolean) => void;
   isFlowRunning?: boolean;
   canSetFlowStart?: boolean;
@@ -163,7 +162,6 @@ function ToolbarButton({
 
 export function DiagramToolbar(props: Props) {
   const {
-    projectType,
     displayMode = "graph",
     onDisplayModeChange,
     canUndo,
@@ -271,14 +269,6 @@ export function DiagramToolbar(props: Props) {
                 active={displayMode === "table"}
                 onClick={() => onDisplayModeChange("table")}
               />
-              {onFlowModeChange && projectType === "instance" && (
-                <ToolbarButton
-                  icon={Workflow}
-                  id="flow-mode"
-                  label="Flow mode: play the behaviour"
-                  onClick={() => onFlowModeChange(true)}
-                />
-              )}
             </div>
           )}
           {onDisplayModeChange && <ToolbarDivider />}
