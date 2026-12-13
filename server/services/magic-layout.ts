@@ -30,6 +30,8 @@ export interface LayoutNodeInput {
   group?: string;
   /** Orders the members of a grid. */
   label?: string;
+  /** A Behavior or an Event: an element a flow runs through (flow mode plays these). */
+  active?: boolean;
 }
 
 export interface LayoutEdgeInput {
@@ -57,6 +59,8 @@ export interface LayoutResult {
   edges: Map<string, LayoutEdgeResult>;
   /** Grids made of repeated elements: how many elements each holds. */
   grids: number[];
+  /** The diagram holds a flow, laid out along the main direction. */
+  flow: boolean;
 }
 
 export interface LayoutOptions {
@@ -226,11 +230,19 @@ interface Stack {
 const STACK_TRUNK = 16;
 
 /** Finds elements with two or more elements that are connected to nothing else. */
-function findStacks(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[], inGrid: Set<string>): Stack[] {
+function findStacks(
+  nodes: LayoutNodeInput[],
+  edges: LayoutEdgeInput[],
+  inGrid: Set<string>,
+  /** Flow relationships: a step of a flow is not listed below the element before or after it. */
+  flows: Set<string> = new Set(),
+): Stack[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const neighbours = new Map<string, Set<string>>();
   for (const node of nodes) neighbours.set(node.id, new Set());
+  const onFlow = new Set<string>();
   for (const edge of edges) {
+    if (flows.has(edge.id)) onFlow.add(edge.source).add(edge.target);
     if (edge.source === edge.target) continue;
     neighbours.get(edge.source)?.add(edge.target);
     neighbours.get(edge.target)?.add(edge.source);
@@ -238,7 +250,7 @@ function findStacks(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[], inGrid: 
   const leavesOf = new Map<string, LayoutNodeInput[]>();
   for (const node of nodes) {
     const around = neighbours.get(node.id)!;
-    if (around.size !== 1 || inGrid.has(node.id)) continue;
+    if (around.size !== 1 || inGrid.has(node.id) || onFlow.has(node.id)) continue;
     const parent = Array.from(around)[0];
     if (inGrid.has(parent) || neighbours.get(parent)!.size < 2) continue;
     leavesOf.set(parent, [...(leavesOf.get(parent) ?? []), node]);
@@ -405,6 +417,70 @@ function placeLabels(edges: LayoutEdgeInput[], results: Map<string, LayoutEdgeRe
   }
 }
 
+/**
+ * The relationships a flow runs along: between two Behaviors or Events, and
+ * the object flows, where a Behavior hands an Object on to the next one (the
+ * Object has a relationship from a Behavior and one to a Behavior). Each is
+ * given as the direction it runs in, which is the direction it is drawn in.
+ * Other relationships of a Behavior (where it happens, who performs it) are
+ * not part of the flow: they must not decide the order of the steps.
+ */
+export function findFlowEdges(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[]): Set<string> {
+  const active = new Set(nodes.filter((node) => node.active).map((node) => node.id));
+  const fromActive = new Set<string>();
+  const toActive = new Set<string>();
+  for (const edge of edges) {
+    if (edge.source === edge.target || edge.reversed) continue;
+    if (active.has(edge.source) && !active.has(edge.target)) fromActive.add(edge.target);
+    if (active.has(edge.target) && !active.has(edge.source)) toActive.add(edge.source);
+  }
+  const handedOn = (id: string) => fromActive.has(id) && toActive.has(id);
+  const flows = new Set<string>();
+  for (const edge of edges) {
+    if (edge.source === edge.target || edge.reversed) continue;
+    const a = active.has(edge.source);
+    const b = active.has(edge.target);
+    if ((a && b) || (a && handedOn(edge.target)) || (b && handedOn(edge.source))) flows.add(edge.id);
+  }
+  // A shortcut past steps that a longer flow already connects (a batch that
+  // "includes" each of its steps, which follow one another) is not a step of
+  // the flow: it would pull every step next to the batch.
+  const flowEdges = edges.filter((edge) => flows.has(edge.id));
+  if (flowEdges.length > 1500) return flows;
+  const next = new Map<string, LayoutEdgeInput[]>();
+  for (const edge of flowEdges) next.set(edge.source, [...(next.get(edge.source) ?? []), edge]);
+  for (const shortcut of flowEdges) {
+    const seen = new Set<string>([shortcut.source]);
+    const stack = [shortcut.source];
+    let found = false;
+    while (stack.length > 0 && !found) {
+      for (const edge of next.get(stack.pop()!) ?? []) {
+        if (edge.id === shortcut.id || !flows.has(edge.id) || seen.has(edge.target)) continue;
+        if (edge.target === shortcut.target) {
+          found = true;
+          break;
+        }
+        seen.add(edge.target);
+        stack.push(edge.target);
+      }
+    }
+    if (found) flows.delete(shortcut.id);
+  }
+  return flows;
+}
+
+/** A diagram is a flow diagram when a flow links at least two Behaviors or Events. */
+function isFlowDiagram(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[], flows: Set<string>) {
+  const active = new Set(nodes.filter((node) => node.active).map((node) => node.id));
+  const onFlow = new Set<string>();
+  for (const edge of edges) {
+    if (!flows.has(edge.id)) continue;
+    if (active.has(edge.source)) onFlow.add(edge.source);
+    if (active.has(edge.target)) onFlow.add(edge.target);
+  }
+  return onFlow.size >= 2;
+}
+
 const elk = new ELK();
 
 async function layoutOnce(
@@ -416,6 +492,8 @@ async function layoutOnce(
   stacks: Stack[],
   /** From a first run: where along its element's side each line end was, to keep that order. */
   portOrder?: Map<string, number>,
+  /** The relationships a flow runs along (see findFlowEdges): they point the main direction and stay short. */
+  flows: Set<string> = new Set(),
 ) {
   const gridOf = new Map<string, Grid>();
   grids.forEach((grid) => grid.members.forEach((member) => gridOf.set(member.id, grid)));
@@ -439,6 +517,9 @@ async function layoutOnce(
       id,
       sources: [portOrder && stackOf.has(from) ? `${id}:out` : from],
       targets: [portOrder && stackOf.has(to) ? `${id}:in` : to],
+      ...(flows.has(id)
+        ? { layoutOptions: { "elk.layered.priority.direction": "10", "elk.layered.priority.shortness": "10", "elk.layered.priority.straightness": "10" } }
+        : {}),
     });
   };
   for (const edge of edges) {
@@ -511,6 +592,19 @@ async function layoutOnce(
     });
   }
   for (const grid of grids) children.push({ id: grid.id, width: grid.width, height: grid.height });
+  if (flows.size > 0) {
+    // The flow comes first (at the top); parts of the diagram it does not reach follow it.
+    // Whole parts move, so the order inside each part stays as it was.
+    const boxOf = (id: string) => gridOf.get(id)?.id ?? leafOf.get(id)?.parent.id ?? id;
+    const part = new Map(children.map((child) => [child.id, child.id]));
+    const root = (id: string): string => (part.get(id) === id ? id : root(part.get(id)!));
+    for (const edge of edges) {
+      const [a, b] = [boxOf(edge.source), boxOf(edge.target)];
+      if (part.has(a) && part.has(b) && root(a) !== root(b)) part.set(root(a), root(b));
+    }
+    const onFlow = new Set(edges.filter((edge) => flows.has(edge.id) && part.has(boxOf(edge.source))).map((edge) => root(boxOf(edge.source))));
+    children.sort((a, b) => Number(onFlow.has(root(b.id))) - Number(onFlow.has(root(a.id))));
+  }
 
   // ELK is not given the labels (it cannot cut a long diagram into pieces when
   // it has to place them), so the layers get room for them here.
@@ -534,8 +628,10 @@ async function layoutOnce(
       "elk.layered.nodePlacement.favorStraightEdges": "true",
       "elk.layered.thoroughness": "30",
       "elk.layered.crossingMinimization.greedySwitch.type": "TWO_SIDED",
-      "elk.layered.cycleBreaking.strategy": "GREEDY_MODEL_ORDER",
+      // In a flow, the flow decides which way a loop is cut (it goes back against the flow).
+      "elk.layered.cycleBreaking.strategy": flows.size > 0 ? "GREEDY" : "GREEDY_MODEL_ORDER",
       "elk.layered.considerModelOrder.strategy": "PREFER_EDGES",
+      ...(flows.size > 0 ? { "elk.layered.considerModelOrder.components": "MODEL_ORDER" } : {}),
       "elk.separateConnectedComponents": "true",
       "elk.aspectRatio": "1.6",
       "elk.padding": "[top=0,left=0,bottom=0,right=0]",
@@ -765,7 +861,17 @@ async function layoutOnce(
     right = Math.max(right, rect.x + rect.width);
     bottom = Math.max(bottom, rect.y + rect.height);
   });
-  return { direction, positions, edges: results, portCoords, quality: score(routes, endpoints, busOf, { x: 0, y: 0, width: right, height: bottom }) };
+  const quality = score(routes, endpoints, busOf, { x: 0, y: 0, width: right, height: bottom });
+  // A flow that turns back (where a long one is cut into rows) reads worse than one that runs on.
+  let backward = 0;
+  flows.forEach((id) => {
+    const points = routes.get(id);
+    if (!points) return;
+    const [start, end] = [points[0], points[points.length - 1]];
+    if (direction === "RIGHT" ? end.x < start.x : end.y < start.y) backward += 1;
+  });
+  quality.value += backward * 8;
+  return { direction, positions, edges: results, portCoords, quality };
 }
 
 /** Lays out a diagram. Elements without a size, and relationships to elements not given, are left out. */
@@ -777,16 +883,21 @@ export async function magicLayout(
   const known = new Set(nodes.map((node) => node.id));
   const usable = edges.filter((edge) => known.has(edge.source) && known.has(edge.target));
   const grids = findGrids(nodes, usable);
-  const stacks = findStacks(nodes, usable, new Set(grids.flatMap((grid) => grid.members.map((member) => member.id))));
-  const directions: LayoutDirection[] = options.direction ? [options.direction] : ["DOWN", "RIGHT"];
+  const flowEdges = findFlowEdges(nodes, usable);
+  const flow = isFlowDiagram(nodes, usable, flowEdges);
+  const flows = flow ? flowEdges : new Set<string>();
+  const stacks = findStacks(nodes, usable, new Set(grids.flatMap((grid) => grid.members.map((member) => member.id))), flows);
+  // A flow runs left to right, as time does in flow mode and the timeline; the
+  // other relationships follow the same direction.
+  const directions: LayoutDirection[] = options.direction ? [options.direction] : flow ? ["RIGHT"] : ["DOWN", "RIGHT"];
   // Every combination is tried and the best picture kept; large diagrams get fewer tries.
   const large = nodes.length > 400;
   let best: Awaited<ReturnType<typeof layoutOnce>> | undefined;
   for (const direction of directions) {
     for (const wrap of large ? [false] : [false, true]) {
       for (const stacked of stacks.length > 0 ? [true, false] : [false]) {
-        let candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacked ? stacks : []);
-        if (stacked) candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacks, candidate.portCoords);
+        let candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacked ? stacks : [], undefined, flows);
+        if (stacked) candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacks, candidate.portCoords, flows);
         if (!best || candidate.quality.value < best.quality.value) best = candidate;
       }
     }
@@ -803,5 +914,5 @@ export async function magicLayout(
       route: { points: edge.route.points.map(move), ...(edge.route.label ? { label: move(edge.route.label) } : {}) },
     }),
   );
-  return { direction: result.direction, positions, edges: moved, grids: grids.map((grid) => grid.members.length) };
+  return { direction: result.direction, positions, edges: moved, grids: grids.map((grid) => grid.members.length), flow };
 }

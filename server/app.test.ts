@@ -2370,6 +2370,45 @@ describe("Magic layout", () => {
     assert.equal(after.revision, before.revision);
   });
 
+  test("a model's flow runs left to right: Behaviors are found through the metamodel", async () => {
+    const metamodel = await createProject({ name: "Journey types", projectType: "metamodel" });
+    const typesView = await createView(metamodel.id, "Types");
+    const types = {
+      nodes: [
+        { id: `jt${metamodel.id}-step`, type: "actiondef", position: { x: 0, y: 0 }, data: { label: "Journey step", type: "Behavior" } },
+        { id: `jt${metamodel.id}-thing`, type: "partdef", position: { x: 300, y: 0 }, data: { label: "Thing", type: "Object" } },
+      ],
+      edges: [],
+    };
+    assert.equal((await request("POST", `/api/views/${typesView.id}/sync`, types)).status, 200);
+    const model = await createProject({ name: "Journey", projectType: "instance" });
+    await request("PATCH", `/api/projects/${model.id}`, { referencedMetamodels: [metamodel.id] });
+    const view = await createView(model.id, "Journey");
+    const element = (id: string, type: "step" | "thing") => ({
+      id: `jm${model.id}-${id}`,
+      type: "part",
+      position: { x: 0, y: 0 },
+      data: { label: id, type: type === "step" ? "Journey step" : "Thing", typeId: `mm:${metamodel.id}:jt${metamodel.id}-${type}` },
+    });
+    const link = (source: string, target: string) => ({
+      id: `jm${model.id}-${source}-${target}`,
+      source: `jm${model.id}-${source}`,
+      target: `jm${model.id}-${target}`,
+      edgeType: "association",
+      data: { label: "carries" },
+    });
+    const journey = {
+      nodes: [element("RideA", "step"), element("Passenger", "thing"), element("RideB", "step")],
+      edges: [link("RideA", "Passenger"), link("Passenger", "RideB")],
+    };
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, journey)).status, 200);
+    const res = await request("POST", `/api/views/${view.id}/layout`);
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.direction, "RIGHT");
+    const x = (id: string) => res.json.nodes.find((node: any) => node.id === `jm${model.id}-${id}`).position.x;
+    assert.ok(x("RideA") < x("Passenger") && x("Passenger") < x("RideB"));
+  });
+
   test("unknown diagrams, unknown options and outdated revisions are refused", async () => {
     assert.equal((await request("POST", "/api/views/999999/layout")).status, 404);
     const project = await createProject();
