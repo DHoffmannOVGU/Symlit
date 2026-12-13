@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Related Formulas: `list([country] of "made by")` gives the related
+  elements' different values (also texts) comma-separated, and `only(...)`
+  their one shared value; when they differ it stays empty and Validate names
+  the values. (#182)
 - Formulas: `sin`, `cos`, `tan`, `asin`, `acos`, `atan(x)` / `atan(y, x)`
   (radians), `rad(degrees)` and `deg(radians)`, `pi`, and `today()`. A date
   in quotes calculates as a date: `("2026-12-13" - [launch date]) / 365.25`.

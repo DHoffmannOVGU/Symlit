@@ -93,7 +93,7 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 [mass] + sum([total mass] of "consists of")
 ```
 
-- `count`, `sum`, `avg` (or `average`), `min` and `max`, then `of` and which related elements:
+- `count`, `sum`, `avg` (or `average`), `min`, `max`, `list` and `only`, then `of` and which related elements:
   `of "name"` follows relationships of that name to the elements they lead to, `of incoming
   "name"` to the elements they come from, `of all` takes every related element (`of all
   outgoing`, `of all incoming`). Names are matched in any case.
@@ -113,6 +113,11 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
+- `list` and `only` take any value, also a text: `list([country] of "made by")` gives the
+  different values in alphabetical order, comma-separated (`China, Taiwan`);
+  `only([country] of "made by")` gives the value when all related elements have the same one,
+  and stays empty when they differ (Validate names the values). Both leave out related elements
+  without a value.
 - Over no related elements, `count` and `sum` give 0 and `avg`, `min` and `max` are *not
   calculated yet*. Related elements without the attribute do not take part; one whose value is
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:

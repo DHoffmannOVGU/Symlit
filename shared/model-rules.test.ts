@@ -160,3 +160,51 @@ test("a rule's issue names the related elements that made it hold, with the valu
   assert.equal(plain.message, "Constellation misses a service requirement: Galileo matches this condition.");
   assert.equal(plain.relatedNodeIds, undefined);
 });
+
+test("list() and only() take a text from related elements (#182)", async () => {
+  const { RelatedCalculator } = await import("./related-formula");
+  const { formulaLoopIssues } = await import("./model-validation");
+  const supplier = (id: string, country: string) => ({
+    id,
+    name: id,
+    type: "Supplier",
+    attributes: [
+      { id: "country", name: "country", type: "string", value: country },
+      { id: "staff", name: "staff", type: "number", value: "10" },
+    ],
+  });
+  const module = (id: string) => ({
+    id,
+    name: id,
+    type: "Module",
+    attributes: [
+      { id: "where", name: "made in", type: "related", value: "", formula: 'list([country] of "made by")' },
+      { id: "only", name: "supplier country", type: "related", value: "", formula: 'only([country] of "made by")' },
+      { id: "staff", name: "supplier staff", type: "related", value: "", formula: 'only([staff] of "made by")' },
+    ],
+  });
+  const graph: RelatedGraph = {
+    elements: [module("Camera"), module("Battery"), supplier("Sunny", "China"), supplier("Foxlink", "Taiwan"), supplier("BOE", "China"), supplier("New", "")],
+    relationships: [
+      { source: "Camera", target: "Sunny", name: "made by" },
+      { source: "Camera", target: "BOE", name: "made by" },
+      { source: "Camera", target: "New", name: "made by" },
+      { source: "Battery", target: "Sunny", name: "made by" },
+      { source: "Battery", target: "Foxlink", name: "made by" },
+    ],
+  };
+  const calculator = new RelatedCalculator(graph);
+  const value = (element: string, attribute: string) => calculator.calculatedValues(element).get(attribute);
+  // Distinct, sorted; a supplier without a country is left out.
+  assert.equal(value("Camera", "where"), "China");
+  assert.equal(value("Battery", "where"), "China, Taiwan");
+  assert.equal(value("Camera", "only"), "China");
+  assert.equal(value("Camera", "staff"), "10");
+  // They differ: empty, and Validate says why.
+  assert.equal(value("Battery", "only"), "");
+  const messages = formulaLoopIssues(calculator, ["Battery"]).map((issue) => issue.message);
+  assert.ok(
+    messages.some((message) => message.includes('only(…) takes one value, but the related elements have "China", "Taiwan"')),
+    messages.join("\n"),
+  );
+});

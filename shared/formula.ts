@@ -105,7 +105,12 @@ export type FormulaNode =
   | AggregateNode;
 
 /** The functions that also aggregate over related elements. */
-export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max"] as const;
+/**
+ * `list` gives the related elements' different values as one text, `only`
+ * their one value when they all agree (#182): for texts such as a supplier's
+ * country, which the others cannot take.
+ */
+export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max", "list", "only"] as const;
 export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
 
 /**
@@ -1002,6 +1007,7 @@ function applyFunction(name: string, given: FormulaValue[]): FormulaValue {
  * `values` is not empty for min, max and avg.
  */
 export function aggregateValues(fn: Exclude<AggregateFunction, "count">, values: FormulaValue[]): FormulaValue {
+  if (fn === "list" || fn === "only") return listOrOnly(fn, values);
   const numbers = values.map(numberOf);
   if (fn === "sum") return numbers.reduce((total, value) => total + value, 0);
   const value =
@@ -1011,6 +1017,32 @@ export function aggregateValues(fn: Exclude<AggregateFunction, "count">, values:
         ? Math.min(...numbers)
         : Math.max(...numbers);
   return values.every((current) => current instanceof FormulaDate) ? new FormulaDate(value) : value;
+}
+
+/** Related elements disagree on the value `only(…)` takes (#182). */
+export class DifferingValuesError extends Error {
+  constructor(readonly values: string[]) {
+    const shown = values.slice(0, 5).map(quoteText).join(", ") + (values.length > 5 ? ` and ${values.length - 5} more` : "");
+    super(`only(…) takes one value, but the related elements have ${shown}. Use list(…) to show them all, or where to keep one.`);
+    this.name = "DifferingValuesError";
+  }
+}
+
+/**
+ * list: the different values, as shown, in alphabetical order and
+ * comma-separated. only: the one value they all have, or a
+ * DifferingValuesError naming the values.
+ */
+function listOrOnly(fn: "list" | "only", values: FormulaValue[]): FormulaValue {
+  const distinct = new Map<string, FormulaValue>();
+  for (const value of values) {
+    const shown = formatFormulaValue(value);
+    if (shown !== "" && !distinct.has(shown)) distinct.set(shown, value);
+  }
+  const shown = Array.from(distinct.keys()).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (fn === "list") return shown.join(", ");
+  if (shown.length > 1) throw new DifferingValuesError(shown);
+  return distinct.get(shown[0])!;
 }
 
 /** What `if(…)` and `count([attribute])` ask of the element a formula belongs to. */

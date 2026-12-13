@@ -13,6 +13,7 @@ import { relationshipKey } from "./relationship-copies";
 import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
 import {
   aggregateValues,
+  DifferingValuesError,
   evaluateFormula,
   formatFormulaValue,
   FormulaDate,
@@ -579,7 +580,7 @@ export class RelatedCalculator {
             waiting.push({ elementId, attribute });
             continue;
           }
-          if (error instanceof NotANumberError) {
+          if (error instanceof NotANumberError || error instanceof DifferingValuesError) {
             problems.push({
               elementId,
               attributeId: attribute.id,
@@ -908,17 +909,33 @@ export class RelatedCalculator {
         explanation.without += 1;
         continue;
       }
-      values.push(
-        evaluateFormula(
+      const texts = node.fn === "list" || node.fn === "only";
+      let value: FormulaValue;
+      try {
+        value = evaluateFormula(
           node.value!,
           (name) => {
             const { owner, attribute } = references.get(name)!;
+            // list and only take a text as it is entered (a supplier's country) (#182).
+            if (texts && !isCalculatedAttribute(attribute) && attribute.type !== "date" && attribute.type !== "number") {
+              const raw = attribute.value == null ? "" : String(attribute.value).trim();
+              if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "an element"} has no value yet.`);
+              return raw;
+            }
             return this.attributeValue(owner, attribute);
           },
           undefined,
           this.formulaElement(candidate, element),
-        ),
-      );
+        );
+      } catch (error) {
+        // list and only leave out related elements without a value, as min and max leave none to take.
+        if (texts && isFormulaPending(error)) {
+          explanation.without += 1;
+          continue;
+        }
+        throw error;
+      }
+      values.push(value);
       explanation.used.push(candidate.name);
     }
     if (node.fn === "sum") return { value: aggregateValues("sum", values), explanation };
