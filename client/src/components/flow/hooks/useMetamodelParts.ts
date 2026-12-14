@@ -35,7 +35,6 @@ type PartDefSummary = { id: string; label: string };
 export type PartDefEdge = {
   id: string;
   edgeType: CustomEdgeData["edgeType"];
-  flowType?: CustomEdgeData["flowType"];
   label?: string;
   /** UML multiplicity, one range or `<source end> : <target end>`. */
   multiplicity?: string;
@@ -312,7 +311,6 @@ export function useMetamodelParts({
             return {
               id: edge.id,
               edgeType,
-              flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
               label: data?.label,
               multiplicity: data?.multiplicity,
               sourceTypeId: edge.source,

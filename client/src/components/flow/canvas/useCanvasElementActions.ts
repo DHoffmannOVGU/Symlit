@@ -339,7 +339,6 @@ export function useCanvasElementActions({
         ...currentData,
         edgeType: nextType,
         ...getEdgeSemanticDefaults(nextType),
-        flowType: nextType === "association" ? currentData.flowType : undefined,
         variability:
           nextType === "aggregation" || nextType === "composition"
             ? currentData.variability

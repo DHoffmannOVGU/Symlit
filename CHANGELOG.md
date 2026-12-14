@@ -211,7 +211,12 @@
   structure and leaves playing it out to a simulation tool; processes are
   ordinary diagrams, with Related Formulas such as `share` over their steps.
   A project file that still carries the setting imports as before, without
-  it. A relationship's flow type stays.
+  it.
+- A relationship's flow type (Object, Behavior or Information flow), the
+  switch for associations in the relationship panel: since flow mode it
+  was stored but drawn and checked nowhere. Saving or importing drops it
+  (older project files import as before), and the relationships CSV no
+  longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
 - Exporting a model includes its metamodels by default, in the export dialog

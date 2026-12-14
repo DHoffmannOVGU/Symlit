@@ -58,7 +58,6 @@ test("canonicalizes referenced metamodel nodes and relationships", () => {
     {
       id: "mm:10:4:uses",
       edgeType: "dependency",
-      flowType: undefined,
       label: "uses",
       sourceTypeId: "mm:10:behavior",
       targetTypeId: "mm:10:system",
@@ -99,7 +98,6 @@ test("preserves owning project IDs for nested or cross-project type references",
   assert.deepEqual(resolved.partDefEdges[0], {
     id: "mm:20:8:inherits",
     edgeType: "generalization",
-    flowType: undefined,
     label: undefined,
     sourceTypeId: "mm:20:derived",
     targetTypeId: "mm:11:base",
