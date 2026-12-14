@@ -206,7 +206,9 @@ test("a metamodel that builds on another lists its types to specialize, without 
   await expect(group).toContainText("Specialize a type of Base vocabulary");
   await expect(group).toContainText("Vehicle");
   await expect(group).toContainText("Alarm");
-  await expect(page.getByRole("combobox")).toHaveCount(0);
+  // The palette has no dropdowns (the header's "Build on metamodels" chooser is not the palette, #100).
+  await expect(page.locator('[data-sidebar="sidebar"]').getByRole("combobox")).toHaveCount(0);
+  await expect(page.getByTestId("button-metamodel-selector")).toHaveText(/1 Metamodel selected/);
 
   // Search narrows both groups; clicking a type creates one that specializes it.
   await page.getByTestId("input-palette-search").fill("alarm");
