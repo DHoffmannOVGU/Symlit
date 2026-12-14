@@ -115,6 +115,10 @@ that diagram.
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),
 - your model rules,
+- that no two elements of a type share a value of an attribute marked **Unique within the type**
+  (in the type's attribute editor, for Text, Number, Date and List attributes). Elements of the
+  types that specialize it count too, in all diagrams of the model; texts compare without case and
+  empty values are not compared. Each element with a shared value is reported, naming the others.
 - that no calculated value is left empty by a loop of formulas that does not settle (a Related Formula that, through its
   relationships, ends up reading itself). Each attribute in the loop, and each one that depends on it,
   is reported with the loop's path. The loop is one entry naming the values in it; what depends on it

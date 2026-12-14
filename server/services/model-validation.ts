@@ -1,4 +1,5 @@
 import { flowIssues } from "@shared/flow-checks";
+import { duplicateValueIssues } from "@shared/unique-values";
 import { storage } from "../storage";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
@@ -372,6 +373,8 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
     }),
   );
   if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
+  // A value marked unique within its type, given to several elements of it (#190).
+  issues.push(...duplicateValueIssues(typeNodes, parentMap, graph.elements, model.nodes.map((node) => node.id)));
   if (project.projectType === "instance" && view.isFlow) {
     issues.push(
       ...flowIssues(

@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Metamodels: a type's attribute can be marked **Unique within the type**
+  (part numbers, race numbers, station codes). Validate (also the API's)
+  reports elements of the type and its specializations that share a value,
+  in all diagrams. Stored as `unique: true` on the attribute; older files
+  read as before. (#190)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names

@@ -25,6 +25,8 @@ export interface NodeAttribute {
     nodeId: string;
     attrId: string;
   };
+  /** On a type: no two elements of the type may share a value; Validate checks it (#190). */
+  unique?: boolean;
 }
 
 export interface NodeData {
