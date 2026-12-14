@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- A calculated value that stays empty because an input has no value says
+  why: the element panel shows "Not calculated yet: "mass" of Instrument unit
+  has no value yet." under the value, the table shows it on hovering the cell,
+  and Validate lists a **hint** per empty input that empties other elements'
+  values (a roll-up), naming what waits for it. Empty is still not taken as 0;
+  the hint suggests entering 0 or `where [mass] is set`. Hints are counted
+  apart from issues, and the API's issues carry `severity: "hint"`. (#214)
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text

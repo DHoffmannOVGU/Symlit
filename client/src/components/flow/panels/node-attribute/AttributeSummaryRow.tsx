@@ -17,7 +17,7 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[] };
+  derived?: { value?: string; error?: string; pending?: string; calculatedUnit?: string; unitProblems?: string[] };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
   onValueChange: (value: string) => void;
@@ -145,6 +145,12 @@ export function AttributeSummaryRow({
             <span className="text-xs text-muted-foreground">{valueLabel}: </span>
             {formatValue(attr, derived)}
             {unit && formatValue(attr, derived) !== "–" ? ` ${unit}` : ""}
+          </p>
+        ) : null}
+        {calculated && !derived?.error && !derived?.value && derived?.pending ? (
+          // Why the value is empty: the input it waits for (#214).
+          <p className="mt-0.5 text-xs text-muted-foreground" data-testid={`attribute-pending-${index}`}>
+            Not calculated yet: {derived.pending}
           </p>
         ) : null}
         {calculated && derived?.unitProblems?.length ? (
