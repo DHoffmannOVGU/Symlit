@@ -7,6 +7,11 @@
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text
   attribute. `name of "…"` without brackets says to write `[name]`. (#189)
+- Metamodels: a type's attribute can be marked **Unique within the type**
+  (part numbers, race numbers, station codes). Validate (also the API's)
+  reports elements of the type and its specializations that share a value,
+  in all diagrams. Stored as `unique: true` on the attribute; older files
+  read as before. (#190)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names

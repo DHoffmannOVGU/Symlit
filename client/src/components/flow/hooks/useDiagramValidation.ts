@@ -1,4 +1,5 @@
 import { useDiagramModel } from "../state/DiagramModelProvider";
+import { duplicateValueIssues } from "@shared/unique-values";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useCallback, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
@@ -185,6 +186,8 @@ export function useDiagramValidation({
         }),
       );
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
+      // A value marked unique within its type, given to several elements of it (#190).
+      issues.push(...duplicateValueIssues(typeNodes, parentMap, ruleGraph.elements, nodes.map((node) => node.id)));
     }
     // A flow diagram is also checked as a flow: steps connected, one start, durations.
     if (isFlowDiagram) {
