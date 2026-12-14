@@ -13,6 +13,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { canBeUnique } from "@shared/unique-values";
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -88,6 +90,8 @@ export interface AttributeRowEditorProps {
   applyFormulaAutocomplete: (id: string, name: string) => void;
   /** Focus the name field when shown (a new attribute). */
   autoFocusName?: boolean;
+  /** On a type: marks the attribute unique within the type, which Validate checks (#190). */
+  onUniqueChange?: (id: string, unique: boolean) => void;
 }
 
 export function AttributeRowEditor({
@@ -115,6 +119,7 @@ export function AttributeRowEditor({
   updateFormulaAutocomplete,
   applyFormulaAutocomplete,
   autoFocusName = false,
+  onUniqueChange,
 }: AttributeRowEditorProps) {
   const formulaSuggestions =
     formulaAutocomplete?.attrId === attr.id
@@ -197,6 +202,24 @@ export function AttributeRowEditor({
               data-testid={`input-attr-description-${index}`}
             />
           </div>
+
+          {onUniqueChange && canBeUnique(attr.type) ? (
+            <label className="flex items-start gap-2 text-sm" htmlFor={`attr-unique-${attr.id}`}>
+              <Checkbox
+                id={`attr-unique-${attr.id}`}
+                checked={attr.unique === true}
+                onCheckedChange={(checked) => onUniqueChange(attr.id, checked === true)}
+                className="mt-0.5"
+                data-testid={`checkbox-attr-unique-${index}`}
+              />
+              <span>
+                Unique within the type
+                <span className="block text-xs text-muted-foreground">
+                  Validate reports elements of this type (and its specializations) that share a value, such as two parts with one part number.
+                </span>
+              </span>
+            </label>
+          ) : null}
 
           {attr.type === "list" || attr.type === "multiselect" ? (
             <div className="space-y-2">
