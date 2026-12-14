@@ -1,9 +1,9 @@
-import ExcelJS from "exceljs";
 import { graphFromFlows, linkRelationships, withCalculatedValues } from "@shared/related-formula";
 import type { Project } from "@shared/schema";
 import { buildSheetTable, readProjectSheets, type AvailableSheet, type Sheet, type SheetTable } from "@shared/sheets";
 import { storage } from "../storage";
 import { metamodelKnowledge } from "./relationship-links";
+import { writeXlsx } from "./xlsx";
 
 /*
  * Sheets (shared/sheets.ts) as a project shows them: its own and those of the
@@ -63,54 +63,31 @@ export async function fillSheet(projectId: number, sheet: Sheet): Promise<SheetT
   return buildSheetTable(sheet, graph);
 }
 
-/** A worksheet name Excel accepts: at most 31 characters, none of \ / ? * [ ] : */
-const worksheetName = (name: string) => name.replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31) || "Sheet";
-
-const LEVEL_FILLS = ["FFE2E8F0", "FFF1F5F9"];
-const THIN = { style: "thin" as const, color: { argb: "FF94A3B8" } };
+const LEVEL_FILLS = ["E2E8F0", "F1F5F9"];
 
 /**
- * A text that a spreadsheet would run as a formula is written as text all
- * the same: ExcelJS stores strings as strings, so `=1+1` stays what it says.
+ * The table as an Excel workbook, as the sheet shows it: a cell that covers
+ * several rows is merged. A text that a spreadsheet would run as a formula
+ * is written as text all the same, so `=1+1` stays what it says.
  */
 export async function sheetTableXlsx(table: SheetTable, projectName: string): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Symlit";
-  workbook.title = `${table.name}: ${projectName}`;
-  const worksheet = workbook.addWorksheet(worksheetName(table.name), { views: [{ state: "frozen", ySplit: 1 }] });
-
-  worksheet.addRow(table.columns.map((column) => column.header));
-  for (const row of table.rows) {
-    worksheet.addRow(row.map((cell) => (cell ? (cell.number ?? cell.text) : null)));
-  }
-  table.rows.forEach((row, rowIndex) => {
-    row.forEach((cell, columnIndex) => {
-      // Row 1 is the heading; cells count from 1.
-      if (cell && cell.rowSpan > 1) worksheet.mergeCells(rowIndex + 2, columnIndex + 1, rowIndex + 1 + cell.rowSpan, columnIndex + 1);
-    });
+  return writeXlsx({
+    sheetName: table.name,
+    title: `${table.name}: ${projectName}`,
+    creator: "Symlit",
+    borderColor: "94A3B8",
+    headings: table.columns.map((column, index) => {
+      const texts = [column.header, ...table.rows.map((row) => row[index]?.text ?? "")];
+      const longest = Math.max(...texts.map((text) => Math.max(...text.split("\n").map((line) => line.length))));
+      return {
+        text: column.header,
+        fill: LEVEL_FILLS[(column.level ?? 0) % LEVEL_FILLS.length],
+        width: Math.min(48, Math.max(6, longest + 2)),
+      };
+    }),
+    rows: table.rows.map((row) => row.map((cell) => (cell ? (cell.number ?? cell.text) : null))),
+    merges: table.rows.flatMap((row, rowIndex) =>
+      row.flatMap((cell, column) => (cell && cell.rowSpan > 1 ? [{ row: rowIndex, column, rowSpan: cell.rowSpan }] : [])),
+    ),
   });
-
-  table.columns.forEach((column, index) => {
-    const texts = [column.header, ...table.rows.map((row) => row[index]?.text ?? "")];
-    const longest = Math.max(...texts.map((text) => Math.max(...text.split("\n").map((line) => line.length))));
-    worksheet.getColumn(index + 1).width = Math.min(48, Math.max(6, longest + 2));
-  });
-  worksheet.eachRow((row, rowNumber) => {
-    row.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
-      cell.alignment = { vertical: "top", wrapText: true };
-      cell.border = { top: THIN, left: THIN, bottom: THIN, right: THIN };
-      if (rowNumber === 1) {
-        cell.font = { bold: true };
-        cell.fill = {
-          type: "pattern",
-          pattern: "solid",
-          fgColor: { argb: LEVEL_FILLS[(table.columns[columnNumber - 1]?.level ?? 0) % LEVEL_FILLS.length] },
-        };
-      }
-    });
-  });
-  if (table.columns.length > 0) {
-    worksheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: table.columns.length } };
-  }
-  return Buffer.from(await workbook.xlsx.writeBuffer());
 }

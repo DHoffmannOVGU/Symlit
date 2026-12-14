@@ -6,6 +6,7 @@ import { createApp } from "./app";
 import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
 import { importProjectFile } from "./services/project-import";
+import { readXlsx } from "./testing/read-xlsx";
 import { createTestDatabase } from "./testing/test-db";
 
 /*
@@ -391,19 +392,16 @@ describe("sheets", () => {
     const response = await fetch(`${baseUrl}/api/projects/${modelId}/sheets/${sheets[0].id}/xlsx`);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-disposition") ?? "", /cover-assembly-process-fmea-process-fmea\.xlsx/);
-    const ExcelJS = (await import("exceljs")).default;
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await response.arrayBuffer());
-    const worksheet = workbook.getWorksheet("Process FMEA")!;
+    const worksheet = readXlsx(await response.arrayBuffer());
+    assert.equal(worksheet.name, "Process FMEA");
     assert.equal(worksheet.rowCount, 12);
-    assert.equal(worksheet.getCell("A1").value, "Process step");
-    assert.equal(worksheet.getCell("A2").value, "10 Place gasket");
+    assert.equal(worksheet.cells.get("A1"), "Process step");
+    assert.equal(worksheet.cells.get("A2"), "10 Place gasket");
     // The step's cell covers its three rows; the RPN is a number.
-    assert.ok(worksheet.getCell("A4").isMerged);
-    assert.equal(worksheet.getCell("A4").master.address, "A2");
-    const rpn = worksheet.getRow(1).values as unknown[];
-    const rpnColumn = rpn.indexOf("RPN");
-    assert.equal(typeof worksheet.getRow(2).getCell(rpnColumn).value, "number");
+    assert.ok(worksheet.merges.includes("A2:A4"));
+    assert.equal(worksheet.cells.has("A4"), false);
+    const rpnCell = [...worksheet.cells].find(([, value]) => value === "RPN")![0];
+    assert.equal(typeof worksheet.cells.get(rpnCell.replace(/1$/, "2")), "number");
 
     assert.equal((await request("GET", `/api/projects/${modelId}/sheets/nope`)).status, 404);
   });
