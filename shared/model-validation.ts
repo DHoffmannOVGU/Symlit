@@ -586,6 +586,47 @@ export function unmatchedAggregateIssues(
   });
 }
 
+/**
+ * Branches whose shares a `share(… by [share])` weights its routes with and
+ * that add up to neither 100 nor 1 (#209). The formula takes the shares of an
+ * element's branches relative to each other, so that percent and fractions
+ * both work; shares that leave some out (60 and 30) or count some twice
+ * would otherwise change the result without a word. One issue per element
+ * the branches leave, for the elements asked about.
+ */
+export function unevenShareIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
+  const asked = new Set(elementIds);
+  const issues = new Map<string, ValidationIssue>();
+  for (const id of Array.from(asked)) {
+    const element = calculator.element(id);
+    for (const attribute of element?.attributes ?? []) {
+      if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.includes("share")) continue;
+      let node: FormulaNode;
+      try {
+        node = parseFormula(attribute.formula.trim(), { aggregates: true });
+      } catch {
+        continue; // invalidFormulaIssues reports it.
+      }
+      for (const aggregate of formulaAggregates(node)) {
+        if (!aggregate.route?.by) continue;
+        for (const uneven of calculator.unevenBranchShares(id, aggregate)) {
+          const key = `${uneven.element.id}\u0000${aggregate.selector.direction}\u0000${(aggregate.selector.relationship ?? "").toLowerCase()}\u0000${uneven.attribute.toLowerCase()}`;
+          if (!asked.has(uneven.element.id) || issues.has(key)) continue;
+          const name = uneven.element.name?.trim() || "an element";
+          const branches = uneven.branches === 1 ? "the one branch" : `the ${uneven.branches} branches`;
+          const direction = aggregate.selector.direction === "incoming" ? "into" : "from";
+          issues.set(key, {
+            type: "node",
+            id: uneven.element.id,
+            message: `"${uneven.attribute}" of ${branches} ${direction} ${name} adds up to ${uneven.total}, not 100 (or 1). "${attribute.name}" counts the branches relative to each other, so its result does not show that some are left out or counted twice.`,
+          });
+        }
+      }
+    }
+  }
+  return Array.from(issues.values());
+}
+
 export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
   const problems = calculator.formulaLoopProblems(elementIds);
   const names = new Map<string, string>();

@@ -1017,23 +1017,7 @@ export class RelatedCalculator {
       return amount;
     };
 
-    /** A branch's share as entered: the relationship's attribute, or else the reached element's. */
-    const enteredShare = (candidate: RelatedElement, from: GraphElement): number => {
-      const by = route.by!.name;
-      const owner = candidate.via && namesAnAttribute(by, candidate.via.attributes) ? candidate.via : candidate;
-      let attribute: GraphAttribute;
-      try {
-        attribute = resolveAttributeReference(by, owner.attributes);
-      } catch {
-        const shown = by.startsWith(ATTRIBUTE_REFERENCE_PREFIX) ? "the share attribute" : `[${by}]`;
-        throw new Error(
-          `The ${along} relationship from ${from.name || "an element"} to ${candidate.name || "an element"} has no ${shown}, and neither has ${candidate.name || "that element"}.`,
-        );
-      }
-      const value = numberOf(this.attributeValue(owner, attribute));
-      if (value < 0) throw new Error(`"${attribute.name}" of ${owner.name || "an element"} is below 0: a share cannot be.`);
-      return value;
-    };
+    const enteredShare = (candidate: RelatedElement, from: GraphElement) => this.branchShare(candidate, from, route.by!.name, along);
     const branches = new Map<string, Array<{ next: RelatedElement; weight: number }>>();
     /** Where a route goes on from an element, each branch with its share of those that leave it. */
     const branchesOf = (from: GraphElement) => {
@@ -1107,6 +1091,60 @@ export class RelatedCalculator {
         routes: { listed, count: routes.length, meeting: meeting.length, cutOff: cutOff / (counted + cutOff) },
       },
     };
+  }
+
+  /** A branch's share as entered: the relationship's attribute, or else the reached element's. */
+  private branchShare(candidate: RelatedElement, from: GraphElement, by: string, along: string): number {
+    const owner = candidate.via && namesAnAttribute(by, candidate.via.attributes) ? candidate.via : candidate;
+    let attribute: GraphAttribute;
+    try {
+      attribute = resolveAttributeReference(by, owner.attributes);
+    } catch {
+      const shown = by.startsWith(ATTRIBUTE_REFERENCE_PREFIX) ? "the share attribute" : `[${by}]`;
+      throw new Error(
+        `The ${along} relationship from ${from.name || "an element"} to ${candidate.name || "an element"} has no ${shown}, and neither has ${candidate.name || "that element"}.`,
+      );
+    }
+    const value = numberOf(this.attributeValue(owner, attribute));
+    if (value < 0) throw new Error(`"${attribute.name}" of ${owner.name || "an element"} is below 0: a share cannot be.`);
+    return value;
+  }
+
+  /**
+   * For Validate: the elements on the routes of a `share(… by [share])` whose
+   * branches' shares add up to neither 100 nor 1. The formula takes shares
+   * relative to each other, so 60 and 30 count as two thirds and one third
+   * without a word. Elements whose shares cannot be read are left out (the
+   * formula itself says why it has no value).
+   */
+  unevenBranchShares(elementId: string, node: AggregateNode): Array<{ element: GraphElement; total: number; branches: number; attribute: string }> {
+    const by = node.route?.by?.name;
+    const start = this.elements.get(elementId);
+    if (!by || !start) return [];
+    const found: Array<{ element: GraphElement; total: number; branches: number; attribute: string }> = [];
+    const seen = new Set<string>([start.id]);
+    const queue: GraphElement[] = [start];
+    while (queue.length > 0 && seen.size <= ROUTE_STEP_LIMIT) {
+      const from = queue.shift()!;
+      const next = this.related(from.id, node.selector);
+      for (const candidate of next) {
+        if (seen.has(candidate.id)) continue;
+        seen.add(candidate.id);
+        queue.push(candidate);
+      }
+      if (next.length === 0) continue;
+      let total = 0;
+      try {
+        for (const candidate of next) total += this.branchShare(candidate, from, by, "");
+      } catch {
+        continue;
+      }
+      const near = (whole: number) => Math.abs(total - whole) <= 1e-6 * whole;
+      if (near(100) || near(1)) continue;
+      const owner = next[0].via && namesAnAttribute(by, next[0].via.attributes) ? next[0].via : next[0];
+      found.push({ element: from, total: Number(total.toFixed(9)), branches: next.length, attribute: resolveAttributeReference(by, owner.attributes).name });
+    }
+    return found;
   }
 
   private aggregate(element: GraphElement, node: AggregateNode): { value: FormulaValue; explanation: AggregateExplanation } {

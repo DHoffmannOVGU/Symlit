@@ -9,7 +9,8 @@
   counting with its branches' shares (or all the same without `by`). It
   answers what a mean cannot, such as "82 % within four hours". The editor
   lists the routes and marks those that fail; a loop that a share of the
-  routes takes is followed until it no longer counts. (#209)
+  routes takes is followed until it no longer counts. Validate names an
+  element whose branches' shares add up to neither 100 nor 1. (#209)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names

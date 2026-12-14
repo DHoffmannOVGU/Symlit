@@ -10,6 +10,7 @@ import {
   formulaLoopIssues,
   invalidFormulaIssues,
   readAttributeKeys,
+  unevenShareIssues,
   unmatchedAggregateIssues,
   validateInstanceModel,
   wholeModelOf,
@@ -370,6 +371,7 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
       attributeNames: typeNodes.flatMap((type) => (type.attributes ?? []).map((attribute) => attribute.name)),
     }),
   );
+  issues.push(...unevenShareIssues(calculator, model.nodes.map((node) => node.id)));
   if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
   return issues;
 }

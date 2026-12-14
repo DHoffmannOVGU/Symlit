@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isFormulaPending, parseFormula, printFormula } from "./formula";
+import { modelRuleIssues } from "./model-rules";
+import { unevenShareIssues } from "./model-validation";
+import type { ModelRule } from "./schema";
 import {
   displayRelatedFormula,
   relatedFormulaContext,
@@ -195,4 +198,66 @@ test("its references are stored by id and shown by name again", () => {
   assert.equal(displayRelatedFormula(stored, context), written);
   handover.attributes.push({ id: "result", name: "result", type: "related", formula: stored, value: "" });
   close(new RelatedCalculator(graph).value("Handover", "result") as number, 79);
+});
+
+test("Validate names branches whose shares add up to neither 100 nor 1", () => {
+  const withFormula = (graph: RelatedGraph) => {
+    for (const element of graph.elements) element.attributes.push(related("within", WITHIN));
+    return graph;
+  };
+  const ids = (graph: RelatedGraph) => graph.elements.map((candidate) => candidate.id);
+  const sound = withFormula(pathway());
+  assert.deepEqual(unevenShareIssues(new RelatedCalculator(sound), ids(sound)), []);
+  // Fractions are as good as percent.
+  const fractions = withFormula(pathway());
+  for (const relationship of fractions.relationships) {
+    relationship.attributes = [number("share", Number(relationship.attributes![0].value) / 100)];
+  }
+  assert.deepEqual(unevenShareIssues(new RelatedCalculator(fractions), ids(fractions)), []);
+
+  // 60 % to diagnostics and 30 % home: 10 % are missing, and a single branch takes only 80 %.
+  const uneven = withFormula(pathway());
+  uneven.relationships.find((relationship) => relationship.id === "Assessment>Discharge")!.attributes = [number("share", 30)];
+  uneven.relationships.find((relationship) => relationship.id === "Bed wait>To ward")!.attributes = [number("share", 80)];
+  const issues = unevenShareIssues(new RelatedCalculator(uneven), ids(uneven));
+  assert.deepEqual(
+    issues.map((issue) => [issue.id, issue.message]),
+    [
+      [
+        "Assessment",
+        '"share" of the 2 branches from Assessment adds up to 90, not 100 (or 1). "within" counts the branches relative to each other, so its result does not show that some are left out or counted twice.',
+      ],
+      [
+        "Bed wait",
+        '"share" of the one branch from Bed wait adds up to 80, not 100 (or 1). "within" counts the branches relative to each other, so its result does not show that some are left out or counted twice.',
+      ],
+    ],
+    "each element once, though every step upstream reads it",
+  );
+  // Only the elements asked about (those of the open diagram) are reported.
+  assert.deepEqual(unevenShareIssues(new RelatedCalculator(uneven), ["Handover", "Booking"]), []);
+  // Without by, and where a share has no value yet, there is nothing to add up.
+  const unweighted = pathway();
+  unweighted.elements[0].attributes.push(related("within", 'share(sum([duration]) <= 240 along "followed by")'));
+  unweighted.relationships[0].attributes = [number("share", 50)];
+  assert.deepEqual(unevenShareIssues(new RelatedCalculator(unweighted), ids(unweighted)), []);
+  const empty = withFormula(pathway());
+  empty.relationships.find((relationship) => relationship.id === "Assessment>Discharge")!.attributes = [number("share", "")];
+  assert.deepEqual(unevenShareIssues(new RelatedCalculator(empty), ids(empty)), []);
+});
+
+test("a model rule can compare a share of routes", () => {
+  const graph = pathway();
+  const nodes = graph.elements.map((candidate) => ({ id: candidate.id, type: "part", data: { label: candidate.name } }));
+  const rule = {
+    id: "four-hours",
+    name: "Under 82 % within four hours",
+    enabled: true,
+    targetType: "all",
+    expression: 'share(sum([duration]) <= 240 along "followed by" by [share]) < 82',
+    outcome: { kind: "issue", severity: "warning" },
+  } as ModelRule;
+  const issues = modelRuleIssues([rule], nodes, [], graph, { projectType: "metamodel" });
+  // Handover 79 %, Diagnostics 72 %, Review 20 %, Bed wait 0 %; Booking and Triage are at 82.15 %.
+  assert.deepEqual(issues.map((issue) => issue.id).sort(), ["Bed wait", "Diagnostics", "Handover", "Review"]);
 });

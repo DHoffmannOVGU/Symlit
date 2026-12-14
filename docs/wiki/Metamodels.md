@@ -123,7 +123,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
     attribute adds nothing; one whose value is still empty makes the result not calculated yet.
   - `by [share]` weights each branch: the attribute of the relationship, or else of the element it leads
     to. Shares count relative to the other branches of the same element, so 85 and 15 mean the same as
-    0.85 and 0.15. Without `by`, every route counts the same (`share(sum([lead time]) > 30 along
+    0.85 and 0.15. Validate names an element whose branches add up to neither 100 nor 1, since the
+    result alone does not show that some share is missing or counted twice. Without `by`, every route counts the same (`share(sum([lead time]) > 30 along
     "supplied by")` is the share of supply routes longer than 30 days).
   - Compare with `<`, `<=`, `>`, `>=`, `=` or `!=`, with a number or `own [limit]`. `along incoming
     "followed by"` follows the relationship backwards.
