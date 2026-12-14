@@ -37,7 +37,7 @@ export function estimateElementSize(data: unknown): Size {
   return { width, height: (label.length > 28 ? 122 : 119) + tags };
 }
 
-/** Whether a type element of a metamodel is a Behavior or an Event, as flow mode decides it. */
+/** Whether a type element of a metamodel is a Behavior or an Event. */
 const isActiveType = (node: { type?: string | null; data?: unknown }) => {
   const kind = recordOf(node.data).type;
   return node.type === "actiondef" || node.type === "eventdef" || kind === "Behavior" || kind === "Action" || kind === "Event";

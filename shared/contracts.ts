@@ -173,6 +173,4 @@ export const insertViewSchema = z.object({
   name: z.string(),
   description: z.string().nullable().optional(),
   modelRules: z.array(modelRuleSchema).optional(),
-  /** A flow diagram (see `views.isFlow`). */
-  isFlow: z.boolean().optional(),
 });

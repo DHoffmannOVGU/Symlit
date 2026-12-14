@@ -22,17 +22,9 @@ import {
   Puzzle,
   RefreshCw,
   Share2,
-  Play,
-  Square,
-  Flag,
-  FlagTriangleRight,
-  StepBack,
-  StepForward,
-  RotateCcw,
   SlidersHorizontal,
   CircleHelp,
   TableProperties,
-  PencilRuler,
   WandSparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -45,15 +37,6 @@ type Props = {
   onDisplayModeChange?: (mode: "graph" | "table") => void;
   canUndo: boolean;
   canRedo: boolean;
-  isFlowMode?: boolean;
-  /** Leaves flow mode (the header's Flow button enters it). */
-  onFlowModeChange?: (on: boolean) => void;
-  isFlowRunning?: boolean;
-  canSetFlowStart?: boolean;
-  canSetFlowEnd?: boolean;
-  canPlayFlow?: boolean;
-  canStepBack?: boolean;
-  canStepForward?: boolean;
   canStraightenEdge?: boolean;
   snapNodesEnabled?: boolean;
   alwaysShowAccent?: boolean;
@@ -83,13 +66,6 @@ type Props = {
   onCompleteWithPattern?: () => void;
   /** "Update from pattern" for the selected copies, or all copies in the diagram. */
   onUpdateFromPattern?: () => void;
-  onSetFlowStart?: () => void;
-  onSetFlowEnd?: () => void;
-  onPlayFlow?: () => void;
-  onStopFlow?: () => void;
-  onStepBack?: () => void;
-  onStepForward?: () => void;
-  onResetFlow?: () => void;
   onStraightenEdge?: () => void;
   onOpenHelp: () => void;
   autoSave?: boolean;
@@ -166,14 +142,6 @@ export function DiagramToolbar(props: Props) {
     onDisplayModeChange,
     canUndo,
     canRedo,
-    isFlowMode = false,
-    onFlowModeChange,
-    isFlowRunning = false,
-    canSetFlowStart = false,
-    canSetFlowEnd = false,
-    canPlayFlow = false,
-    canStepBack = false,
-    canStepForward = false,
     canStraightenEdge = false,
     snapNodesEnabled = true,
     alwaysShowAccent = false,
@@ -199,13 +167,6 @@ export function DiagramToolbar(props: Props) {
     onSavePattern,
     onCompleteWithPattern,
     onUpdateFromPattern,
-    onSetFlowStart,
-    onSetFlowEnd,
-    onPlayFlow,
-    onStopFlow,
-    onStepBack,
-    onStepForward,
-    onResetFlow,
     onStraightenEdge,
     onOpenHelp,
     autoSave = false,
@@ -214,42 +175,12 @@ export function DiagramToolbar(props: Props) {
 
   return (
     <>
-      {!isFlowMode && (
-        <Panel position="top-left" className="flex items-center gap-1">
-          <ToolbarButton
-            icon={Undo2}
-            label="Undo"
-            onClick={onUndo}
-            disabled={!canUndo}
-          />
-          <ToolbarButton
-            icon={Redo2}
-            label="Redo"
-            onClick={onRedo}
-            disabled={!canRedo}
-          />
-        </Panel>
-      )}
+      <Panel position="top-left" className="flex items-center gap-1">
+        <ToolbarButton icon={Undo2} label="Undo" onClick={onUndo} disabled={!canUndo} />
+        <ToolbarButton icon={Redo2} label="Redo" onClick={onRedo} disabled={!canRedo} />
+      </Panel>
       {/* Width is relative to the canvas (not the window, which includes the sidebar) and leaves room for undo/redo. */}
       <Panel position="top-right" className="flex max-w-[min(calc(100%-7.5rem),900px)] flex-wrap items-start justify-end gap-2">
-      {isFlowMode ? (
-        <>
-          {onFlowModeChange && (
-            <ToolbarButton icon={PencilRuler} id="build-mode" label="Back to editing" showLabel onClick={() => onFlowModeChange(false)} />
-          )}
-          <ToolbarButton icon={Flag} label="Mark Start" onClick={onSetFlowStart} disabled={!canSetFlowStart} />
-          <ToolbarButton icon={FlagTriangleRight} label="Mark End" onClick={onSetFlowEnd} disabled={!canSetFlowEnd} />
-          <ToolbarButton icon={StepBack} label="Step Back" onClick={onStepBack} disabled={!canStepBack} />
-          <ToolbarButton icon={StepForward} label="Step Forward" onClick={onStepForward} disabled={!canStepForward} />
-          {isFlowRunning ? (
-            <ToolbarButton icon={Square} label="Stop Flow" onClick={onStopFlow} />
-          ) : (
-            <ToolbarButton icon={Play} label="Start Flow" onClick={onPlayFlow} disabled={!canPlayFlow} />
-          )}
-          <ToolbarButton icon={RotateCcw} label="Reset Flow" onClick={onResetFlow} />
-          <ToolbarButton icon={CircleHelp} label="Help" onClick={onOpenHelp} />
-        </>
-      ) : (
         <>
           {onDisplayModeChange && (
             <div className="flex items-center gap-1">
@@ -416,7 +347,6 @@ export function DiagramToolbar(props: Props) {
           )}
           <ToolbarButton icon={CircleHelp} id="help" label="Help and shortcuts" onClick={onOpenHelp} />
         </>
-      )}
       </Panel>
     </>
   );

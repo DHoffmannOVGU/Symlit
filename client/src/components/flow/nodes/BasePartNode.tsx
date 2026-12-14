@@ -28,11 +28,6 @@ interface PartNodeData {
   icon?: string;
   color?: string;
   isDraft?: boolean;
-  flowStart?: boolean;
-  flowEnd?: boolean;
-  /** In flow mode: when the element started, one entry per run. */
-  flowTick?: number | string | Array<number | string>;
-  flowActive?: boolean;
   alwaysShowAccent?: boolean;
   ruleAccentColor?: string;
   ruleEmphasis?: "none" | "soft" | "strong";
@@ -114,15 +109,6 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const iconBg = onSolid ? "rgba(255,255,255,0.22)" : nodeData.color ? `${accentColor}25` : config.defaultIconBg;
   const typeLabel = nodeData.type || config.defaultTypeLabel;
   const isDraft = Boolean(nodeData.isDraft);
-  const isFlowStart = Boolean(nodeData.flowStart);
-  const isFlowEnd = Boolean(nodeData.flowEnd);
-  const flowTick = nodeData.flowTick;
-  const flowTicks = Array.isArray(flowTick)
-    ? flowTick
-    : typeof flowTick === "number" || typeof flowTick === "string"
-      ? [flowTick]
-      : [];
-  const isFlowActive = Boolean(nodeData.flowActive);
   const alwaysShowAccent = Boolean(nodeData.alwaysShowAccent);
   const ruleEmphasis = nodeData.ruleEmphasis || "none";
   const ruleStateLabel = nodeData.ruleStateLabel?.trim();
@@ -240,7 +226,6 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           ${fixedSize ? "" : "max-w-[300px]"}
           ${selected ? config.selectedClassName : alwaysShowAccent ? "" : "border-border"}
           ${isDraft ? "border-dashed opacity-80" : ""}
-          ${isFlowActive ? "ring-2 ring-emerald-400/70 shadow-[0_0_0_4px_rgba(16,185,129,0.15)]" : ""}
         `}
         ref={cardRef}
         data-testid="element-card"
@@ -520,31 +505,6 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           >
             +{hiddenRelationshipCount} hidden
           </button>
-        )}
-        {(isFlowStart || isFlowEnd) && (
-          <div className="absolute left-0 top-0 -translate-y-[calc(100%+4px)] -translate-x-1 flex flex-col items-start gap-1 pointer-events-none">
-            {isFlowStart && (
-              <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide rounded bg-emerald-500/20 text-emerald-700 shadow-sm">
-                Start
-              </span>
-            )}
-            {isFlowEnd && (
-              <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide rounded bg-rose-500/20 text-rose-700 shadow-sm">
-                End
-              </span>
-            )}
-          </div>
-        )}
-        {flowTicks.length > 0 && (
-          <div className="absolute right-0 top-0 -translate-y-[calc(100%+4px)] translate-x-1 flex flex-col items-end gap-1 pointer-events-none">
-            <span
-              className="px-1.5 py-0.5 text-[10px] font-semibold tracking-wide rounded bg-slate-900 text-slate-100 shadow-sm"
-              data-testid="element-flow-time"
-              title="When this element started in the flow run"
-            >
-              t = {flowTicks.join(", ")}
-            </span>
-          </div>
         )}
 
         {/* Handles */}

@@ -33,11 +33,6 @@ const DISPLAY_ONLY = {
   draggingNodeId: null,
   alwaysShowAccent: false,
   showNodeDescriptions: true,
-  flowCurrentTick: 0,
-  flowRun: null,
-  flowCurrentTime: null,
-  isFlowRunning: false,
-  flowCompleted: false,
   dragPreviewNode: null,
   overview: false,
 } as const;
