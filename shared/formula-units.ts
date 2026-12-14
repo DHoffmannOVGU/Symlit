@@ -1,0 +1,331 @@
+/**
+ * Works out the unit of a formula's result from the units of what it reads
+ * (#56), and collects what does not fit:
+ *
+ * - adding, subtracting or comparing values of different quantities
+ *   (kg + m) or of the same quantity in different units without converting
+ *   (MWh + kWh);
+ * - a result whose quantity differs from the attribute's unit (a formula
+ *   that gives kg·m on an attribute in kg);
+ * - a result in another unit of the same quantity with no conversion factor
+ *   in the formula (`[energy]` in MWh on an attribute in GWh), or with the
+ *   factor turned round (`* 1000` where `/ 1000` converts).
+ *
+ * A number in the formula is taken as a factor that may convert or carry
+ * a unit of its own (`[days] * 24` in hours, `* 8760` hours a year), so
+ * where one is involved only a factor turned round is reported. An
+ * attribute without a unit fits anything. Nothing here changes a value: the
+ * findings are warnings Validate shows.
+ */
+import type { AggregateNode, ConditionNode, FormulaNode } from "./formula";
+import { parseFormula } from "./formula";
+import {
+  isCalculatedAttribute,
+  resolveAttributeReference,
+  resolveRelatedAttribute,
+  type GraphAttribute,
+  type GraphElement,
+  type RelatedCalculator,
+  type RelatedElement,
+} from "./related-formula";
+import {
+  conversionFactor,
+  describeDimension,
+  dimensionless,
+  formatFactor,
+  hasOwnWords,
+  parseUnit,
+  sameDimension,
+  sameScale,
+  unitPower,
+  unitProduct,
+  type Unit,
+} from "./unit-algebra";
+
+/**
+ * What a part of a formula is known to be: a value in a unit; a plain value
+ * that fits any unit (a number written in the formula, an attribute without
+ * a unit); a date; or unknown (a text, a function this file does not follow).
+ * `factor` is the product of the numbers written in the formula along the
+ * way (NaN when it cannot be told), used to tell a conversion from none.
+ */
+export type InferredUnit =
+  | { kind: "unit"; unit: Unit; factor: number }
+  | { kind: "plain"; factor: number }
+  | { kind: "date" }
+  | { kind: "unknown" };
+
+const UNKNOWN: InferredUnit = { kind: "unknown" };
+const plain = (factor = 1): InferredUnit => ({ kind: "plain", factor });
+
+/** Where a formula's references and aggregates get their units from. */
+export interface UnitSources {
+  reference(name: string): InferredUnit;
+  aggregate(node: AggregateNode, warn: (message: string) => void): InferredUnit;
+  /** For `if(…)` conditions: the unit of the element's own attribute. */
+  own(name: string): InferredUnit;
+}
+
+const sameFactor = (a: number, b: number) => (Number.isNaN(a) || Number.isNaN(b) ? false : sameScale(a, b));
+
+/** Two values that must be in the same unit: added, subtracted, compared, or either result of if/min/max. */
+function agree(left: InferredUnit, right: InferredUnit, doing: string, warn: (message: string) => void): InferredUnit {
+  if (left.kind === "unknown" || right.kind === "unknown") return UNKNOWN;
+  if (left.kind === "date" || right.kind === "date") return left.kind === "date" ? left : right;
+  const factor = sameFactor(left.factor, right.factor) ? left.factor : NaN;
+  if (left.kind === "plain" && right.kind === "plain") return plain(factor);
+  // A plain value (a number, an attribute without a unit) fits the other side, which keeps its factor: [mass] + 1.
+  if (left.kind === "plain") return right;
+  if (right.kind === "plain") return left;
+  const a = (left as { unit: Unit }).unit;
+  const b = (right as { unit: Unit }).unit;
+  // A number in the formula may carry a unit of its own (8760 h a year, 9.81 m/s²): then only the plain cases are checked.
+  const unconverted = sameScale(left.factor, 1) && sameScale(right.factor, 1);
+  if (!unconverted) return { kind: "unit", unit: a, factor };
+  if (!sameDimension(a, b)) {
+    warn(`it ${doing} ${a.text} and ${b.text}, which measure different things (${describeDimension(a)} and ${describeDimension(b)})`);
+  } else if (!sameScale(a.scale, b.scale)) {
+    warn(`it ${doing} ${a.text} and ${b.text} without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})`);
+  }
+  return { kind: "unit", unit: a, factor };
+}
+
+function times(left: InferredUnit, right: InferredUnit, power: 1 | -1): InferredUnit {
+  if (left.kind === "unknown" || right.kind === "unknown" || left.kind === "date" || right.kind === "date") return UNKNOWN;
+  const factor = power === 1 ? left.factor * right.factor : left.factor / right.factor;
+  if (left.kind === "plain" && right.kind === "plain") return plain(factor);
+  const a = left.kind === "unit" ? left.unit : dimensionless();
+  const b = right.kind === "unit" ? right.unit : dimensionless();
+  return { kind: "unit", unit: unitProduct(a, b, power), factor };
+}
+
+const SAME_UNIT_FUNCTIONS = new Set(["min", "max", "sum", "avg", "ifempty"]);
+const FIRST_ARGUMENT_FUNCTIONS = new Set(["round", "floor", "ceil", "abs"]);
+const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg"]);
+
+export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (message: string) => void): InferredUnit {
+  const infer = (child: FormulaNode) => inferUnit(child, sources, warn);
+  switch (node.kind) {
+    case "number":
+      return plain(node.value);
+    case "text":
+      return UNKNOWN;
+    case "reference":
+      return sources.reference(node.name);
+    case "chosen":
+      return plain();
+    case "negate":
+      return infer(node.operand);
+    case "binary": {
+      const left = infer(node.left);
+      const right = infer(node.right);
+      if (node.operator === "+" || node.operator === "-") {
+        // Dates: a date minus a date is days; a date plus or minus days is a date.
+        if (left.kind === "date" && right.kind === "date" && node.operator === "-") {
+          return { kind: "unit", unit: parseUnit("d")!, factor: 1 };
+        }
+        if (left.kind === "date" || right.kind === "date") return { kind: "date" };
+        return agree(left, right, node.operator === "+" ? "adds" : "subtracts", warn);
+      }
+      if (node.operator === "*") return times(left, right, 1);
+      if (node.operator === "/") return times(left, right, -1);
+      // ^: only a written power keeps the unit.
+      if (node.right.kind !== "number") return left.kind === "plain" ? plain(NaN) : UNKNOWN;
+      if (left.kind === "plain") return plain(left.factor ** node.right.value);
+      if (left.kind !== "unit") return UNKNOWN;
+      return { kind: "unit", unit: unitPower(left.unit, node.right.value), factor: left.factor ** node.right.value };
+    }
+    case "call": {
+      const name = node.name.toLowerCase();
+      if (name === "today") return { kind: "date" };
+      if (name === "pi") return plain(Math.PI);
+      const args = node.args.map(infer);
+      if (SAME_UNIT_FUNCTIONS.has(name) && args.length > 0) {
+        return args.slice(1).reduce((result, arg) => agree(result, arg, `takes ${name} of`, warn), args[0]);
+      }
+      if (FIRST_ARGUMENT_FUNCTIONS.has(name) && args.length > 0) return args[0];
+      if (name === "sqrt" && args[0]?.kind === "unit") {
+        return { kind: "unit", unit: unitPower(args[0].unit, 0.5), factor: Math.sqrt(args[0].factor) };
+      }
+      if (name === "pow" && node.args[1]?.kind === "number" && args[0]?.kind === "unit") {
+        const power = node.args[1].value;
+        return { kind: "unit", unit: unitPower(args[0].unit, power), factor: args[0].factor ** power };
+      }
+      if (PLAIN_FUNCTIONS.has(name) || name === "sqrt" || name === "pow") return plain(NaN);
+      return UNKNOWN;
+    }
+    case "if": {
+      checkCondition(node.condition, (field) => sources.own(field), sources.own, warn);
+      return agree(infer(node.then), infer(node.otherwise), "gives either", warn);
+    }
+    case "aggregate":
+      return sources.aggregate(node, warn);
+  }
+}
+
+/** Comparisons with `own [attribute]` compare two units. */
+export function checkCondition(
+  condition: ConditionNode,
+  field: (name: string) => InferredUnit,
+  own: (name: string) => InferredUnit,
+  warn: (message: string) => void,
+) {
+  if (condition.kind === "and" || condition.kind === "or") {
+    checkCondition(condition.left, field, own, warn);
+    checkCondition(condition.right, field, own, warn);
+    return;
+  }
+  if (condition.kind !== "compare" || !condition.own || condition.field.kind !== "attribute") return;
+  agree(field(condition.field.name), own(condition.own.name), "compares", warn);
+}
+
+/**
+ * Whether the result fits the attribute's own unit. Units with a word of
+ * their own ("doses") are left alone here: there is no telling whether
+ * "kg CO2e" is meant to be kg.
+ */
+export function resultUnitProblem(result: InferredUnit, declared: Unit | undefined): string | null {
+  if (!declared || result.kind !== "unit") return null;
+  const unit = result.unit;
+  if (hasOwnWords(declared) || hasOwnWords(unit)) return null;
+  if (Number.isNaN(result.factor)) return null;
+  const unconverted = sameScale(result.factor, 1);
+  // A number in the formula may carry a unit (8760 h a year): a quantity that differs is only reported without one.
+  if (!sameDimension(unit, declared)) {
+    if (!unconverted) return null;
+    return `it gives ${describeDimension(unit)}${unit.text ? ` (${unit.text})` : ""}, but the attribute's unit ${declared.text} is ${describeDimension(declared)}`;
+  }
+  if (sameScale(unit.scale, declared.scale)) return null;
+  const needed = conversionFactor(unit, declared);
+  const from = unit.text || "a plain number";
+  if (unconverted) {
+    return `it gives ${from}, but the attribute is in ${declared.text}: multiply by ${formatFactor(needed)} to convert`;
+  }
+  // The factor turned round: * 1000 where / 1000 converts.
+  if (sameScale(result.factor, 1 / needed)) {
+    return `it converts ${from} to ${declared.text} by ${formatFactor(result.factor)}, but 1 ${from} = ${formatFactor(needed)} ${declared.text}`;
+  }
+  return null;
+}
+
+/** The unit of an attribute as a formula reads it. */
+type AttributeUnit = (owner: GraphElement, attribute: GraphAttribute) => InferredUnit;
+
+/**
+ * Units across a model: of each attribute (its own unit, or the one its
+ * formula works out) and what each formula does not fit.
+ */
+export class FormulaUnits {
+  private memo = new Map<string, { result: InferredUnit; problems: string[] }>();
+  private busy = new Set<string>();
+
+  constructor(private calculator: RelatedCalculator) {}
+
+  /** The unit an attribute's values are in: as entered, or worked out from its formula. */
+  attributeUnit: AttributeUnit = (owner, attribute) => {
+    const declared = parseUnit((attribute as { unit?: string }).unit);
+    if (declared) return { kind: "unit", unit: declared, factor: 1 };
+    if (attribute.type === "date") return { kind: "date" };
+    if (!isCalculatedAttribute(attribute)) return attribute.type === "number" || attribute.type === undefined ? plain() : UNKNOWN;
+    const result = this.calculated(owner, attribute).result;
+    // A result scaled by a number in its formula is in a unit nobody named.
+    if (result.kind === "unit" && !sameScale(result.factor, 1)) return UNKNOWN;
+    return result.kind === "unit" ? { ...result, factor: 1 } : result.kind === "plain" ? plain() : result;
+  };
+
+  /** A calculated attribute's result unit and what in its formula does not fit. */
+  calculated(owner: GraphElement, attribute: GraphAttribute): { result: InferredUnit; problems: string[] } {
+    const key = `${owner.id}\u0000${attribute.id}`;
+    const known = this.memo.get(key);
+    if (known) return known;
+    const problems: string[] = [];
+    const formula = typeof attribute.formula === "string" ? attribute.formula.trim() : "";
+    if (!formula || this.busy.has(key)) return { result: UNKNOWN, problems };
+    let node: FormulaNode;
+    try {
+      node = parseFormula(formula, { aggregates: attribute.type === "related" });
+    } catch {
+      return { result: UNKNOWN, problems };
+    }
+    this.busy.add(key);
+    try {
+      const warn = (message: string) => {
+        if (!problems.includes(message)) problems.push(message);
+      };
+      const own = (name: string): InferredUnit => {
+        try {
+          return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, attribute.id));
+        } catch {
+          return UNKNOWN;
+        }
+      };
+      const result = inferUnit(
+        node,
+        { reference: own, own, aggregate: (aggregate, warnAggregate) => this.aggregate(owner, aggregate, own, warnAggregate) },
+        warn,
+      );
+      this.memo.set(key, { result, problems });
+      return { result, problems };
+    } finally {
+      this.busy.delete(key);
+    }
+  }
+
+  private aggregate(
+    owner: GraphElement,
+    node: AggregateNode,
+    own: (name: string) => InferredUnit,
+    warn: (message: string) => void,
+  ): InferredUnit {
+    const related: RelatedElement[] = this.calculator.related(owner.id, node.selector);
+    const ofCandidate = (candidate: RelatedElement) => (name: string): InferredUnit => {
+      try {
+        const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate);
+        return this.attributeUnit(holder, attribute);
+      } catch {
+        return UNKNOWN;
+      }
+    };
+    if (node.where) for (const candidate of related) checkCondition(node.where, ofCandidate(candidate), own, warn);
+    if (node.fn === "count") return plain();
+    if (node.fn === "list" || !node.value) return UNKNOWN;
+    // Each related element's value, in its units; they must agree to be added up.
+    const values = related.map((candidate) => ({
+      candidate,
+      unit: inferUnit(node.value!, { reference: ofCandidate(candidate), own, aggregate: () => UNKNOWN }, warn),
+    }));
+    const withUnit = values.filter((value): value is { candidate: RelatedElement; unit: InferredUnit & { kind: "unit" } } => value.unit.kind === "unit");
+    if (withUnit.length === 0) return values.some((value) => value.unit.kind === "plain") ? plain(values[0].unit.kind === "plain" ? values[0].unit.factor : 1) : UNKNOWN;
+    const first = withUnit[0];
+    for (const other of withUnit.slice(1)) {
+      const a = first.unit.unit;
+      const b = other.unit.unit;
+      if (sameDimension(a, b) && sameScale(a.scale, b.scale)) continue;
+      warn(
+        `it takes ${node.fn} over values in ${a.text} (${first.candidate.name || "an element"}) and ${b.text} (${other.candidate.name || "an element"})` +
+          (sameDimension(a, b) ? ` without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})` : ", which measure different things"),
+      );
+      break;
+    }
+    return first.unit;
+  }
+}
+
+/** Display text for a worked-out unit ("kWh", "€/MWh"); "" when there is none to show. */
+export function inferredUnitText(result: InferredUnit): string {
+  return result.kind === "unit" && sameScale(result.factor, 1) ? result.unit.text : "";
+}
+
+/**
+ * What the attribute editor shows for a calculated attribute: the unit its
+ * formula works out ("kW·h"; "" when there is none to show) and what does
+ * not fit, as Validate words it.
+ */
+export function formulaUnitsOf(calculator: RelatedCalculator, elementId: string, attributeId: string): { unit: string; problems: string[] } {
+  const element = calculator.element(elementId);
+  const attribute = element?.attributes.find((candidate) => candidate.id === attributeId);
+  if (!element || !attribute || !isCalculatedAttribute(attribute)) return { unit: "", problems: [] };
+  const { result, problems } = new FormulaUnits(calculator).calculated(element, attribute);
+  const problem = resultUnitProblem(result, parseUnit(attribute.unit));
+  return { unit: inferredUnitText(result), problems: problem ? [...problems, problem] : problems };
+}

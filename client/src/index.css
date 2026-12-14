@@ -311,11 +311,3 @@
   touch-action: none;
 }
 
-/* Flow mode: elements and relationships the run does not follow fade. */
-.react-flow__node.flow-dim,
-.react-flow__edge.flow-dim {
-  opacity: 0.2;
-}
-.react-flow__edge.flow-active path {
-  stroke: #10b981;
-}

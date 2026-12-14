@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { MagicRelationType } from "@shared/metamodel-setup";
 import type { EdgeRoute } from "@shared/edge-route";
+import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 
 export type AnchorSide = "top" | "right" | "bottom" | "left";
 
@@ -21,10 +22,14 @@ export interface NodeAttribute {
   type: "string" | "number" | "boolean" | "date" | "list" | "multiselect" | "derived" | "related";
   formula?: string;
   options?: string[];
+  /** Where the value comes from, who entered it, …: key/value texts (#54, shared/attribute-metadata.ts). */
+  metadata?: AttributeMetadataEntry[];
   inheritedFrom?: {
     nodeId: string;
     attrId: string;
   };
+  /** On a type: no two elements of the type may share a value; Validate checks it (#190). */
+  unique?: boolean;
 }
 
 export interface NodeData {
@@ -45,11 +50,6 @@ export interface NodeData {
   /** On a metamodel type: patterns its elements bring along. */
   companions?: { patternId: number; diagram?: string }[];
   isDraft?: boolean;
-  flowStart?: boolean;
-  flowEnd?: boolean;
-  /** In flow mode: when the element started, one entry per run. */
-  flowTick?: number | string | Array<number | string>;
-  flowActive?: boolean;
   /**
    * Legacy concern-rule payload. The node-level rule editor was retired in
    * favour of the view-scoped Model Rules workspace; this is always written as

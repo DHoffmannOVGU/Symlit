@@ -1,4 +1,5 @@
 import { useDiagramModel } from "../state/DiagramModelProvider";
+import { duplicateValueIssues } from "@shared/unique-values";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useCallback, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
@@ -7,11 +8,10 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import type {
 } from "../types";
-import { formulaLoopIssues, invalidFormulaIssues, readAttributeKeys, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
 import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
-import { flowIssues } from "@shared/flow-checks";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { unknownIconIssues } from "@shared/icon-check";
 import { symbolIdOf } from "@shared/symbols";
@@ -32,7 +32,7 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap, isFlowDiagram } = useDiagramModel();
+  const { projectType, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
   const [validationOpen, setValidationOpen] = useState(false);
@@ -184,28 +184,18 @@ export function useDiagramValidation({
           attributeNames: typeNodes.flatMap((type) => type.attributes.map((attribute: { name?: string }) => attribute.name)),
         }),
       );
+      issues.push(...unevenShareIssues(calculator, nodes.map((node) => node.id)));
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
+      // A value marked unique within its type, given to several elements of it (#190).
+      issues.push(...duplicateValueIssues(typeNodes, parentMap, ruleGraph.elements, nodes.map((node) => node.id)));
+      // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
+      issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
     }
-    // A flow diagram is also checked as a flow: steps connected, one start, durations.
-    if (isFlowDiagram) {
-      issues.push(
-        ...flowIssues(
-          nodes.map((node) => ({ id: node.id, type: node.type, data: node.data })),
-          edges.map((edge) => {
-            const edgeData = edge.data as CustomEdgeData | undefined;
-            return { id: edge.id, source: edge.source, target: edge.target, edgeType: edge.type ?? edgeData?.edgeType, data: edgeData };
-          }),
-          new Map(availablePartDefNodes.map((typeNode) => [typeNode.id, typeNode.type])),
-        ),
-      );
-    }
-
     showResult(issues);
   }, [
     showResult,
     availablePartDefNodes,
     edges,
-    isFlowDiagram,
     nodes,
     parentMap,
     projectType,

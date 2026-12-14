@@ -11,7 +11,7 @@ import {
   type GraphRelationship,
   type RelatedGraph,
 } from "./related-formula";
-import { normalizeRelationship, relationshipDataSchema } from "./relationships";
+import { normalizeRelationship, quantityLabel, relationshipDataSchema, relationshipQuantity } from "./relationships";
 import { ruleHolds } from "./rule-evaluation";
 import { parseRuleCondition } from "./rule-text";
 
@@ -62,6 +62,30 @@ test("one term can mix the related element's attributes and the relationship's (
     ],
   };
   assert.equal(calc(graph, "Machine", 'sum([quantity] * [mass] of "consists of")'), 4.12);
+});
+
+test("one element stands for many through the quantity on its link: totals multiply, sum([quantity]) counts them (#49)", () => {
+  const graph = (): RelatedGraph => ({
+    elements: [element("Hornsea 2", "Wind farm"), element("SG 8.0-167", "Turbine", [number("rated power", "8")])],
+    relationships: [link("Hornsea 2", "SG 8.0-167", "consists of", [number("quantity", "165")])],
+  });
+  assert.equal(calc(graph(), "Hornsea 2", 'sum([quantity] * [rated power] of "consists of")'), 1320);
+  assert.equal(calc(graph(), "Hornsea 2", 'sum([quantity] of "consists of")'), 165);
+});
+
+test("the line shows a relationship's quantity as ×N (#49)", () => {
+  const withQuantity = (value: unknown, name = "quantity") => ({ attributes: [{ id: "q", name, type: "number", value }] });
+  assert.equal(relationshipQuantity(withQuantity("165")), 165);
+  assert.equal(relationshipQuantity(withQuantity(" 2.5 ")), 2.5);
+  assert.equal(relationshipQuantity(withQuantity(12)), 12);
+  assert.equal(relationshipQuantity(withQuantity("165", "Quantity ")), 165);
+  assert.equal(relationshipQuantity(withQuantity("")), undefined);
+  assert.equal(relationshipQuantity(withQuantity("about 165")), undefined);
+  assert.equal(relationshipQuantity(withQuantity("165", "count")), undefined);
+  assert.equal(relationshipQuantity({}), undefined);
+  assert.equal(relationshipQuantity(undefined), undefined);
+  assert.equal(quantityLabel(165), "×165");
+  assert.equal(quantityLabel(1200), "×1,200");
 });
 
 test("the element's own attribute comes before the relationship's of the same name", () => {

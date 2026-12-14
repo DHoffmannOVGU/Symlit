@@ -133,6 +133,8 @@ export function NodeAttributePanel({
       return {
         references: [],
         explanations: result.explanations,
+        calculatedUnit: result.units.unit,
+        unitProblems: result.units.problems,
         ...(result.problem
           ? result.problem.pending
             ? { pending: result.problem.message }
@@ -700,6 +702,7 @@ export function NodeAttributePanel({
               ownerLabel={label}
               valueEditable={node.type === "part"}
               valueLabel={attributeValueLabel}
+              allowUnique={projectType === "metamodel" && !isPatternView && node.type !== "part"}
               emptyText="No attributes yet. Add one to describe properties such as mass or range."
               actions={
                 // Typed elements get their type's attributes when created; this copies

@@ -4,6 +4,7 @@ import { api } from "@shared/routes";
 import { projectRole } from "../auth";
 import { buildProjectExport, ProjectExportError, readEcoreImport } from "../services/project-export";
 import { importProjectFile, ProjectFileError } from "../services/project-import";
+import { buildWorkspaceBackup } from "../services/workspace-backup";
 import { graphFromFlows, withCalculatedValues } from "@shared/related-formula";
 import { metamodelKnowledge } from "../services/relationship-links";
 import { EcoreImportError } from "@shared/ecore-import";
@@ -74,6 +75,20 @@ export function registerExportRoutes(app: Express) {
       }
       console.error("Failed to import an Ecore model:", err);
       res.status(500).json({ message: "The file could not be imported. Nothing was saved." });
+    }
+  });
+
+  app.get(api.projects.backup.path, async (req, res) => {
+    try {
+      const backup = await buildWorkspaceBackup(req.workspaceUser!.id, async (project) =>
+        Boolean(await projectRole(project, req.workspaceUser!)),
+      );
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${backup.filename}"`);
+      res.status(200).send(backup.body);
+    } catch (err) {
+      console.error("Failed to back up the workspace:", err);
+      res.status(500).json({ message: "The workspace could not be backed up." });
     }
   });
 

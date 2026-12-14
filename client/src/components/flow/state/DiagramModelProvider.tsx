@@ -27,7 +27,6 @@ export interface DiagramModelInput {
   metamodelSetup?: MetamodelSetup | null;
   referencedMetamodelIds?: number[];
   referencedMetamodels?: Array<{ id: number; name: string; metamodelSetup?: MetamodelSetup | null }>;
-  viewMode?: "build" | "flow";
 }
 
 type TypeMeta = {
@@ -53,7 +52,6 @@ function useDiagramModelValue({
   metamodelSetup,
   referencedMetamodelIds = EMPTY_IDS,
   referencedMetamodels = EMPTY_METAMODELS,
-  viewMode = "build",
 }: DiagramModelInput) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
@@ -61,9 +59,6 @@ function useDiagramModelValue({
   const flowQuery = useFlow(viewId);
   const viewQuery = useView(viewId);
 
-  /** The open diagram is a flow diagram (set in its settings): flow mode and flow checks apply. */
-  const isFlowDiagram = projectType === "instance" && viewQuery.data?.isFlow === true;
-  const isFlowMode = viewMode === "flow" && isFlowDiagram;
   /** The open diagram is a pattern (its elements can be marked as slots). */
   const isPatternView = viewQuery.data?.viewType === "pattern";
 
@@ -174,8 +169,6 @@ function useDiagramModelValue({
       projectType,
       metamodelSetup,
       referencedMetamodels,
-      isFlowMode,
-      isFlowDiagram,
       isPatternView,
       isExternalNode,
       ...metamodelParts,
@@ -195,8 +188,6 @@ function useDiagramModelValue({
       projectType,
       metamodelSetup,
       referencedMetamodels,
-      isFlowMode,
-      isFlowDiagram,
       isPatternView,
       isExternalNode,
       metamodelParts,

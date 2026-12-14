@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
+import { openEditor, saveDiagram } from "./support/tutorial";
 
 // Full-stack: defining attributes on a type in a metamodel, and how they reach
 // the elements of an instance model typed by it.
@@ -332,4 +333,113 @@ test("a multiselect attribute: options on the type, several chosen on an element
   await page.reload();
   await openElement(page, "Old pack");
   await expect(page.getByTestId("node-attribute-panel").getByTestId("input-attr-value-0")).toHaveText(/Li-ion, LiPo, NiMH/);
+});
+
+test("an attribute's metadata: source, author, domain and fields of one's own, kept with the attribute (#54)", async ({ page, request }) => {
+  const created = await createProjectWithViews(request, {
+    name: "Traceability",
+    projectType: "instance",
+    views: [
+      {
+        name: "Main",
+        nodes: [
+          {
+            id: "farm",
+            type: "part",
+            position: { x: 0, y: 0 },
+            data: { label: "Hornsea 2", type: "Wind farm", attributes: [{ id: "cap", name: "capacity", type: "number", value: "1320", unit: "MW" }] },
+          },
+        ],
+        edges: [],
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await openEditor(page, "Hornsea 2");
+
+  await page.getByTestId("button-attr-metadata-0").click();
+  const popover = page.getByTestId("attribute-metadata-0");
+  await popover.getByLabel("Source").fill("Ørsted, Hornsea 2 fact sheet");
+  await popover.getByLabel("Author").fill("DH");
+  await popover.getByTestId("button-add-metadata-field").click();
+  await popover.getByTestId("input-metadata-key-3").fill("Confidence");
+  await popover.getByTestId("input-metadata-value-3").fill("published");
+  await popover.getByTestId("button-metadata-done").click();
+  await expect(page.getByTestId("button-attr-metadata-0")).toHaveAttribute("title", "Source: Ørsted, Hornsea 2 fact sheet · Author: DH · Confidence: published");
+  await page.getByTestId("button-save-attributes").click();
+  await saveDiagram(page);
+
+  const flow = await (await request.get(`/api/views/${firstViewId}/flow`)).json();
+  expect(flow.nodes[0].data.attributes[0].metadata).toEqual([
+    { key: "Source", value: "Ørsted, Hornsea 2 fact sheet" },
+    { key: "Author", value: "DH" },
+    { key: "Confidence", value: "published" },
+  ]);
+});
+
+test("an attribute marked unique within its type makes Validate report elements that share a value (#190)", async ({ page, request }) => {
+  const metamodel = await createProjectWithViews(request, {
+    name: "Unique serials",
+    projectType: "metamodel",
+    views: [
+      {
+        name: "Types",
+        nodes: [
+          {
+            id: "battery",
+            type: "partdef",
+            position: { x: 80, y: 80 },
+            data: { label: "Battery", type: "Object", attributes: [{ id: "serial", name: "serial", type: "string", value: "", unit: "" }] },
+          },
+        ],
+        edges: [],
+      },
+    ],
+  });
+  const { project: meta, firstViewId: metaViewId } = await metamodel.json();
+  const typeFlow = await (await request.get(`/api/views/${metaViewId}/flow`)).json();
+  const typeNode = typeFlow.nodes[0];
+  const batteryTypeId = `mm:${meta.id}:${typeNode.id}`;
+  const attrId = typeNode.data.attributes[0].id;
+
+  await page.goto(`/project/${meta.id}/view/${metaViewId}`);
+  await openElement(page, "Battery");
+  await page.getByTestId("attribute-summary-0").getByTestId("button-attr-edit-0").click();
+  await page.getByTestId("checkbox-attr-unique-0").click();
+  await page.getByTestId("button-attribute-done").click();
+  await saveElementAndDiagram(page);
+  await expect
+    .poll(async () => (await (await request.get(`/api/views/${metaViewId}/flow`)).json()).nodes[0].data.attributes[0].unique)
+    .toBe(true);
+
+  const battery = (id: string, label: string, serial: string, x: number) => ({
+    id,
+    type: "part",
+    position: { x, y: 80 },
+    data: {
+      label,
+      type: "Battery",
+      typeId: batteryTypeId,
+      attributes: [{ id: `${id}-serial`, name: "serial", type: "string", value: serial, unit: "", inheritedFrom: { nodeId: batteryTypeId, attrId } }],
+    },
+  });
+  const model = await createProjectWithViews(request, {
+    name: "Unique serials: packs",
+    projectType: "instance",
+    referencedMetamodels: [meta.id],
+    views: [{ name: "Packs", nodes: [battery("a", "Pack A", "SN-1", 80), battery("b", "Pack B", "sn-1", 380), battery("c", "Pack C", "SN-2", 680)], edges: [] }],
+  });
+  const { project: inst, firstViewId: instViewId } = await model.json();
+  await page.goto(`/project/${inst.id}/view/${instViewId}`);
+  await expect(page.locator(".react-flow__node")).toHaveCount(3);
+  await page.getByTestId("button-toolbar-validate").click();
+  const results = page.getByTestId("validation-results");
+  await expect(results).toContainText('"serial" SN-1 is not unique among Battery elements: Pack B has it too.');
+  await expect(results).toContainText('"serial" sn-1 is not unique among Battery elements: Pack A has it too.');
+  await expect(results).not.toContainText("Pack C");
+
+  // The whole-model check through the API says the same.
+  const checked = await (await request.post(`/api/projects/${inst.id}/validate`)).json();
+  expect(JSON.stringify(checked)).toContain("is not unique among Battery elements");
 });

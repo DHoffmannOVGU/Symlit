@@ -39,7 +39,6 @@ const fileViewSchema = z.object({
   name: z.string().min(1),
   description: z.string().nullable().optional(),
   modelRules: z.array(modelRuleSchema).optional(),
-  isFlow: z.boolean().optional(),
   nodes: z.array(fileNodeSchema).default([]),
   edges: z.array(fileEdgeSchema).default([]),
 });
@@ -90,3 +89,22 @@ export const projectTemplateSummarySchema = templateInfoSchema.extend({
   includedMetamodels: z.array(z.string()),
 });
 export type ProjectTemplateSummary = z.infer<typeof projectTemplateSummarySchema>;
+
+/**
+ * A workspace backup (#84): every project of a workspace in one file, each
+ * once, the metamodels they build on included. Its projects are bundled as in
+ * a project file and reference each other by their ids in the file. Importing
+ * it creates them all as new projects.
+ */
+export const workspaceBackupSchema = z.object({
+  export: z.object({ version: z.literal(1), kind: z.literal("workspace") }).passthrough(),
+  projects: z.array(bundledProjectSchema).min(1, "The backup holds no projects"),
+});
+
+export type WorkspaceBackup = z.infer<typeof workspaceBackupSchema>;
+
+/** Whether a file is meant as a workspace backup rather than a project file. */
+export function isWorkspaceBackup(raw: unknown): boolean {
+  const kind = (raw as { export?: { kind?: unknown } } | null)?.export?.kind;
+  return kind === "workspace";
+}

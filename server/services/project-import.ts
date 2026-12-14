@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-setup";
-import { projectFileSchema, type ProjectFile } from "@shared/project-file";
+import { isWorkspaceBackup, projectFileSchema, workspaceBackupSchema, type ProjectFile } from "@shared/project-file";
 import { readProjectSymbols } from "@shared/symbols";
 import { normalizeRelationship } from "@shared/relationships";
 import { readRelationCorrespondences } from "@shared/equivalence";
@@ -72,14 +72,25 @@ type Bundled = Pick<ProjectFile, "project" | "views" | "patterns">;
 type FileView = ProjectFile["views"][number];
 
 export async function importProjectFile(raw: unknown, options: ImportOptions): Promise<ImportResult> {
-  const parsed = projectFileSchema.safeParse(raw);
+  // A workspace backup holds every project of a workspace, each once (#84).
+  const isBackup = isWorkspaceBackup(raw);
+  const parsed = isBackup ? workspaceBackupSchema.safeParse(raw) : projectFileSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.errors[0];
-    throw new ProjectFileError(`Not a valid project file: ${issue.path.join(".")} ${issue.message}`);
+    throw new ProjectFileError(`Not a valid ${isBackup ? "workspace backup" : "project file"}: ${issue.path.join(".")} ${issue.message}`);
   }
-  const file = parsed.data;
-  // Referenced metamodels first, so they exist when the main project refers to them.
-  const bundle: Bundled[] = [...(file.referencedMetamodels ?? []), file];
+  let bundle: Bundled[];
+  let file: Bundled;
+  if ("projects" in parsed.data) {
+    // Metamodels first; the main project is the first model (or the first metamodel).
+    const all = parsed.data.projects;
+    bundle = [...all.filter((entry) => entry.project.projectType === "metamodel"), ...all.filter((entry) => entry.project.projectType !== "metamodel")];
+    file = all.find((entry) => entry.project.projectType !== "metamodel") ?? all[0];
+  } else {
+    // Referenced metamodels first, so they exist when the main project refers to them.
+    file = parsed.data;
+    bundle = [...(parsed.data.referencedMetamodels ?? []), parsed.data];
+  }
   const fileProjectIds = new Set(bundle.map((entry) => entry.project.id));
   if (fileProjectIds.size !== bundle.length) {
     throw new ProjectFileError("A project appears twice in the file");
@@ -325,7 +336,6 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
           description: view.description ?? null,
           viewType,
           modelRules: (view.modelRules ?? []).map(remapRule),
-          isFlow: view.isFlow === true,
         })
         .returning();
       if (view.id !== undefined) viewIds.set(view.id, createdView.id);

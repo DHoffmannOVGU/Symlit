@@ -233,6 +233,11 @@ export const timelineFlowResponseSchema = z.object({
   exists: z.boolean(),
   nodes: z.array(flowNodeRecordSchema),
   edges: z.array(flowEdgeSchema),
+  /**
+   * The calculated values at that point (Derived and Related Formulas), worked
+   * out over every diagram of the project as it was then: element id → attribute id → value (#200).
+   */
+  calculated: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 });
 
 const flowRecoveryNodeSchema = z.object({
@@ -562,7 +567,18 @@ export const api = {
         400: errorSchemas.validation,
       },
     },
-    /** Creates the projects of a project file (the JSON export), with fresh ids. */
+    /**
+     * Every project of the workspace in one file, the metamodels they build on
+     * included (#84). The import below reads it back as new projects.
+     */
+    backup: {
+      method: 'GET' as const,
+      path: '/api/workspace/backup',
+      responses: {
+        200: z.any(),
+      },
+    },
+    /** Creates the projects of a project file (the JSON export) or a workspace backup, with fresh ids. */
     import: {
       method: 'POST' as const,
       path: '/api/projects/import',

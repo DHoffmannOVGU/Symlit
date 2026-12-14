@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
+import { formulaUnitsOf } from "@shared/formula-units";
+import { RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
 import type { NodeAttribute } from "../../types";
 import {
   evaluateDerivedAttribute,
@@ -88,6 +90,16 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
 
   const derivedAttributeState = useMemo(() => {
     const next: DerivedAttributeStateMap = new globalThis.Map();
+    // A Derived Formula reads only its own element: its unit is worked out from the attributes as edited (#56).
+    const unitsOf = (attributeId: string, formula: string) => {
+      const own = attributes.map((candidate) => (candidate.id === attributeId ? { ...candidate, formula } : candidate));
+      const calculator = new RelatedCalculator({
+        elements: [{ id: "self", name: "", type: "", attributes: own as GraphAttribute[] }],
+        relationships: [],
+      });
+      const { unit, problems } = formulaUnitsOf(calculator, "self", attributeId);
+      return { calculatedUnit: unit, unitProblems: problems };
+    };
     attributes.forEach((attr) => {
       if (attr.type === "related") {
         const state = relatedState?.(attr, attributes);
@@ -102,7 +114,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
           attr.id,
         );
         const result = evaluateDerivedAttribute({ ...attr, formula }, attributes);
-        next.set(attr.id, { value: formatDerivedValue(result.value), references: result.references });
+        next.set(attr.id, { value: formatDerivedValue(result.value), references: result.references, ...unitsOf(attr.id, formula) });
       } catch (error) {
         // Not calculable yet (an input is empty) is a normal state, not a mistake.
         next.set(
