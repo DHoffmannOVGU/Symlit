@@ -2,7 +2,7 @@ import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
 import { formulaAggregates, formulaReferenceNames, parseFormula, scopedReferences, type FormulaNode } from "./formula";
-import { isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
+import { ELEMENT_FIELDS, isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import {
   formatMultiplicityRange,
   isConstraining,
@@ -549,10 +549,13 @@ export function unmatchedAggregateIssues(
           if (reference.aggregate !== aggregate || reference.name.trim().startsWith("attr:")) continue;
           const name = lower(reference.name);
           // What is added up must be on a related element; a `where` only needs to exist somewhere.
+          // list and only read a related element's name, type or description (#189).
+          const field = (aggregate.fn === "list" || aggregate.fn === "only") && inValue.has(reference.start) && (ELEMENT_FIELDS as readonly string[]).includes(name);
           const found =
-            reached.length > 0 && inValue.has(reference.start)
+            field ||
+            (reached.length > 0 && inValue.has(reference.start)
               ? reached.some((candidate) => hasAttribute(candidate.attributes, name) || hasAttribute(candidate.via?.attributes, name))
-              : attributeNames.has(name);
+              : attributeNames.has(name));
           if (found) continue;
           problems.push(
             reached.length > 0 && inValue.has(reference.start)

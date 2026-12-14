@@ -209,6 +209,59 @@ test("list() and only() take a text from related elements (#182)", async () => {
   );
 });
 
+test("list() and only() read a related element's name, type and description (#189)", async () => {
+  const { RelatedCalculator } = await import("./related-formula");
+  const { formulaLoopIssues, unmatchedAggregateIssues } = await import("./model-validation");
+  const graph: RelatedGraph = {
+    elements: [
+      {
+        id: "call",
+        name: "Call 1",
+        type: "Vessel call",
+        attributes: [
+          { id: "berth", name: "berth", type: "related", value: "", formula: 'only([name] of "at berth")' },
+          { id: "kind", name: "berth kind", type: "related", value: "", formula: 'only([type] of "at berth")' },
+          { id: "note", name: "berth note", type: "related", value: "", formula: 'list([description] of "at berth")' },
+          { id: "crew", name: "crew", type: "related", value: "", formula: 'list([name] of "crewed by")' },
+          { id: "label", name: "label", type: "related", value: "", formula: 'list([name] of "labelled")' },
+          { id: "sum", name: "sum of names", type: "related", value: "", formula: 'sum([name] of "crewed by")' },
+        ],
+      },
+      { id: "b2", name: "Berth 2", type: "Berth", description: "", attributes: [] },
+      { id: "p1", name: "Ana", type: "Person", attributes: [] },
+      { id: "p2", name: "Ben", type: "Person", attributes: [] },
+      // An attribute called name comes first.
+      { id: "l1", name: "Tag", type: "Label", attributes: [{ id: "n", name: "Name", type: "string", value: "Shown" }] },
+    ],
+    relationships: [
+      { source: "call", target: "b2", name: "at berth" },
+      { source: "call", target: "p2", name: "crewed by" },
+      { source: "call", target: "p1", name: "crewed by" },
+      { source: "call", target: "l1", name: "labelled" },
+    ],
+  };
+  const calculator = new RelatedCalculator(graph);
+  const values = calculator.calculatedValues("call");
+  assert.equal(values.get("berth"), "Berth 2");
+  assert.equal(values.get("kind"), "Berth");
+  assert.equal(values.get("crew"), "Ana, Ben");
+  assert.equal(values.get("label"), "Shown");
+  // An empty description is left out, as an empty value is.
+  assert.equal(values.get("note"), "");
+  // Validate does not call [name] misspelt in list/only, but still does in sum.
+  const named = unmatchedAggregateIssues(graph, calculator, ["call"]).map((issue) => issue.message);
+  assert.ok(!named.some((message) => message.includes('"berth"') || message.includes('"crew"')), named.join("\n"));
+  assert.ok(named.some((message) => message.includes('"sum of names"')), named.join("\n"));
+  // Nothing else is reported for these formulas.
+  const loops = formulaLoopIssues(calculator, ["call"]).map((issue) => issue.message);
+  assert.ok(!loops.some((message) => message.includes('"berth"') || message.includes('"crew"')), loops.join("\n"));
+});
+
+test("name of \"…\" without brackets says to write [name] (#189)", async () => {
+  const { parseFormula } = await import("./formula");
+  assert.throws(() => parseFormula('list(name of "at berth")', { aggregates: true }), /square brackets: list\(\[name\] of/);
+});
+
 test("a rule for a type looks at elements of a type that is Same as it (#68)", async () => {
   const { linkRelationships, sameAsPairsOf } = await import("./related-formula");
   const graph: RelatedGraph = {
