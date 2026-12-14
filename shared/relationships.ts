@@ -139,3 +139,27 @@ export function normalizeRelationship<T extends RelationshipLike>(edge: T) {
     data: { ...data, edgeType },
   };
 }
+
+/**
+ * How many of the target a relationship stands for (#49): the number in its
+ * attribute named `quantity`, such as "Wind farm consists of Turbine,
+ * quantity 165". One Turbine element then stands for all 165; roll-ups
+ * multiply by it (`sum([quantity] * [mass] of "consists of")`) and the line
+ * shows "×165". Undefined when there is no such attribute or it holds no
+ * plain number.
+ */
+export function relationshipQuantity(data: unknown): number | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const attributes = (data as { attributes?: unknown }).attributes;
+  if (!Array.isArray(attributes)) return undefined;
+  const attribute = attributes.find(
+    (candidate) =>
+      candidate && typeof candidate === "object" && typeof candidate.name === "string" && candidate.name.trim().toLowerCase() === "quantity",
+  ) as { value?: unknown } | undefined;
+  const raw = typeof attribute?.value === "number" ? String(attribute.value) : typeof attribute?.value === "string" ? attribute.value.trim() : "";
+  if (!/^\d+(\.\d+)?$/.test(raw)) return undefined;
+  return Number(raw);
+}
+
+/** The quantity as the line shows it: "×165". */
+export const quantityLabel = (quantity: number) => `×${quantity.toLocaleString("en-US")}`;

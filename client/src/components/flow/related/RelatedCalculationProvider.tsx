@@ -19,6 +19,7 @@ import {
   type ProjectGraphRelationship,
   type RelatedGraph,
 } from "@shared/related-formula";
+import { formulaUnitsOf } from "@shared/formula-units";
 import { ruleConditionOf } from "@shared/rule-evaluation";
 import { ruleUsesRelationships } from "@shared/rule-text";
 import { apiCall } from "@/lib/api-client";
@@ -40,7 +41,11 @@ interface RelatedCalculation {
    * a draft), and says what its aggregates looked at. Null until the
    * project's relationships are loaded.
    */
-  preview: (nodeId: string, attributes: NodeAttribute[], attributeId: string) => CalculationResult | null;
+  preview: (
+    nodeId: string,
+    attributes: NodeAttribute[],
+    attributeId: string,
+  ) => (CalculationResult & { units: { unit: string; problems: string[] } }) | null;
   /** The named relationships an element takes part in. */
   relationshipsOf: (nodeId: string) => RelationshipSummary[];
   /**
@@ -212,7 +217,9 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
         attributes: attributes as GraphAttribute[],
       };
       const elements = [...graph.elements.filter((element) => element.id !== nodeId), draft];
-      return new RelatedCalculator({ elements, relationships: graph.relationships }).explain(nodeId, attributeId);
+      const calculator = new RelatedCalculator({ elements, relationships: graph.relationships });
+      // The unit it works out, and units that do not fit (#56).
+      return { ...calculator.explain(nodeId, attributeId), units: formulaUnitsOf(calculator, nodeId, attributeId) };
     },
     [calculates, graph, nodes, wanted],
   );

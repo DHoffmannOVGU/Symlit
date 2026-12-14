@@ -3,6 +3,8 @@ import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
 import { formulaAggregates, formulaReferenceNames, parseFormula, scopedReferences, type FormulaNode } from "./formula";
 import { ELEMENT_FIELDS, isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
+import { FormulaUnits, resultUnitProblem } from "./formula-units";
+import { parseUnit } from "./unit-algebra";
 import {
   formatMultiplicityRange,
   isConstraining,
@@ -584,6 +586,47 @@ export function unmatchedAggregateIssues(
       type: "node" as const,
       id: group.ids[0],
       message: `"${group.attribute}" ${where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
+      ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
+    };
+  });
+}
+
+/**
+ * Formulas whose units do not fit (#56): values of different quantities or
+ * units added or compared, or a result in another unit than the
+ * attribute's with no conversion. Warnings only: the values are calculated
+ * as before. Grouped like invalidFormulaIssues: one issue per attribute,
+ * formula and problem, naming the elements.
+ */
+export function formulaUnitIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
+  const units = new FormulaUnits(calculator);
+  const groups = new Map<string, { attribute: string; formula: string; problem: string; ids: string[]; names: string[] }>();
+  for (const id of Array.from(new Set(elementIds))) {
+    const element = calculator.element(id);
+    if (!element) continue;
+    for (const attribute of element.attributes) {
+      if (!isCalculatedAttribute(attribute) || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
+      const { result, problems } = units.calculated(element, attribute);
+      const problem = resultUnitProblem(result, parseUnit(attribute.unit));
+      for (const found of problem ? [...problems, problem] : problems) {
+        const formula = attribute.formula.trim();
+        const key = `${attribute.name.trim().toLowerCase()}\u0000${formula}\u0000${found}`;
+        const group = groups.get(key) ?? { attribute: attribute.name, formula, problem: found, ids: [], names: [] };
+        group.ids.push(id);
+        group.names.push(element.name?.trim() || "an element");
+        groups.set(key, group);
+      }
+    }
+  }
+  const LISTED = 5;
+  return Array.from(groups.values()).map((group) => {
+    const count = group.ids.length;
+    const listed = group.names.slice(0, LISTED).join(", ") + (count > LISTED ? ` and ${count - LISTED} more` : "");
+    const where = count === 1 ? `of ${listed}` : `of ${count} elements (${listed})`;
+    return {
+      type: "node" as const,
+      id: group.ids[0],
+      message: `Units: "${group.attribute}" ${where} may be off: ${group.problem}. Formula: ${group.formula}`,
       ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
     };
   });
