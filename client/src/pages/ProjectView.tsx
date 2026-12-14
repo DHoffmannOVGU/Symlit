@@ -16,7 +16,7 @@ import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // Loads when first opened (it brings the form library).
 const EditViewDialog = lazyNamed(() => import("@/components/layout/EditViewDialog"), "EditViewDialog");
-import { Layers, Loader2, Plus, ArrowRight, Settings2, Save, Check, Workflow } from "lucide-react";
+import { Layers, Loader2, Plus, ArrowRight, Settings2, Save, Check } from "lucide-react";
 import {
   SidebarProvider,
   SidebarTrigger,
@@ -93,10 +93,6 @@ export default function ProjectView() {
   const [diagramDisplayMode, setDiagramDisplayMode] = useState<
     "graph" | "table"
   >("graph");
-  // Flow mode plays a model's behaviour; it is a way of looking, so it is not stored.
-  const [diagramViewMode, setDiagramViewMode] = useState<"build" | "flow">("build");
-  // Another diagram opens for editing.
-  useEffect(() => setDiagramViewMode("build"), [viewId]);
   const [activeDiagramDirtyState, setActiveDiagramDirtyState] = useState(false);
   const [activeDiagramSaveState, setActiveDiagramSaveState] = useState(false);
   // The modeling timeline's marker: null in the present, a step (or 0, the start) while looking back.
@@ -354,25 +350,6 @@ export default function ProjectView() {
                   </div>
                 )}
 
-                {project.projectType === "instance" && viewId && timelineMarker === null && currentView?.isFlow === true && (
-                  // Flow mode plays the model's behaviour; here rather than in the canvas toolbar, which is full.
-                  <Button
-                    variant={diagramViewMode === "flow" ? "default" : "outline"}
-                    className="gap-2"
-                    aria-pressed={diagramViewMode === "flow"}
-                    data-testid="button-flow-mode"
-                    title={diagramViewMode === "flow" ? "Back to editing" : "Flow mode: play the behaviour from a start to an end element"}
-                    onClick={() => {
-                      const next = diagramViewMode === "flow" ? "build" : "flow";
-                      setDiagramViewMode(next);
-                      if (next === "flow") setDiagramDisplayMode("graph");
-                    }}
-                  >
-                    <Workflow className="h-4 w-4" />
-                    <span className="hidden xl:inline">Flow</span>
-                  </Button>
-                )}
-
                 {viewId && (
                   <div className="order-last flex items-center gap-3">
                     <span
@@ -450,11 +427,6 @@ export default function ProjectView() {
                 }
                 referencedMetamodelIds={editingMetamodelPattern ? [project.id] : selectedMetamodelIds}
                 referencedMetamodels={editingMetamodelPattern ? [project, ...referencedMetamodels] : referencedMetamodels}
-                viewMode={diagramViewMode}
-                onViewModeChange={(mode) => {
-                  setDiagramViewMode(mode);
-                  if (mode === "flow") setDiagramDisplayMode("graph");
-                }}
                 displayMode={diagramDisplayMode}
                 onDisplayModeChange={(mode) => {
                   setDiagramDisplayMode(mode);
@@ -583,7 +555,6 @@ export default function ProjectView() {
         <MountWhenOpened open={!!editingView}>
           <EditViewDialog
           view={editingView}
-          projectType={project.projectType}
           open={!!editingView}
           onOpenChange={(open) => !open && setEditingView(null)}
         />

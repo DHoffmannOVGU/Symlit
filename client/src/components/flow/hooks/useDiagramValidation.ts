@@ -11,7 +11,6 @@ import { formulaLoopIssues, invalidFormulaIssues, readAttributeKeys, unmatchedAg
 import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
-import { flowIssues } from "@shared/flow-checks";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { unknownIconIssues } from "@shared/icon-check";
 import { symbolIdOf } from "@shared/symbols";
@@ -32,7 +31,7 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap, isFlowDiagram } = useDiagramModel();
+  const { projectType, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
   const [validationOpen, setValidationOpen] = useState(false);
@@ -186,26 +185,11 @@ export function useDiagramValidation({
       );
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
     }
-    // A flow diagram is also checked as a flow: steps connected, one start, durations.
-    if (isFlowDiagram) {
-      issues.push(
-        ...flowIssues(
-          nodes.map((node) => ({ id: node.id, type: node.type, data: node.data })),
-          edges.map((edge) => {
-            const edgeData = edge.data as CustomEdgeData | undefined;
-            return { id: edge.id, source: edge.source, target: edge.target, edgeType: edge.type ?? edgeData?.edgeType, data: edgeData };
-          }),
-          new Map(availablePartDefNodes.map((typeNode) => [typeNode.id, typeNode.type])),
-        ),
-      );
-    }
-
     showResult(issues);
   }, [
     showResult,
     availablePartDefNodes,
     edges,
-    isFlowDiagram,
     nodes,
     parentMap,
     projectType,

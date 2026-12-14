@@ -103,7 +103,6 @@ const toTimelineView = (view: View): TimelineView => ({
   description: view.description ?? null,
   viewType: view.viewType,
   modelRules: view.modelRules ?? [],
-  isFlow: view.isFlow === true,
   createdAt: view.createdAt ? new Date(view.createdAt).toISOString() : null,
 });
 
@@ -571,7 +570,6 @@ async function writeOps(tx: Transaction, projectId: number, ops: TimelineOp[]) {
           description: op.view.description,
           viewType: op.view.viewType,
           modelRules: op.view.modelRules as View["modelRules"],
-          isFlow: op.view.isFlow === true,
           createdAt: op.view.createdAt ? new Date(op.view.createdAt) : null,
         });
         break;

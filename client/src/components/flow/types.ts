@@ -45,11 +45,6 @@ export interface NodeData {
   /** On a metamodel type: patterns its elements bring along. */
   companions?: { patternId: number; diagram?: string }[];
   isDraft?: boolean;
-  flowStart?: boolean;
-  flowEnd?: boolean;
-  /** In flow mode: when the element started, one entry per run. */
-  flowTick?: number | string | Array<number | string>;
-  flowActive?: boolean;
   /**
    * Legacy concern-rule payload. The node-level rule editor was retired in
    * favour of the view-scoped Model Rules workspace; this is always written as
