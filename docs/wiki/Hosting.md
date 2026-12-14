@@ -35,6 +35,9 @@ can open without a workspace or sign-in:
 
 - The page shows the project's name, description, the metamodels it builds on and its
   diagrams with their numbers of elements and relationships.
+- A click on a diagram opens it **view-only**, drawn as in the editor. A click on an element
+  shows its values, and **Table** lists every element with its values, calculated ones
+  included. The view follows the owner's changes.
 - **Open a copy** copies the project, with its metamodels and patterns, into the visitor's own
   workspace (made on the way for a new browser, or after sign-in), where they can open and
   change it. The original is not changed.

@@ -354,7 +354,7 @@ export const sharedProjectSummarySchema = z.object({
   /** Metamodels the project builds on; a copy brings them along. */
   metamodels: z.array(z.string()),
   diagrams: z.array(
-    z.object({ name: z.string(), elements: z.number(), relationships: z.number() }),
+    z.object({ id: z.number(), name: z.string(), elements: z.number(), relationships: z.number() }),
   ),
 });
 
@@ -651,6 +651,29 @@ export const api = {
       path: '/api/shares/:token',
       responses: {
         200: sharedProjectSummarySchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A diagram of the shared project as it is now, with its calculated values. */
+    flow: {
+      method: 'GET' as const,
+      path: '/api/shares/:token/views/:viewId/flow',
+      responses: {
+        200: z.any(),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Ids the live view needs: the project, its diagrams and what it builds on. */
+    project: {
+      method: 'GET' as const,
+      path: '/api/shares/:token/project',
+      responses: {
+        200: z.object({
+          projectId: z.number(),
+          projectType: z.string(),
+          referencedMetamodels: z.array(z.object({ id: z.number(), name: z.string() })),
+          views: z.array(z.object({ id: z.number(), name: z.string() })),
+        }),
         404: errorSchemas.notFound,
       },
     },

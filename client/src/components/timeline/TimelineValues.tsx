@@ -10,7 +10,15 @@ import { cellOf, valueColumns, type EarlierElement } from "./timeline-values";
  * description and every value, calculated ones as they were then. Nothing
  * here can be changed.
  */
-export function TimelineElementDetails({ element, onClose }: { element: EarlierElement; onClose: () => void }) {
+export function TimelineElementDetails({
+  element,
+  onClose,
+  note = "As it was at this point. Go back to now to change it.",
+}: {
+  element: EarlierElement;
+  onClose: () => void;
+  note?: string;
+}) {
   return (
     <aside
       className="absolute bottom-3 right-3 top-14 z-20 flex w-80 max-w-[90%] flex-col overflow-hidden rounded-lg border bg-white shadow-xl"
@@ -49,7 +57,7 @@ export function TimelineElementDetails({ element, onClose }: { element: EarlierE
           </dl>
         )}
       </div>
-      <p className="border-t px-4 py-2 text-xs text-muted-foreground">As it was at this point. Go back to now to change it.</p>
+      <p className="border-t px-4 py-2 text-xs text-muted-foreground">{note}</p>
     </aside>
   );
 }
