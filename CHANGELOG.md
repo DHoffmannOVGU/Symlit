@@ -24,6 +24,25 @@
   were, and **Table** lists every element with its values. Calculated values
   are worked out for that point over every diagram of then, so an earlier
   state can be read without restoring it. (#200)
+- Attribute metadata (#54): a small tag button beside each attribute (of an
+  element, a type or a relationship) opens its metadata: Source, Author,
+  Domain, and fields of one's own. Stored with the attribute as key/value
+  texts (`metadata`), so it travels in the project file; the button is
+  highlighted and its tooltip lists the entries when there are any.
+- Formulas calculate units (#56): a Derived or Related Formula works out the
+  unit of its result from what it reads (kW × h gives kW·h), shown in the
+  editor when the attribute has no unit of its own. The editor and Validate
+  warn where units do not fit: kg + m, MWh + kWh, values of related elements
+  in different units, a comparison with `own [...]` in another unit, and a
+  result in another unit than the attribute's with no conversion (or the
+  factor turned round). Unknown unit words ("doses") count as quantities of
+  their own. Warnings only; values are unchanged. On the 11 modelling-run
+  models it reports one mismatch (people added to doses).
+- Relationships: a number attribute named `quantity` on a relationship shows
+  on its line as "×165", so one Turbine element linked with quantity 165
+  stands for all 165. Roll-ups multiply by it
+  (`sum([quantity] * [rated power] of "consists of")`) and
+  `sum([quantity] of "consists of")` counts them. (part of #49)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names

@@ -24,6 +24,8 @@ cannot build on one that already builds on it.
 
 Double-click a type to edit it:
 
+- **Attribute metadata:** the tag button beside an attribute records where its value comes from
+  and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
@@ -78,7 +80,16 @@ element:
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
   new element of a type.
-- Units are labels; nothing converts them. Grams to kilograms is `/ 1000` in the formula.
+- Units are not converted for you: grams to kilograms is `/ 1000` in the formula. But a formula
+  works out the unit of its result from the units of what it reads (`[power] * [hours]` in kW
+  and h gives kW·h), and the editor shows it when the attribute has no unit of its own. Validate
+  warns ("Units: … may be off") where units do not fit: adding or comparing values of different
+  quantities (kg + m) or of one quantity in different units (MWh + kWh), or a result in another
+  unit than the attribute's with no conversion in the formula (MWh on an attribute in GWh). A
+  number in the formula counts as a conversion or a factor with a unit of its own (`* 24`,
+  `* 8760`), so only a factor turned round (`* 1000` where `/ 1000` converts) is reported then.
+  A unit word Symlit does not know ("doses", "vials") counts as a quantity of its own. Warnings
+  only: values are calculated as before.
 - A formula sees only its own element. `sum` adds up values of that element; there is no sum
   over other elements.
 
@@ -187,7 +198,8 @@ related element and, if it has no attribute of that name, on the relationship th
 
 - `sum([cost] of "comesFrom")` adds up the cost on each `comesFrom` relationship.
 - `sum([quantity] * [mass] of "consists of")` takes the quantity from each relationship and the mass
-  from each part.
+  from each part. A number attribute named `quantity` also shows on the line as "×165", so one
+  element can stand for many identical ones; `sum([quantity] of "consists of")` counts them.
 - `any of "is provided by" where [fulfilment degree] >= 0.8` (a rule) checks the relationships' values.
 
 ## Model rules and pattern libraries

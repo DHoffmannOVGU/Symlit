@@ -40,6 +40,8 @@ export interface GraphAttribute {
   type?: string;
   value?: unknown;
   formula?: string;
+  /** The unit its values are in, as entered ("kWh"); see shared/unit-algebra.ts. */
+  unit?: string;
 }
 
 export interface GraphElement {

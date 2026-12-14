@@ -87,6 +87,13 @@ export function AttributeListSection({
               onValueChange={(value) => list.handleAttributeChange(attr.id, "value", value)}
               onEdit={() => list.openAttributeEditor(attr.id)}
               onRemove={() => list.handleRemoveAttribute(attr.id)}
+              onMetadataChange={(metadata) =>
+                list.update((previous) =>
+                  previous.map((candidate) =>
+                    candidate.id === attr.id ? { ...candidate, metadata: metadata.length ? metadata : undefined } : candidate,
+                  ),
+                )
+              }
             />
           ),
         )}

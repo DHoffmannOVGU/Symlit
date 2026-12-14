@@ -23,6 +23,7 @@ import {
 } from "../utils/edge-utils";
 import { EdgeRelationConfirmationControl } from "./EdgeRelationConfirmation";
 import { fitRoute, routeLabelPoint, routePath } from "@shared/edge-route";
+import { quantityLabel, relationshipQuantity } from "@shared/relationships";
 
 export type EdgeAction =
   | "edit"
@@ -71,6 +72,7 @@ export const BaseCustomEdge = ({
   // React Flow's EdgeTypes registry erases each custom edge's data generic.
   // Diagram state is typed as DiagramEdge, so this is the renderer boundary.
   const edgeData = data as CustomEdgeData | undefined;
+  const quantity = relationshipQuantity(edgeData);
   const correspondenceCount = Array.isArray(edgeData?.correspondences) ? edgeData.correspondences.length : 0;
   const relationCorrespondenceCount = Array.isArray(edgeData?.relationCorrespondences) ? edgeData.relationCorrespondences.length : 0;
   const nodeLookup = useStore((state) => state?.nodeLookup) || new Map();
@@ -190,7 +192,7 @@ export const BaseCustomEdge = ({
           className="animate-edge-flow"
         />
       )}
-      {labelShown && (edgeData?.label || edgeData?.multiplicity || config.fallbackLabel) && (
+      {labelShown && (edgeData?.label || edgeData?.multiplicity || quantity !== undefined || config.fallbackLabel) && (
         <EdgeLabelRenderer>
           {(() => {
             const labelOffsetY =
@@ -228,6 +230,12 @@ export const BaseCustomEdge = ({
                   <span className="text-muted-foreground">
                     [{edgeData.multiplicity}]
                   </span>
+                )}
+                {quantity !== undefined && (
+                  <>
+                    {(edgeData?.label || edgeData?.multiplicity) && <span className="mx-1">·</span>}
+                    <span className="font-semibold" data-testid="edge-quantity">{quantityLabel(quantity)}</span>
+                  </>
                 )}
                 {edgeData?.label && (
                   <div className="absolute bottom-full left-full mb-1 -ml-2">
