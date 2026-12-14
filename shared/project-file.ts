@@ -39,6 +39,7 @@ const fileViewSchema = z.object({
   name: z.string().min(1),
   description: z.string().nullable().optional(),
   modelRules: z.array(modelRuleSchema).optional(),
+  isFlow: z.boolean().optional(),
   nodes: z.array(fileNodeSchema).default([]),
   edges: z.array(fileEdgeSchema).default([]),
 });

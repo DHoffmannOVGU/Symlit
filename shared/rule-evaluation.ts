@@ -182,13 +182,28 @@ export function ruleHolds(condition: RuleCondition | null, element: GraphElement
  * entered empty are not listed: an empty value is a value a rule can test.
  */
 export function ruleBlockers(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): string[] {
-  const found = new Map<string, string>();
+  return ruleBlockerDetails(condition, element, calculator).map(
+    (blocker) => `"${blocker.attributeName}" of ${blocker.ownerName}${blocker.why ? ` (${blocker.why})` : ""}`,
+  );
+}
+
+/** A calculated value a rule reads that cannot be calculated, and why. */
+export type RuleBlocker = { ownerId: string; ownerName: string; attributeName: string; why: string };
+
+/**
+ * `ruleBlockers`, as parts. A side of an `and` that is false without any
+ * missing value decides the condition, and so does a side of an `or` that
+ * holds (#180): what the other side reads cannot change the result, so it
+ * is not listed (`[spare price] is set and ...` for an element without one).
+ */
+export function ruleBlockerDetails(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): RuleBlocker[] {
+  const found = new Map<string, RuleBlocker>();
   const check = (owner: GraphElement, attribute: GraphAttribute | null) => {
     if (!attribute || !isCalculatedAttribute(attribute) || calculator.hasValue(owner, attribute)) return;
     const key = `${owner.id}\u0000${attribute.id}`;
     if (found.has(key)) return;
-    const why = calculator.explain(owner.id, attribute.id).problem?.message?.trim();
-    found.set(key, `"${attribute.name}" of ${owner.name || "an element"}${why ? ` (${why.replace(/\.$/, "")})` : ""}`);
+    const why = calculator.explain(owner.id, attribute.id).problem?.message?.trim().replace(/\.$/, "") ?? "";
+    found.set(key, { ownerId: owner.id, ownerName: owner.name || "an element", attributeName: attribute.name, why });
   };
   const operand = (side: RuleOperand | null) => {
     if (!side) return;
@@ -218,10 +233,16 @@ export function ruleBlockers(condition: RuleCondition | null, element: GraphElem
     if (!node) return;
     switch (node.kind) {
       case "and":
-      case "or":
+      case "or": {
+        // A side that decides the result on its own leaves nothing to check.
+        const decides = (side: RuleCondition) =>
+          ruleHolds(side, element, calculator) === (node.kind === "or") &&
+          ruleBlockerDetails(side, element, calculator).length === 0;
+        if (decides(node.left) || decides(node.right)) return;
         walk(node.left);
         walk(node.right);
         return;
+      }
       case "not":
         walk(node.operand);
         return;
@@ -234,6 +255,71 @@ export function ruleBlockers(condition: RuleCondition | null, element: GraphElem
           where(node.where, candidate);
           where(node.has, candidate);
         }
+        return;
+    }
+  };
+  walk(condition);
+  return Array.from(found.values());
+}
+
+/** A related element that made a rule hold, with the values its condition compared. */
+export type RuleWitness = { id: string; name: string; values: string[] };
+
+/**
+ * The related elements that make a rule hold for an element (#176): for
+ * `any of "must meet" has [minimum usable satellites] > own [usable
+ * satellites]`, the requirements that meet `has`, each with the values it
+ * compared (`minimum usable satellites = 30`, `usable satellites of
+ * Galileo = 28`). `none of` and conditions under `not` name none: no related element
+ * makes those hold. Call it only for an element the rule holds for.
+ */
+export function ruleWitnesses(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): RuleWitness[] {
+  const found = new Map<string, RuleWitness>();
+  const shown = (owner: GraphElement, attribute: GraphAttribute) => {
+    const value = calculator.currentValue(owner, attribute);
+    return value === undefined || value === null || value === "" ? "no value" : String(value);
+  };
+  const compared = (node: ConditionNode, candidate: RelatedElement, values: string[]) => {
+    if (node.kind !== "compare") {
+      compared(node.left, candidate, values);
+      compared(node.right, candidate, values);
+      return;
+    }
+    if (node.field.kind === "attribute") {
+      try {
+        const { owner, attribute } = resolveRelatedAttribute(node.field.name, candidate);
+        values.push(`${attribute.name} = ${shown(owner, attribute)}`);
+      } catch {
+        // Not an attribute of this element: nothing to show.
+      }
+    }
+    if (node.own) {
+      const own = attributeOf(element, node.own.name);
+      if (own) values.push(`${own.name} of ${element.name || "this element"} = ${shown(element, own)}`);
+    }
+  };
+  const walk = (node: RuleCondition | null) => {
+    if (!node || !ruleHolds(node, element, calculator)) return;
+    switch (node.kind) {
+      case "and":
+      case "or":
+        walk(node.left);
+        walk(node.right);
+        return;
+      case "related": {
+        if (node.quantifier === "none") return;
+        const candidates = calculator.related(element.id, node.selector);
+        const kept = node.where ? candidates.filter((candidate) => calculator.meets(candidate, node.where!, false, element)) : candidates;
+        const matching = node.has ? kept.filter((candidate) => calculator.meets(candidate, node.has!, false, element)) : kept;
+        for (const candidate of matching) {
+          if (found.has(candidate.id)) continue;
+          const values: string[] = [];
+          if (node.has) compared(node.has, candidate, values);
+          found.set(candidate.id, { id: candidate.id, name: candidate.name || "an element", values: Array.from(new Set(values)) });
+        }
+        return;
+      }
+      default:
         return;
     }
   };

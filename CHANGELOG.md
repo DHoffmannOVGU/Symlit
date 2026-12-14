@@ -3,7 +3,21 @@
 ## Unreleased
 
 ### Added
-- Flow mode is back: **Flow** in a model's header plays its behaviour from a
+- Related Formulas: `list([country] of "made by")` gives the related
+  elements' different values (also texts) comma-separated, and `only(...)`
+  their one shared value; when they differ it stays empty and Validate names
+  the values. (#182)
+- Formulas: `sin`, `cos`, `tan`, `asin`, `acos`, `atan(x)` / `atan(y, x)`
+  (radians), `rad(degrees)` and `deg(radians)`, `pi`, and `today()`. A date
+  in quotes calculates as a date: `("2026-12-13" - [launch date]) / 365.25`.
+  (#175)
+- Flow diagrams: a diagram of a model can be marked as a flow diagram in its
+  settings. Only flow diagrams show the Flow button, and Validate checks them
+  as a flow: a Behavior or Event not connected to it, a flow that begins in
+  several places, steps on a loop nothing enters, a step that flows to
+  itself, and durations that are not numbers or are missing beside timed
+  steps. The setting travels in the project file. (part of #62)
+- Flow mode is back: **Flow** in a flow diagram's header plays its behaviour from a
   marked start to a marked end element. It follows only relationships with a
   Behavior or Event at one end (control flow, and object flows such as a
   passenger handed from one step to the next); the rest of the diagram fades.
@@ -21,6 +35,17 @@
   picture. Also without the editor: `POST /api/views/:id/layout` lays out a
   stored diagram and saves it. Moving an element afterwards redraws its
   relationships the ordinary way.
+  In a model with Behaviors or Events, Magic layout follows the flow: steps
+  and the objects they hand on run left to right in flow order, the other
+  relationships run the same way, and parts of the diagram the flow does not
+  reach are placed below it.
+  Busy diagrams read better: four or more relationships of one kind on one
+  element (a brewery operating fourteen vessels, a phone containing thirteen
+  materials) run as one bus with its label shown once, the steps of several
+  flows (one batch each) stay in lanes, long diagrams are no longer cut into
+  rows joined by lines round the picture, and labels of lines that arrive side
+  by side get room of their own (#152). A relationship from an element to
+  itself is a loop beside it with a readable label (#166).
 - Custom symbols: upload an SVG or PNG in the icon picker (Styling) and use
   it as the icon of a type or element. Symbols belong to the project; a
   model also shows the symbols of its metamodels. A symbol is drawn in the
@@ -158,6 +183,34 @@
   has, such as `sum([mas] of "consists of")`. Before, these gave 0 without a
   word. An element without the attribute still just does not take part as
   long as another related element has it. (#179)
+- Same as has an effect in models: a rule for a type also looks at elements
+  of a type that is Same as it (and `type = "…"` holds for them), as for a
+  subtype. A rule made for a type a metamodel shows from another metamodel
+  it builds on now looks at that type's elements (it matched none). (#68)
+- A rule's issue names the related elements that made it hold, with the
+  values it compared, and marks them: *Galileo matches this condition.
+  Because of Full service (minimum usable satellites = 30, usable satellites
+  of Galileo = 28).* (#176)
+- Clearer refusals for formula forms that are not supported: two steps in
+  one aggregate (`sum([x] of "made by" of "contains")`) no longer says
+  "Mismatched parentheses", and a calculation in an `if` or `where` condition
+  (`if(count(of …) > 0, …)`) or `own` on the left say what to write instead.
+  (#183)
+- The relationships CSV export has an `attributes` column with each
+  relationship's attribute values as JSON (a share on `feeds`, a quantity on
+  `consists of`), as the elements CSV has. (#169)
+- Validate reports an icon an element or type cannot show, which it shows
+  as the default box: a misspelt Lucide name (`Satelite`) or a custom symbol
+  the project and its metamodels do not have. Each name once, with the
+  elements that use it. (#57)
+- Validate lists a rule that could not be checked once for all the elements
+  it could not be checked for, naming the values it reads and why, instead
+  of one line per element (one invalid formula gave 27 lines for one rule).
+  Clicking the issue marks those elements and brings them into view. (#132)
+- A rule is no longer reported as "could not be checked" when a side of an
+  `and` is already false (or a side of an `or` already holds) without any
+  missing value: `[spare price] is set and ...` for an element without a
+  spare price. (#180)
 - The XMI export keeps relationship attribute values: each relationship with
   values is written as an object of its link class (for example
   `CareStepFollowedByLink` with `share`), naming its source and target, and

@@ -95,6 +95,8 @@ export default function ProjectView() {
   >("graph");
   // Flow mode plays a model's behaviour; it is a way of looking, so it is not stored.
   const [diagramViewMode, setDiagramViewMode] = useState<"build" | "flow">("build");
+  // Another diagram opens for editing.
+  useEffect(() => setDiagramViewMode("build"), [viewId]);
   const [activeDiagramDirtyState, setActiveDiagramDirtyState] = useState(false);
   const [activeDiagramSaveState, setActiveDiagramSaveState] = useState(false);
   // The modeling timeline's marker: null in the present, a step (or 0, the start) while looking back.
@@ -352,7 +354,7 @@ export default function ProjectView() {
                   </div>
                 )}
 
-                {project.projectType === "instance" && viewId && timelineMarker === null && (
+                {project.projectType === "instance" && viewId && timelineMarker === null && currentView?.isFlow === true && (
                   // Flow mode plays the model's behaviour; here rather than in the canvas toolbar, which is full.
                   <Button
                     variant={diagramViewMode === "flow" ? "default" : "outline"}
@@ -581,6 +583,7 @@ export default function ProjectView() {
         <MountWhenOpened open={!!editingView}>
           <EditViewDialog
           view={editingView}
+          projectType={project.projectType}
           open={!!editingView}
           onOpenChange={(open) => !open && setEditingView(null)}
         />

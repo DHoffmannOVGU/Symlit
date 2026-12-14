@@ -2171,6 +2171,44 @@ describe("validating through the API (#51, #52)", () => {
     ]);
   });
 
+  test("a flow diagram is checked as a flow, and the setting is kept (#62)", async () => {
+    const metamodel = await createProject({ name: "Journey types", projectType: "metamodel" });
+    const metaView = await createView(metamodel.id);
+    const stepType = `step-${metamodel.id}`;
+    const types = await request("POST", `/api/views/${metaView.id}/sync`, {
+      nodes: [{ id: stepType, type: "actiondef", position: { x: 0, y: 0 }, data: { label: "Journey step", attributes: [] } }],
+      edges: [{ id: `then-${metamodel.id}`, source: stepType, target: stepType, edgeType: "association", data: { label: "then", flowType: "actionflow" } }],
+    });
+    assert.equal(types.status, 200, types.text);
+    const model = await createProject({ name: "Journey", projectType: "instance", referencedMetamodels: [metamodel.id] });
+    const view = await createView(model.id);
+    const step = (label: string) => ({
+      id: `${label}-${model.id}`,
+      type: "part",
+      position: { x: 0, y: 0 },
+      data: { label, typeId: `mm:${metamodel.id}:${stepType}`, attributes: [] },
+    });
+    const saved = await request("POST", `/api/views/${view.id}/sync`, {
+      nodes: [step("Enter"), step("Exit"), step("Lost")],
+      edges: [{ id: `e-${model.id}`, source: `Enter-${model.id}`, target: `Exit-${model.id}`, edgeType: "association", data: { label: "then" } }],
+    });
+    assert.equal(saved.status, 200, saved.text);
+    const validate = async () =>
+      ((await request("POST", `/api/views/${view.id}/validate`)).json as { issues: Array<{ id: string; message: string }> }).issues;
+
+    // An ordinary diagram: no flow checks.
+    assert.deepEqual(await validate(), []);
+    const marked = await request("PATCH", `/api/views/${view.id}`, { isFlow: true });
+    assert.equal(marked.status, 200, marked.text);
+    assert.equal(marked.json.isFlow, true);
+    assert.equal((await request("GET", `/api/views/${view.id}`)).json.isFlow, true);
+    const issues = await validate();
+    assert.deepEqual(
+      issues.map((issue) => [issue.id, issue.message]),
+      [[`Lost-${model.id}`, '"Lost" is not part of the flow: no relationship leads to or from it.']],
+    );
+  });
+
   test("Validate reports a formula that cannot be read, for a model and a metamodel (#162)", async () => {
     const formula = 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering") / 100';
     const steps = (prefix: string) =>
@@ -2368,6 +2406,45 @@ describe("Magic layout", () => {
 
     const after = (await request("GET", `/api/views/${view.id}/flow`)).json;
     assert.equal(after.revision, before.revision);
+  });
+
+  test("a model's flow runs left to right: Behaviors are found through the metamodel", async () => {
+    const metamodel = await createProject({ name: "Journey types", projectType: "metamodel" });
+    const typesView = await createView(metamodel.id, "Types");
+    const types = {
+      nodes: [
+        { id: `jt${metamodel.id}-step`, type: "actiondef", position: { x: 0, y: 0 }, data: { label: "Journey step", type: "Behavior" } },
+        { id: `jt${metamodel.id}-thing`, type: "partdef", position: { x: 300, y: 0 }, data: { label: "Thing", type: "Object" } },
+      ],
+      edges: [],
+    };
+    assert.equal((await request("POST", `/api/views/${typesView.id}/sync`, types)).status, 200);
+    const model = await createProject({ name: "Journey", projectType: "instance" });
+    await request("PATCH", `/api/projects/${model.id}`, { referencedMetamodels: [metamodel.id] });
+    const view = await createView(model.id, "Journey");
+    const element = (id: string, type: "step" | "thing") => ({
+      id: `jm${model.id}-${id}`,
+      type: "part",
+      position: { x: 0, y: 0 },
+      data: { label: id, type: type === "step" ? "Journey step" : "Thing", typeId: `mm:${metamodel.id}:jt${metamodel.id}-${type}` },
+    });
+    const link = (source: string, target: string) => ({
+      id: `jm${model.id}-${source}-${target}`,
+      source: `jm${model.id}-${source}`,
+      target: `jm${model.id}-${target}`,
+      edgeType: "association",
+      data: { label: "carries" },
+    });
+    const journey = {
+      nodes: [element("RideA", "step"), element("Passenger", "thing"), element("RideB", "step")],
+      edges: [link("RideA", "Passenger"), link("Passenger", "RideB")],
+    };
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, journey)).status, 200);
+    const res = await request("POST", `/api/views/${view.id}/layout`);
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.direction, "RIGHT");
+    const x = (id: string) => res.json.nodes.find((node: any) => node.id === `jm${model.id}-${id}`).position.x;
+    assert.ok(x("RideA") < x("Passenger") && x("Passenger") < x("RideB"));
   });
 
   test("unknown diagrams, unknown options and outdated revisions are refused", async () => {

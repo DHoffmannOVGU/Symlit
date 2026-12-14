@@ -11,7 +11,11 @@ import { formulaLoopIssues, invalidFormulaIssues, readAttributeKeys, unmatchedAg
 import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
+import { flowIssues } from "@shared/flow-checks";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
+import { unknownIconIssues } from "@shared/icon-check";
+import { symbolIdOf } from "@shared/symbols";
+import { useProjectSymbols } from "@/components/symbols/ProjectSymbols";
 
 export type { ValidationIssue };
 
@@ -28,8 +32,9 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
+  const { projectType, availablePartDefNodes, relationEdges, parentMap, isFlowDiagram } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
+  const symbols = useProjectSymbols();
   const [validationOpen, setValidationOpen] = useState(false);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>(
     [],
@@ -42,7 +47,8 @@ export function useDiagramValidation({
       const issueNodeIds = new Set(
         issues
           .filter((issue) => issue.type === "node")
-          .map((issue) => issue.id),
+          // An issue about several elements marks them all (#132).
+          .flatMap((issue) => [issue.id, ...(issue.relatedNodeIds ?? [])]),
       );
       const issueEdgeIds = new Set(
         issues
@@ -106,11 +112,16 @@ export function useDiagramValidation({
   );
 
   const handleValidate = useCallback(() => {
+    const symbolIds = () => new Set(nodes.flatMap((node) => {
+      const id = symbolIdOf(typeof node.data?.icon === "string" ? node.data.icon : null);
+      return id && symbols.find(id) ? [id] : [];
+    }));
     if (projectType === "metamodel") {
       showResult([
         ...modelRuleIssues(modelRules, nodes, edges, ruleGraph, { projectType }),
         // A type's formula that cannot give a value leaves it empty on every element (#162).
         ...invalidFormulaIssues(nodes.map(graphElementOf)),
+        ...unknownIconIssues(nodes, symbolIds()),
       ]);
       return;
     }
@@ -161,6 +172,8 @@ export function useDiagramValidation({
     );
     issues.push(...structuralIssues);
     issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
+    // An icon an element cannot show (a misspelt name, a missing symbol) shows the box (#57).
+    issues.push(...unknownIconIssues(nodes, symbolIds()));
     // A loop of formulas leaves values empty: say so, rather than let them be blank.
     if (ruleGraph) {
       const calculator = new RelatedCalculator(ruleGraph);
@@ -173,12 +186,26 @@ export function useDiagramValidation({
       );
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
     }
+    // A flow diagram is also checked as a flow: steps connected, one start, durations.
+    if (isFlowDiagram) {
+      issues.push(
+        ...flowIssues(
+          nodes.map((node) => ({ id: node.id, type: node.type, data: node.data })),
+          edges.map((edge) => {
+            const edgeData = edge.data as CustomEdgeData | undefined;
+            return { id: edge.id, source: edge.source, target: edge.target, edgeType: edge.type ?? edgeData?.edgeType, data: edgeData };
+          }),
+          new Map(availablePartDefNodes.map((typeNode) => [typeNode.id, typeNode.type])),
+        ),
+      );
+    }
 
     showResult(issues);
   }, [
     showResult,
     availablePartDefNodes,
     edges,
+    isFlowDiagram,
     nodes,
     parentMap,
     projectType,
@@ -186,6 +213,7 @@ export function useDiagramValidation({
     inheritedModelRuleIds,
     relationEdges,
     ruleGraph,
+    symbols,
   ]);
 
   return {

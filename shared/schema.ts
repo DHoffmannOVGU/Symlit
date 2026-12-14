@@ -1,7 +1,7 @@
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations, sql } from "drizzle-orm";
-import { pgTable, text, integer, serial, jsonb, timestamp, primaryKey, index, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, boolean, serial, jsonb, timestamp, primaryKey, index, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { MetamodelSetup } from "./metamodel-setup";
 import {
   insertProjectSchema,
@@ -47,6 +47,8 @@ export const views = pgTable("views", {
   name: text("name").notNull(),
   description: text("description"),
   viewType: text("view_type").notNull().default("view"),
+  /** A flow diagram: the model's behaviour, which flow mode plays and Validate checks as a flow. */
+  isFlow: boolean("is_flow").notNull().default(false),
   modelRules: jsonb("model_rules").$type<ModelRule[]>().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 }, (table) => ({

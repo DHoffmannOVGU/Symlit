@@ -47,7 +47,7 @@ test("a rule that cannot be checked because a value it reads cannot be calculate
   assert.deepEqual(
     issues.map((issue) => [issue.id, issue.message]),
     [
-      ["M3", "Instance rule · Train longer than a station box: M3 matches this condition."],
+      ["M3", "Instance rule · Train longer than a station box: M3 matches this condition. Because of Train (length = 130, shortest station box of M3 = 120)."],
       [
         "M4",
         'Instance rule · Train longer than a station box: could not be checked for M4: it reads "shortest station box" of M4 ("box length" of Orientkaj has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
@@ -60,5 +60,184 @@ test("a rule that cannot be checked because a value it reads cannot be calculate
   assert.deepEqual(
     modelRuleIssues([rule], nodes, [], filled, { projectType: "instance" }).map((issue) => issue.id),
     ["M3", "M4"],
+  );
+});
+
+const moduleGraph = (spare: Record<string, string>): RelatedGraph => ({
+  elements: [
+    { id: "phone", name: "Phone", type: "Phone", attributes: [{ id: "price", name: "price", type: "number", value: "600" }] },
+    ...Object.entries(spare).map(([id, value]) => ({
+      id,
+      name: id,
+      type: "Module",
+      attributes: [
+        { id: "spare", name: "spare price", type: "number", value },
+        { id: "x5", name: "spare price x5", type: "derived", value: "", formula: "[spare price] * 5" },
+      ],
+    })),
+  ],
+  relationships: Object.keys(spare).map((id) => ({ source: "phone", target: id, name: "consists of" })),
+});
+const moduleNodes = (graph: RelatedGraph) =>
+  graph.elements.filter((element) => element.type === "Module").map((element) => ({ id: element.id, type: "part", data: { label: element.name } }));
+const spareRule = (expression: string): ModelRule =>
+  ({
+    id: "spare",
+    name: "Spare part over 20 % of a phone's price",
+    enabled: true,
+    targetType: "all",
+    expression,
+    outcome: { kind: "issue", severity: "warning" },
+  }) as ModelRule;
+
+test("a guard that already fails leaves nothing that could not be checked (#180)", () => {
+  const graph = moduleGraph({ Camera: "150", Speaker: "", Frame: "" });
+  const issues = (expression: string) =>
+    modelRuleIssues([spareRule(expression)], moduleNodes(graph), [], graph, { projectType: "metamodel" }).map((issue) => [issue.id, issue.message]);
+  const guarded = issues('[spare price] is set and any of incoming "consists of" has [price] < own [spare price x5]');
+  assert.deepEqual(guarded, [
+    ["Camera", "Spare part over 20 % of a phone's price: Camera matches this condition. Because of Phone (price = 600, spare price x5 of Camera = 750)."],
+  ]);
+  // The guard on the right, and an `or` whose other side holds, decide as well.
+  assert.deepEqual(issues('any of incoming "consists of" has [price] < own [spare price x5] and [spare price] is set'), guarded);
+  assert.deepEqual(issues('not ([spare price] is not set or [spare price x5] < 1000)'), []);
+  // Without the guard, the rule depends on the value and says so, once for both modules (#132).
+  const unguarded = issues('any of incoming "consists of" has [price] < own [spare price x5]');
+  assert.equal(unguarded.length, 2);
+  assert.equal(
+    unguarded[1][1],
+    'Spare part over 20 % of a phone\'s price: could not be checked for 2 elements (Speaker, Frame): they read "spare price x5" ("spare price" has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
+  );
+});
+
+test("a rule that cannot be checked for many elements is one issue that marks them all (#132)", () => {
+  const graph = moduleGraph(Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`M${index + 1}`, ""])));
+  const issues = modelRuleIssues([spareRule('any of incoming "consists of" has [price] < own [spare price x5]')], moduleNodes(graph), [], graph, {
+    projectType: "instance",
+    inheritedRuleIds: new Set(["spare"]),
+  });
+  assert.equal(issues.length, 1);
+  assert.match(issues[0].message, /^Meta rule · Spare part over 20 % of a phone's price: could not be checked for 8 elements \(M1, M2, M3, M4, M5 and 3 more\): they read "spare price x5"/);
+  assert.equal(issues[0].id, "M1");
+  assert.deepEqual(issues[0].relatedNodeIds, ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"]);
+});
+
+test("a rule's issue names the related elements that made it hold, with the values compared (#176)", () => {
+  const requirement = (id: string, minimum: string) => ({
+    id,
+    name: id,
+    type: "Requirement",
+    attributes: [{ id: "min", name: "minimum usable satellites", type: "number", value: minimum }],
+  });
+  const graph: RelatedGraph = {
+    elements: [
+      { id: "Galileo", name: "Galileo", type: "Constellation", attributes: [{ id: "usable", name: "usable satellites", type: "number", value: "28" }] },
+      requirement("Initial service", "24"),
+      requirement("Full service", "30"),
+      requirement("Extended service", "32"),
+    ],
+    relationships: ["Initial service", "Full service", "Extended service"].map((target) => ({ source: "Galileo", target, name: "must meet" })),
+  };
+  const rule: ModelRule = {
+    id: "service",
+    name: "Constellation misses a service requirement",
+    enabled: true,
+    targetType: "all",
+    expression: 'any of "must meet" has [minimum usable satellites] > own [usable satellites]',
+    outcome: { kind: "issue", severity: "warning" },
+  } as ModelRule;
+  const nodes = [{ id: "Galileo", type: "part", data: { label: "Galileo" } }];
+  const [issue] = modelRuleIssues([rule], nodes, [], graph, { projectType: "instance", inheritedRuleIds: new Set(["service"]) });
+  assert.equal(
+    issue.message,
+    "Meta rule · Constellation misses a service requirement: Galileo matches this condition. Because of Full service (minimum usable satellites = 30, usable satellites of Galileo = 28); Extended service (minimum usable satellites = 32, usable satellites of Galileo = 28).",
+  );
+  assert.deepEqual(issue.relatedNodeIds, ["Galileo", "Full service", "Extended service"]);
+
+  // none of: no related element makes it hold, so none is named.
+  const none = { ...rule, expression: 'none of "must meet" has [minimum usable satellites] > 40' } as ModelRule;
+  const [plain] = modelRuleIssues([none], nodes, [], graph, { projectType: "metamodel" });
+  assert.equal(plain.message, "Constellation misses a service requirement: Galileo matches this condition.");
+  assert.equal(plain.relatedNodeIds, undefined);
+});
+
+test("list() and only() take a text from related elements (#182)", async () => {
+  const { RelatedCalculator } = await import("./related-formula");
+  const { formulaLoopIssues } = await import("./model-validation");
+  const supplier = (id: string, country: string) => ({
+    id,
+    name: id,
+    type: "Supplier",
+    attributes: [
+      { id: "country", name: "country", type: "string", value: country },
+      { id: "staff", name: "staff", type: "number", value: "10" },
+    ],
+  });
+  const module = (id: string) => ({
+    id,
+    name: id,
+    type: "Module",
+    attributes: [
+      { id: "where", name: "made in", type: "related", value: "", formula: 'list([country] of "made by")' },
+      { id: "only", name: "supplier country", type: "related", value: "", formula: 'only([country] of "made by")' },
+      { id: "staff", name: "supplier staff", type: "related", value: "", formula: 'only([staff] of "made by")' },
+    ],
+  });
+  const graph: RelatedGraph = {
+    elements: [module("Camera"), module("Battery"), supplier("Sunny", "China"), supplier("Foxlink", "Taiwan"), supplier("BOE", "China"), supplier("New", "")],
+    relationships: [
+      { source: "Camera", target: "Sunny", name: "made by" },
+      { source: "Camera", target: "BOE", name: "made by" },
+      { source: "Camera", target: "New", name: "made by" },
+      { source: "Battery", target: "Sunny", name: "made by" },
+      { source: "Battery", target: "Foxlink", name: "made by" },
+    ],
+  };
+  const calculator = new RelatedCalculator(graph);
+  const value = (element: string, attribute: string) => calculator.calculatedValues(element).get(attribute);
+  // Distinct, sorted; a supplier without a country is left out.
+  assert.equal(value("Camera", "where"), "China");
+  assert.equal(value("Battery", "where"), "China, Taiwan");
+  assert.equal(value("Camera", "only"), "China");
+  assert.equal(value("Camera", "staff"), "10");
+  // They differ: empty, and Validate says why.
+  assert.equal(value("Battery", "only"), "");
+  const messages = formulaLoopIssues(calculator, ["Battery"]).map((issue) => issue.message);
+  assert.ok(
+    messages.some((message) => message.includes('only(…) takes one value, but the related elements have "China", "Taiwan"')),
+    messages.join("\n"),
+  );
+});
+
+test("a rule for a type looks at elements of a type that is Same as it (#68)", async () => {
+  const { linkRelationships, sameAsPairsOf } = await import("./related-formula");
+  const graph: RelatedGraph = {
+    elements: [
+      { id: "ann", name: "Ann", type: "Staff member", typeId: "staff", attributes: [{ id: "h", name: "hours", type: "number", value: "50" }] },
+      { id: "team", name: "Night nurses", type: "Nurse team", typeId: "team", attributes: [{ id: "h", name: "hours", type: "number", value: "60" }] },
+      { id: "bed", name: "Bed 1", type: "Bed", typeId: "bed", attributes: [{ id: "h", name: "hours", type: "number", value: "70" }] },
+    ],
+    relationships: [],
+  };
+  const relations = [
+    { id: "same", edgeType: "equivalence", sourceTypeId: "team", targetTypeId: "staff" },
+    { id: "gen", edgeType: "generalization", sourceTypeId: "staff", targetTypeId: "person" },
+  ];
+  const linked = linkRelationships(graph, [], new Map([["staff", new Set(["person"])]]), new Map([["staff", "Staff member"], ["team", "Nurse team"], ["person", "Person"]]), sameAsPairsOf(relations));
+  const nodes = graph.elements.map((element) => ({ id: element.id, type: "part", data: { label: element.name, typeId: element.typeId, type: element.type } }));
+  const rule = (targetType: string, expression = "[hours] > 40") =>
+    ({ id: targetType, name: "Over 40 hours", enabled: true, targetType, expression, outcome: { kind: "issue", severity: "warning" } }) as ModelRule;
+  const flagged = (target: string, expression?: string) =>
+    modelRuleIssues([rule(target, expression)], nodes, [], linked, { projectType: "metamodel" }).map((issue) => issue.id);
+  assert.deepEqual(flagged("node:staff"), ["ann", "team"]);
+  // Both ways, and through the Same as type's supertypes, as for a subtype.
+  assert.deepEqual(flagged("node:team"), ["ann", "team"]);
+  assert.deepEqual(flagged("node:person"), ["ann", "team"]);
+  assert.deepEqual(flagged("all", 'type = "Staff member" and [hours] > 40'), ["ann", "team"]);
+  // Without the Same as, only the staff member.
+  const plain = linkRelationships(graph, [], new Map([["staff", new Set(["person"])]]));
+  assert.deepEqual(
+    modelRuleIssues([rule("node:staff")], nodes, [], plain, { projectType: "metamodel" }).map((issue) => issue.id),
+    ["ann"],
   );
 });

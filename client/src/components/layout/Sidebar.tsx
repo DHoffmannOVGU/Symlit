@@ -537,6 +537,7 @@ export function Sidebar({
 
         <EditViewDialog
         view={editingView}
+        projectType={projectType}
         open={!!editingView}
         onOpenChange={(open) => !open && setEditingView(null)}
       />

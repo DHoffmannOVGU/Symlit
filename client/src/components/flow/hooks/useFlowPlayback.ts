@@ -1,21 +1,12 @@
 import { useToast } from "@/hooks/use-toast";
-import { isTypeLevelRelationType } from "@shared/metamodel-setup";
+import { flowGraphOf } from "@shared/flow-checks";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import type { NodeData } from "../types";
-import {
-  computeFlowRun,
-  durationOf,
-  flowLinksOf,
-  FLOW_MAX_RUNS_PER_ELEMENT,
-  type FlowElement,
-  type FlowElementKind,
-  type FlowLink,
-  type FlowRun,
-} from "../utils/flow-schedule";
+import { computeFlowRun, FLOW_MAX_RUNS_PER_ELEMENT, type FlowRun } from "@shared/flow-schedule";
 
 /**
  * Flow mode playback: mark a start and an end element, then step or play
@@ -52,30 +43,17 @@ export function useFlowPlayback() {
 
   /** The diagram as flow mode sees it: every element with its kind and duration, and the flows. */
   const flowGraph = useMemo(() => {
-    const elements: FlowElement[] = nodes.map((node) => {
-      const data = node.data as NodeData | undefined;
-      const nodeType = (data?.typeId && kindByTypeId.get(data.typeId)) || node.type;
-      const kind: FlowElementKind =
-        nodeType === "actiondef" || data?.type === "Behavior" || data?.type === "Action"
-          ? "behavior"
-          : nodeType === "eventdef" || data?.type === "Event"
-            ? "event"
-            : "object";
-      return { id: node.id, kind, duration: durationOf(data?.attributes) };
-    });
-    const candidates: FlowLink[] = [];
-    edges.forEach((edge) => {
-      const edgeData = edge.data as CustomEdgeData | undefined;
-      const edgeType = (edge.type as CustomEdgeData["edgeType"] | undefined) || edgeData?.edgeType;
-      if (isTypeLevelRelationType(edgeType)) return;
-      candidates.push({
+    const { elements, links } = flowGraphOf(
+      nodes.map((node) => ({ id: node.id, type: node.type, data: node.data as NodeData | undefined })),
+      edges.map((edge) => ({
         id: edge.id,
         source: edge.source,
         target: edge.target,
-        info: edgeData?.flowType === "informationflow",
-      });
-    });
-    const links = flowLinksOf(elements, candidates);
+        edgeType: edge.type ?? (edge.data as CustomEdgeData | undefined)?.edgeType,
+        data: edge.data as CustomEdgeData | undefined,
+      })),
+      kindByTypeId,
+    );
     const signature = JSON.stringify([
       elements.map((element) => [element.id, element.kind, element.duration ?? null]),
       links.map((link) => [link.source, link.target, Boolean(link.info)]),

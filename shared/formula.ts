@@ -5,6 +5,7 @@
  * evaluating live here, apart from where the referenced values come from, so
  * the editor and the tutorial checks calculate the same way.
  */
+import { parseIsoDate } from "./value-comparison";
 
 /**
  * A formula that is written correctly but cannot give a number yet: one of
@@ -59,10 +60,29 @@ const TEXT_RESULT_EXAMPLE = 'as in if([hardness] < 8.4, "soft", "hard")';
 const textInCalculation = (text: string) =>
   new Error(`Text in quotes cannot be calculated with: ${quoteText(text)}. A text can only be what a formula gives, ${TEXT_RESULT_EXAMPLE}.`);
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A date written in quotes (`"2026-12-13"`), as a formula date; null for any other text (#175). */
+export function dateText(text: string): FormulaDate | null {
+  const time = parseIsoDate(text);
+  return time === null ? null : new FormulaDate(time / DAY_MS);
+}
+
+/** A date in quotes calculates as a date; other values stay as they are. */
+const withDateText = (value: FormulaValue): FormulaValue =>
+  typeof value === "string" ? (dateText(value) ?? value) : value;
+
+/** Today, as a date (the calendar day where the formula is calculated). */
+function today(): FormulaDate {
+  const now = new Date();
+  return new FormulaDate(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY_MS);
+}
+
 /** A formula value as a number: a date as its days; a text cannot be one. */
 function numberOf(value: FormulaValue): number {
-  if (typeof value === "string") throw textInCalculation(value);
-  return value instanceof FormulaDate ? value.days : value;
+  const dated = withDateText(value);
+  if (typeof dated === "string") throw textInCalculation(dated);
+  return dated instanceof FormulaDate ? dated.days : dated;
 }
 
 export type FormulaNode =
@@ -85,7 +105,12 @@ export type FormulaNode =
   | AggregateNode;
 
 /** The functions that also aggregate over related elements. */
-export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max"] as const;
+/**
+ * `list` gives the related elements' different values as one text, `only`
+ * their one value when they all agree (#182): for texts such as a supplier's
+ * country, which the others cannot take.
+ */
+export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max", "list", "only"] as const;
 export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
 
 /**
@@ -295,6 +320,82 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
       return Math.log(value);
     },
   },
+  pi: {
+    signature: "pi",
+    description: "the number π, 3.14159…",
+    minArgs: 0,
+    maxArgs: 0,
+    apply: () => Math.PI,
+  },
+  sin: {
+    signature: "sin(x)",
+    description: "the sine of an angle in radians (sin(rad(30)) for degrees)",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => Math.sin(value),
+  },
+  cos: {
+    signature: "cos(x)",
+    description: "the cosine of an angle in radians",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => Math.cos(value),
+  },
+  tan: {
+    signature: "tan(x)",
+    description: "the tangent of an angle in radians",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => finite(Math.tan(value), "tan: the result is too large."),
+  },
+  asin: {
+    signature: "asin(x)",
+    description: "the angle in radians whose sine is x",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => {
+      if (value < -1 || value > 1) throw new Error("asin: the value must be from -1 to 1.");
+      return Math.asin(value);
+    },
+  },
+  acos: {
+    signature: "acos(x)",
+    description: "the angle in radians whose cosine is x",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => {
+      if (value < -1 || value > 1) throw new Error("acos: the value must be from -1 to 1.");
+      return Math.acos(value);
+    },
+  },
+  atan: {
+    signature: "atan(x) or atan(y, x)",
+    description: "the angle in radians whose tangent is x; with two values, the angle of the point (x, y)",
+    minArgs: 1,
+    maxArgs: 2,
+    apply: ([first, second]) => (second === undefined ? Math.atan(first) : Math.atan2(first, second)),
+  },
+  rad: {
+    signature: "rad(degrees)",
+    description: "an angle in degrees in radians",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => (value * Math.PI) / 180,
+  },
+  deg: {
+    signature: "deg(radians)",
+    description: "an angle in radians in degrees",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([value]) => (value * 180) / Math.PI,
+  },
+  today: {
+    signature: "today()",
+    description: "today's date: today() - [launch date] is an age in days",
+    minArgs: 0,
+    maxArgs: 0,
+    apply: () => today().days,
+  },
   log: {
     signature: "log(x) or log(x, base)",
     description: "the logarithm to base 10, or to the base given",
@@ -320,6 +421,22 @@ function power(base: number, exponent: number): number {
     throw new Error("^: a negative value has no power with a fractional exponent.");
   }
   return finite(base ** exponent, "^: the result is too large.");
+}
+
+/**
+ * Why a condition (after where, has, or in if) cannot start with `token`,
+ * pointing at what to write instead (#183).
+ */
+function conditionStartMessage(token: { type: string; value?: unknown } | undefined): string {
+  const word = token?.type === "name" ? String(token.value).toLowerCase() : "";
+  if (word && ((AGGREGATE_FUNCTIONS as readonly string[]).includes(word) || word === "average" || word in FORMULA_FUNCTIONS)) {
+    return `A condition compares a value as it is and cannot calculate with ${word}(…). Calculate it in its own attribute (a Related Formula for a value over related elements) and compare that attribute: [suppliers in China] > 0.`;
+  }
+  if (word === "own") return "own [attribute] goes on the right of a comparison: [price] < own [spare price].";
+  if (token?.type === "number" || (token?.type === "symbol" && token.value === "(")) {
+    return "A condition starts with an attribute in square brackets, type, name or description, and compares it with a value: [mass] > 10. It cannot calculate.";
+  }
+  return "A condition starts with an attribute in square brackets, type, name or description.";
 }
 
 /** `average` is accepted for `avg`. */
@@ -493,7 +610,7 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     else if (isWord(token, "type")) field = { kind: "type" };
     else if (isWord(token, "name")) field = { kind: "name" };
     else if (isWord(token, "description")) field = { kind: "description" };
-    else throw new Error("A condition starts with an attribute in square brackets, type, name or description.");
+    else throw new Error(conditionStartMessage(token));
     if (isWord(peek(), "is")) {
       position += 1;
       const negated = isWord(peek(), "not");
@@ -555,6 +672,12 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
       position += 1;
       node.where = condition();
     }
+    if (isWord(peek(), "of")) {
+      // sum([x] of "made by" of "contains"): two steps (#183).
+      throw new Error(
+        `An aggregate follows one relationship only, not "of … of …". Give the elements in between a Related Formula that ${fn === "count" ? "counts" : "takes"} the second step, and ${fn === "count" ? "add it up" : `${fn} that`} here.`,
+      );
+    }
     if (!isSymbol(peek(), ")")) {
       throw new Error(isSymbol(peek(), ",") ? "An aggregate takes one value: sum([attribute] of …)." : "Mismatched parentheses.");
     }
@@ -590,6 +713,8 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
         position += 3;
         return { kind: "chosen", name: reference.value, start: reference.start, end: reference.end };
       }
+      // pi and today need no parentheses (#175).
+      if ((lower === "pi" || lower === "today") && !isSymbol(peek(), "(")) return { kind: "call", name: lower, args: [] };
       const fnName = FUNCTION_ALIASES[lower] ?? lower;
       const isAggregate = (AGGREGATE_FUNCTIONS as readonly string[]).includes(fnName);
       if (isAggregate && isSymbol(peek(), "(")) {
@@ -723,7 +848,8 @@ export function parseFormula(formula: string, options: ParseOptions = {}): Formu
 function checkTexts(node: FormulaNode, isResult: boolean): void {
   switch (node.kind) {
     case "text":
-      if (!isResult) throw textInCalculation(node.value);
+      // A date in quotes calculates as a date: ("2026-12-13" - [launch date]) / 365.25 (#175).
+      if (!isResult && !dateText(node.value)) throw textInCalculation(node.value);
       return;
     case "negate":
       checkTexts(node.operand, false);
@@ -820,8 +946,8 @@ export function evaluateFormula(
       case "negate":
         return -numberOf(evaluate(current.operand));
       case "binary": {
-        const leftValue = evaluate(current.left);
-        const rightValue = evaluate(current.right);
+        const leftValue = withDateText(evaluate(current.left));
+        const rightValue = withDateText(evaluate(current.right));
         const left = numberOf(leftValue);
         const right = numberOf(rightValue);
         const leftDate = leftValue instanceof FormulaDate;
@@ -864,9 +990,12 @@ export function evaluateFormula(
  * is a date rounded to whole days (round, floor, ceil); otherwise a date
  * counts as its days.
  */
-function applyFunction(name: string, args: FormulaValue[]): FormulaValue {
+function applyFunction(name: string, given: FormulaValue[]): FormulaValue {
+  let args = given;
+  args = args.map(withDateText);
   const value = functionNamed(name)!.apply(args.map(numberOf));
   const keepsDate =
+    name === "today" ||
     ((name === "min" || name === "max") && args.every((arg) => arg instanceof FormulaDate)) ||
     ((name === "round" || name === "floor" || name === "ceil") && args[0] instanceof FormulaDate);
   return keepsDate ? new FormulaDate(value) : value;
@@ -878,6 +1007,7 @@ function applyFunction(name: string, args: FormulaValue[]): FormulaValue {
  * `values` is not empty for min, max and avg.
  */
 export function aggregateValues(fn: Exclude<AggregateFunction, "count">, values: FormulaValue[]): FormulaValue {
+  if (fn === "list" || fn === "only") return listOrOnly(fn, values);
   const numbers = values.map(numberOf);
   if (fn === "sum") return numbers.reduce((total, value) => total + value, 0);
   const value =
@@ -887,6 +1017,32 @@ export function aggregateValues(fn: Exclude<AggregateFunction, "count">, values:
         ? Math.min(...numbers)
         : Math.max(...numbers);
   return values.every((current) => current instanceof FormulaDate) ? new FormulaDate(value) : value;
+}
+
+/** Related elements disagree on the value `only(…)` takes (#182). */
+export class DifferingValuesError extends Error {
+  constructor(readonly values: string[]) {
+    const shown = values.slice(0, 5).map(quoteText).join(", ") + (values.length > 5 ? ` and ${values.length - 5} more` : "");
+    super(`only(…) takes one value, but the related elements have ${shown}. Use list(…) to show them all, or where to keep one.`);
+    this.name = "DifferingValuesError";
+  }
+}
+
+/**
+ * list: the different values, as shown, in alphabetical order and
+ * comma-separated. only: the one value they all have, or a
+ * DifferingValuesError naming the values.
+ */
+function listOrOnly(fn: "list" | "only", values: FormulaValue[]): FormulaValue {
+  const distinct = new Map<string, FormulaValue>();
+  for (const value of values) {
+    const shown = formatFormulaValue(value);
+    if (shown !== "" && !distinct.has(shown)) distinct.set(shown, value);
+  }
+  const shown = Array.from(distinct.keys()).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (fn === "list") return shown.join(", ");
+  if (shown.length > 1) throw new DifferingValuesError(shown);
+  return distinct.get(shown[0])!;
 }
 
 /** What `if(…)` and `count([attribute])` ask of the element a formula belongs to. */

@@ -32,7 +32,7 @@ const FORMULAS: string[] = [
   "Results follow their inputs wherever those are edited: in the element's editor, in the table, and for a new element of a type.",
   "Units are labels. Nothing converts them: grams to kilograms is a division by 1000 in the formula.",
   "A formula defined on a type is copied to each new element, which calculates with its own values. Changing the formula on the type later does not reach existing elements.",
-  'An attribute of the type Related Formula is calculated over the elements this one is related to: count, sum, avg, min or max, followed by the relationship, for example sum([mass] of "consists of"), count(of incoming "feeds") or count(of all). A where keeps some of them: where [status] = "released" and [mass] > 1, or type = "Pump", name contains "valve", [notes] is set.',
+  'An attribute of the type Related Formula is calculated over the elements this one is related to: count, sum, avg, min, max, list (the different values, also texts) or only (the one value they share), followed by the relationship, for example sum([mass] of "consists of"), count(of incoming "feeds"), list([country] of "made by") or count(of all). A where keeps some of them: where [status] = "released" and [mass] > 1, or type = "Pump", name contains "valve", [notes] is set.',
   "Like a Derived Formula, a Related Formula follows renamed attributes and relationships. Inside an aggregate this holds for attributes the related elements share because they got them from one type, and for relationships of the metamodel; anything else is matched by name, and the editor says so.",
   "A Related Formula looks one step along the relationships, in all diagrams of the project; each related element counts once. For a total over several levels, let it read the related elements' own Related Formula: [mass] + sum([total mass] of \"consists of\").",
   "Over no related elements, count and sum give 0 and avg, min and max are not calculated yet. Related elements without the attribute do not take part; one whose value is still empty makes the result not calculated yet. ifempty(x, default) gives a default instead: ifempty(max([end] of incoming \"followed by\"), 0).",
@@ -80,7 +80,7 @@ export function useDiagramHelpContent(
     if (isFlowMode) {
       return {
         title: "Help: flow mode",
-        description: "Flow mode plays the behaviour of your model, from a start element to an end element.",
+        description: "Flow mode plays the behaviour of a flow diagram (set in the diagram's settings), from a start element to an end element.",
         shortcuts: editing,
         functions: [
           "Select an element and Mark Start, another and Mark End, then Start Flow or step through it from the toolbar. Flow in the header or Back to editing leaves flow mode.",
