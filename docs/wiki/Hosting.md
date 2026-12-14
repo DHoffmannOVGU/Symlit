@@ -27,6 +27,23 @@ the browser to it. There is no sign-up and no password.
   an hour, so a script cannot fill the database.
 - A browser that blocks cookies is told so instead of getting a new workspace on every visit.
 
+## Public share links
+
+In a hosted edition, a project's settings (the gear on its card) have a **Public link**
+switch. Turned on, it shows a link such as `https://symlit.example.org/s/6AR2y9…` that anyone
+can open without a workspace or sign-in:
+
+- The page shows the project's name, description, the metamodels it builds on and its
+  diagrams with their numbers of elements and relationships.
+- **Open a copy** copies the project, with its metamodels and patterns, into the visitor's own
+  workspace (made on the way for a new browser, or after sign-in), where they can open and
+  change it. The original is not changed.
+- Nothing can be changed through a link. Turning the switch off ends the link at once;
+  turning it on again gives a new one. Links cannot be guessed (128 random bits), and their
+  pages ask search engines not to index them.
+
+A card on the project list shows a link icon while its project is shared.
+
 ## Sign-in (`oidc`, `replit`)
 
 The authorization code flow with PKCE. The session is a signed cookie (30 days). The first

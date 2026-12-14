@@ -34,6 +34,11 @@ export const projects = pgTable("projects", {
   metamodelSetup: jsonb("metamodel_setup").$type<MetamodelSetup | null>().default(sql`'null'::jsonb`),
   /** Custom symbols the project's elements can show (shared/symbols.ts). */
   symbols: jsonb("symbols").$type<ProjectSymbol[]>().notNull().default(sql`'[]'::jsonb`),
+  /**
+   * Set while the owner shares the project by a public link (hosted edition):
+   * anyone with `/s/<shareToken>` can look at it and copy it.
+   */
+  shareToken: text("share_token").unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   /** Last change to the project, its diagrams or their content. */
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),

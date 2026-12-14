@@ -111,6 +111,12 @@ describe("configuration and identity", () => {
     assert.equal(res.json.capabilities.canEditMetamodels, true);
   });
 
+  test("share links are part of the hosted edition only", async () => {
+    const project = await createProject({ name: "Private", projectType: "metamodel" });
+    const res = await request("PUT", `/api/projects/${project.id}/share`);
+    assert.equal(res.status, 403);
+  });
+
   test("hosted-only endpoints are not part of the local API", async () => {
     for (const [method, path] of [
       ["POST", "/api/auth/login"],

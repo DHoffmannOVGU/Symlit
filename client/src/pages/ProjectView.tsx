@@ -273,6 +273,7 @@ export default function ProjectView() {
           templateId: null,
           metamodelSetup: null,
           symbols: [],
+          shareToken: null,
           createdAt: null,
           updatedAt: null,
         }),

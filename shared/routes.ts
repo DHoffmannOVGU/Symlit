@@ -345,6 +345,21 @@ export const appConfigSchema = z.object({
 
 export type AppConfig = z.infer<typeof appConfigSchema>;
 
+/** What a public share link shows before the project is copied. */
+export const sharedProjectSummarySchema = z.object({
+  name: z.string(),
+  description: z.string().nullable(),
+  projectType: z.string(),
+  updatedAt: z.string().nullable(),
+  /** Metamodels the project builds on; a copy brings them along. */
+  metamodels: z.array(z.string()),
+  diagrams: z.array(
+    z.object({ name: z.string(), elements: z.number(), relationships: z.number() }),
+  ),
+});
+
+export type SharedProjectSummary = z.infer<typeof sharedProjectSummarySchema>;
+
 // ============================================
 // API CONTRACT
 // ============================================
@@ -605,6 +620,45 @@ export const api = {
           role: z.string(),
           capabilities: z.record(z.boolean()),
         }),
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  /**
+   * Public share links (hosted edition only). The owner turns a link on or off;
+   * anyone with the link can look at the project and copy it into their own
+   * workspace. Nothing can be changed through a link.
+   */
+  shares: {
+    enable: {
+      method: 'PUT' as const,
+      path: '/api/projects/:id/share',
+      responses: {
+        200: z.object({ shareToken: z.string(), path: z.string() }),
+        404: errorSchemas.notFound,
+      },
+    },
+    disable: {
+      method: 'DELETE' as const,
+      path: '/api/projects/:id/share',
+      responses: {
+        204: z.void(),
+        404: errorSchemas.notFound,
+      },
+    },
+    get: {
+      method: 'GET' as const,
+      path: '/api/shares/:token',
+      responses: {
+        200: sharedProjectSummarySchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    file: {
+      method: 'GET' as const,
+      path: '/api/shares/:token/file',
+      responses: {
+        200: z.any(),
         404: errorSchemas.notFound,
       },
     },
