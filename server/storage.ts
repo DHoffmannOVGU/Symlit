@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { NotFoundError } from "./errors";
 import {
   users,
   projects,
@@ -117,7 +118,7 @@ export class DatabaseStorage implements IStorage {
       .set({ displayName })
       .where(eq(users.id, id))
       .returning();
-    if (!user) throw new Error("User not found");
+    if (!user) throw new NotFoundError("User not found");
     return user;
   }
 
@@ -140,7 +141,7 @@ export class DatabaseStorage implements IStorage {
 
   async getProjectExportData(projectId: number) {
     const project = await this.getProject(projectId);
-    if (!project) throw new Error("Project not found");
+    if (!project) throw new NotFoundError("Project not found");
 
     const viewRows = await this.getViews(projectId);
     const viewsWithFlow = await Promise.all(
@@ -169,7 +170,7 @@ export class DatabaseStorage implements IStorage {
       .set({ ...update, updatedAt: new Date() })
       .where(eq(projects.id, id))
       .returning();
-    if (!project) throw new Error("Project not found");
+    if (!project) throw new NotFoundError("Project not found");
     return project;
   }
 
@@ -204,7 +205,7 @@ export class DatabaseStorage implements IStorage {
       .set(update)
       .where(eq(views.id, id))
       .returning();
-    if (!view) throw new Error("View not found");
+    if (!view) throw new NotFoundError("View not found");
     await this.touchProject(view.projectId);
     return view;
   }

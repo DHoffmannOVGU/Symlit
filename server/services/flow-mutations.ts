@@ -3,6 +3,7 @@ import { withoutCalculatedValues } from "@shared/related-formula";
 import { normalizeRelationship } from "@shared/relationships";
 import { copyOfRelationship, hiddenRelationships, relationshipKey, sameRelationshipData, withSharedData } from "@shared/relationship-copies";
 import { db } from "../db";
+import { NotFoundError } from "../errors";
 import {
   edges,
   nodes,
@@ -118,6 +119,11 @@ export class RelationshipIdTakenError extends Error {
         : `${ids.length} relationships in this diagram have the same ids as relationships in another diagram. Remove them and draw them again.`,
     );
   }
+}
+
+/** An element of a project that the diagram's project neither is nor references. */
+export class ForeignElementError extends Error {
+  readonly status = 400;
 }
 
 /** The diagram changed since the revision a save was based on. */
@@ -350,7 +356,7 @@ export async function syncFlow(
   validateFlowRecords(newNodes, newEdges);
 
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
-  if (!view) throw new Error("View not found");
+  if (!view) throw new NotFoundError("View not found");
 
   if (options.baseRevision !== undefined) {
     const stored = await currentRevision(viewId);
@@ -365,7 +371,7 @@ export async function syncFlow(
     })
     .from(projects)
     .where(eq(projects.id, view.projectId));
-  if (!project) throw new Error("Project not found");
+  if (!project) throw new NotFoundError("Project not found");
 
   // Relationship ids are unique across all diagrams (they are the primary
   // key). Say so instead of failing on the constraint.
@@ -428,9 +434,7 @@ export async function syncFlow(
         const existingNode = existingNodeById.get(canonicalNode.id);
         if (!existingNode || existingNode.projectId === view.projectId) return true;
         if (!allowedExternalProjectIds.has(existingNode.projectId)) {
-          throw new Error(
-            "Referenced node does not belong to an allowed metamodel",
-          );
+          throw new ForeignElementError("The diagram contains an element of a project this one does not reference.");
         }
         return false;
       });
@@ -537,7 +541,7 @@ export async function insertNodeIntoView(
   position: { x: number; y: number },
 ): Promise<void> {
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
-  if (!view) throw new Error("View not found");
+  if (!view) throw new NotFoundError("View not found");
 
   const [project] = await db
     .select({
@@ -546,17 +550,15 @@ export async function insertNodeIntoView(
     })
     .from(projects)
     .where(eq(projects.id, view.projectId));
-  if (!project) throw new Error("Project not found");
+  if (!project) throw new NotFoundError("Project not found");
 
   const [node] = await db.select().from(nodes).where(eq(nodes.id, nodeId));
-  if (!node) throw new Error("Node not found");
+  if (!node) throw new NotFoundError("Node not found");
   const canReference =
     node.projectId === view.projectId ||
     (project.referencedMetamodels ?? []).includes(node.projectId);
   if (!canReference) {
-    throw new Error(
-      "Node does not belong to this project or a referenced metamodel",
-    );
+    throw new ForeignElementError("Node does not belong to this project or a referenced metamodel");
   }
 
   await db.transaction(async (tx) => {

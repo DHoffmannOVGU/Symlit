@@ -69,11 +69,6 @@ export function registerFlowRoutes(app: Express) {
       });
       res.json({ success: true, revision, relabeled });
     } catch (err) {
-      if (err instanceof Error && err.message === "Referenced node does not belong to an allowed metamodel") {
-        return res.status(400).json({
-          message: "The diagram contains an element of a project this one does not reference.",
-        });
-      }
       sendError(res, err, "The diagram could not be saved. Nothing was changed.");
     }
   });
@@ -110,13 +105,7 @@ export function registerFlowRoutes(app: Express) {
       await storage.insertNodeIntoView(viewId, nodeId, input.position);
       res.json({ success: true, revisionBefore, revision: await currentRevision(viewId) });
     } catch (err) {
-      if (err instanceof Error && err.message.includes("not found")) {
-        res.status(404).json({ message: err.message });
-      } else if (err instanceof Error && err.message.includes("referenced metamodel")) {
-        res.status(400).json({ message: err.message });
-      } else {
-        sendError(res, err);
-      }
+      sendError(res, err);
     }
   });
 }
