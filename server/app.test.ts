@@ -1163,6 +1163,55 @@ describe("project import", () => {
     assert.equal(again.json.project.name, "A free name");
   });
 
+  test("a workspace backup holds every project once and imports them all as new projects (#84)", async () => {
+    const base = await createProject({ name: "Backup base", projectType: "metamodel" });
+    const metamodel = await createProject({ name: "Backup types", projectType: "metamodel", referencedMetamodels: [base.id] });
+    const metaView = await createView(metamodel.id);
+    await request("POST", `/api/views/${metaView.id}/sync`, sampleFlow(`bkmeta${metamodel.id}`));
+    // Two models on one metamodel: it is in the backup once.
+    const models = [];
+    for (const name of ["Backup me", "Backup me too"]) {
+      const project = await createProject({ name, projectType: "instance", referencedMetamodels: [metamodel.id] });
+      const view = await createView(project.id);
+      await request("POST", `/api/views/${view.id}/sync`, sampleFlow(`bk${project.id}`));
+      models.push({ project, view });
+    }
+
+    const backup = await request("GET", "/api/workspace/backup");
+    assert.equal(backup.status, 200, backup.text);
+    assert.equal(backup.json.export.kind, "workspace");
+    const ids = (backup.json.projects as Array<{ project: { id: number } }>).map((entry) => entry.project.id);
+    assert.equal(new Set(ids).size, ids.length, "each project once");
+    for (const id of [base.id, metamodel.id, ...models.map((model) => model.project.id)]) assert.ok(ids.includes(id), `project ${id}`);
+    const all = (await request("GET", "/api/projects")).json as Array<{ id: number }>;
+    assert.equal(ids.length, all.length, "every project of the workspace");
+
+    const imported = await request("POST", "/api/projects/import", backup.json);
+    assert.equal(imported.status, 201, imported.text);
+    assert.equal(imported.json.createdProjects, ids.length);
+    const after = (await request("GET", "/api/projects")).json as Array<{ id: number; name: string; referencedMetamodels: number[] }>;
+    const named = (name: string) => after.find((project) => project.name === name)!;
+    const copyTypes = named("Backup types (imported)");
+    const copyBase = named("Backup base (imported)");
+    assert.deepEqual(copyTypes.referencedMetamodels, [copyBase.id]);
+    for (const { project, view } of models) {
+      const copy = named(`${(after.find((candidate) => candidate.id === project.id) as { name: string }).name} (imported)`);
+      assert.deepEqual(copy.referencedMetamodels, [copyTypes.id]);
+      const copyViews = (await request("GET", `/api/projects/${copy.id}/views`)).json as Array<{ id: number }>;
+      const original = (await request("GET", `/api/views/${view.id}/flow`)).json;
+      const restored = (await request("GET", `/api/views/${copyViews[0].id}/flow`)).json;
+      assert.equal(restored.nodes.length, original.nodes.length);
+      assert.equal(restored.edges.length, original.edges.length);
+    }
+
+    // A backup that is not one says so, and saves nothing.
+    const count = after.length;
+    const broken = await request("POST", "/api/projects/import", { export: { version: 1, kind: "workspace" }, projects: [] });
+    assert.equal(broken.status, 400);
+    assert.match(broken.json.message, /Not a valid workspace backup/);
+    assert.equal((await request("GET", "/api/projects")).json.length, count);
+  });
+
   test("rejects files that are not project files, saving nothing", async () => {
     const before = (await request("GET", "/api/projects")).json.length;
     for (const body of [{}, { hello: "world" }, [1, 2, 3]]) {

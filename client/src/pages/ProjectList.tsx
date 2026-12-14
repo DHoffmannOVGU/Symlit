@@ -13,6 +13,7 @@ import {
   Box,
   Clock3,
   Copy,
+  Download,
   Folder,
   Layers,
   Plus,
@@ -55,6 +56,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
+import { api } from "@shared/routes";
+import { isWorkspaceBackup } from "@shared/project-file";
 import {
   BLANK_MODEL,
   projectStartOptions,
@@ -486,6 +490,7 @@ export default function ProjectList() {
     }
   };
   const importProject = useImportProject();
+  const [isBackingUp, setBackingUp] = useState(false);
   const importEcore = useImportEcore();
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -578,6 +583,14 @@ export default function ProjectList() {
     }
     try {
       const result = await importProject.mutateAsync(content);
+      // A workspace backup brings every project back as a new one; the list shows them (#84).
+      if (isWorkspaceBackup(content)) {
+        toast({
+          title: `Restored ${result.createdProjects} project${result.createdProjects === 1 ? "" : "s"} from the backup`,
+          description: "They were added as new projects next to the ones you have.",
+        });
+        return;
+      }
       const extra = result.createdProjects - 1;
       toast({
         title: `Imported "${result.project.name}"`,
@@ -597,6 +610,33 @@ export default function ProjectList() {
         description: error instanceof Error ? error.message : "The file could not be imported.",
         variant: "destructive",
       });
+    }
+  };
+
+  /** Downloads every project of the workspace as one file, which Import reads back (#84). */
+  const handleBackup = async () => {
+    setBackingUp(true);
+    try {
+      const res = await apiRequest(api.projects.backup.method, api.projects.backup.path);
+      const blob = await res.blob();
+      const match = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "");
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = match?.[1] || "symlit-workspace.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+      toast({ title: "Backup created", description: "Every project is in the file. Import restores them as new projects.", duration: 3000 });
+    } catch (error) {
+      toast({
+        title: "Backup failed",
+        description: error instanceof Error ? error.message : "The workspace could not be backed up.",
+        variant: "destructive",
+      });
+    } finally {
+      setBackingUp(false);
     }
   };
 
@@ -730,6 +770,17 @@ export default function ProjectList() {
             >
               <Upload className="mr-2 h-4 w-4" />
               {importProject.isPending || importEcore.isPending ? "Importing…" : "Import"}
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              disabled={isBackingUp || !projects?.length}
+              onClick={() => void handleBackup()}
+              title="Download every project of this workspace as one file; Import restores them"
+              data-testid="button-backup-workspace"
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {isBackingUp ? "Backing up…" : "Back up all"}
             </Button>
             <Button onClick={() => openCreateDialog()} className="w-full sm:w-auto" data-testid="button-new-project">
               <Plus className="mr-2 h-4 w-4" />

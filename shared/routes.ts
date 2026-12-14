@@ -562,7 +562,18 @@ export const api = {
         400: errorSchemas.validation,
       },
     },
-    /** Creates the projects of a project file (the JSON export), with fresh ids. */
+    /**
+     * Every project of the workspace in one file, the metamodels they build on
+     * included (#84). The import below reads it back as new projects.
+     */
+    backup: {
+      method: 'GET' as const,
+      path: '/api/workspace/backup',
+      responses: {
+        200: z.any(),
+      },
+    },
+    /** Creates the projects of a project file (the JSON export) or a workspace backup, with fresh ids. */
     import: {
       method: 'POST' as const,
       path: '/api/projects/import',

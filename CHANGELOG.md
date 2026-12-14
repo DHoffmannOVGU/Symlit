@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- Project list: **Back up all** downloads every project of the workspace as
+  one file (each project once, with the metamodels it builds on), and
+  **Import** restores such a backup as new projects. (#84)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names
