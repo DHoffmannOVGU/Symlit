@@ -12,7 +12,14 @@ import {
   type TypeNames,
   type TypeParents,
 } from "./related-formula";
-import { ruleBlockerDetails, ruleConditionOf, ruleHolds, ruleWitnesses, type RuleBlocker } from "./rule-evaluation";
+import {
+  ruleBlockerDetails,
+  ruleConditionOf,
+  ruleHolds,
+  ruleWitnesses,
+  unknownRuleAttributes,
+  type RuleBlocker,
+} from "./rule-evaluation";
 import { remapRuleIds, type RuleCondition } from "./rule-text";
 import type { ModelRule, ModelRuleCondition, ModelRuleOutcome, ProjectType } from "./schema";
 
@@ -281,7 +288,45 @@ export function modelRuleIssues(
       relatedNodeIds: members.map((member) => member.nodeId),
     });
   }
+  issues.push(...misspeltRuleIssues(rules, nodes, edges, graph, prefix));
   return issues;
+}
+
+/**
+ * One issue per rule that reads an attribute no element it looks at has
+ * (#215): a misspelt `[reliabilty] < [threshold]` never holds, so the rule passed silently. It
+ * stands on the rule's first element in the diagram.
+ */
+function misspeltRuleIssues(
+  rules: ModelRule[],
+  nodes: RuleNode[],
+  edges: RuleEdge[],
+  graph: RelatedGraph | null | undefined,
+  prefix: (rule: { id: string; name: string }) => string,
+): Array<{ type: "node"; id: string; message: string }> {
+  const model = graph ?? diagramGraph(nodes, edges);
+  return rules
+    .filter((rule) => rule.enabled && !rule.check && rule.outcome)
+    .flatMap((rule) => {
+      const condition = readRuleCondition(rule);
+      if (condition instanceof Error || !condition) return [];
+      const first = nodes.find((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames));
+      if (!first) return [];
+      const targets = model.elements.filter((element) =>
+        isOfTargetType(element, rule.targetType ?? "all", graph?.typeParents, graph?.typeNames),
+      );
+      const unknown = unknownRuleAttributes(condition, targets.length > 0 ? targets : [graphElementOf(first)], model);
+      if (unknown.length === 0) return [];
+      const typeName = (first.data as RuleNodeData | undefined)?.type?.trim();
+      const whose = (related: boolean) =>
+        related ? "no element or relationship of the model has" : rule.targetType && rule.targetType !== "all" && typeName ? `no ${typeName} has` : "no element it looks at has";
+      const parts = unknown.map((entry) => `[${entry.name}], which ${whose(entry.related)}${entry.suggestion ? ` (did you mean [${entry.suggestion}]?)` : ""}`);
+      return [{
+        type: "node" as const,
+        id: first.id,
+        message: `${prefix(rule)}reads ${parts.join(", and ")}: it compares nothing there. Check the name in the rule.`,
+      }];
+    });
 }
 
 /**

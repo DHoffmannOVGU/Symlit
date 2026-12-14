@@ -180,6 +180,12 @@
   available under Apache-2.0.
 
 ### Fixed
+- Validate (also the API's) reports a model rule that reads an attribute no
+  element of its type has, such as a misspelt `[reliabilty] < [threshold]`,
+  with the closest name ("did you mean [reliability]?"). Such a rule never
+  held, so a requirement it guards passed silently. What `where` and `has`
+  read of related elements is looked for on every element and relationship
+  of the model. (#215)
 - An empty value no longer reads as 0 when a rule compares by size: `<`, `>`,
   `<=` and `>=` do not hold for it. `any of "must meet" has [max power limit]
   < own [max power]` held for every requirement without a power limit and
