@@ -1,7 +1,7 @@
 import type { Express } from "express";
-import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
+import { sendError } from "../http-guards";
 import type { AppConfig } from "../config";
 import { GeminiMetamodelError, proposeMetamodel } from "../services/gemini-metamodel";
 
@@ -17,10 +17,9 @@ export function registerAiRoutes(app: Express, config: AppConfig) {
       const input = api.ai.proposeMetamodel.input.parse(req.body);
       res.json(await proposeMetamodel(input));
     } catch (error) {
-      if (error instanceof z.ZodError) return res.status(400).json({ message: error.errors[0]?.message ?? "Invalid AI request" });
+      // Gemini's own failures keep their 5xx status and message: they say what to fix.
       if (error instanceof GeminiMetamodelError) return res.status(error.status).json({ message: error.message });
-      res.status(500).json({ message: "Failed to create an AI metamodel proposal" });
+      sendError(res, error, "Failed to create an AI metamodel proposal");
     }
   });
-
 }

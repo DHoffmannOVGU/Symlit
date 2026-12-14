@@ -1,7 +1,7 @@
 import type { Express } from "express";
-import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
+import { sendError } from "../http-guards";
 import { findConceptRelationships, findEquivalents } from "../services/equivalents";
 
 export function registerViewRoutes(app: Express) {
@@ -14,16 +14,12 @@ export function registerViewRoutes(app: Express) {
   app.post(api.views.create.path, async (req, res) => {
     try {
       const input = api.views.create.input.parse(req.body);
-      // Manually add projectId from param since it was omitted in schema for body
+      // The body has no projectId: the diagram goes into the project of the path.
       const viewData = { ...input, projectId: Number(req.params.projectId) };
       const view = await storage.createView(viewData);
       res.status(201).json(view);
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        res.status(400).json({ message: err.errors[0].message });
-      } else {
-        throw err;
-      }
+      sendError(res, err);
     }
   });
 
@@ -40,11 +36,7 @@ export function registerViewRoutes(app: Express) {
       const view = await storage.updateView(id, input);
       res.json(view);
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        res.status(400).json({ message: err.errors[0].message });
-      } else {
-        res.status(500).json({ message: "Failed to update view" });
-      }
+      sendError(res, err, "Failed to update view");
     }
   });
 
@@ -73,5 +65,4 @@ export function registerViewRoutes(app: Express) {
   app.get(api.nodes.relationships.path, async (req, res) => {
     res.json(await findConceptRelationships(String(req.params.nodeId), req.workspaceUser!.id));
   });
-
 }

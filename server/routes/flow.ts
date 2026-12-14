@@ -2,13 +2,8 @@ import type { Express } from "express";
 import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
-import {
-  currentRevision,
-  FlowConflictError,
-  flowRevision,
-  RelationshipIdTakenError,
-  renamedRelationships,
-} from "../services/flow-mutations";
+import { sendError } from "../http-guards";
+import { currentRevision, flowRevision, renamedRelationships } from "../services/flow-mutations";
 import { recordRelationshipLinks } from "../services/relationship-links";
 import { hiddenRelationshipsOf } from "../services/flow-mutations";
 import { validateProject, validateView } from "../services/model-validation";
@@ -74,21 +69,12 @@ export function registerFlowRoutes(app: Express) {
       });
       res.json({ success: true, revision, relabeled });
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        res.status(400).json({ message: err.errors[0].message });
-      } else if (err instanceof FlowConflictError) {
-        res.status(409).json({ message: err.message });
-      } else if (err instanceof RelationshipIdTakenError) {
-        res.status(400).json({ message: err.message });
-      } else if (err instanceof Error && err.message === "Referenced node does not belong to an allowed metamodel") {
-        res.status(400).json({
+      if (err instanceof Error && err.message === "Referenced node does not belong to an allowed metamodel") {
+        return res.status(400).json({
           message: "The diagram contains an element of a project this one does not reference.",
         });
-      } else {
-        // Details (constraint and table names) stay in the server log.
-        console.error("Flow sync error:", err);
-        res.status(500).json({ message: "The diagram could not be saved. Nothing was changed." });
       }
+      sendError(res, err, "The diagram could not be saved. Nothing was changed.");
     }
   });
 
@@ -100,14 +86,11 @@ export function registerFlowRoutes(app: Express) {
       res.json(result);
     } catch (err) {
       if (err instanceof z.ZodError) {
+        // Layout options are nested, so the message says which one is wrong.
         const issue = err.errors[0];
-        res.status(400).json({ message: issue.path.length > 0 ? `${issue.path.join(".")}: ${issue.message}` : issue.message });
-      } else if (err instanceof FlowConflictError) {
-        res.status(409).json({ message: err.message });
-      } else {
-        console.error("Layout error:", err);
-        res.status(500).json({ message: "The diagram could not be laid out. Nothing was changed." });
+        return res.status(400).json({ message: issue.path.length > 0 ? `${issue.path.join(".")}: ${issue.message}` : issue.message });
       }
+      sendError(res, err, "The diagram could not be laid out. Nothing was changed.");
     }
   });
 
@@ -127,17 +110,13 @@ export function registerFlowRoutes(app: Express) {
       await storage.insertNodeIntoView(viewId, nodeId, input.position);
       res.json({ success: true, revisionBefore, revision: await currentRevision(viewId) });
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        res.status(400).json({ message: err.errors[0].message });
-      } else if (err instanceof Error && err.message.includes("not found")) {
+      if (err instanceof Error && err.message.includes("not found")) {
         res.status(404).json({ message: err.message });
       } else if (err instanceof Error && err.message.includes("referenced metamodel")) {
         res.status(400).json({ message: err.message });
       } else {
-        throw err;
+        sendError(res, err);
       }
     }
   });
-
-
 }

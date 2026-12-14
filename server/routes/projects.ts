@@ -1,12 +1,14 @@
 import type { Express } from "express";
-import { z } from "zod";
 import { api } from "@shared/routes";
 import { roleCapabilities } from "@shared/authorization";
 import { storage } from "../storage";
+import { sendError } from "../http-guards";
 import { projectRole } from "../auth";
 import type { User } from "@shared/schema";
 
-class InvalidReferenceError extends Error {}
+class InvalidReferenceError extends Error {
+  readonly status = 400;
+}
 
 /**
  * Newly added metamodel references must point at metamodel projects the
@@ -51,13 +53,7 @@ export function registerProjectRoutes(app: Express) {
       });
       res.status(201).json(project);
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        res.status(400).json({ message: err.errors[0].message });
-      } else if (err instanceof InvalidReferenceError) {
-        res.status(400).json({ message: err.message });
-      } else {
-        throw err;
-      }
+      sendError(res, err);
     }
   });
 
@@ -89,13 +85,7 @@ export function registerProjectRoutes(app: Express) {
       const project = await storage.updateProject(id, input);
       res.json(project);
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        res.status(400).json({ message: err.errors[0].message });
-      } else if (err instanceof InvalidReferenceError) {
-        res.status(400).json({ message: err.message });
-      } else {
-        res.status(500).json({ message: "Failed to update project" });
-      }
+      sendError(res, err, "Failed to update project");
     }
   });
 
@@ -105,5 +95,4 @@ export function registerProjectRoutes(app: Express) {
     await storage.deleteProject(Number(req.params.id));
     res.status(204).send();
   });
-
 }

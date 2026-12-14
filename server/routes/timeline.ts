@@ -1,7 +1,6 @@
-import type { Express, Request, Response } from "express";
-import { z } from "zod";
+import type { Express, Request } from "express";
 import { api } from "@shared/routes";
-import { isDatabaseId } from "../http-guards";
+import { isDatabaseId, sendError } from "../http-guards";
 import {
   createSessionGroup,
   deleteGroup,
@@ -12,7 +11,6 @@ import {
   startDomain,
   startSession,
   timelineFlowAt,
-  TimelineError,
   updateGroup,
 } from "../services/timeline";
 
@@ -20,13 +18,6 @@ import {
 function stepOf(req: Request): number | null {
   const value = String(req.params.step);
   return value === "0" || isDatabaseId(value) ? Number(value) : null;
-}
-
-/** Answers the errors a timeline request can end in; anything else goes to the error handler. */
-function fail(err: unknown, res: Response) {
-  if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
-  if (err instanceof TimelineError) return res.status(err.status).json({ message: err.message });
-  throw err;
 }
 
 export function registerTimelineRoutes(app: Express) {
@@ -40,7 +31,7 @@ export function registerTimelineRoutes(app: Express) {
     try {
       res.json(await timelineFlowAt(Number(req.params.projectId), Number(req.params.viewId), step));
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 
@@ -50,7 +41,7 @@ export function registerTimelineRoutes(app: Express) {
     try {
       res.json(await restoreTimeline(Number(req.params.projectId), step));
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 
@@ -59,7 +50,7 @@ export function registerTimelineRoutes(app: Express) {
       const input = api.timeline.startSession.input.parse(req.body ?? {});
       res.status(201).json(await startSession(Number(req.params.projectId), input.name));
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 
@@ -68,7 +59,7 @@ export function registerTimelineRoutes(app: Express) {
       const input = api.timeline.startDomain.input.parse(req.body);
       res.status(201).json(await startDomain(Number(req.params.projectId), input));
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 
@@ -77,7 +68,7 @@ export function registerTimelineRoutes(app: Express) {
       const input = api.timeline.createSessionGroup.input.parse(req.body);
       res.status(201).json(await createSessionGroup(Number(req.params.projectId), input));
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 
@@ -86,7 +77,7 @@ export function registerTimelineRoutes(app: Express) {
       const input = api.timeline.moveSteps.input.parse(req.body);
       res.json(await moveSteps(Number(req.params.projectId), input));
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 
@@ -95,7 +86,7 @@ export function registerTimelineRoutes(app: Express) {
       const input = api.timeline.updateGroup.input.parse(req.body);
       res.json(await updateGroup(Number(req.params.projectId), Number(req.params.groupId), input));
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 
@@ -103,7 +94,7 @@ export function registerTimelineRoutes(app: Express) {
     try {
       res.json(await endGroup(Number(req.params.projectId), Number(req.params.groupId)));
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 
@@ -112,7 +103,7 @@ export function registerTimelineRoutes(app: Express) {
       await deleteGroup(Number(req.params.projectId), Number(req.params.groupId));
       res.status(204).send();
     } catch (err) {
-      fail(err, res);
+      sendError(res, err);
     }
   });
 }

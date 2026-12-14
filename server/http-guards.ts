@@ -1,5 +1,6 @@
 import net from "node:net";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
+import { z } from "zod";
 
 /** Database ids are positive 32-bit integers; anything else cannot exist. */
 export function isDatabaseId(value: string): boolean {
@@ -30,6 +31,28 @@ export function catchAsyncRouteErrors(app: Express) {
         ),
       );
   }
+}
+
+/**
+ * Answers an error a route caught: invalid input (a Zod error) with 400 and its first message, an
+ * error that carries a 4xx `status` (`FlowConflictError`, `TimelineError`, ...) with that status and
+ * its message. Anything else is logged and answered with 500 and `fallback`, so database details
+ * stay in the server log.
+ *
+ * Errors a route does not catch reach the app's error handler (`server/app.ts`), which answers a
+ * 4xx `status` the same way but leaves Zod errors at 500: there they come from stored data, not
+ * from the request.
+ */
+export function sendError(res: Response, err: unknown, fallback = "Internal Server Error") {
+  if (err instanceof z.ZodError) {
+    return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid request" });
+  }
+  const status = (err as { status?: unknown } | null)?.status;
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    return res.status(status).json({ message: (err as Error).message || "Request failed" });
+  }
+  console.error(fallback, err);
+  return res.status(500).json({ message: fallback });
 }
 
 /** Numeric route parameters that are not database ids answer 404 before any query runs. */
