@@ -671,6 +671,24 @@ describe("project integrity", () => {
     assert.equal(created.status, 400);
   });
 
+  test("a metamodel can build on another, but not on one that builds on it (#100)", async () => {
+    const base = await createProject({ name: "Base", projectType: "metamodel" });
+    const middle = await createProject({ name: "Middle", projectType: "metamodel" });
+    const top = await createProject({ name: "Top", projectType: "metamodel" });
+    assert.equal((await request("PATCH", `/api/projects/${middle.id}`, { referencedMetamodels: [base.id] })).status, 200);
+    assert.equal((await request("PATCH", `/api/projects/${top.id}`, { referencedMetamodels: [middle.id] })).status, 200);
+    for (const [id, refs] of [
+      [base.id, [middle.id]],
+      [base.id, [top.id]],
+      [middle.id, [base.id, top.id]],
+    ] as const) {
+      const res = await request("PATCH", `/api/projects/${id}`, { referencedMetamodels: refs });
+      assert.equal(res.status, 400, res.text);
+      assert.match(res.json.message, /already builds on this metamodel/);
+    }
+    assert.deepEqual((await storage.getProject(base.id))?.referencedMetamodels, []);
+  });
+
   test("a reference to a since-deleted metamodel does not block other edits", async () => {
     const metamodel = await createProject({ name: "Short-lived", projectType: "metamodel" });
     const instance = await createProject({ name: "Survivor" });

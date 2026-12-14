@@ -23,6 +23,7 @@ import {
   SidebarInset,
 } from "@/components/ui/sidebar";
 import { MetamodelSelector } from "@/components/projects/MetamodelSelector";
+import { projectsBuildingOn } from "@/lib/metamodel-references";
 import {
   Card,
   CardHeader,
@@ -156,9 +157,19 @@ export default function ProjectView() {
   }, [viewId]);
 
   const handleMetamodelChange = (ids: number[]) => {
+    const before = selectedMetamodelIds;
     setSelectedMetamodelIds(ids);
     if (projectId) {
-      updateProject.mutate({ id: projectId, referencedMetamodels: ids });
+      updateProject.mutate(
+        { id: projectId, referencedMetamodels: ids },
+        {
+          // Refused (such as a metamodel that already builds on this one): back to what is stored.
+          onError: (error) => {
+            setSelectedMetamodelIds(before);
+            toast({ title: "The metamodels could not be changed", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+          },
+        },
+      );
     }
   };
 
@@ -241,9 +252,12 @@ export default function ProjectView() {
       ? "The model before the first step."
       : `The model after step ${timelineMarkerIndex + 1 + timeline.totalSteps - timeline.steps.length}: ${timeline.steps[timelineMarkerIndex].title}.`;
 
+  // A metamodel can build on others, but not on one that builds on it (#100).
+  const buildingOnThis =
+    project.projectType === "metamodel" ? projectsBuildingOn(allProjects ?? [], projectId) : new Set<number>();
   const availableMetamodels = (
     allProjects?.filter(
-      (p) => p.projectType === "metamodel" && p.id !== projectId,
+      (p) => p.projectType === "metamodel" && p.id !== projectId && (!buildingOnThis.has(p.id) || selectedMetamodelIds.includes(p.id)),
     ) || []
   ).concat(
     selectedMetamodelIds
@@ -342,14 +356,16 @@ export default function ProjectView() {
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                {project.projectType === "instance" && (
+                {(project.projectType === "instance" || (project.projectType === "metamodel" && !editingMetamodelPattern)) && (
                   // Set once per project: in narrow windows it gives way to the names on the left.
+                  // A metamodel builds on others: their types can be used and specialized here (#100).
                   <div className="max-w-[9.5rem] lg:max-w-none [&_button]:w-full [&_button]:min-w-0 lg:[&_button]:min-w-[200px]">
                     <MetamodelSelector
                       availableMetamodels={availableMetamodels}
                       selectedIds={selectedMetamodelIds}
                       onSelectionChange={handleMetamodelChange}
                       unavailableMetamodelIds={unavailableMetamodelIds}
+                      emptyLabel={project.projectType === "metamodel" ? "Build on metamodels" : undefined}
                     />
                   </div>
                 )}

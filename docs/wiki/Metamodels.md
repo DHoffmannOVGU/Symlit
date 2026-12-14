@@ -18,6 +18,10 @@ When you create the metamodel you choose its purpose, which decides the kinds an
 relationships offered in the palette. To change them later, use **Edit** on the metamodel's card
 in the project list: nothing already drawn is removed, only what the palette offers changes.
 
+A metamodel can **build on other metamodels**: choose them with *Build on metamodels* in the
+editor header. Their types then appear in the palette, to use and to specialize. A metamodel
+cannot build on one that already builds on it.
+
 Double-click a type to edit it:
 
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),

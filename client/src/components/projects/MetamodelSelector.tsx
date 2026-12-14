@@ -22,6 +22,8 @@ interface MetamodelSelectorProps {
   selectedIds: number[];
   onSelectionChange: (ids: number[]) => void;
   unavailableMetamodelIds?: number[];
+  /** What the button says while none is chosen. */
+  emptyLabel?: string;
 }
 
 export function MetamodelSelector({ 
@@ -29,6 +31,7 @@ export function MetamodelSelector({
   selectedIds, 
   onSelectionChange,
   unavailableMetamodelIds = [],
+  emptyLabel = "Reference Metamodels",
 }: MetamodelSelectorProps) {
   const [open, setOpen] = useState(false);
 
@@ -53,7 +56,7 @@ export function MetamodelSelector({
             <Layers className="w-4 h-4 text-violet-500 shrink-0" />
             <span className="truncate">
               {selectedIds.length === 0
-                ? "Reference Metamodels"
+                ? emptyLabel
                 : `${selectedIds.length} Metamodel${selectedIds.length > 1 ? "s" : ""} selected`}
             </span>
           </div>

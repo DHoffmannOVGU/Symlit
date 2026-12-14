@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Metamodels: **Build on metamodels** in a metamodel's editor header chooses
+  the metamodels it builds on, as a model chooses its metamodels; before, only
+  a template or an imported file could set it. One that already builds on it
+  (also further down) is not offered, and the server refuses such a circle.
+  (#100)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names

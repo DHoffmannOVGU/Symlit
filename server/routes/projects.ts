@@ -31,7 +31,27 @@ async function assertValidMetamodelReferences(
     if (target.projectType !== "metamodel") {
       throw new InvalidReferenceError(`Project ${id} is not a metamodel`);
     }
+    // A metamodel that builds on this one, directly or further down, cannot be built on (#100).
+    if (projectId !== null && (await buildsOn(id, projectId))) {
+      throw new InvalidReferenceError(`"${target.name}" already builds on this metamodel, so this one cannot build on it`);
+    }
   }
+}
+
+/** Whether a metamodel references another, directly or through the metamodels it references. */
+async function buildsOn(metamodelId: number, otherId: number): Promise<boolean> {
+  const seen = new Set<number>();
+  const queue = [metamodelId];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const project = await storage.getProject(id);
+    const references = (project?.referencedMetamodels as number[] | null) ?? [];
+    if (references.includes(otherId)) return true;
+    queue.push(...references);
+  }
+  return false;
 }
 
 export function registerProjectRoutes(app: Express) {
