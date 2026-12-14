@@ -220,6 +220,8 @@
   available under Apache-2.0.
 
 ### Fixed
+- Patterns: renaming a pattern in its settings shows the new name in the
+  sidebar's pattern list at once; before, only after a reload.
 - Canvas toolbar: **Align** is available only with two or more elements
   selected, as its label says; with one it did nothing.
 - An empty value no longer reads as 0 when a rule compares by size: `<`, `>`,
