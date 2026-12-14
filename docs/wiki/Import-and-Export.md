@@ -11,9 +11,60 @@
 - **XMI:** a model as an XMI file whose elements are instances of the Ecore export of its
   metamodel. Export the metamodel as Ecore too to open the model in EMF.
 - **Screenshot:** the current diagram as an image.
+- **Sheets (Excel):** a table the metamodel defines, such as an FMEA form, filled in from the
+  model. See [Sheets](#sheets).
 
 A project file holds the model as it is, not its [timeline](Timeline): an imported or duplicated
 project starts a timeline of its own.
+
+## Sheets
+
+A sheet is a table that a metamodel defines for the models that use it: an FMEA form, a list of
+requirements with what satisfies them. **Sheets** in the sidebar shows them, filled in from the
+model as saved, over all its diagrams, and **Excel** downloads the table as you see it (`.xlsx`,
+merged cells included, numbers as numbers).
+
+A row of a sheet is not an element but a path through the model. The sheet has a **spine**: a
+chain of levels, each a type, each reached from the level before over a relationship.
+
+```
+Process step  →  can fail as  →  Failure mode  →  caused by  →  Cause  →  mitigated by  →  Recommended action
+```
+
+There is one row per end of the spine (per cause, or per action when a cause has several). The
+cells of the levels above are merged over the rows below them. An element with nothing below it
+keeps its row, with the rest empty: a failure mode without a cause shows as one.
+
+What lies **beside** the spine is not a level but a column of the level it hangs on. Each level
+has columns, and a column shows one of:
+
+- `name`, `type` or `description` of the level's element;
+- an attribute, `[severity]`, as it is (a number, a date, a chosen option, a calculated value);
+- a formula as in a [Related Formula](Metamodels#calculated-over-related-elements):
+  `list([name] of "leads to")` for the effects of a failure mode,
+  `max([severity] of "leads to")` for the worst of them, `count(of "detected by")`.
+
+So effects and controls, of which a failure mode or a cause can have several, are lists and
+totals in one cell, and the table never multiplies rows by them.
+
+**Defining a sheet.** Open **Sheets**, then **New sheet** or **Edit**. The definition is edited
+beside the table and the table follows as you type, before anything is saved. Types and
+relationships are given by name; a type takes in the types that specialize it; **reached
+against** follows a relationship from its target back to its source. A sheet defined in a
+metamodel is offered in every model that uses it; a model can also have sheets of its own. Open
+a model to see a metamodel's sheet filled in: the metamodel itself has no elements to show.
+What cannot be shown as defined (a type the model does not have, a formula that does not read)
+is listed above the table.
+
+Sheets are part of the project: a project file, a duplicate and a workspace backup carry them.
+They are not part of an Ecore export.
+
+The **Process FMEA** template is a worked example: its metamodel calculates the severity of a
+failure mode from its worst effect, the detection of a cause from its best control (10 while
+nothing detects it) and the RPN, and its sheet is the FMEA form.
+
+Limits for now: the sheet reads the model as saved (save the diagram first); it cannot be
+edited in the table; a cause shared by two failure modes has one occurrence value for both.
 
 ## Ecore and XMI
 

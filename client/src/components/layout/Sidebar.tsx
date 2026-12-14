@@ -31,6 +31,7 @@ import {
 import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // Loads when first opened (it brings the form library).
+const SheetsDialog = lazyNamed(() => import("@/components/sheets/SheetsDialog"), "SheetsDialog");
 const EditViewDialog = lazyNamed(() => import("@/components/layout/EditViewDialog"), "EditViewDialog");
 import { Sidebar as ShadcnSidebar, useSidebar } from "@/components/ui/sidebar";
 import {
@@ -108,6 +109,7 @@ export function Sidebar({
   const [includeReferencedMetamodelViews, setIncludeReferencedMetamodelViews] =
     useState<boolean>(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [sheetsDialogOpen, setSheetsDialogOpen] = useState(false);
   const { isExporting, exportProject } = useProjectExport(projectId);
   const {
     draggedViewId,
@@ -515,6 +517,7 @@ export function Sidebar({
           canEditMetamodels={canEditMetamodels}
           canSeeModelRules={canSeeModelRules}
           setExportDialogOpen={setExportDialogOpen}
+          setSheetsDialogOpen={setSheetsDialogOpen}
           handleLinkClick={handleLinkClick}
         />
       </ShadcnSidebar>
@@ -532,6 +535,16 @@ export function Sidebar({
           if (await exportProject(options)) setExportDialogOpen(false);
         }}
       />
+
+      <MountWhenOpened open={sheetsDialogOpen}>
+        <SheetsDialog
+          open={sheetsDialogOpen}
+          onOpenChange={setSheetsDialogOpen}
+          projectId={projectId}
+          projectType={projectType ?? "metamodel"}
+          canEdit={visibleRole !== "viewer"}
+        />
+      </MountWhenOpened>
 
       <MountWhenOpened open={!!editingView}>
 

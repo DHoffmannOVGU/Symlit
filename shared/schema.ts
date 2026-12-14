@@ -10,6 +10,7 @@ import {
 } from "./contracts";
 import type { TimelineOp } from "./timeline";
 import type { ProjectSymbol } from "./symbols";
+import type { Sheet } from "./sheets";
 
 export * from "./contracts";
 
@@ -34,6 +35,8 @@ export const projects = pgTable("projects", {
   metamodelSetup: jsonb("metamodel_setup").$type<MetamodelSetup | null>().default(sql`'null'::jsonb`),
   /** Custom symbols the project's elements can show (shared/symbols.ts). */
   symbols: jsonb("symbols").$type<ProjectSymbol[]>().notNull().default(sql`'[]'::jsonb`),
+  /** Sheets: tables such as an FMEA form that the project defines (shared/sheets.ts). */
+  sheets: jsonb("sheets").$type<Sheet[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   /** Last change to the project, its diagrams or their content. */
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),

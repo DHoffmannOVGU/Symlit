@@ -3,6 +3,19 @@
 ## Unreleased
 
 ### Added
+- **Sheets:** a metamodel (or a model) can define tables such as an FMEA
+  form. A sheet has a spine of types joined by relationships (Process step,
+  Failure mode, Cause, Action) with one row per end of it and the levels
+  above merged; what lies beside the spine (effects, controls) is a column
+  written as a formula (`list([name] of "leads to")`). **Sheets** in the
+  sidebar shows them filled in over all diagrams of the model, lets the
+  definition be edited beside the table, and downloads the table as Excel
+  (`.xlsx`). Stored in `projects.sheets`; project files, duplicates and
+  backups carry them. API: `GET /api/projects/:id/sheets`,
+  `…/sheets/:sheetId`, `…/sheets/:sheetId/xlsx`, `POST …/sheets/preview`.
+- Template **Process FMEA**: a metamodel that calculates severity, detection
+  and the RPN, with rules for a high RPN without an action, its FMEA sheet,
+  and a cover assembly analysed with it.
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text

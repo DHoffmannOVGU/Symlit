@@ -1,0 +1,324 @@
+import { z } from "zod";
+import { displayAttributeValue } from "./attribute-values";
+import { formatFormulaValue, isFormulaPending, parseFormula, type FormulaNode } from "./formula";
+import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphElement, type RelatedGraph } from "./related-formula";
+
+/*
+ * Sheets: tables a metamodel defines for the models that use it, such as an
+ * FMEA form. A row of a sheet is not an element but a path through the model:
+ * the sheet has a *spine*, a chain of levels (Process step, Failure mode,
+ * Cause), each reached from the one before over a relationship. There is one
+ * row per end of the spine; the cells of the levels above are merged over the
+ * rows below them.
+ *
+ * What lies beside the spine (the effects of a failure mode, the controls of
+ * a cause) is not a level: a column of the level it hangs on shows it, as a
+ * list or a total, written in the formula language
+ * (`list([name] of "leads to")`, `max([severity] of "leads to")`).
+ *
+ * A project keeps its sheets in `projects.sheets`. A model shows its own and
+ * those of the metamodels it builds on. Types and relationships are named by
+ * name, as a project file names them.
+ */
+
+export const MAX_PROJECT_SHEETS = 30;
+export const MAX_SHEET_LEVELS = 6;
+export const MAX_LEVEL_COLUMNS = 20;
+/** A sheet stops here and says so: a spine that branches widely multiplies. */
+export const MAX_SHEET_ROWS = 5000;
+
+export const sheetColumnSchema = z.object({
+  header: z.string().trim().min(1, "A column needs a heading").max(60),
+  /**
+   * What the column shows of the level's element: `name`, `type`,
+   * `description`, an attribute (`[severity]`), or a formula over its
+   * attributes and related elements.
+   */
+  value: z.string().trim().min(1, "A column needs a value").max(400),
+});
+
+export const sheetLevelSchema = z.object({
+  /** The type of the level's elements, by name; elements of its subtypes count too. */
+  type: z.string().trim().min(1, "A level needs a type").max(120),
+  /** The relationship that leads here from the level before (not on the first level). */
+  relationship: z.string().trim().max(120).optional(),
+  /** `incoming` when the relationship points from this level back to the one before. */
+  direction: z.enum(["outgoing", "incoming"]).optional(),
+  columns: z.array(sheetColumnSchema).max(MAX_LEVEL_COLUMNS).default([]),
+});
+
+export const sheetSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9]{4,24}$/, "A sheet id is 4 to 24 lower-case letters and digits"),
+    name: z.string().trim().min(1, "A sheet needs a name").max(80),
+    description: z.string().max(400).optional(),
+    levels: z.array(sheetLevelSchema).min(1, "A sheet needs at least one level").max(MAX_SHEET_LEVELS),
+  })
+  .superRefine((sheet, context) => {
+    sheet.levels.forEach((level, index) => {
+      if (index > 0 && !level.relationship) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Level ${index + 1} (${level.type}) needs the relationship that leads to it`,
+          path: ["levels", index, "relationship"],
+        });
+      }
+    });
+    if (!sheet.levels.some((level) => level.columns.length > 0)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: "A sheet needs at least one column", path: ["levels"] });
+    }
+  });
+
+export type SheetColumn = z.infer<typeof sheetColumnSchema>;
+export type SheetLevel = z.infer<typeof sheetLevelSchema>;
+export type Sheet = z.infer<typeof sheetSchema>;
+
+export const projectSheetsSchema = z
+  .array(sheetSchema)
+  .max(MAX_PROJECT_SHEETS, `A project can have at most ${MAX_PROJECT_SHEETS} sheets`)
+  .refine((sheets) => new Set(sheets.map((sheet) => sheet.id)).size === sheets.length, "Two sheets have the same id");
+
+/** The sheets in `value` that are usable; anything else is dropped (for files and old data). */
+export function readProjectSheets(value: unknown): Sheet[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const sheets: Sheet[] = [];
+  for (const entry of value) {
+    const parsed = sheetSchema.safeParse(entry);
+    if (!parsed.success || seen.has(parsed.data.id) || sheets.length >= MAX_PROJECT_SHEETS) continue;
+    seen.add(parsed.data.id);
+    sheets.push(parsed.data);
+  }
+  return sheets;
+}
+
+/** A new sheet id: random, so sheets of different projects do not clash. */
+export function newSheetId(): string {
+  let id = "";
+  while (id.length < 10) id += Math.random().toString(36).slice(2);
+  return id.slice(0, 10);
+}
+
+export interface SheetTableColumn {
+  header: string;
+  /** The spine level the column belongs to, from 0. */
+  level: number;
+}
+
+export interface SheetCell {
+  text: string;
+  /** The value as a number, when it is one: a spreadsheet can calculate with it. */
+  number?: number;
+  /** How many rows the cell covers. */
+  rowSpan: number;
+  /** The element the cell is about. */
+  elementId?: string;
+}
+
+/** A sheet filled in from a model. */
+export interface SheetTable {
+  id: string;
+  name: string;
+  description?: string;
+  /** The spine's types, in order. */
+  levels: string[];
+  columns: SheetTableColumn[];
+  /** One entry per column; null where a cell from a row above covers the place. */
+  rows: Array<Array<SheetCell | null>>;
+  /** What could not be shown as defined: an unknown type, a formula that does not read. */
+  problems: string[];
+}
+
+export const sheetTableSchema: z.ZodType<SheetTable> = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().optional(),
+  levels: z.array(z.string()),
+  columns: z.array(z.object({ header: z.string(), level: z.number() })),
+  rows: z.array(
+    z.array(
+      z
+        .object({ text: z.string(), number: z.number().optional(), rowSpan: z.number(), elementId: z.string().optional() })
+        .nullable(),
+    ),
+  ),
+  problems: z.array(z.string()),
+});
+
+/** A sheet a project can show, with the project that defines it. */
+export const availableSheetSchema = sheetSchema.and(
+  z.object({
+    projectId: z.number(),
+    projectName: z.string(),
+    /** Defined by the project itself, not by a metamodel it builds on. */
+    own: z.boolean(),
+  }),
+);
+export type AvailableSheet = z.infer<typeof availableSheetSchema>;
+
+const ELEMENT_FIELDS = ["name", "type", "description"] as const;
+type ElementField = (typeof ELEMENT_FIELDS)[number];
+
+type ColumnReader =
+  | { field: ElementField }
+  /** One attribute as it is: a text, a date or a chosen option as well as a number. */
+  | { attribute: string }
+  | { formula: FormulaNode }
+  | { error: string };
+
+function columnReader(column: SheetColumn): ColumnReader {
+  const text = column.value.trim();
+  const field = text.replace(/^\[(.*)\]$/, "$1").trim().toLowerCase();
+  if ((ELEMENT_FIELDS as readonly string[]).includes(field)) return { field: field as ElementField };
+  const attribute = /^\[([^[\]]+)\]$/.exec(text);
+  if (attribute) return { attribute: attribute[1].trim().toLowerCase() };
+  try {
+    return { formula: parseFormula(text, { aggregates: true }) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The value does not read as a formula." };
+  }
+}
+
+const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+const byName = (a: GraphElement, b: GraphElement) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id);
+
+/**
+ * Fills a sheet in from a model's graph (every element of the project and the
+ * relationships of all its diagrams).
+ */
+export function buildSheetTable(sheet: Sheet, graph: RelatedGraph): SheetTable {
+  const calculator = new RelatedCalculator(graph);
+  const problems: string[] = [];
+  const problem = (message: string) => {
+    if (!problems.includes(message)) problems.push(message);
+  };
+
+  const columns: SheetTableColumn[] = [];
+  const readers: ColumnReader[] = [];
+  sheet.levels.forEach((level, index) => {
+    for (const column of level.columns) {
+      columns.push({ header: column.header, level: index });
+      const reader = columnReader(column);
+      if ("error" in reader) problem(`Column "${column.header}": ${reader.error}`);
+      readers.push(reader);
+    }
+  });
+
+  const isOf = (element: GraphElement, type: string) => isOfTargetType(element, type, graph.typeParents, graph.typeNames);
+  for (const level of sheet.levels) {
+    if (!graph.elements.some((element) => isOf(element, level.type))) {
+      const known = Array.from(graph.typeNames?.values() ?? []).some(
+        (name) => name.trim().toLowerCase() === level.type.trim().toLowerCase(),
+      );
+      if (!known) problem(`The model has no elements of the type "${level.type}".`);
+    }
+  }
+
+  /** The paths along the spine: one per row, null from where the spine ends early. */
+  const paths: Array<Array<GraphElement | null>> = [];
+  let cutOff = false;
+  const walk = (path: GraphElement[]) => {
+    if (cutOff) return;
+    const next = sheet.levels[path.length];
+    const children = next
+      ? calculator
+          .related(path[path.length - 1].id, { relationship: next.relationship ?? null, direction: next.direction ?? "outgoing" })
+          // An element met again further down its own path would go round for ever.
+          .filter((element) => isOf(element, next.type) && !path.some((above) => above.id === element.id))
+          .sort(byName)
+      : [];
+    if (children.length === 0) {
+      if (paths.length >= MAX_SHEET_ROWS) {
+        cutOff = true;
+        return;
+      }
+      paths.push(sheet.levels.map((_, index) => path[index] ?? null));
+      return;
+    }
+    for (const child of children) walk([...path, child]);
+  };
+  const roots = graph.elements.filter((element) => isOf(element, sheet.levels[0].type)).sort(byName);
+  for (const root of roots) walk([root]);
+  if (cutOff) problem(`The sheet is cut off after ${MAX_SHEET_ROWS} rows.`);
+
+  /** One line per column, however many elements it fails for. */
+  const failed = new Map<number, { element: GraphElement; message: string; count: number }>();
+  const columnProblem = (columnIndex: number, element: GraphElement, message: string) => {
+    const entry = failed.get(columnIndex);
+    if (entry) entry.count += 1;
+    else failed.set(columnIndex, { element, message, count: 1 });
+  };
+
+  const cellOf = (element: GraphElement, columnIndex: number): Omit<SheetCell, "rowSpan"> => {
+    const reader = readers[columnIndex];
+    if ("error" in reader) return { text: "", elementId: element.id };
+    if ("field" in reader) {
+      const text = reader.field === "name" ? element.name : reader.field === "type" ? element.type : (element.description ?? "");
+      return { text, elementId: element.id };
+    }
+    if ("attribute" in reader) {
+      // An element without the attribute (a subtype's, or one added later) leaves the cell empty.
+      const attribute = element.attributes.find((candidate) => candidate.name?.trim().toLowerCase() === reader.attribute);
+      if (!attribute) return { text: "", elementId: element.id };
+      const text = displayAttributeValue({ type: attribute.type, value: calculator.currentValue(element, attribute) });
+      const number = attribute.type === "number" || isCalculatedAttribute(attribute) ? Number(text) : Number.NaN;
+      return { text, elementId: element.id, ...(text.trim() !== "" && Number.isFinite(number) ? { number } : {}) };
+    }
+    try {
+      const value = calculator.evaluateFor(element, reader.formula);
+      const text = formatFormulaValue(value);
+      return { text, elementId: element.id, ...(typeof value === "number" && Number.isFinite(value) ? { number: value } : {}) };
+    } catch (error) {
+      // A value that is not there yet leaves the cell empty; anything else is the definition's.
+      if (!isFormulaPending(error)) {
+        columnProblem(columnIndex, element, error instanceof Error ? error.message : "not calculated");
+      }
+      return { text: "", elementId: element.id };
+    }
+  };
+
+  const rows: SheetTable["rows"] = paths.map(() => columns.map(() => null));
+  /** Whether rows `a` and `b` show the same element at a level, reached the same way. */
+  const samePath = (a: number, b: number, level: number) => {
+    for (let index = 0; index <= level; index += 1) {
+      if (!paths[a][index] || paths[a][index] !== paths[b][index]) return false;
+    }
+    return true;
+  };
+  columns.forEach((column, columnIndex) => {
+    let row = 0;
+    while (row < paths.length) {
+      const element = paths[row][column.level];
+      let span = 1;
+      while (element && row + span < paths.length && samePath(row, row + span, column.level)) span += 1;
+      rows[row][columnIndex] = element ? { ...cellOf(element, columnIndex), rowSpan: span } : { text: "", rowSpan: 1 };
+      row += span;
+    }
+  });
+
+  failed.forEach(({ element, message, count }, columnIndex) => {
+    const others = count > 1 ? ` (and ${count - 1} more)` : "";
+    problem(`Column "${columns[columnIndex].header}" for ${element.name || "an unnamed element"}${others}: ${message}`);
+  });
+
+  return {
+    id: sheet.id,
+    name: sheet.name,
+    ...(sheet.description ? { description: sheet.description } : {}),
+    levels: sheet.levels.map((level) => level.type),
+    columns,
+    rows,
+    problems,
+  };
+}
+
+/** The table as plain rows, merged cells repeated: for CSV and for tests. */
+export function sheetTableRows(table: SheetTable): string[][] {
+  const above: string[] = table.columns.map(() => "");
+  return table.rows.map((row) =>
+    row.map((cell, index) => {
+      if (cell) above[index] = cell.text;
+      return above[index];
+    }),
+  );
+}

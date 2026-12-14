@@ -3,6 +3,7 @@ import { type MouseEvent } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Home } from "lucide-react";
+import { Table2 as TableIcon } from "lucide-react";
 import { Download as DownloadIcon, ListChecks as ListChecksIcon, Sparkles as SparklesIcon } from "lucide-react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { Separator } from "@/components/ui/separator";
@@ -16,6 +17,7 @@ export interface SidebarFooterActionsProps {
   canEditMetamodels: boolean;
   canSeeModelRules: boolean;
   setExportDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setSheetsDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   handleLinkClick: (event?: MouseEvent, href?: string) => void;
 }
 
@@ -25,6 +27,7 @@ export function SidebarFooterActions({
   canEditMetamodels,
   canSeeModelRules,
   setExportDialogOpen,
+  setSheetsDialogOpen,
   handleLinkClick,
 }: SidebarFooterActionsProps) {
   return (
@@ -61,6 +64,15 @@ export function SidebarFooterActions({
                   Model rules
                 </Button>
               ) : null}
+              <Button
+                variant="ghost"
+                className="h-8 w-full justify-start text-white/70 hover:text-white hover:bg-white/10"
+                onClick={() => setSheetsDialogOpen(true)}
+                data-testid="button-sheets"
+              >
+                <TableIcon className="w-4 h-4 mr-2" />
+                Sheets
+              </Button>
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start text-white/70 hover:text-white hover:bg-white/10"

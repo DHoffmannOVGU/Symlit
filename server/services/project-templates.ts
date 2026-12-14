@@ -1,5 +1,6 @@
 import { projectFileSchema, type ProjectFile, type ProjectTemplateSummary } from "@shared/project-file";
 import type { MetamodelSetup } from "@shared/metamodel-setup";
+import processFmea from "../templates/process-fmea.json";
 import requirementsBaseline from "../templates/requirements-baseline.json";
 import systemContext from "../templates/system-context.json";
 import tutorial from "../templates/tutorial.json";
@@ -17,7 +18,7 @@ import { importProjectFile, ProjectFileError } from "./project-import";
  * docs/decisions/project-templates.md.
  */
 
-const BUILT_IN: unknown[] = [systemContext, requirementsBaseline, tutorial, tutorialPpr, tutorialCalc, tutorialClassify, tutorialStructure, tutorialReuse];
+const BUILT_IN: unknown[] = [systemContext, requirementsBaseline, processFmea, tutorial, tutorialPpr, tutorialCalc, tutorialClassify, tutorialStructure, tutorialReuse];
 
 const templates: Array<ProjectFile & { template: NonNullable<ProjectFile["template"]> }> =
   BUILT_IN.map((raw) => {

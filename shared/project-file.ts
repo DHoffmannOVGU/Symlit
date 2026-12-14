@@ -52,6 +52,8 @@ const fileProjectSchema = z.object({
   referencedMetamodels: z.array(z.number().int()).nullable().optional(),
   /** Custom symbols (shared/symbols.ts). Read leniently: an unusable symbol is left out. */
   symbols: z.unknown().optional(),
+  /** Sheets (shared/sheets.ts). Read leniently: an unusable sheet is left out. */
+  sheets: z.unknown().optional(),
 });
 
 const bundledProjectSchema = z.object({

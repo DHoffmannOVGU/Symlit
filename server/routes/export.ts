@@ -9,6 +9,7 @@ import { graphFromFlows, withCalculatedValues } from "@shared/related-formula";
 import { metamodelKnowledge } from "../services/relationship-links";
 import { EcoreImportError } from "@shared/ecore-import";
 import { storage } from "../storage";
+import { availableSheets, fillSheet, projectSheetTable, SheetNotFoundError, sheetTableXlsx } from "../services/sheets";
 
 export function registerExportRoutes(app: Express) {
   app.get(api.projects.graph.path, async (req, res) => {
@@ -30,6 +31,56 @@ export function registerExportRoutes(app: Express) {
       }
       console.error("Failed to read the project graph:", err);
       res.status(500).json({ message: "The project could not be read." });
+    }
+  });
+
+  app.get(api.projects.sheets.path, async (req, res) => {
+    const project = await storage.getProject(Number(req.params.id));
+    if (!project) return res.status(404).json({ message: "Project not found" });
+    res.json(await availableSheets(project));
+  });
+
+  /** `?from=<project>` names the project that defines the sheet, when two share an id. */
+  const sheetTableOf = (req: { params: Record<string, string>; query: Record<string, unknown> }) => {
+    const from = Number(req.query.from);
+    return projectSheetTable(Number(req.params.id), req.params.sheetId, Number.isInteger(from) && from > 0 ? from : undefined);
+  };
+  const sheetFailure = (err: unknown, res: { status: (code: number) => { json: (body: unknown) => unknown } }) => {
+    if (err instanceof SheetNotFoundError || (err instanceof Error && err.message === "Project not found")) {
+      return res.status(404).json({ message: err.message });
+    }
+    console.error("Failed to fill in a sheet:", err);
+    return res.status(500).json({ message: "The sheet could not be filled in." });
+  };
+
+  app.post(api.projects.sheetPreview.path, async (req, res) => {
+    try {
+      res.json(await fillSheet(Number(req.params.id), api.projects.sheetPreview.input.parse(req.body ?? {})));
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      sheetFailure(err, res);
+    }
+  });
+
+  app.get(api.projects.sheetTable.path, async (req, res) => {
+    try {
+      res.json(await sheetTableOf(req));
+    } catch (err) {
+      sheetFailure(err, res);
+    }
+  });
+
+  app.get(api.projects.sheetXlsx.path, async (req, res) => {
+    try {
+      const table = await sheetTableOf(req);
+      const project = await storage.getProject(Number(req.params.id));
+      const body = await sheetTableXlsx(table, project?.name ?? "");
+      const safeName = `${project?.name ?? "project"}-${table.name}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase();
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="${safeName || "sheet"}.xlsx"`);
+      res.status(200).send(body);
+    } catch (err) {
+      sheetFailure(err, res);
     }
   });
 

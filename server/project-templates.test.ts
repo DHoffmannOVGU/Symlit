@@ -138,7 +138,7 @@ describe("built-in project templates", () => {
   test("T1: listed templates are offered with what they create; the tutorial's is not listed", async () => {
     const templates = (await ok("GET", "/api/project-templates")) as Json[];
     const ids = templates.map((t) => t.id);
-    assert.deepEqual(ids, ["system-context", "requirements-baseline"]);
+    assert.deepEqual(ids, ["system-context", "requirements-baseline", "process-fmea"]);
     const systemContext = templates.find((t) => t.id === "system-context");
     assert.equal(systemContext.projectType, "instance");
     assert.equal(systemContext.projectName, "System Context");
@@ -366,5 +366,65 @@ describe("duplicating a project", () => {
 
   test("D2: a project that does not exist cannot be duplicated", async () => {
     assert.equal((await request("POST", "/api/projects/999999/duplicate", {})).status, 404);
+  });
+});
+
+describe("sheets", () => {
+  test("S1: a model shows the sheets of its metamodel, filled in over all its diagrams, also as Excel", async () => {
+    const created = await ok("POST", "/api/project-templates/process-fmea/projects", {});
+    const modelId = created.project.id as number;
+    const sheets = (await ok("GET", `/api/projects/${modelId}/sheets`)) as Json[];
+    assert.deepEqual(sheets.map((sheet) => [sheet.name, sheet.projectName, sheet.own]), [["Process FMEA", "Process FMEA types", false]]);
+
+    const table = await ok("GET", `/api/projects/${modelId}/sheets/${sheets[0].id}`);
+    assert.deepEqual(table.problems, []);
+    assert.equal(table.rows.length, 11);
+    const column = (name: string) => table.columns.findIndex((entry: Json) => entry.header === name);
+    // Three diagrams, one sheet: every process step has its rows.
+    assert.deepEqual(
+      table.rows.flatMap((row: Json[]) => (row[column("Process step")] ? [[row[column("Process step")].text, row[column("Process step")].rowSpan]] : [])),
+      [["10 Place gasket", 3], ["20 Screw cover", 5], ["30 Leak test", 3]],
+    );
+    const worn = table.rows.find((row: Json[]) => row[column("Cause")]?.text === "Worn bit");
+    assert.equal(worn[column("RPN")].number, 108);
+
+    const response = await fetch(`${baseUrl}/api/projects/${modelId}/sheets/${sheets[0].id}/xlsx`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-disposition") ?? "", /cover-assembly-process-fmea-process-fmea\.xlsx/);
+    const ExcelJS = (await import("exceljs")).default;
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(await response.arrayBuffer());
+    const worksheet = workbook.getWorksheet("Process FMEA")!;
+    assert.equal(worksheet.rowCount, 12);
+    assert.equal(worksheet.getCell("A1").value, "Process step");
+    assert.equal(worksheet.getCell("A2").value, "10 Place gasket");
+    // The step's cell covers its three rows; the RPN is a number.
+    assert.ok(worksheet.getCell("A4").isMerged);
+    assert.equal(worksheet.getCell("A4").master.address, "A2");
+    const rpn = worksheet.getRow(1).values as unknown[];
+    const rpnColumn = rpn.indexOf("RPN");
+    assert.equal(typeof worksheet.getRow(2).getCell(rpnColumn).value, "number");
+
+    assert.equal((await request("GET", `/api/projects/${modelId}/sheets/nope`)).status, 404);
+  });
+
+  test("S2: sheets are saved with the project and come along in a project file", async () => {
+    const metamodel = await ok("POST", "/api/projects", { name: "Sheet types", projectType: "metamodel" });
+    const sheet = {
+      id: "parts1",
+      name: "Parts",
+      levels: [{ type: "Part", columns: [{ header: "Part", value: "name" }] }],
+    };
+    const updated = await ok("PATCH", `/api/projects/${metamodel.id}`, { sheets: [sheet] });
+    assert.equal(updated.sheets[0].name, "Parts");
+    // A level after the first needs its relationship.
+    const refused = await request("PATCH", `/api/projects/${metamodel.id}`, {
+      sheets: [{ ...sheet, levels: [...sheet.levels, { type: "Part", columns: [] }] }],
+    });
+    assert.equal(refused.status, 400);
+
+    const exported = await ok("POST", `/api/projects/${metamodel.id}/export`, {});
+    const copy = await importProjectFile(exported, { userId });
+    assert.deepEqual((await ok("GET", `/api/projects/${copy.project.id}/sheets`)).map((entry: Json) => entry.name), ["Parts"]);
   });
 });

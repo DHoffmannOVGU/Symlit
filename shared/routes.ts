@@ -4,6 +4,7 @@ import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { projectTemplateSummarySchema } from './project-file';
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
+import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
 import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
@@ -286,7 +287,7 @@ const projectCreateInputSchema = insertProjectSchema.omit({ userId: true, templa
  * fixed at creation: models typed by a metamodel would break otherwise.
  */
 const projectUpdateInputSchema = projectCreateInputSchema
-  .pick({ name: true, description: true, metamodelSetup: true, symbols: true })
+  .pick({ name: true, description: true, metamodelSetup: true, symbols: true, sheets: true })
   .partial()
   .extend({ referencedMetamodels: z.array(z.number().int().positive()).optional() });
 
@@ -530,6 +531,47 @@ export const api = {
             }),
           ),
         }),
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * The sheets a project can show (shared/sheets.ts): its own and those of
+     * the metamodels it builds on.
+     */
+    sheets: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/sheets',
+      responses: {
+        200: z.array(availableSheetSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A sheet filled in from the project as saved, over all its diagrams. */
+    sheetTable: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/sheets/:sheetId',
+      responses: {
+        200: sheetTableSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A sheet as it is being defined, filled in from the project: what its editor shows. */
+    sheetPreview: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/sheets/preview',
+      input: sheetSchema,
+      responses: {
+        200: sheetTableSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** The same sheet as an Excel workbook (.xlsx), merged cells included. */
+    sheetXlsx: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/sheets/:sheetId/xlsx',
+      responses: {
+        200: z.any(),
         404: errorSchemas.notFound,
       },
     },
