@@ -1,7 +1,7 @@
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
-import { formulaReferenceNames, parseFormula } from "./formula";
+import { formulaAggregates, formulaReferenceNames, parseFormula, scopedReferences, type FormulaNode } from "./formula";
 import { isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import {
   formatMultiplicityRange,
@@ -482,6 +482,105 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
       type: "node" as const,
       id: group.ids[0],
       message: `"${group.attribute}" ${where} has an invalid formula and stays empty, with every value and rule that reads it: ${group.error.replace(/\.$/, "")}. Formula: ${group.formula}`,
+      ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
+    };
+  });
+}
+
+/** What a model's metamodels know beyond the graph: relationship names and type attribute names (#179). */
+export interface KnownNames {
+  relationNames?: Iterable<string | undefined>;
+  attributeNames?: Iterable<string | undefined>;
+}
+
+/**
+ * Aggregates of Related Formulas that can only ever add up nothing (#179):
+ * a relationship name that no relationship and no metamodel relationship
+ * has, or an attribute that none of the related elements has (or, when the
+ * aggregate reaches no element yet, that nothing in the model or its
+ * metamodels has). Such a formula gives 0 or stays empty without a message,
+ * which is almost always a misspelt name. A related element that lacks the
+ * attribute still just does not take part, as long as one of them has it.
+ * Grouped like invalidFormulaIssues: one issue per attribute, formula and
+ * problem, naming the elements.
+ */
+export function unmatchedAggregateIssues(
+  graph: RelatedGraph,
+  calculator: RelatedCalculator,
+  elementIds: Iterable<string>,
+  known: KnownNames = {},
+): ValidationIssue[] {
+  const lower = (name: string | undefined) => (name ?? "").trim().toLowerCase();
+  const relationNames = new Set<string>();
+  for (const relationship of graph.relationships) relationNames.add(lower(relationship.name));
+  for (const name of Array.from(known.relationNames ?? [])) relationNames.add(lower(name));
+  const attributeNames = new Set<string>();
+  for (const element of graph.elements) for (const attribute of element.attributes) attributeNames.add(lower(attribute.name));
+  for (const relationship of graph.relationships) for (const attribute of relationship.attributes ?? []) attributeNames.add(lower(attribute.name));
+  for (const name of Array.from(known.attributeNames ?? [])) attributeNames.add(lower(name));
+  const hasAttribute = (attributes: Array<{ name: string }> | undefined, name: string) =>
+    (attributes ?? []).some((attribute) => lower(attribute.name) === name);
+
+  const groups = new Map<string, { attribute: string; formula: string; problem: string; ids: string[]; names: string[] }>();
+  for (const id of Array.from(new Set(elementIds))) {
+    const element = calculator.element(id);
+    if (!element) continue;
+    for (const attribute of element.attributes) {
+      if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
+      const formula = attribute.formula.trim();
+      let node: FormulaNode;
+      try {
+        node = parseFormula(formula, { aggregates: true });
+      } catch {
+        continue; // invalidFormulaIssues reports it.
+      }
+      const references = scopedReferences(node);
+      const problems: string[] = [];
+      for (const aggregate of formulaAggregates(node)) {
+        const selected = aggregate.selector.relationship;
+        const over = selected === null ? "any relationship" : `"${selected}"`;
+        if (selected !== null && !selected.trim().startsWith("rel:") && !relationNames.has(lower(selected))) {
+          problems.push(`no relationship is named "${selected.trim()}"`);
+          continue;
+        }
+        const reached = calculator.related(id, aggregate.selector);
+        const inValue = new Set(aggregate.value ? scopedReferences(aggregate.value).map((reference) => reference.start) : []);
+        for (const reference of references) {
+          if (reference.aggregate !== aggregate || reference.name.trim().startsWith("attr:")) continue;
+          const name = lower(reference.name);
+          // What is added up must be on a related element; a `where` only needs to exist somewhere.
+          const found =
+            reached.length > 0 && inValue.has(reference.start)
+              ? reached.some((candidate) => hasAttribute(candidate.attributes, name) || hasAttribute(candidate.via?.attributes, name))
+              : attributeNames.has(name);
+          if (found) continue;
+          problems.push(
+            reached.length > 0 && inValue.has(reference.start)
+              ? reached.length === 1
+                ? `the element related by ${over} has no attribute "${reference.name.trim()}"`
+                : `none of the ${reached.length} elements related by ${over} has an attribute "${reference.name.trim()}"`
+              : `no element has an attribute "${reference.name.trim()}"`,
+          );
+        }
+      }
+      for (const problem of Array.from(new Set(problems))) {
+        const key = `${lower(attribute.name)}\u0000${formula}\u0000${problem}`;
+        const group = groups.get(key) ?? { attribute: attribute.name, formula, problem, ids: [], names: [] };
+        group.ids.push(id);
+        group.names.push(element.name?.trim() || "an element");
+        groups.set(key, group);
+      }
+    }
+  }
+  const LISTED = 5;
+  return Array.from(groups.values()).map((group) => {
+    const count = group.ids.length;
+    const listed = group.names.slice(0, LISTED).join(", ") + (count > LISTED ? ` and ${count - LISTED} more` : "");
+    const where = count === 1 ? `of ${listed}` : `of ${count} elements (${listed})`;
+    return {
+      type: "node" as const,
+      id: group.ids[0],
+      message: `"${group.attribute}" ${where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
       ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
     };
   });

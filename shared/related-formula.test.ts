@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isFormulaPending } from "./formula";
-import { formulaLoopIssues, invalidFormulaIssues } from "./model-validation";
+import { formulaLoopIssues, invalidFormulaIssues, unmatchedAggregateIssues } from "./model-validation";
 import { RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedGraph } from "./related-formula";
 
 const number = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "number", value });
@@ -703,4 +703,64 @@ test("ifempty gives a default where a value is not calculated yet, so a chain's 
   assert.equal(calc(machine(), "Tank", "ifempty([volume], 5)"), 1.8, "a value is kept");
   // A mistake is not hidden behind the default.
   assert.throws(() => calc(machine(), "Tank", "ifempty([weight], 0)"), (error) => !isFormulaPending(error));
+});
+
+test("Validate reports an aggregate over a misspelt relationship or attribute, which adds up nothing (#179)", () => {
+  const graph = machine();
+  const phone = (formulas: Record<string, string>) => ({
+    ...graph,
+    elements: [...graph.elements, element("Phone", "Phone", Object.entries(formulas).map(([name, formula]) => related(name, formula)))],
+    relationships: [...graph.relationships, link("Phone", "Boiler"), link("Phone", "Heater")],
+  });
+  const issuesOf = (formulas: Record<string, string>, known = {}) => {
+    const model = phone(formulas);
+    return unmatchedAggregateIssues(model, new RelatedCalculator(model), ["Phone"], known);
+  };
+  // The roll-up of the machine itself is fine, also on leaves that relate to nothing.
+  assert.deepEqual(unmatchedAggregateIssues(graph, new RelatedCalculator(graph), graph.elements.map((e) => e.id)), []);
+
+  const typo = issuesOf({ total: 'sum([mas] of "consists of")', parts: 'count(of "consist of")' });
+  assert.deepEqual(
+    typo.map((issue) => issue.message),
+    [
+      '"total" of Phone adds up nothing: none of the 2 elements related by "consists of" has an attribute "mas". Is a name misspelt? Formula: sum([mas] of "consists of")',
+      '"parts" of Phone adds up nothing: no relationship is named "consist of". Is a name misspelt? Formula: count(of "consist of")',
+    ],
+  );
+  // Two attributes in one aggregate: only the misspelt one is named.
+  assert.match(issuesOf({ total: 'sum([mass] * [quantiy] of "consists of")' })[0].message, /attribute "quantiy"/);
+  assert.equal(issuesOf({ total: 'sum([mass] * [quantity] of "consists of")' }, {}).length, 1);
+  // Right names, a `where` on an attribute some element has, and a relationship only the metamodel knows: nothing.
+  assert.deepEqual(
+    issuesOf(
+      {
+        total: 'sum([mass] of "consists of" where [status] = "released")',
+        flows: 'sum([volume] of incoming "feeds")',
+        later: 'count(of "is tested by")',
+      },
+      { relationNames: ["is tested by"] },
+    ),
+    [],
+  );
+  // A `where` on an attribute nothing has is reported; one only a type defines is not.
+  assert.match(issuesOf({ released: 'count(of "consists of" where [stauts] = "released")' })[0].message, /no element has an attribute "stauts"/);
+  assert.deepEqual(issuesOf({ released: 'count(of "consists of" where [grade] = "A")' }, { attributeNames: ["Grade"] }), []);
+  // Many elements with the same formula give one issue naming them.
+  const many = phone({});
+  many.elements = many.elements.map((e) => (e.id === "Boiler" || e.id === "Heater" ? { ...e, attributes: [...e.attributes, related("n", 'count(of "conatins")')] } : e));
+  const grouped = unmatchedAggregateIssues(many, new RelatedCalculator(many), ["Boiler", "Heater"]);
+  assert.equal(grouped.length, 1);
+  assert.deepEqual(grouped[0].relatedNodeIds, ["Boiler", "Heater"]);
+  assert.match(grouped[0].message, /^"n" of 2 elements \(Boiler, Heater\) adds up nothing: no relationship is named "conatins"/);
+});
+
+test("an aggregate reaching one element without the attribute says so in the singular (#179)", () => {
+  const graph = machine();
+  const issues = unmatchedAggregateIssues(graph, new RelatedCalculator(graph), ["Tank"], {});
+  assert.deepEqual(issues, []);
+  const model: RelatedGraph = { ...graph, elements: graph.elements.map((e) => (e.id === "Tank" ? { ...e, attributes: [...e.attributes, related("fed mass", 'sum([weight] of "feeds")')] } : e)) };
+  assert.match(
+    unmatchedAggregateIssues(model, new RelatedCalculator(model), ["Tank"])[0].message,
+    /^"fed mass" of Tank adds up nothing: the element related by "feeds" has no attribute "weight"\./,
+  );
 });

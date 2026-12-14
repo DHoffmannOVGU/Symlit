@@ -176,6 +176,13 @@
   available under Apache-2.0.
 
 ### Fixed
+- Validate now reports a Related Formula aggregate that can only add up
+  nothing because a name is misspelt: a relationship name that no
+  relationship (and no metamodel relationship) has, such as
+  `count(of "consist of")`, or an attribute that none of the related elements
+  has, such as `sum([mas] of "consists of")`. Before, these gave 0 without a
+  word. An element without the attribute still just does not take part as
+  long as another related element has it. (#179)
 - Same as has an effect in models: a rule for a type also looks at elements
   of a type that is Same as it (and `type = "…"` holds for them), as for a
   subtype. A rule made for a type a metamodel shows from another metamodel
