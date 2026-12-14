@@ -1,6 +1,9 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Background, BackgroundVariant, ConnectionMode, Controls, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import { History, Loader2 } from "lucide-react";
+import { History, Loader2, TableProperties } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { earlierElements } from "./timeline-values";
+import { TimelineElementDetails, TimelineValuesTable } from "./TimelineValues";
 import "@xyflow/react/dist/style.css";
 import type { TimelineMarker } from "@shared/timeline";
 import { AggregationMarkerDefs } from "@/components/flow/canvas/AggregationMarkerDefs";
@@ -57,6 +60,11 @@ function PreviewInner({ projectId, viewId, marker, latestStepId, title }: Timeli
   useInheritedTypeStyles();
 
   const { displayNodes, displayEdges } = useCanvasDisplayGraph(DISPLAY_ONLY);
+  // Its values can be read: an element's on click, all of them in the table (#200).
+  const elements = useMemo(() => (data?.exists ? earlierElements(data.nodes, data.calculated) : []), [data]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [showTable, setShowTable] = useState(false);
+  const opened = openId ? elements.find((element) => element.id === openId) : undefined;
   const nodes = useMemo(
     () =>
       displayNodes.map((node) => ({
@@ -84,9 +92,34 @@ function PreviewInner({ projectId, viewId, marker, latestStepId, title }: Timeli
       >
         <History className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate">
-          <span className="font-semibold">Looking back.</span> {title} This view cannot be edited.
+          <span className="font-semibold">Looking back.</span> {title} Click an element to read its values; nothing can be edited.
         </span>
       </div>
+      {data?.exists && elements.length > 0 && !showTable && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="absolute right-3 top-3 z-10 gap-1.5 bg-white"
+          onClick={() => {
+            setShowTable(true);
+            setOpenId(null);
+          }}
+          data-testid="button-timeline-table"
+        >
+          <TableProperties className="h-4 w-4" /> Table
+        </Button>
+      )}
+      {showTable && (
+        <TimelineValuesTable
+          elements={elements}
+          onOpen={(id) => {
+            setShowTable(false);
+            setOpenId(id);
+          }}
+          onClose={() => setShowTable(false)}
+        />
+      )}
+      {opened && <TimelineElementDetails element={opened} onClose={() => setOpenId(null)} />}
 
       {isLoading ? (
         <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
@@ -117,6 +150,8 @@ function PreviewInner({ projectId, viewId, marker, latestStepId, title }: Timeli
           selectionKeyCode={null}
           multiSelectionKeyCode={null}
           zoomOnDoubleClick={false}
+          onNodeClick={(_, node) => setOpenId(node.id)}
+          onPaneClick={() => setOpenId(null)}
           minZoom={0.1}
           fitView
           fitViewOptions={canvasFitOptions()}

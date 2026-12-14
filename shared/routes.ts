@@ -233,6 +233,11 @@ export const timelineFlowResponseSchema = z.object({
   exists: z.boolean(),
   nodes: z.array(flowNodeRecordSchema),
   edges: z.array(flowEdgeSchema),
+  /**
+   * The calculated values at that point (Derived and Related Formulas), worked
+   * out over every diagram of the project as it was then: element id → attribute id → value (#200).
+   */
+  calculated: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 });
 
 const flowRecoveryNodeSchema = z.object({

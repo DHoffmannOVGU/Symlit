@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Timeline: looking back, a click on an element shows its values as they
+  were, and **Table** lists every element with its values. Calculated values
+  are worked out for that point over every diagram of then, so an earlier
+  state can be read without restoring it. (#200)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names

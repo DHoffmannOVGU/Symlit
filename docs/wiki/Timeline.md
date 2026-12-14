@@ -25,6 +25,9 @@ Click a step, or use the arrow buttons, to move the **marker**. The canvas then 
 diagram as it was after that step; the steps after the marker are greyed out.
 
 - The earlier state is read-only. Save your changes first: the timeline shows saved states.
+- **Click an element** to read its description and values as they were then. Calculated values
+  (Derived and Related Formulas) are worked out for that point, over every diagram as it was.
+  **Table** lists every element of the diagram with its values; a row opens the element.
 - With the timeline focused, `←` and `→` move the marker one step, `Home` goes before the first
   step, and `End` or `Esc` return to now.
 - If the open diagram did not exist yet at that point, the canvas says so. The diagram a step was
