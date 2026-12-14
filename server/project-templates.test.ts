@@ -138,7 +138,7 @@ describe("built-in project templates", () => {
   test("T1: listed templates are offered with what they create; the tutorial's is not listed", async () => {
     const templates = (await ok("GET", "/api/project-templates")) as Json[];
     const ids = templates.map((t) => t.id);
-    assert.deepEqual(ids, ["system-context", "requirements-baseline", "process-fmea"]);
+    assert.deepEqual(ids, ["system-context", "requirements-baseline", "requirements-fulfilment", "process-fmea"]);
     const systemContext = templates.find((t) => t.id === "system-context");
     assert.equal(systemContext.projectType, "instance");
     assert.equal(systemContext.projectName, "System Context");

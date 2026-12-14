@@ -44,13 +44,18 @@ has columns, and a column shows one of:
   `list([name] of "leads to")` for the effects of a failure mode,
   `max([severity] of "leads to")` for the worst of them, `count(of "detected by")`.
 
+A column that names an attribute the element does not have reads it from the relationship that
+leads to the element along the spine: what a system element contributes to a requirement is
+said on their *satisfied by* relationship, and `[contribution]` shows it per row.
+
 So effects and controls, of which a failure mode or a cause can have several, are lists and
 totals in one cell, and the table never multiplies rows by them.
 
 **Defining a sheet.** Open **Sheets**, then **New sheet** or **Edit**. The definition is edited
 beside the table and the table follows as you type, before anything is saved. Types and
 relationships are given by name; a type takes in the types that specialize it; **reached
-against** follows a relationship from its target back to its source. A sheet defined in a
+against** follows a relationship from its target back to its source. A level's elements are
+ordered by name (2 before 10), or by the value given under the type, such as `[id]`. A sheet defined in a
 metamodel is offered in every model that uses it; a model can also have sheets of its own. Open
 a model to see a metamodel's sheet filled in: the metamodel itself has no elements to show.
 What cannot be shown as defined (a type the model does not have, a formula that does not read)
@@ -59,9 +64,15 @@ is listed above the table.
 Sheets are part of the project: a project file, a duplicate and a workspace backup carry them.
 They are not part of an Ecore export.
 
-The **Process FMEA** template is a worked example: its metamodel calculates the severity of a
+Two templates are worked examples. **Requirements fulfilment** works out where every system
+requirement stands (not allocated, not verified, in verification, verified, failed) and has two
+sheets over the same model: fulfilment by stakeholder need, down to each verification and what
+it measured, and allocation by system element, read against *satisfied by*. **Process FMEA**: its metamodel calculates the severity of a
 failure mode from its worst effect, the detection of a cause from its best control (10 while
 nothing detects it) and the RPN, and its sheet is the FMEA form.
+
+A formula of a type that gives nothing (as opposed to a value not entered yet) is listed above
+the table with its reason, instead of leaving an unexplained empty cell.
 
 Limits for now: the sheet reads the model as saved (save the diagram first); it cannot be
 edited in the table; a cause shared by two failure modes has one occurrence value for both.

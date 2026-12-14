@@ -407,6 +407,14 @@ function SheetEditor({ draft, onChange, suggestions, error, saving, onSave, onCa
             aria-label={`Type of level ${index + 1}`}
             data-testid={`input-sheet-type-${index}`}
           />
+          <Input
+            className="h-8 font-mono text-xs"
+            value={level.sortBy ?? ""}
+            onChange={(event) => setLevel(index, { sortBy: event.target.value || undefined })}
+            placeholder="ordered by name; or e.g. [id]"
+            aria-label={`Order of level ${index + 1}`}
+            data-testid={`input-sheet-sort-${index}`}
+          />
           {level.columns.map((column, at) => {
             const setColumn = (change: Partial<typeof column>) =>
               setLevel(index, { columns: level.columns.map((entry, position) => (position === at ? { ...entry, ...change } : entry)) });

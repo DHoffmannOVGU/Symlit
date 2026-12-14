@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import processFmea from "../server/templates/process-fmea.json";
+import requirementsFulfilment from "../server/templates/requirements-fulfilment.json";
 import { projectFileSchema } from "./project-file";
 import { graphFromFlows, withCalculatedValues, type GraphElement, type RelatedGraph } from "./related-formula";
 import { buildSheetTable, readProjectSheets, sheetSchema, sheetTableRows, type Sheet } from "./sheets";
@@ -180,4 +181,96 @@ test("the Process FMEA template's sheet shows the RPN of every cause", () => {
   // A failure mode without a cause still has its row.
   const rejected = rows.find((row) => read(row, "Failure mode") === "Good unit rejected")!;
   assert.deepEqual([read(rejected, "S"), read(rejected, "Cause"), read(rejected, "RPN")], ["3", "", ""]);
+});
+
+test("a level is ordered by a value, numbers as numbers, and an element without it comes last", () => {
+  const parts: RelatedGraph = {
+    elements: [
+      element("a", "Part", "Axle", { position: 10 }),
+      element("b", "Part", "Bolt", { position: 9 }),
+      element("c", "Part", "Clip"),
+      element("d", "Part", "Disc", { position: 9 }),
+    ],
+    relationships: [],
+  };
+  const ordered = sheet([{ type: "Part", sortBy: "[position]", columns: [{ header: "Part", value: "name" }] }]);
+  assert.deepEqual(sheetTableRows(buildSheetTable(ordered, parts)).flat(), ["Bolt", "Disc", "Axle", "Clip"]);
+  const broken = buildSheetTable(sheet([{ type: "Part", sortBy: "sum(", columns: [{ header: "Part", value: "name" }] }]), parts);
+  assert.match(broken.problems[0], /^Level 1 is sorted by a value that does not read/);
+  assert.deepEqual(sheetTableRows(broken).flat(), ["Axle", "Bolt", "Clip", "Disc"]);
+});
+
+test("a column reads the relationship that leads to the element when the element has no such attribute", () => {
+  const allocation: RelatedGraph = {
+    elements: [element("m", "Element", "Motor"), element("r1", "Requirement", "Range"), element("r2", "Requirement", "Power")],
+    relationships: [
+      { ...link("r1", "satisfied by", "m"), attributes: [{ id: "c", name: "contribution", type: "text", value: "12 Wh/km" }] },
+      { ...link("r2", "satisfied by", "m"), attributes: [{ id: "c", name: "contribution", type: "text", value: "250 W" }] },
+    ],
+  };
+  const byElement = sheet([
+    { type: "Element", columns: [{ header: "Element", value: "name" }] },
+    {
+      type: "Requirement",
+      relationship: "satisfied by",
+      direction: "incoming",
+      columns: [
+        { header: "Requirement", value: "name" },
+        { header: "Contribution", value: "[contribution]" },
+      ],
+    },
+  ]);
+  const table = buildSheetTable(byElement, allocation);
+  assert.deepEqual(sheetTableRows(table), [["Motor", "Power", "250 W"], ["Motor", "Range", "12 Wh/km"]]);
+  // The element is one cell over both rows although each row reaches it over its own relationship.
+  assert.equal(table.rows[0][0]?.rowSpan, 2);
+});
+
+test("a formula of the type that gives nothing is said, not left as an empty cell", () => {
+  const stuck: RelatedGraph = {
+    elements: [
+      {
+        ...element("r", "Requirement", "Range", { passed: 1, checks: 1 }),
+        attributes: [
+          { id: "p", name: "passed", type: "number", value: "1" },
+          { id: "c", name: "checks", type: "number", value: "1" },
+          { id: "s", name: "status", type: "related", formula: 'if([passed] = [checks], "verified", "open")' },
+        ],
+      },
+    ],
+    relationships: [],
+  };
+  const table = buildSheetTable(sheet([{ type: "Requirement", columns: [{ header: "Status", value: "[status]" }] }]), stuck);
+  assert.match(table.problems[0], /^Column "Status" for Range: A condition compares with/);
+});
+
+test("the Requirements fulfilment template's sheets say where every requirement stands", () => {
+  const file = projectFileSchema.parse(requirementsFulfilment);
+  const sheets = readProjectSheets((file.referencedMetamodels![0].project as { sheets?: unknown }).sheets);
+  assert.deepEqual(sheets.map((entry) => entry.name), ["Requirements fulfilment", "Allocation by element"]);
+  const graph = graphFromFlows(withCalculatedValues(file.views));
+  const fulfilment = buildSheetTable(sheets[0], graph);
+  assert.deepEqual(fulfilment.problems, []);
+  const header = fulfilment.columns.map((column) => column.header);
+  const rows = sheetTableRows(fulfilment);
+  const read = (row: string[], name: string) => row[header.indexOf(name)];
+  // Requirements in the order of their ids under each need; a requirement with two verifications has two rows.
+  assert.deepEqual(rows.map((row) => read(row, "ID")), ["SR-01", "SR-02", "SR-02", "SR-05", "SR-06", "SR-07", "SR-08", "", "SR-03", "SR-04"]);
+  assert.deepEqual(
+    Object.fromEntries(rows.map((row) => [read(row, "ID"), read(row, "Status")])),
+    {
+      "SR-01": "verified", "SR-02": "in verification", "SR-03": "failed", "SR-04": "not verified",
+      "SR-05": "verified", "SR-06": "verified", "SR-07": "not allocated", "SR-08": "in verification", "": "",
+    },
+  );
+  const legal = rows.find((row) => read(row, "Stakeholder need") === "Legal on public roads as a pedelec")!;
+  assert.deepEqual([read(legal, "Stated by"), read(legal, "Fulfilled %")], ["Regulator", "67"]);
+
+  const allocation = buildSheetTable(sheets[1], graph);
+  assert.deepEqual(allocation.problems, []);
+  const motor = sheetTableRows(allocation).filter((row) => row[0] === "Mid-drive motor");
+  assert.deepEqual(motor.map((row) => [row[1], row[3], row[4]]), [
+    ["SR-03", "Consumption of about 12 Wh/km loaded", "failed"],
+    ["SR-06", "250 W continuous rated power", "verified"],
+  ]);
 });

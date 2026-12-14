@@ -1,0 +1,2749 @@
+{
+  "template": {
+    "id": "requirements-fulfilment",
+    "name": "Requirements fulfilment",
+    "description": "A requirements metamodel (stakeholder, need, system requirement, system element, verification) that works out where every requirement stands, with sheets for fulfilment by need and allocation by element, and the requirements of a cargo e-bike.",
+    "listed": true
+  },
+  "export": {
+    "version": 1,
+    "kind": "instance-model"
+  },
+  "project": {
+    "id": 2,
+    "name": "Cargo e-bike · Requirements",
+    "description": "Stakeholder needs of a cargo e-bike, the system requirements that refine them, what satisfies and what verifies each. Open Sheets for the fulfilment view.",
+    "projectType": "instance",
+    "referencedMetamodels": [
+      1
+    ],
+    "metamodelSetup": null
+  },
+  "views": [
+    {
+      "id": 10,
+      "projectId": 2,
+      "name": "Parent",
+      "description": "What the parent needs, and how the bike meets it.",
+      "viewType": "view",
+      "modelRules": [
+        {
+          "id": "rule_req_failed",
+          "name": "A verification failed",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[status] = \"failed\"",
+          "outcome": {
+            "kind": "tag",
+            "label": "Failed",
+            "color": "#dc2626"
+          }
+        },
+        {
+          "id": "rule_req_verified",
+          "name": "Verified",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[status] = \"verified\"",
+          "outcome": {
+            "kind": "tag",
+            "label": "Verified",
+            "color": "#16a34a"
+          }
+        },
+        {
+          "id": "rule_req_not_allocated",
+          "name": "Every requirement is allocated",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "none of \"satisfied by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No system element satisfies this requirement yet."
+          }
+        },
+        {
+          "id": "rule_req_must_verified",
+          "name": "A must requirement has a verification",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[priority] = \"must\" and none of \"verified by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "A must requirement without a verification."
+          }
+        },
+        {
+          "id": "rule_need_refined",
+          "name": "Every need is refined",
+          "enabled": true,
+          "targetType": "mm:1:node_2c800030-690b-aa51-c97f-711a757f0863",
+          "expression": "none of \"refined by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No system requirement refines this need yet."
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "id": "node_3fe1c836-4980-a61d-9a1d-bd0d10f0df09",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "UserRound",
+            "type": "Stakeholder",
+            "color": "#7c3aed",
+            "label": "Parent",
+            "typeId": "mm:1:node_0d5fab7d-2208-440d-3a01-4d2647fce8fd",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 0,
+            "y": 765
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_c3695f3f-cf43-aa5c-5d6b-d2cc4f85c878",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "BadgeCheck",
+            "type": "Stakeholder need",
+            "color": "#7c3aed",
+            "label": "Carry two children safely",
+            "typeId": "mm:1:node_2c800030-690b-aa51-c97f-711a757f0863",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-requirements",
+                "name": "requirements",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system requirements refine it",
+                "formula": "count(of \"refined by\")"
+              },
+              {
+                "id": "attr-verified",
+                "name": "verified",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them are verified",
+                "formula": "count(of \"refined by\" where [status] = \"verified\")"
+              },
+              {
+                "id": "attr-fulfilment",
+                "name": "fulfilment",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of its requirements that are verified",
+                "formula": "round([verified] / [requirements] * 100)"
+              }
+            ]
+          },
+          "position": {
+            "x": 340,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_d5f6424b-2f8f-994e-2ad5-23a4dfa8e5ba",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "System requirement",
+            "color": "#2563eb",
+            "label": "The cargo box carries a payload of at least 80 kg",
+            "typeId": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-id",
+                "name": "id",
+                "type": "text",
+                "unit": "",
+                "value": "SR-01",
+                "description": "Its number in the specification"
+              },
+              {
+                "id": "attr-priority",
+                "name": "priority",
+                "type": "list",
+                "unit": "",
+                "value": "must",
+                "description": "How much it matters",
+                "options": [
+                  "must",
+                  "should",
+                  "could"
+                ]
+              },
+              {
+                "id": "attr-allocations",
+                "name": "allocations",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system elements satisfy it",
+                "formula": "count(of \"satisfied by\")"
+              },
+              {
+                "id": "attr-verifications",
+                "name": "verifications",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications check it",
+                "formula": "count(of \"verified by\")"
+              },
+              {
+                "id": "attr-passed",
+                "name": "passed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them passed",
+                "formula": "count(of \"verified by\" where [result] = \"passed\")"
+              },
+              {
+                "id": "attr-failed",
+                "name": "failed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them failed",
+                "formula": "count(of \"verified by\" where [result] = \"failed\")"
+              },
+              {
+                "id": "attr-outstanding",
+                "name": "outstanding",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications have not passed",
+                "formula": "[verifications] - [passed]"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Where the requirement stands",
+                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_fb4c3a4c-29b3-8050-e392-f067e6fc1b96",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Frame",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_0c44ba2d-4324-6f2d-d6f1-04ae1b47cad0",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Cargo box",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_4835f443-28cc-504a-e61c-4e0437ef641c",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Eye",
+            "type": "Verification",
+            "color": "#16a34a",
+            "label": "Static load test",
+            "typeId": "mm:1:node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-method",
+                "name": "method",
+                "type": "list",
+                "unit": "",
+                "value": "test",
+                "description": "How it is shown",
+                "options": [
+                  "test",
+                  "analysis",
+                  "inspection",
+                  "demonstration"
+                ]
+              },
+              {
+                "id": "attr-result",
+                "name": "result",
+                "type": "list",
+                "unit": "",
+                "value": "passed",
+                "description": "What came out",
+                "options": [
+                  "open",
+                  "passed",
+                  "failed"
+                ]
+              },
+              {
+                "id": "attr-measured",
+                "name": "measured",
+                "type": "text",
+                "unit": "",
+                "value": "100 kg for 24 h, no deformation",
+                "description": "What was measured or found"
+              }
+            ]
+          },
+          "position": {
+            "x": 1160,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_d447f7a9-89bd-2e78-0b20-fa687c2e34b2",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "System requirement",
+            "color": "#2563eb",
+            "label": "The loaded bike stops from 25 km/h within 5 m",
+            "typeId": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-id",
+                "name": "id",
+                "type": "text",
+                "unit": "",
+                "value": "SR-02",
+                "description": "Its number in the specification"
+              },
+              {
+                "id": "attr-priority",
+                "name": "priority",
+                "type": "list",
+                "unit": "",
+                "value": "must",
+                "description": "How much it matters",
+                "options": [
+                  "must",
+                  "should",
+                  "could"
+                ]
+              },
+              {
+                "id": "attr-allocations",
+                "name": "allocations",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system elements satisfy it",
+                "formula": "count(of \"satisfied by\")"
+              },
+              {
+                "id": "attr-verifications",
+                "name": "verifications",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications check it",
+                "formula": "count(of \"verified by\")"
+              },
+              {
+                "id": "attr-passed",
+                "name": "passed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them passed",
+                "formula": "count(of \"verified by\" where [result] = \"passed\")"
+              },
+              {
+                "id": "attr-failed",
+                "name": "failed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them failed",
+                "formula": "count(of \"verified by\" where [result] = \"failed\")"
+              },
+              {
+                "id": "attr-outstanding",
+                "name": "outstanding",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications have not passed",
+                "formula": "[verifications] - [passed]"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Where the requirement stands",
+                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 510
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_95e6baf5-d7b2-664c-f6ac-95dc8a353a06",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Hydraulic disc brakes",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 510
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_e42377e5-d4b7-76dd-65e1-ce412a0ee908",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Eye",
+            "type": "Verification",
+            "color": "#16a34a",
+            "label": "Brake test, dry",
+            "typeId": "mm:1:node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-method",
+                "name": "method",
+                "type": "list",
+                "unit": "",
+                "value": "test",
+                "description": "How it is shown",
+                "options": [
+                  "test",
+                  "analysis",
+                  "inspection",
+                  "demonstration"
+                ]
+              },
+              {
+                "id": "attr-result",
+                "name": "result",
+                "type": "list",
+                "unit": "",
+                "value": "passed",
+                "description": "What came out",
+                "options": [
+                  "open",
+                  "passed",
+                  "failed"
+                ]
+              },
+              {
+                "id": "attr-measured",
+                "name": "measured",
+                "type": "text",
+                "unit": "",
+                "value": "4.3 m",
+                "description": "What was measured or found"
+              }
+            ]
+          },
+          "position": {
+            "x": 1160,
+            "y": 680
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_0c8dbf41-45e1-913e-ec21-c93dedab09e4",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Eye",
+            "type": "Verification",
+            "color": "#16a34a",
+            "label": "Brake test, wet",
+            "typeId": "mm:1:node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-method",
+                "name": "method",
+                "type": "list",
+                "unit": "",
+                "value": "test",
+                "description": "How it is shown",
+                "options": [
+                  "test",
+                  "analysis",
+                  "inspection",
+                  "demonstration"
+                ]
+              },
+              {
+                "id": "attr-result",
+                "name": "result",
+                "type": "list",
+                "unit": "",
+                "value": "open",
+                "description": "What came out",
+                "options": [
+                  "open",
+                  "passed",
+                  "failed"
+                ]
+              },
+              {
+                "id": "attr-measured",
+                "name": "measured",
+                "type": "text",
+                "unit": "",
+                "value": "",
+                "description": "What was measured or found"
+              }
+            ]
+          },
+          "position": {
+            "x": 1160,
+            "y": 850
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_bfd7b26f-1b42-098b-84b7-c2658b845d9e",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "BadgeCheck",
+            "type": "Stakeholder need",
+            "color": "#7c3aed",
+            "label": "Ride a whole day without charging",
+            "typeId": "mm:1:node_2c800030-690b-aa51-c97f-711a757f0863",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-requirements",
+                "name": "requirements",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system requirements refine it",
+                "formula": "count(of \"refined by\")"
+              },
+              {
+                "id": "attr-verified",
+                "name": "verified",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them are verified",
+                "formula": "count(of \"refined by\" where [status] = \"verified\")"
+              },
+              {
+                "id": "attr-fulfilment",
+                "name": "fulfilment",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of its requirements that are verified",
+                "formula": "round([verified] / [requirements] * 100)"
+              }
+            ]
+          },
+          "position": {
+            "x": 340,
+            "y": 1020
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_778fc60a-78de-c94f-492c-68c1776135bb",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "System requirement",
+            "color": "#2563eb",
+            "label": "The range with full payload is at least 60 km",
+            "typeId": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-id",
+                "name": "id",
+                "type": "text",
+                "unit": "",
+                "value": "SR-03",
+                "description": "Its number in the specification"
+              },
+              {
+                "id": "attr-priority",
+                "name": "priority",
+                "type": "list",
+                "unit": "",
+                "value": "must",
+                "description": "How much it matters",
+                "options": [
+                  "must",
+                  "should",
+                  "could"
+                ]
+              },
+              {
+                "id": "attr-allocations",
+                "name": "allocations",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system elements satisfy it",
+                "formula": "count(of \"satisfied by\")"
+              },
+              {
+                "id": "attr-verifications",
+                "name": "verifications",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications check it",
+                "formula": "count(of \"verified by\")"
+              },
+              {
+                "id": "attr-passed",
+                "name": "passed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them passed",
+                "formula": "count(of \"verified by\" where [result] = \"passed\")"
+              },
+              {
+                "id": "attr-failed",
+                "name": "failed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them failed",
+                "formula": "count(of \"verified by\" where [result] = \"failed\")"
+              },
+              {
+                "id": "attr-outstanding",
+                "name": "outstanding",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications have not passed",
+                "formula": "[verifications] - [passed]"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Where the requirement stands",
+                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 1020
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_d3b0306d-21e0-a386-5f43-35f1c3b5ef84",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Battery",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 1020
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_28c84cb9-8d66-4392-a9f9-35532ee2e066",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Mid-drive motor",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 1190
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_e9cd392e-16b5-7896-a6a6-ae3064d605a3",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Eye",
+            "type": "Verification",
+            "color": "#16a34a",
+            "label": "Range test ride",
+            "typeId": "mm:1:node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-method",
+                "name": "method",
+                "type": "list",
+                "unit": "",
+                "value": "test",
+                "description": "How it is shown",
+                "options": [
+                  "test",
+                  "analysis",
+                  "inspection",
+                  "demonstration"
+                ]
+              },
+              {
+                "id": "attr-result",
+                "name": "result",
+                "type": "list",
+                "unit": "",
+                "value": "failed",
+                "description": "What came out",
+                "options": [
+                  "open",
+                  "passed",
+                  "failed"
+                ]
+              },
+              {
+                "id": "attr-measured",
+                "name": "measured",
+                "type": "text",
+                "unit": "",
+                "value": "52 km",
+                "description": "What was measured or found"
+              }
+            ]
+          },
+          "position": {
+            "x": 1160,
+            "y": 1360
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_72d0a107-86f6-c45a-bcf7-e2d736dafe0a",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "System requirement",
+            "color": "#2563eb",
+            "label": "The battery charges from empty in 5 h or less",
+            "typeId": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-id",
+                "name": "id",
+                "type": "text",
+                "unit": "",
+                "value": "SR-04",
+                "description": "Its number in the specification"
+              },
+              {
+                "id": "attr-priority",
+                "name": "priority",
+                "type": "list",
+                "unit": "",
+                "value": "should",
+                "description": "How much it matters",
+                "options": [
+                  "must",
+                  "should",
+                  "could"
+                ]
+              },
+              {
+                "id": "attr-allocations",
+                "name": "allocations",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system elements satisfy it",
+                "formula": "count(of \"satisfied by\")"
+              },
+              {
+                "id": "attr-verifications",
+                "name": "verifications",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications check it",
+                "formula": "count(of \"verified by\")"
+              },
+              {
+                "id": "attr-passed",
+                "name": "passed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them passed",
+                "formula": "count(of \"verified by\" where [result] = \"passed\")"
+              },
+              {
+                "id": "attr-failed",
+                "name": "failed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them failed",
+                "formula": "count(of \"verified by\" where [result] = \"failed\")"
+              },
+              {
+                "id": "attr-outstanding",
+                "name": "outstanding",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications have not passed",
+                "formula": "[verifications] - [passed]"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Where the requirement stands",
+                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 1530
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_3fc5b5c3-7b77-9f3b-ba3a-5fee2dc29af0",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Charger",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 1530
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_10d36f78-1c66-921e-c81a-be19d06e4bbf",
+          "source": "node_3fe1c836-4980-a61d-9a1d-bd0d10f0df09",
+          "target": "node_c3695f3f-cf43-aa5c-5d6b-d2cc4f85c878",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "states",
+            "relationId": "mm:1:edge_f6e2b71f-2827-07dc-c61a-65e45d38e0a5"
+          }
+        },
+        {
+          "id": "edge_3f1dec04-5e6b-7379-9ecd-ea989350fc14",
+          "source": "node_c3695f3f-cf43-aa5c-5d6b-d2cc4f85c878",
+          "target": "node_d5f6424b-2f8f-994e-2ad5-23a4dfa8e5ba",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "refined by",
+            "relationId": "mm:1:edge_028c2535-cf60-5980-65d4-6968b355320c"
+          }
+        },
+        {
+          "id": "edge_a880cbeb-efc1-620d-654a-0a4af9e79f87",
+          "source": "node_d5f6424b-2f8f-994e-2ad5-23a4dfa8e5ba",
+          "target": "node_fb4c3a4c-29b3-8050-e392-f067e6fc1b96",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "Rated for 200 kg total weight",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edge_68e0b624-783b-e5c4-1dcd-dfb8d6558de6",
+          "source": "node_d5f6424b-2f8f-994e-2ad5-23a4dfa8e5ba",
+          "target": "node_0c44ba2d-4324-6f2d-d6f1-04ae1b47cad0",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "Two seats with belts, floor rated for 80 kg",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edge_19b4e162-0ca2-bd41-b388-a524e0eb12e9",
+          "source": "node_d5f6424b-2f8f-994e-2ad5-23a4dfa8e5ba",
+          "target": "node_4835f443-28cc-504a-e61c-4e0437ef641c",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "verified by",
+            "relationId": "mm:1:edge_3c60cb38-f7eb-55e8-2129-9dc6f3f56526"
+          }
+        },
+        {
+          "id": "edge_43ec10c5-462f-8800-99b2-b574d407b6a0",
+          "source": "node_c3695f3f-cf43-aa5c-5d6b-d2cc4f85c878",
+          "target": "node_d447f7a9-89bd-2e78-0b20-fa687c2e34b2",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "refined by",
+            "relationId": "mm:1:edge_028c2535-cf60-5980-65d4-6968b355320c"
+          }
+        },
+        {
+          "id": "edge_56d65665-5cda-4a54-b79e-164e43a96cf2",
+          "source": "node_d447f7a9-89bd-2e78-0b20-fa687c2e34b2",
+          "target": "node_95e6baf5-d7b2-664c-f6ac-95dc8a353a06",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "Four-piston callipers, 203 mm discs",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edge_59934b0b-0b8b-e3eb-050d-98a760f3e431",
+          "source": "node_d447f7a9-89bd-2e78-0b20-fa687c2e34b2",
+          "target": "node_e42377e5-d4b7-76dd-65e1-ce412a0ee908",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "verified by",
+            "relationId": "mm:1:edge_3c60cb38-f7eb-55e8-2129-9dc6f3f56526"
+          }
+        },
+        {
+          "id": "edge_b55a61c0-9c1d-e28a-e14d-f4e5e7dda4ab",
+          "source": "node_d447f7a9-89bd-2e78-0b20-fa687c2e34b2",
+          "target": "node_0c8dbf41-45e1-913e-ec21-c93dedab09e4",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "verified by",
+            "relationId": "mm:1:edge_3c60cb38-f7eb-55e8-2129-9dc6f3f56526"
+          }
+        },
+        {
+          "id": "edge_995d2924-571b-2db3-af48-fae79d0311b0",
+          "source": "node_3fe1c836-4980-a61d-9a1d-bd0d10f0df09",
+          "target": "node_bfd7b26f-1b42-098b-84b7-c2658b845d9e",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "states",
+            "relationId": "mm:1:edge_f6e2b71f-2827-07dc-c61a-65e45d38e0a5"
+          }
+        },
+        {
+          "id": "edge_6acd7def-58b4-f2a4-8e61-e771c0c72e07",
+          "source": "node_bfd7b26f-1b42-098b-84b7-c2658b845d9e",
+          "target": "node_778fc60a-78de-c94f-492c-68c1776135bb",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "refined by",
+            "relationId": "mm:1:edge_028c2535-cf60-5980-65d4-6968b355320c"
+          }
+        },
+        {
+          "id": "edge_f6e60a73-65d1-ac03-5160-26e06edd3bc6",
+          "source": "node_778fc60a-78de-c94f-492c-68c1776135bb",
+          "target": "node_d3b0306d-21e0-a386-5f43-35f1c3b5ef84",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "725 Wh",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edge_f5da7c2d-0d11-bbcf-a840-0a91aa42005b",
+          "source": "node_778fc60a-78de-c94f-492c-68c1776135bb",
+          "target": "node_28c84cb9-8d66-4392-a9f9-35532ee2e066",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "Consumption of about 12 Wh/km loaded",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edge_83145440-4af9-8909-56b6-ce569a0532c2",
+          "source": "node_778fc60a-78de-c94f-492c-68c1776135bb",
+          "target": "node_e9cd392e-16b5-7896-a6a6-ae3064d605a3",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "verified by",
+            "relationId": "mm:1:edge_3c60cb38-f7eb-55e8-2129-9dc6f3f56526"
+          }
+        },
+        {
+          "id": "edge_fdf8983d-d2a1-53f5-6dfc-b0d2fd136d08",
+          "source": "node_bfd7b26f-1b42-098b-84b7-c2658b845d9e",
+          "target": "node_72d0a107-86f6-c45a-bcf7-e2d736dafe0a",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "refined by",
+            "relationId": "mm:1:edge_028c2535-cf60-5980-65d4-6968b355320c"
+          }
+        },
+        {
+          "id": "edge_3f0cf541-f563-1a16-2f7a-fbfa89d5a313",
+          "source": "node_72d0a107-86f6-c45a-bcf7-e2d736dafe0a",
+          "target": "node_3fc5b5c3-7b77-9f3b-ba3a-5fee2dc29af0",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "4 A charging current",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "projectId": 2,
+      "name": "Regulator",
+      "description": "What the regulator needs, and how the bike meets it.",
+      "viewType": "view",
+      "modelRules": [
+        {
+          "id": "rule_req_failed",
+          "name": "A verification failed",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[status] = \"failed\"",
+          "outcome": {
+            "kind": "tag",
+            "label": "Failed",
+            "color": "#dc2626"
+          }
+        },
+        {
+          "id": "rule_req_verified",
+          "name": "Verified",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[status] = \"verified\"",
+          "outcome": {
+            "kind": "tag",
+            "label": "Verified",
+            "color": "#16a34a"
+          }
+        },
+        {
+          "id": "rule_req_not_allocated",
+          "name": "Every requirement is allocated",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "none of \"satisfied by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No system element satisfies this requirement yet."
+          }
+        },
+        {
+          "id": "rule_req_must_verified",
+          "name": "A must requirement has a verification",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[priority] = \"must\" and none of \"verified by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "A must requirement without a verification."
+          }
+        },
+        {
+          "id": "rule_need_refined",
+          "name": "Every need is refined",
+          "enabled": true,
+          "targetType": "mm:1:node_2c800030-690b-aa51-c97f-711a757f0863",
+          "expression": "none of \"refined by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No system requirement refines this need yet."
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "id": "node_77d7239e-5c93-f2a4-77c8-f955a63d9fb1",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "UserRound",
+            "type": "Stakeholder",
+            "color": "#7c3aed",
+            "label": "Regulator",
+            "typeId": "mm:1:node_0d5fab7d-2208-440d-3a01-4d2647fce8fd",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 0,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_ede13fe2-3f16-2802-4cc4-4758dc3ef6d1",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "BadgeCheck",
+            "type": "Stakeholder need",
+            "color": "#7c3aed",
+            "label": "Legal on public roads as a pedelec",
+            "typeId": "mm:1:node_2c800030-690b-aa51-c97f-711a757f0863",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-requirements",
+                "name": "requirements",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system requirements refine it",
+                "formula": "count(of \"refined by\")"
+              },
+              {
+                "id": "attr-verified",
+                "name": "verified",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them are verified",
+                "formula": "count(of \"refined by\" where [status] = \"verified\")"
+              },
+              {
+                "id": "attr-fulfilment",
+                "name": "fulfilment",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of its requirements that are verified",
+                "formula": "round([verified] / [requirements] * 100)"
+              }
+            ]
+          },
+          "position": {
+            "x": 340,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_2551d0b6-4786-806b-a8a2-c2a65d7e4b51",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "System requirement",
+            "color": "#2563eb",
+            "label": "Motor assistance cuts off at 25 km/h",
+            "typeId": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-id",
+                "name": "id",
+                "type": "text",
+                "unit": "",
+                "value": "SR-05",
+                "description": "Its number in the specification"
+              },
+              {
+                "id": "attr-priority",
+                "name": "priority",
+                "type": "list",
+                "unit": "",
+                "value": "must",
+                "description": "How much it matters",
+                "options": [
+                  "must",
+                  "should",
+                  "could"
+                ]
+              },
+              {
+                "id": "attr-allocations",
+                "name": "allocations",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system elements satisfy it",
+                "formula": "count(of \"satisfied by\")"
+              },
+              {
+                "id": "attr-verifications",
+                "name": "verifications",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications check it",
+                "formula": "count(of \"verified by\")"
+              },
+              {
+                "id": "attr-passed",
+                "name": "passed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them passed",
+                "formula": "count(of \"verified by\" where [result] = \"passed\")"
+              },
+              {
+                "id": "attr-failed",
+                "name": "failed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them failed",
+                "formula": "count(of \"verified by\" where [result] = \"failed\")"
+              },
+              {
+                "id": "attr-outstanding",
+                "name": "outstanding",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications have not passed",
+                "formula": "[verifications] - [passed]"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Where the requirement stands",
+                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_4ef193a7-88c9-c714-d93b-f0fedcae5ae5",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Motor controller",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_bfdf23b2-3bd2-2fb8-fe80-df6bea136ba8",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Eye",
+            "type": "Verification",
+            "color": "#16a34a",
+            "label": "Cut-off speed test",
+            "typeId": "mm:1:node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-method",
+                "name": "method",
+                "type": "list",
+                "unit": "",
+                "value": "test",
+                "description": "How it is shown",
+                "options": [
+                  "test",
+                  "analysis",
+                  "inspection",
+                  "demonstration"
+                ]
+              },
+              {
+                "id": "attr-result",
+                "name": "result",
+                "type": "list",
+                "unit": "",
+                "value": "passed",
+                "description": "What came out",
+                "options": [
+                  "open",
+                  "passed",
+                  "failed"
+                ]
+              },
+              {
+                "id": "attr-measured",
+                "name": "measured",
+                "type": "text",
+                "unit": "",
+                "value": "25.0 km/h",
+                "description": "What was measured or found"
+              }
+            ]
+          },
+          "position": {
+            "x": 1160,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_edbf97bc-6ef1-5c48-441b-bea3b550bc10",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "System requirement",
+            "color": "#2563eb",
+            "label": "The continuous rated power is 250 W or less",
+            "typeId": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-id",
+                "name": "id",
+                "type": "text",
+                "unit": "",
+                "value": "SR-06",
+                "description": "Its number in the specification"
+              },
+              {
+                "id": "attr-priority",
+                "name": "priority",
+                "type": "list",
+                "unit": "",
+                "value": "must",
+                "description": "How much it matters",
+                "options": [
+                  "must",
+                  "should",
+                  "could"
+                ]
+              },
+              {
+                "id": "attr-allocations",
+                "name": "allocations",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system elements satisfy it",
+                "formula": "count(of \"satisfied by\")"
+              },
+              {
+                "id": "attr-verifications",
+                "name": "verifications",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications check it",
+                "formula": "count(of \"verified by\")"
+              },
+              {
+                "id": "attr-passed",
+                "name": "passed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them passed",
+                "formula": "count(of \"verified by\" where [result] = \"passed\")"
+              },
+              {
+                "id": "attr-failed",
+                "name": "failed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them failed",
+                "formula": "count(of \"verified by\" where [result] = \"failed\")"
+              },
+              {
+                "id": "attr-outstanding",
+                "name": "outstanding",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications have not passed",
+                "formula": "[verifications] - [passed]"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Where the requirement stands",
+                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_28c84cb9-8d66-4392-a9f9-35532ee2e066",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Mid-drive motor",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_49e316b4-bbe4-bdfc-16f4-5e39bd43101c",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Eye",
+            "type": "Verification",
+            "color": "#16a34a",
+            "label": "Review of the motor's type test certificate",
+            "typeId": "mm:1:node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-method",
+                "name": "method",
+                "type": "list",
+                "unit": "",
+                "value": "inspection",
+                "description": "How it is shown",
+                "options": [
+                  "test",
+                  "analysis",
+                  "inspection",
+                  "demonstration"
+                ]
+              },
+              {
+                "id": "attr-result",
+                "name": "result",
+                "type": "list",
+                "unit": "",
+                "value": "passed",
+                "description": "What came out",
+                "options": [
+                  "open",
+                  "passed",
+                  "failed"
+                ]
+              },
+              {
+                "id": "attr-measured",
+                "name": "measured",
+                "type": "text",
+                "unit": "",
+                "value": "250 W",
+                "description": "What was measured or found"
+              }
+            ]
+          },
+          "position": {
+            "x": 1160,
+            "y": 510
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_59a2b70b-dece-0240-b850-8dc6e95b5d8e",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "System requirement",
+            "color": "#2563eb",
+            "label": "Front and rear lights are approved for road use",
+            "typeId": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-id",
+                "name": "id",
+                "type": "text",
+                "unit": "",
+                "value": "SR-07",
+                "description": "Its number in the specification"
+              },
+              {
+                "id": "attr-priority",
+                "name": "priority",
+                "type": "list",
+                "unit": "",
+                "value": "must",
+                "description": "How much it matters",
+                "options": [
+                  "must",
+                  "should",
+                  "could"
+                ]
+              },
+              {
+                "id": "attr-allocations",
+                "name": "allocations",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system elements satisfy it",
+                "formula": "count(of \"satisfied by\")"
+              },
+              {
+                "id": "attr-verifications",
+                "name": "verifications",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications check it",
+                "formula": "count(of \"verified by\")"
+              },
+              {
+                "id": "attr-passed",
+                "name": "passed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them passed",
+                "formula": "count(of \"verified by\" where [result] = \"passed\")"
+              },
+              {
+                "id": "attr-failed",
+                "name": "failed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them failed",
+                "formula": "count(of \"verified by\" where [result] = \"failed\")"
+              },
+              {
+                "id": "attr-outstanding",
+                "name": "outstanding",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications have not passed",
+                "formula": "[verifications] - [passed]"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Where the requirement stands",
+                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 680
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_52ef45d5-ebc6-9c72-89b7-7b439fdf6b83",
+          "source": "node_77d7239e-5c93-f2a4-77c8-f955a63d9fb1",
+          "target": "node_ede13fe2-3f16-2802-4cc4-4758dc3ef6d1",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "states",
+            "relationId": "mm:1:edge_f6e2b71f-2827-07dc-c61a-65e45d38e0a5"
+          }
+        },
+        {
+          "id": "edge_b193f7cb-8ccc-78c7-eaf3-d67a12b4cc4c",
+          "source": "node_ede13fe2-3f16-2802-4cc4-4758dc3ef6d1",
+          "target": "node_2551d0b6-4786-806b-a8a2-c2a65d7e4b51",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "refined by",
+            "relationId": "mm:1:edge_028c2535-cf60-5980-65d4-6968b355320c"
+          }
+        },
+        {
+          "id": "edge_86af3c20-fbbb-4045-b422-41c60a605846",
+          "source": "node_2551d0b6-4786-806b-a8a2-c2a65d7e4b51",
+          "target": "node_4ef193a7-88c9-c714-d93b-f0fedcae5ae5",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "Speed limit in firmware",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edge_6e1317df-786d-03df-bc25-4d248fbcb9d4",
+          "source": "node_2551d0b6-4786-806b-a8a2-c2a65d7e4b51",
+          "target": "node_bfdf23b2-3bd2-2fb8-fe80-df6bea136ba8",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "verified by",
+            "relationId": "mm:1:edge_3c60cb38-f7eb-55e8-2129-9dc6f3f56526"
+          }
+        },
+        {
+          "id": "edge_9914e50c-1f1f-88d8-90e6-d7a62b0762a1",
+          "source": "node_ede13fe2-3f16-2802-4cc4-4758dc3ef6d1",
+          "target": "node_edbf97bc-6ef1-5c48-441b-bea3b550bc10",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "refined by",
+            "relationId": "mm:1:edge_028c2535-cf60-5980-65d4-6968b355320c"
+          }
+        },
+        {
+          "id": "edge_76205b02-5a81-8fcf-67bb-dce2f92473ff",
+          "source": "node_edbf97bc-6ef1-5c48-441b-bea3b550bc10",
+          "target": "node_28c84cb9-8d66-4392-a9f9-35532ee2e066",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "250 W continuous rated power",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edge_63f4d2f3-a738-267e-114e-6b699da1f305",
+          "source": "node_edbf97bc-6ef1-5c48-441b-bea3b550bc10",
+          "target": "node_49e316b4-bbe4-bdfc-16f4-5e39bd43101c",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "verified by",
+            "relationId": "mm:1:edge_3c60cb38-f7eb-55e8-2129-9dc6f3f56526"
+          }
+        },
+        {
+          "id": "edge_f656486b-dd8d-f83c-87c2-4761d0900b8a",
+          "source": "node_ede13fe2-3f16-2802-4cc4-4758dc3ef6d1",
+          "target": "node_59a2b70b-dece-0240-b850-8dc6e95b5d8e",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "refined by",
+            "relationId": "mm:1:edge_028c2535-cf60-5980-65d4-6968b355320c"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "projectId": 2,
+      "name": "Fleet operator",
+      "description": "What the fleet operator needs, and how the bike meets it.",
+      "viewType": "view",
+      "modelRules": [
+        {
+          "id": "rule_req_failed",
+          "name": "A verification failed",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[status] = \"failed\"",
+          "outcome": {
+            "kind": "tag",
+            "label": "Failed",
+            "color": "#dc2626"
+          }
+        },
+        {
+          "id": "rule_req_verified",
+          "name": "Verified",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[status] = \"verified\"",
+          "outcome": {
+            "kind": "tag",
+            "label": "Verified",
+            "color": "#16a34a"
+          }
+        },
+        {
+          "id": "rule_req_not_allocated",
+          "name": "Every requirement is allocated",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "none of \"satisfied by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No system element satisfies this requirement yet."
+          }
+        },
+        {
+          "id": "rule_req_must_verified",
+          "name": "A must requirement has a verification",
+          "enabled": true,
+          "targetType": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+          "expression": "[priority] = \"must\" and none of \"verified by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "A must requirement without a verification."
+          }
+        },
+        {
+          "id": "rule_need_refined",
+          "name": "Every need is refined",
+          "enabled": true,
+          "targetType": "mm:1:node_2c800030-690b-aa51-c97f-711a757f0863",
+          "expression": "none of \"refined by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No system requirement refines this need yet."
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "id": "node_d930d755-ac24-3994-bc44-8434265d153c",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "UserRound",
+            "type": "Stakeholder",
+            "color": "#7c3aed",
+            "label": "Fleet operator",
+            "typeId": "mm:1:node_0d5fab7d-2208-440d-3a01-4d2647fce8fd",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 0,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_ced139e4-e141-6032-031c-8b03383a4aa2",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "BadgeCheck",
+            "type": "Stakeholder need",
+            "color": "#7c3aed",
+            "label": "Low cost of maintenance",
+            "typeId": "mm:1:node_2c800030-690b-aa51-c97f-711a757f0863",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-requirements",
+                "name": "requirements",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system requirements refine it",
+                "formula": "count(of \"refined by\")"
+              },
+              {
+                "id": "attr-verified",
+                "name": "verified",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them are verified",
+                "formula": "count(of \"refined by\" where [status] = \"verified\")"
+              },
+              {
+                "id": "attr-fulfilment",
+                "name": "fulfilment",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of its requirements that are verified",
+                "formula": "round([verified] / [requirements] * 100)"
+              }
+            ]
+          },
+          "position": {
+            "x": 340,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_36787ca7-19ea-4a1f-b438-1326b9a0aa33",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "System requirement",
+            "color": "#2563eb",
+            "label": "The drivetrain runs 2000 km between services",
+            "typeId": "mm:1:node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-id",
+                "name": "id",
+                "type": "text",
+                "unit": "",
+                "value": "SR-08",
+                "description": "Its number in the specification"
+              },
+              {
+                "id": "attr-priority",
+                "name": "priority",
+                "type": "list",
+                "unit": "",
+                "value": "should",
+                "description": "How much it matters",
+                "options": [
+                  "must",
+                  "should",
+                  "could"
+                ]
+              },
+              {
+                "id": "attr-allocations",
+                "name": "allocations",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system elements satisfy it",
+                "formula": "count(of \"satisfied by\")"
+              },
+              {
+                "id": "attr-verifications",
+                "name": "verifications",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications check it",
+                "formula": "count(of \"verified by\")"
+              },
+              {
+                "id": "attr-passed",
+                "name": "passed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them passed",
+                "formula": "count(of \"verified by\" where [result] = \"passed\")"
+              },
+              {
+                "id": "attr-failed",
+                "name": "failed",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them failed",
+                "formula": "count(of \"verified by\" where [result] = \"failed\")"
+              },
+              {
+                "id": "attr-outstanding",
+                "name": "outstanding",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many verifications have not passed",
+                "formula": "[verifications] - [passed]"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Where the requirement stands",
+                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_c38fa591-a908-0c25-7b97-8008909da17a",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "System element",
+            "color": "#0891b2",
+            "label": "Belt drive",
+            "typeId": "mm:1:node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 1160,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_c75d06c1-c427-0125-4dc7-21fce76362c6",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Eye",
+            "type": "Verification",
+            "color": "#16a34a",
+            "label": "Endurance run on the test rig",
+            "typeId": "mm:1:node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-method",
+                "name": "method",
+                "type": "list",
+                "unit": "",
+                "value": "test",
+                "description": "How it is shown",
+                "options": [
+                  "test",
+                  "analysis",
+                  "inspection",
+                  "demonstration"
+                ]
+              },
+              {
+                "id": "attr-result",
+                "name": "result",
+                "type": "list",
+                "unit": "",
+                "value": "open",
+                "description": "What came out",
+                "options": [
+                  "open",
+                  "passed",
+                  "failed"
+                ]
+              },
+              {
+                "id": "attr-measured",
+                "name": "measured",
+                "type": "text",
+                "unit": "",
+                "value": "",
+                "description": "What was measured or found"
+              }
+            ]
+          },
+          "position": {
+            "x": 1160,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_084947cf-5f31-ff29-0733-7752856ea9bd",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "BadgeCheck",
+            "type": "Stakeholder need",
+            "color": "#7c3aed",
+            "label": "Park in a standard bike rack",
+            "typeId": "mm:1:node_2c800030-690b-aa51-c97f-711a757f0863",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-requirements",
+                "name": "requirements",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many system requirements refine it",
+                "formula": "count(of \"refined by\")"
+              },
+              {
+                "id": "attr-verified",
+                "name": "verified",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many of them are verified",
+                "formula": "count(of \"refined by\" where [status] = \"verified\")"
+              },
+              {
+                "id": "attr-fulfilment",
+                "name": "fulfilment",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of its requirements that are verified",
+                "formula": "round([verified] / [requirements] * 100)"
+              }
+            ]
+          },
+          "position": {
+            "x": 340,
+            "y": 340
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_360aba4a-2eb3-2bc5-ca14-b98d37db2eeb",
+          "source": "node_d930d755-ac24-3994-bc44-8434265d153c",
+          "target": "node_ced139e4-e141-6032-031c-8b03383a4aa2",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "states",
+            "relationId": "mm:1:edge_f6e2b71f-2827-07dc-c61a-65e45d38e0a5"
+          }
+        },
+        {
+          "id": "edge_eab91350-97f2-923e-1d04-a730db443b8a",
+          "source": "node_ced139e4-e141-6032-031c-8b03383a4aa2",
+          "target": "node_36787ca7-19ea-4a1f-b438-1326b9a0aa33",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "refined by",
+            "relationId": "mm:1:edge_028c2535-cf60-5980-65d4-6968b355320c"
+          }
+        },
+        {
+          "id": "edge_cd603e62-1ab7-a772-a309-1f6a02a3aa91",
+          "source": "node_36787ca7-19ea-4a1f-b438-1326b9a0aa33",
+          "target": "node_c38fa591-a908-0c25-7b97-8008909da17a",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfied by",
+            "relationId": "mm:1:edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+            "attributes": [
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "text",
+                "unit": "",
+                "value": "Carbon belt instead of a chain",
+                "description": "What the element contributes to the requirement"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edge_7f48322b-4845-f2b1-2b06-06e68283495a",
+          "source": "node_36787ca7-19ea-4a1f-b438-1326b9a0aa33",
+          "target": "node_c75d06c1-c427-0125-4dc7-21fce76362c6",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "verified by",
+            "relationId": "mm:1:edge_3c60cb38-f7eb-55e8-2129-9dc6f3f56526"
+          }
+        },
+        {
+          "id": "edge_11d40ca9-e0ca-ec88-5022-fdf893602b91",
+          "source": "node_d930d755-ac24-3994-bc44-8434265d153c",
+          "target": "node_084947cf-5f31-ff29-0733-7752856ea9bd",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "states",
+            "relationId": "mm:1:edge_f6e2b71f-2827-07dc-c61a-65e45d38e0a5"
+          }
+        }
+      ]
+    }
+  ],
+  "patterns": [],
+  "referencedMetamodels": [
+    {
+      "project": {
+        "id": 1,
+        "name": "Requirement types",
+        "description": "Metamodel for requirements and their fulfilment: needs are refined by system requirements, which are satisfied by system elements and verified. Where a requirement stands is calculated.",
+        "projectType": "metamodel",
+        "referencedMetamodels": [],
+        "metamodelSetup": null,
+        "sheets": [
+          {
+            "id": "fulfilment",
+            "name": "Requirements fulfilment",
+            "description": "Every stakeholder need with the requirements that refine it, what satisfies and verifies each, and where it stands.",
+            "levels": [
+              {
+                "type": "Stakeholder need",
+                "columns": [
+                  {
+                    "header": "Stakeholder need",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Stated by",
+                    "value": "list([name] of incoming \"states\")"
+                  },
+                  {
+                    "header": "Fulfilled %",
+                    "value": "[fulfilment]"
+                  }
+                ]
+              },
+              {
+                "type": "System requirement",
+                "relationship": "refined by",
+                "direction": "outgoing",
+                "sortBy": "[id]",
+                "columns": [
+                  {
+                    "header": "ID",
+                    "value": "[id]"
+                  },
+                  {
+                    "header": "System requirement",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Priority",
+                    "value": "[priority]"
+                  },
+                  {
+                    "header": "Satisfied by",
+                    "value": "list([name] of \"satisfied by\")"
+                  },
+                  {
+                    "header": "Status",
+                    "value": "[status]"
+                  }
+                ]
+              },
+              {
+                "type": "Verification",
+                "relationship": "verified by",
+                "direction": "outgoing",
+                "columns": [
+                  {
+                    "header": "Verification",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Method",
+                    "value": "[method]"
+                  },
+                  {
+                    "header": "Result",
+                    "value": "[result]"
+                  },
+                  {
+                    "header": "Measured",
+                    "value": "[measured]"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "allocation",
+            "name": "Allocation by element",
+            "description": "Every system element with the requirements allocated to it and what it contributes to each.",
+            "levels": [
+              {
+                "type": "System element",
+                "columns": [
+                  {
+                    "header": "System element",
+                    "value": "name"
+                  }
+                ]
+              },
+              {
+                "type": "System requirement",
+                "relationship": "satisfied by",
+                "direction": "incoming",
+                "sortBy": "[id]",
+                "columns": [
+                  {
+                    "header": "ID",
+                    "value": "[id]"
+                  },
+                  {
+                    "header": "System requirement",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Contribution",
+                    "value": "[contribution]"
+                  },
+                  {
+                    "header": "Status",
+                    "value": "[status]"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "views": [
+        {
+          "id": 1,
+          "projectId": 1,
+          "name": "Types",
+          "description": "Requirements, what satisfies them and what verifies them.",
+          "viewType": "view",
+          "modelRules": [],
+          "nodes": [
+            {
+              "id": "node_0d5fab7d-2208-440d-3a01-4d2647fce8fd",
+              "projectId": 1,
+              "type": "agentdef",
+              "data": {
+                "icon": "UserRound",
+                "type": "Performer",
+                "color": "#7c3aed",
+                "label": "Stakeholder",
+                "description": "Who wants something of the system."
+              },
+              "position": {
+                "x": 0,
+                "y": 120
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_2c800030-690b-aa51-c97f-711a757f0863",
+              "projectId": 1,
+              "type": "requirementdef",
+              "data": {
+                "icon": "BadgeCheck",
+                "type": "Need",
+                "color": "#7c3aed",
+                "label": "Stakeholder need",
+                "description": "What a stakeholder wants, in their words.",
+                "attributes": [
+                  {
+                    "id": "attr-requirements",
+                    "name": "requirements",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many system requirements refine it",
+                    "formula": "count(of \"refined by\")"
+                  },
+                  {
+                    "id": "attr-verified",
+                    "name": "verified",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many of them are verified",
+                    "formula": "count(of \"refined by\" where [status] = \"verified\")"
+                  },
+                  {
+                    "id": "attr-fulfilment",
+                    "name": "fulfilment",
+                    "type": "related",
+                    "unit": "%",
+                    "value": "",
+                    "description": "Share of its requirements that are verified",
+                    "formula": "round([verified] / [requirements] * 100)"
+                  }
+                ]
+              },
+              "position": {
+                "x": 380,
+                "y": 120
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+              "projectId": 1,
+              "type": "requirementdef",
+              "data": {
+                "icon": "ClipboardCheck",
+                "type": "Need",
+                "color": "#2563eb",
+                "label": "System requirement",
+                "description": "What the system shall do or be, so that it can be checked.",
+                "attributes": [
+                  {
+                    "id": "attr-id",
+                    "name": "id",
+                    "type": "text",
+                    "unit": "",
+                    "value": "",
+                    "description": "Its number in the specification"
+                  },
+                  {
+                    "id": "attr-priority",
+                    "name": "priority",
+                    "type": "list",
+                    "unit": "",
+                    "value": "must",
+                    "description": "How much it matters",
+                    "options": [
+                      "must",
+                      "should",
+                      "could"
+                    ]
+                  },
+                  {
+                    "id": "attr-allocations",
+                    "name": "allocations",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many system elements satisfy it",
+                    "formula": "count(of \"satisfied by\")"
+                  },
+                  {
+                    "id": "attr-verifications",
+                    "name": "verifications",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many verifications check it",
+                    "formula": "count(of \"verified by\")"
+                  },
+                  {
+                    "id": "attr-passed",
+                    "name": "passed",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many of them passed",
+                    "formula": "count(of \"verified by\" where [result] = \"passed\")"
+                  },
+                  {
+                    "id": "attr-failed",
+                    "name": "failed",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many of them failed",
+                    "formula": "count(of \"verified by\" where [result] = \"failed\")"
+                  },
+                  {
+                    "id": "attr-outstanding",
+                    "name": "outstanding",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many verifications have not passed",
+                    "formula": "[verifications] - [passed]"
+                  },
+                  {
+                    "id": "attr-status",
+                    "name": "status",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "Where the requirement stands",
+                    "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                  }
+                ]
+              },
+              "position": {
+                "x": 760,
+                "y": 120
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+              "projectId": 1,
+              "type": "partdef",
+              "data": {
+                "icon": "Boxes",
+                "type": "Object",
+                "color": "#0891b2",
+                "label": "System element",
+                "description": "A part of the system that requirements are allocated to."
+              },
+              "position": {
+                "x": 1140,
+                "y": 0
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+              "projectId": 1,
+              "type": "partdef",
+              "data": {
+                "icon": "Eye",
+                "type": "Object",
+                "color": "#16a34a",
+                "label": "Verification",
+                "description": "A test, analysis, inspection or demonstration that shows a requirement is met.",
+                "attributes": [
+                  {
+                    "id": "attr-method",
+                    "name": "method",
+                    "type": "list",
+                    "unit": "",
+                    "value": "test",
+                    "description": "How it is shown",
+                    "options": [
+                      "test",
+                      "analysis",
+                      "inspection",
+                      "demonstration"
+                    ]
+                  },
+                  {
+                    "id": "attr-result",
+                    "name": "result",
+                    "type": "list",
+                    "unit": "",
+                    "value": "open",
+                    "description": "What came out",
+                    "options": [
+                      "open",
+                      "passed",
+                      "failed"
+                    ]
+                  },
+                  {
+                    "id": "attr-measured",
+                    "name": "measured",
+                    "type": "text",
+                    "unit": "",
+                    "value": "",
+                    "description": "What was measured or found"
+                  }
+                ]
+              },
+              "position": {
+                "x": 1140,
+                "y": 260
+              },
+              "parentId": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "edge_f6e2b71f-2827-07dc-c61a-65e45d38e0a5",
+              "source": "node_0d5fab7d-2208-440d-3a01-4d2647fce8fd",
+              "target": "node_2c800030-690b-aa51-c97f-711a757f0863",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "states"
+              }
+            },
+            {
+              "id": "edge_028c2535-cf60-5980-65d4-6968b355320c",
+              "source": "node_2c800030-690b-aa51-c97f-711a757f0863",
+              "target": "node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "refined by"
+              }
+            },
+            {
+              "id": "edge_794a027e-b70f-5c94-e557-ad94a384b6fd",
+              "source": "node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+              "target": "node_b1b515a1-0edf-796d-e627-cc22eeff4f19",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "satisfied by",
+                "attributes": [
+                  {
+                    "id": "attr-contribution",
+                    "name": "contribution",
+                    "type": "text",
+                    "unit": "",
+                    "value": "",
+                    "description": "What the element contributes to the requirement"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "edge_3c60cb38-f7eb-55e8-2129-9dc6f3f56526",
+              "source": "node_f17a9fe1-86b4-78f9-70a9-156feb0cd0e3",
+              "target": "node_2ba6f80e-586f-1731-a91c-d0b752f6bef2",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "verified by"
+              }
+            }
+          ]
+        }
+      ],
+      "patterns": []
+    }
+  ]
+}

@@ -44,3 +44,23 @@ test("the Process FMEA sheet shows one row per cause, can be changed beside the 
   await page.getByTestId("button-sheet-download").click();
   expect((await download).suggestedFilename()).toBe("cover-assembly-process-fmea-process-fmea.xlsx");
 });
+
+test("a model shows every sheet of its metamodel: requirements by need, and by element against the relationship", async ({
+  page,
+  request,
+}) => {
+  const created = await (await request.post("/api/project-templates/requirements-fulfilment/projects", { data: {} })).json();
+  await page.goto(`/project/${created.project.id}/view/${created.firstViewId}`);
+  await page.getByTestId("button-sheets").click();
+  const table = page.getByTestId("sheet-table");
+  // Requirements of all three diagrams, ordered by their ids under each need.
+  await expect(table.locator("tbody tr")).toHaveCount(10);
+  await expect(table.locator("tbody tr", { hasText: "SR-03" })).toContainText("failed");
+  await expect(table.locator("tbody tr", { hasText: "SR-07" })).toContainText("not allocated");
+
+  await page.getByTestId("button-sheet-allocation").click();
+  await expect(table.locator("thead th")).toHaveText(["System element", "ID", "System requirement", "Contribution", "Status"]);
+  // The contribution is a value of the relationship, one per requirement the motor satisfies.
+  await expect(table.getByRole("cell", { name: "Mid-drive motor", exact: true })).toHaveAttribute("rowspan", "2");
+  await expect(table.locator("tbody tr", { hasText: "SR-06" })).toContainText("250 W continuous rated power");
+});

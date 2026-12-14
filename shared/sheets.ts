@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { displayAttributeValue } from "./attribute-values";
 import { formatFormulaValue, isFormulaPending, parseFormula, type FormulaNode } from "./formula";
-import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphElement, type RelatedGraph } from "./related-formula";
+import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphElement, type RelatedElement, type RelatedGraph } from "./related-formula";
 
 /*
  * Sheets: tables a metamodel defines for the models that use it, such as an
@@ -14,7 +14,9 @@ import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphEle
  * What lies beside the spine (the effects of a failure mode, the controls of
  * a cause) is not a level: a column of the level it hangs on shows it, as a
  * list or a total, written in the formula language
- * (`list([name] of "leads to")`, `max([severity] of "leads to")`).
+ * (`list([name] of "leads to")`, `max([severity] of "leads to")`). A column
+ * that names an attribute the element does not have reads it from the
+ * relationship that leads to the element along the spine.
  *
  * A project keeps its sheets in `projects.sheets`. A model shows its own and
  * those of the metamodels it builds on. Types and relationships are named by
@@ -44,6 +46,8 @@ export const sheetLevelSchema = z.object({
   relationship: z.string().trim().max(120).optional(),
   /** `incoming` when the relationship points from this level back to the one before. */
   direction: z.enum(["outgoing", "incoming"]).optional(),
+  /** What the level's elements are ordered by, written as a column's value; their name when left out. */
+  sortBy: z.string().trim().max(400).optional(),
   columns: z.array(sheetColumnSchema).max(MAX_LEVEL_COLUMNS).default([]),
 });
 
@@ -166,7 +170,7 @@ type ColumnReader =
   | { formula: FormulaNode }
   | { error: string };
 
-function columnReader(column: SheetColumn): ColumnReader {
+function columnReader(column: Pick<SheetColumn, "value">): ColumnReader {
   const text = column.value.trim();
   const field = text.replace(/^\[(.*)\]$/, "$1").trim().toLowerCase();
   if ((ELEMENT_FIELDS as readonly string[]).includes(field)) return { field: field as ElementField };
@@ -214,6 +218,79 @@ export function buildSheetTable(sheet: Sheet, graph: RelatedGraph): SheetTable {
     }
   }
 
+  /** One line per column, however many elements it fails for. */
+  const failed = new Map<number, { element: GraphElement; message: string; count: number }>();
+  const columnProblem = (columnIndex: number, element: GraphElement, message: string) => {
+    const entry = failed.get(columnIndex);
+    if (entry) entry.count += 1;
+    else failed.set(columnIndex, { element, message, count: 1 });
+  };
+
+  /** What a reader shows of an element; `onProblem` hears why a formula gave nothing. */
+  const read = (element: GraphElement, reader: ColumnReader, onProblem: (message: string) => void): Omit<SheetCell, "rowSpan"> => {
+    if ("error" in reader) return { text: "", elementId: element.id };
+    if ("field" in reader) {
+      const text = reader.field === "name" ? element.name : reader.field === "type" ? element.type : (element.description ?? "");
+      return { text, elementId: element.id };
+    }
+    if ("attribute" in reader) {
+      // An element without the attribute (a subtype's, or one added later) leaves the cell empty.
+      // Its own attribute, or else the one of the relationship that leads to it along the spine.
+      const named = (candidate: { name?: string }) => candidate.name?.trim().toLowerCase() === reader.attribute;
+      const own = element.attributes.find(named);
+      const via = own ? undefined : (element as RelatedElement).via;
+      const attribute = own ?? via?.attributes.find(named);
+      if (!attribute) return { text: "", elementId: element.id };
+      const text = displayAttributeValue({ type: attribute.type, value: calculator.currentValue(via ?? element, attribute) });
+      if (text === "" && own && isCalculatedAttribute(attribute)) {
+        // A formula of the type that gives nothing says why, unless a value is simply not entered yet.
+        const { problem: cause } = calculator.explain(element.id, attribute.id);
+        if (cause && !cause.pending) onProblem(cause.message);
+      }
+      const number = attribute.type === "number" || isCalculatedAttribute(attribute) ? Number(text) : Number.NaN;
+      return { text, elementId: element.id, ...(text.trim() !== "" && Number.isFinite(number) ? { number } : {}) };
+    }
+    try {
+      const value = calculator.evaluateFor(element, reader.formula);
+      const text = formatFormulaValue(value);
+      return { text, elementId: element.id, ...(typeof value === "number" && Number.isFinite(value) ? { number: value } : {}) };
+    } catch (error) {
+      // A value that is not there yet leaves the cell empty; anything else is the definition's.
+      if (!isFormulaPending(error)) {
+        onProblem(error instanceof Error ? error.message : "not calculated");
+      }
+      return { text: "", elementId: element.id };
+    }
+  };
+
+  /** How a level's elements are ordered: by its `sortBy`, numbers before texts, then by name. */
+  const sorters = sheet.levels.map((level, index) => {
+    if (!level.sortBy) return null;
+    const reader = columnReader({ value: level.sortBy });
+    if ("error" in reader) problem(`Level ${index + 1} is sorted by a value that does not read: ${reader.error}`);
+    return "error" in reader ? null : reader;
+  });
+  const orderOf = (level: number) => {
+    const reader = sorters[level];
+    if (!reader) return byName;
+    const keys = new Map<string, Omit<SheetCell, "rowSpan">>();
+    const keyOf = (element: GraphElement) => {
+      let key = keys.get(element.id);
+      if (!key) {
+        key = read(element, reader, () => undefined);
+        keys.set(element.id, key);
+      }
+      return key;
+    };
+    return (a: GraphElement, b: GraphElement) => {
+      const [left, right] = [keyOf(a), keyOf(b)];
+      if (left.number !== undefined && right.number !== undefined && left.number !== right.number) return left.number - right.number;
+      // An element without the value comes last.
+      if ((left.text === "") !== (right.text === "")) return left.text === "" ? 1 : -1;
+      return collator.compare(left.text, right.text) || byName(a, b);
+    };
+  };
+
   /** The paths along the spine: one per row, null from where the spine ends early. */
   const paths: Array<Array<GraphElement | null>> = [];
   let cutOff = false;
@@ -225,7 +302,7 @@ export function buildSheetTable(sheet: Sheet, graph: RelatedGraph): SheetTable {
           .related(path[path.length - 1].id, { relationship: next.relationship ?? null, direction: next.direction ?? "outgoing" })
           // An element met again further down its own path would go round for ever.
           .filter((element) => isOf(element, next.type) && !path.some((above) => above.id === element.id))
-          .sort(byName)
+          .sort(orderOf(path.length))
       : [];
     if (children.length === 0) {
       if (paths.length >= MAX_SHEET_ROWS) {
@@ -237,51 +314,18 @@ export function buildSheetTable(sheet: Sheet, graph: RelatedGraph): SheetTable {
     }
     for (const child of children) walk([...path, child]);
   };
-  const roots = graph.elements.filter((element) => isOf(element, sheet.levels[0].type)).sort(byName);
+  const roots = graph.elements.filter((element) => isOf(element, sheet.levels[0].type)).sort(orderOf(0));
   for (const root of roots) walk([root]);
   if (cutOff) problem(`The sheet is cut off after ${MAX_SHEET_ROWS} rows.`);
 
-  /** One line per column, however many elements it fails for. */
-  const failed = new Map<number, { element: GraphElement; message: string; count: number }>();
-  const columnProblem = (columnIndex: number, element: GraphElement, message: string) => {
-    const entry = failed.get(columnIndex);
-    if (entry) entry.count += 1;
-    else failed.set(columnIndex, { element, message, count: 1 });
-  };
-
-  const cellOf = (element: GraphElement, columnIndex: number): Omit<SheetCell, "rowSpan"> => {
-    const reader = readers[columnIndex];
-    if ("error" in reader) return { text: "", elementId: element.id };
-    if ("field" in reader) {
-      const text = reader.field === "name" ? element.name : reader.field === "type" ? element.type : (element.description ?? "");
-      return { text, elementId: element.id };
-    }
-    if ("attribute" in reader) {
-      // An element without the attribute (a subtype's, or one added later) leaves the cell empty.
-      const attribute = element.attributes.find((candidate) => candidate.name?.trim().toLowerCase() === reader.attribute);
-      if (!attribute) return { text: "", elementId: element.id };
-      const text = displayAttributeValue({ type: attribute.type, value: calculator.currentValue(element, attribute) });
-      const number = attribute.type === "number" || isCalculatedAttribute(attribute) ? Number(text) : Number.NaN;
-      return { text, elementId: element.id, ...(text.trim() !== "" && Number.isFinite(number) ? { number } : {}) };
-    }
-    try {
-      const value = calculator.evaluateFor(element, reader.formula);
-      const text = formatFormulaValue(value);
-      return { text, elementId: element.id, ...(typeof value === "number" && Number.isFinite(value) ? { number: value } : {}) };
-    } catch (error) {
-      // A value that is not there yet leaves the cell empty; anything else is the definition's.
-      if (!isFormulaPending(error)) {
-        columnProblem(columnIndex, element, error instanceof Error ? error.message : "not calculated");
-      }
-      return { text: "", elementId: element.id };
-    }
-  };
+  const cellOf = (element: GraphElement, columnIndex: number) =>
+    read(element, readers[columnIndex], (message) => columnProblem(columnIndex, element, message));
 
   const rows: SheetTable["rows"] = paths.map(() => columns.map(() => null));
   /** Whether rows `a` and `b` show the same element at a level, reached the same way. */
   const samePath = (a: number, b: number, level: number) => {
     for (let index = 0; index <= level; index += 1) {
-      if (!paths[a][index] || paths[a][index] !== paths[b][index]) return false;
+      if (!paths[a][index] || paths[a][index]!.id !== paths[b][index]?.id) return false;
     }
     return true;
   };
