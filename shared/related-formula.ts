@@ -22,6 +22,7 @@ import {
   type FormulaElement,
   formulaReferenceNames,
   isFormulaPending,
+  numberOf,
   parseFormula,
   type AggregateNode,
   type ConditionNode,
@@ -40,6 +41,8 @@ export interface GraphAttribute {
   type?: string;
   value?: unknown;
   formula?: string;
+  /** The unit its values are in, as entered ("kWh"); see shared/unit-algebra.ts. */
+  unit?: string;
 }
 
 export interface GraphElement {
@@ -425,7 +428,37 @@ export interface AggregateExplanation {
   leftOut: number;
   /** Related elements without the attribute it adds up. */
   without: number;
+  /** For `share` (#209): the routes it followed, those that count most first. */
+  routes?: RouteExplanation;
 }
+
+/** One route `share` followed: the elements on it, its total, and how much it counts (0 to 1). */
+export interface ExplainedRoute {
+  steps: string[];
+  total: number;
+  share: number;
+  meets: boolean;
+}
+
+export interface RouteExplanation {
+  /** The routes that count most, at most ROUTES_SHOWN. */
+  listed: ExplainedRoute[];
+  /** How many routes there are in all. */
+  count: number;
+  /** How many of them meet the comparison. */
+  meeting: number;
+  /** What was cut off round a loop, as a share of everything (0 to 1). */
+  cutOff: number;
+}
+
+/** How many routes an explanation lists. */
+export const ROUTES_SHOWN = 12;
+/** A route round a loop is followed until it counts for less than this. */
+const ROUTE_CUT_OFF = 1e-7;
+/** Above this many steps over all routes, a share is not calculated. */
+const ROUTE_STEP_LIMIT = 200_000;
+/** A route longer than this is taken to go round for ever. */
+const ROUTE_LENGTH_LIMIT = 2_000;
 
 export interface CalculationResult {
   value: FormulaValue | null;
@@ -945,7 +978,203 @@ export class RelatedCalculator {
     return null;
   }
 
+  /**
+   * `share(sum([duration]) <= 240 along "followed by" by [share])` (#209): the
+   * routes from the element along the relationship are followed one by one,
+   * each with its total and how much it counts, and the share (in percent) of
+   * those whose total meets the comparison is the value. Where routes come
+   * together again, they stay apart: that is what a value per element cannot hold.
+   */
+  private routeShare(element: GraphElement, node: AggregateNode): { value: FormulaValue; explanation: AggregateExplanation } {
+    const route = node.route!;
+    const relationship = node.selector.relationship ?? "";
+    const along = storedRelationId(relationship) !== null ? "the relationship" : `"${relationship}"`;
+    const limit = route.own ? Number(this.ownValue(route.own.name, element, true)) : route.limit;
+    if (!Number.isFinite(limit)) throw new Error(`share compares a route's total with a number; own [${route.own?.name}] is not one.`);
+    const meets = (total: number) => {
+      const difference = total - limit;
+      const same = Math.abs(difference) <= 1e-9 * Math.max(1, Math.abs(limit));
+      switch (route.operator) {
+        case "less-than":
+          return difference < 0 && !same;
+        case "less-than-or-equal":
+          return difference < 0 || same;
+        case "greater-than":
+          return difference > 0 && !same;
+        case "greater-than-or-equal":
+          return difference > 0 || same;
+        case "equals":
+          return same;
+        case "not-equals":
+          return !same;
+      }
+    };
+
+    const names = formulaReferenceNames(node.value!);
+    const without = new Set<string>();
+    const amounts = new Map<string, number>();
+    /** What an element adds to a route's total; nothing when it has not the attribute. */
+    const amountOf = (candidate: RelatedElement): number => {
+      const key = `${candidate.id}\u0000${candidate.via?.id ?? ""}`;
+      const known = amounts.get(key);
+      if (known !== undefined) return known;
+      let amount = 0;
+      let references: Map<string, { owner: GraphElement; attribute: GraphAttribute }> | null = null;
+      try {
+        references = new Map(names.map((name) => [name, resolveRelatedAttribute(name, candidate)]));
+      } catch {
+        without.add(candidate.id);
+      }
+      if (references) {
+        const found = references;
+        amount = numberOf(
+          evaluateFormula(
+            node.value!,
+            (name) => {
+              const { owner, attribute } = found.get(name)!;
+              return this.attributeValue(owner, attribute);
+            },
+            undefined,
+            this.formulaElement(candidate, element),
+          ),
+        );
+      }
+      amounts.set(key, amount);
+      return amount;
+    };
+
+    const enteredShare = (candidate: RelatedElement, from: GraphElement) => this.branchShare(candidate, from, route.by!.name, along);
+    const branches = new Map<string, Array<{ next: RelatedElement; weight: number }>>();
+    /** Where a route goes on from an element, each branch with its share of those that leave it. */
+    const branchesOf = (from: GraphElement) => {
+      let known = branches.get(from.id);
+      if (!known) {
+        const next = this.related(from.id, node.selector);
+        if (!route.by) {
+          known = next.map((candidate) => ({ next: candidate, weight: 1 }));
+        } else {
+          const entered = next.map((candidate) => enteredShare(candidate, from));
+          const all = entered.reduce((total, value) => total + value, 0);
+          if (next.length > 0 && all === 0) {
+            throw new FormulaPendingError(`The shares of the branches from ${from.name || "an element"} add up to 0.`);
+          }
+          known = next.map((candidate, position) => ({ next: candidate, weight: entered[position] / all })).filter((branch) => branch.weight > 0);
+        }
+        branches.set(from.id, known);
+      }
+      return known;
+    };
+
+    const routes: ExplainedRoute[] = [];
+    let cutOff = 0;
+    let steps = 0;
+    const path: RelatedElement[] = [];
+    const walk = (current: RelatedElement, before: number, weight: number) => {
+      steps += 1;
+      if (steps > ROUTE_STEP_LIMIT) {
+        throw new Error(`There are too many routes along ${along} from ${element.name || "this element"} to follow one by one.`);
+      }
+      if (!route.by && path.some((earlier) => earlier.id === current.id)) {
+        const loop = [...path.slice(path.findIndex((earlier) => earlier.id === current.id)), current].map((step) => step.name || "an element");
+        throw new Error(
+          `The routes along ${along} go round a loop (${loop.join(" → ")}), so there is no end to them. Weight the branches with by [share]: a loop that only a share of them takes is followed until it no longer counts.`,
+        );
+      }
+      if (route.by && weight < ROUTE_CUT_OFF) {
+        cutOff += weight;
+        return;
+      }
+      if (path.length >= ROUTE_LENGTH_LIMIT) {
+        throw new Error(`A route along ${along} from ${element.name || "this element"} goes round a loop that nothing leaves, so it has no end.`);
+      }
+      const total = before + amountOf(current);
+      const next = branchesOf(current);
+      path.push(current);
+      if (next.length === 0) {
+        routes.push({ steps: path.map((step) => step.name || "an element"), total, share: weight, meets: meets(total) });
+      } else {
+        for (const branch of next) walk(branch.next, total, weight * branch.weight);
+      }
+      path.pop();
+    };
+    walk(element, 0, 1);
+
+    const counted = routes.reduce((total, current) => total + current.share, 0);
+    if (counted === 0) throw new FormulaPendingError(`No route along ${along} comes to an end.`);
+    const meeting = routes.filter((current) => current.meets);
+    const value = (meeting.reduce((total, current) => total + current.share, 0) / counted) * 100;
+    const listed = [...routes]
+      .sort((a, b) => b.share - a.share)
+      .slice(0, ROUTES_SHOWN)
+      .map((current) => ({ ...current, share: current.share / counted }));
+    return {
+      // Rounding noise of the products of shares is not part of the result.
+      value: Number(value.toFixed(9)),
+      explanation: {
+        used: [],
+        leftOut: 0,
+        without: without.size,
+        routes: { listed, count: routes.length, meeting: meeting.length, cutOff: cutOff / (counted + cutOff) },
+      },
+    };
+  }
+
+  /** A branch's share as entered: the relationship's attribute, or else the reached element's. */
+  private branchShare(candidate: RelatedElement, from: GraphElement, by: string, along: string): number {
+    const owner = candidate.via && namesAnAttribute(by, candidate.via.attributes) ? candidate.via : candidate;
+    let attribute: GraphAttribute;
+    try {
+      attribute = resolveAttributeReference(by, owner.attributes);
+    } catch {
+      const shown = by.startsWith(ATTRIBUTE_REFERENCE_PREFIX) ? "the share attribute" : `[${by}]`;
+      throw new Error(
+        `The ${along} relationship from ${from.name || "an element"} to ${candidate.name || "an element"} has no ${shown}, and neither has ${candidate.name || "that element"}.`,
+      );
+    }
+    const value = numberOf(this.attributeValue(owner, attribute));
+    if (value < 0) throw new Error(`"${attribute.name}" of ${owner.name || "an element"} is below 0: a share cannot be.`);
+    return value;
+  }
+
+  /**
+   * For Validate: the elements on the routes of a `share(… by [share])` whose
+   * branches' shares add up to neither 100 nor 1. The formula takes shares
+   * relative to each other, so 60 and 30 count as two thirds and one third
+   * without a word. Elements whose shares cannot be read are left out (the
+   * formula itself says why it has no value).
+   */
+  unevenBranchShares(elementId: string, node: AggregateNode): Array<{ element: GraphElement; total: number; branches: number; attribute: string }> {
+    const by = node.route?.by?.name;
+    const start = this.elements.get(elementId);
+    if (!by || !start) return [];
+    const found: Array<{ element: GraphElement; total: number; branches: number; attribute: string }> = [];
+    const seen = new Set<string>([start.id]);
+    const queue: GraphElement[] = [start];
+    while (queue.length > 0 && seen.size <= ROUTE_STEP_LIMIT) {
+      const from = queue.shift()!;
+      const next = this.related(from.id, node.selector);
+      for (const candidate of next) {
+        if (seen.has(candidate.id)) continue;
+        seen.add(candidate.id);
+        queue.push(candidate);
+      }
+      if (next.length === 0) continue;
+      let total = 0;
+      try {
+        for (const candidate of next) total += this.branchShare(candidate, from, by, "");
+      } catch {
+        continue;
+      }
+      const near = (whole: number) => Math.abs(total - whole) <= 1e-6 * whole;
+      if (near(100) || near(1)) continue;
+      const owner = next[0].via && namesAnAttribute(by, next[0].via.attributes) ? next[0].via : next[0];
+      found.push({ element: from, total: Number(total.toFixed(9)), branches: next.length, attribute: resolveAttributeReference(by, owner.attributes).name });
+    }
+    return found;
+  }
+
   private aggregate(element: GraphElement, node: AggregateNode): { value: FormulaValue; explanation: AggregateExplanation } {
+    if (node.fn === "share") return this.routeShare(element, node);
     const related = this.related(element.id, node.selector);
     const matching = node.where ? related.filter((candidate) => this.holds(candidate, node.where!, true, element)) : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };

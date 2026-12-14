@@ -468,8 +468,8 @@ export function EdgeAttributePanel({
                 typeOptions={RELATIONSHIP_ATTRIBUTE_TYPES}
                 emptyText={
                   isModel
-                    ? "No attributes. Data that belongs to the link itself, such as a cost or a distance, goes here."
-                    : "No attributes yet. Relationships made from this one get them, for data that belongs to the link, such as a cost or a distance."
+                    ? "No attributes. Data that belongs to the link itself, such as a cost or a distance, goes here. A number attribute named quantity shows on the line as ×N."
+                    : "No attributes yet. Relationships made from this one get them, for data that belongs to the link, such as a cost or a distance. A number attribute named quantity shows on the line as ×N."
                 }
                 notice={
                   missingFromRelation.length > 0 ? (

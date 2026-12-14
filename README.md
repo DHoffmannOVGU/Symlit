@@ -48,9 +48,6 @@ account, no cloud service, and no external requests unless you turn on the optio
 - **Modeling timeline.** Every saved change is a step on a timeline along the bottom of the project.
   - Move the marker back to see a diagram as it was, and restore the project to that point.
   - Steps are grouped into sessions (stretches of work) and domain phases (Conceptual, Mechanical, …).
-- **Flow diagrams.** Mark a diagram as a flow diagram to play its behaviour from a start to an end
-  element (control and object flows, durations from a `duration` attribute, joins that wait for all
-  their inputs) and to have Validate check that its steps form a proper flow.
 - **Patterns.** Save a selection as a reusable pattern and insert it elsewhere. Metamodels can ship
   pattern libraries, drawn in the metamodel as models of it; `{name}` in an element's name is
   filled in on insert. Dropped onto an element, a pattern uses it for the slot it fits. When a

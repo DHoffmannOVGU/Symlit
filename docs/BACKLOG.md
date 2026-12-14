@@ -57,9 +57,6 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
   several relationships of the selector reach the same element, the first one's attributes are read. Values are
   edited in the relationship panel only: the canvas line and the table do not show them. Relationships have no
   Related Formulas, and a rule cannot target relationships themselves.
-- **Flow mode has no decisions or swimlanes.** Flow mode plays behaviour with durations and joins (#62, part),
-  but has no decision with a condition, no merge, no swimlane per performer, and does not count how many items
-  flow. A run starts from one element.
 - **A metamodel cannot be made to build on another in the UI.** The reference exists (`referencedMetamodels` on a
   metamodel) and works, and the palette offers the other metamodel's types, but only a template or an imported file
   can set it. The metamodel selector is shown for models only.

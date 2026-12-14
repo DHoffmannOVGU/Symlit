@@ -30,6 +30,8 @@ import {
   type TimelineView,
 } from "@shared/timeline";
 import { db } from "../db";
+import { type FlowLike, graphFromFlows, isCalculatedAttribute, linkRelationships, RelatedCalculator } from "@shared/related-formula";
+import { metamodelKnowledge } from "./relationship-links";
 import {
   applyOps,
   describeStep,
@@ -103,7 +105,6 @@ const toTimelineView = (view: View): TimelineView => ({
   description: view.description ?? null,
   viewType: view.viewType,
   modelRules: view.modelRules ?? [],
-  isFlow: view.isFlow === true,
   createdAt: view.createdAt ? new Date(view.createdAt).toISOString() : null,
 });
 
@@ -485,35 +486,81 @@ export type TimelineFlow = {
   exists: boolean;
   nodes: FlowNodeWithPosition[];
   edges: FlowEdge[];
+  /** Calculated values at that point: element id → attribute id → value (#200). */
+  calculated?: Record<string, Record<string, string>>;
 };
 
 /** A diagram as it was after step `target` (`0`: before the first step). */
 export async function timelineFlowAt(projectId: number, viewId: number, target: number): Promise<TimelineFlow> {
-  return db.transaction(async (tx) => {
+  const earlier = await db.transaction(async (tx) => {
     const project = await requireProject(tx, projectId);
     const { ops } = await undoOpsTo(tx, projectId, target);
     const { state, externalProjectIds } = await loadProjectState(tx, project, introducedIds(ops));
     applyOps(state, ops);
 
+    const flowOf = (id: number) => {
+      const view = state.views.get(id)!;
+      const flowNodes: FlowNodeWithPosition[] = [];
+      for (const [nodeId, placement] of Array.from(view.placements)) {
+        const node = state.nodes.get(nodeId) ?? state.external.get(nodeId);
+        if (!node) continue;
+        flowNodes.push({
+          id: node.id,
+          projectId: externalProjectIds.get(nodeId) ?? projectId,
+          type: node.type,
+          data: node.data,
+          createdAt: null,
+          position: placement.position,
+          parentId: placement.parentId,
+        });
+      }
+      const flowEdges: FlowEdge[] = Array.from(view.edges.values()).map((edge) => ({ ...edge, data: edge.data ?? null, viewId: id, createdAt: null }));
+      return { id, nodes: flowNodes, edges: flowEdges };
+    };
     const view = state.views.get(viewId);
-    if (!view || !isTimelineView(view.view)) return { exists: false, nodes: [], edges: [] };
-    const flowNodes: FlowNodeWithPosition[] = [];
-    for (const [nodeId, placement] of Array.from(view.placements)) {
-      const node = state.nodes.get(nodeId) ?? state.external.get(nodeId);
-      if (!node) continue;
-      flowNodes.push({
-        id: node.id,
-        projectId: externalProjectIds.get(nodeId) ?? projectId,
-        type: node.type,
-        data: node.data,
-        createdAt: null,
-        position: placement.position,
-        parentId: placement.parentId,
-      });
-    }
-    const flowEdges: FlowEdge[] = Array.from(view.edges.values()).map((edge) => ({ ...edge, data: edge.data ?? null, viewId, createdAt: null }));
-    return { exists: true, nodes: flowNodes, edges: flowEdges };
+    if (!view || !isTimelineView(view.view)) return null;
+    // Every diagram of that point, so that calculated values count relationships of all of them.
+    const all = Array.from(state.views.entries())
+      .filter(([, other]) => isTimelineView(other.view))
+      .map(([id]) => flowOf(id));
+    return { project, all };
   });
+  if (!earlier) return { exists: false, nodes: [], edges: [] };
+  const flow = earlier.all.find((candidate) => candidate.id === viewId)!;
+  const calculated = await calculatedValuesOf(earlier.all, flow, earlier.project);
+  return { exists: true, nodes: flow.nodes, edges: flow.edges, ...(Object.keys(calculated).length > 0 ? { calculated } : {}) };
+}
+
+const hasCalculatedAttribute = (data: unknown) => {
+  const attributes = (data as { attributes?: unknown } | null)?.attributes;
+  return Array.isArray(attributes) && attributes.some((attribute) => isCalculatedAttribute(attribute as { type?: string }));
+};
+
+/**
+ * The calculated values of a diagram's elements as the editor would show
+ * them, over every diagram given (#200). Only those that differ from the
+ * stored value are listed; none when nothing is calculated.
+ */
+async function calculatedValuesOf(
+  flows: FlowLike[],
+  flow: FlowLike,
+  project: { referencedMetamodels: number[] | null },
+): Promise<Record<string, Record<string, string>>> {
+  const result: Record<string, Record<string, string>> = {};
+  if (!flow.nodes.some((node) => hasCalculatedAttribute(node.data))) return result;
+  try {
+    const knowledge = await metamodelKnowledge(project.referencedMetamodels ?? []);
+    const calculator = new RelatedCalculator(
+      linkRelationships(graphFromFlows(flows), knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs),
+    );
+    for (const node of flow.nodes) {
+      const values = calculator.calculatedValues(node.id);
+      if (values.size > 0) result[node.id] = Object.fromEntries(values);
+    }
+  } catch {
+    // Values that cannot be worked out are left out; the stored ones are shown.
+  }
+  return result;
 }
 
 async function writeOps(tx: Transaction, projectId: number, ops: TimelineOp[]) {
@@ -571,7 +618,6 @@ async function writeOps(tx: Transaction, projectId: number, ops: TimelineOp[]) {
           description: op.view.description,
           viewType: op.view.viewType,
           modelRules: op.view.modelRules as View["modelRules"],
-          isFlow: op.view.isFlow === true,
           createdAt: op.view.createdAt ? new Date(op.view.createdAt) : null,
         });
         break;

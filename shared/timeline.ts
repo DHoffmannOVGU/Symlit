@@ -56,7 +56,6 @@ export const timelineViewSchema = z.object({
   description: z.string().nullable(),
   viewType: z.string().min(1),
   modelRules: z.unknown(),
-  isFlow: z.boolean().optional(),
   createdAt: z.string().nullable(),
 });
 export type TimelineView = z.infer<typeof timelineViewSchema>;

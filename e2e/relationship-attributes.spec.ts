@@ -115,3 +115,34 @@ test("relationships carry attributes from their metamodel relationship, and form
   const assemble = saved.nodes.find((node: { data: { label: string } }) => node.data.label === "Assemble");
   expect(assemble.data.attributes.find((attr: { name: string }) => attr.name === "input cost").value).toBe("7");
 });
+
+test("a relationship's quantity shows on the line as ×N (#49)", async ({ page, request }) => {
+  const response = await createProjectWithViews(request, {
+    name: "Wind farm",
+    projectType: "instance",
+    views: [
+      {
+        name: "Farm",
+        nodes: [
+          { id: "farm", type: "part", position: { x: 0, y: 80 }, data: { label: "Hornsea 2", type: "Wind farm" } },
+          { id: "turbine", type: "part", position: { x: 420, y: 80 }, data: { label: "SG 8.0-167", type: "Turbine" } },
+        ],
+        edges: [
+          {
+            id: "consists",
+            source: "farm",
+            target: "turbine",
+            edgeType: "composition",
+            sourceHandle: "right",
+            targetHandle: "left",
+            data: { label: "consists of", edgeType: "composition", attributes: [{ id: "q", name: "quantity", type: "number", value: "165" }] },
+          },
+        ],
+      },
+    ],
+  });
+  const { project, firstViewId } = await response.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await expect(card(page, "Hornsea 2")).toBeVisible();
+  await expect(page.getByTestId("edge-quantity")).toHaveText("×165");
+});

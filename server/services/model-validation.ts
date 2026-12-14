@@ -1,4 +1,4 @@
-import { flowIssues } from "@shared/flow-checks";
+import { duplicateValueIssues } from "@shared/unique-values";
 import { storage } from "../storage";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
@@ -9,8 +9,10 @@ import {
 } from "@shared/metamodel-inheritance";
 import {
   formulaLoopIssues,
+  formulaUnitIssues,
   invalidFormulaIssues,
   readAttributeKeys,
+  unevenShareIssues,
   unmatchedAggregateIssues,
   validateInstanceModel,
   wholeModelOf,
@@ -371,16 +373,12 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
       attributeNames: typeNodes.flatMap((type) => (type.attributes ?? []).map((attribute) => attribute.name)),
     }),
   );
+  issues.push(...unevenShareIssues(calculator, model.nodes.map((node) => node.id)));
   if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
-  if (project.projectType === "instance" && view.isFlow) {
-    issues.push(
-      ...flowIssues(
-        model.nodes.map((n) => ({ id: n.id, type: n.type, data: (n.data ?? {}) as Record<string, unknown> })),
-        model.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, edgeType: e.edgeType, data: (e.data ?? {}) as Record<string, unknown> })),
-        new Map(typeNodes.map((typeNode) => [typeNode.id, typeNode.nodeType])),
-      ),
-    );
-  }
+  // A value marked unique within its type, given to several elements of it (#190).
+  issues.push(...duplicateValueIssues(typeNodes, parentMap, graph.elements, model.nodes.map((node) => node.id)));
+  // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
+  issues.push(...formulaUnitIssues(calculator, model.nodes.map((node) => node.id)));
   return issues;
 }
 

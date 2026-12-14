@@ -18,8 +18,14 @@ When you create the metamodel you choose its purpose, which decides the kinds an
 relationships offered in the palette. To change them later, use **Edit** on the metamodel's card
 in the project list: nothing already drawn is removed, only what the palette offers changes.
 
+A metamodel can **build on other metamodels**: choose them with *Build on metamodels* in the
+editor header. Their types then appear in the palette, to use and to specialize. A metamodel
+cannot build on one that already builds on it.
+
 Double-click a type to edit it:
 
+- **Attribute metadata:** the tag button beside an attribute records where its value comes from
+  and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
@@ -74,7 +80,16 @@ element:
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
   new element of a type.
-- Units are labels; nothing converts them. Grams to kilograms is `/ 1000` in the formula.
+- Units are not converted for you: grams to kilograms is `/ 1000` in the formula. But a formula
+  works out the unit of its result from the units of what it reads (`[power] * [hours]` in kW
+  and h gives kW·h), and the editor shows it when the attribute has no unit of its own. Validate
+  warns ("Units: … may be off") where units do not fit: adding or comparing values of different
+  quantities (kg + m) or of one quantity in different units (MWh + kWh), or a result in another
+  unit than the attribute's with no conversion in the formula (MWh on an attribute in GWh). A
+  number in the formula counts as a conversion or a factor with a unit of its own (`* 24`,
+  `* 8760`), so only a factor turned round (`* 1000` where `/ 1000` converts) is reported then.
+  A unit word Symlit does not know ("doses", "vials") counts as a quantity of its own. Warnings
+  only: values are calculated as before.
 - A formula sees only its own element. `sum` adds up values of that element; there is no sum
   over other elements.
 
@@ -113,6 +128,26 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
+- `share` is the one aggregate that goes further than one step: it follows a relationship from this
+  element to where it ends, keeps every route apart, and gives the percentage of routes whose total
+  meets a comparison:
+  `share(sum([duration]) <= 240 along "followed by" by [share])` is the share of patients who are
+  through within 240 minutes. A mean cannot say that: where routes come together in one element, one
+  value per element holds their average, not how many are over the limit.
+  - A route's total adds up the value over its elements, this one included. An element without the
+    attribute adds nothing; one whose value is still empty makes the result not calculated yet.
+  - `by [share]` weights each branch: the attribute of the relationship, or else of the element it leads
+    to. Shares count relative to the other branches of the same element, so 85 and 15 mean the same as
+    0.85 and 0.15. Validate names an element whose branches add up to neither 100 nor 1, since the
+    result alone does not show that some share is missing or counted twice. Without `by`, every route counts the same (`share(sum([lead time]) > 30 along
+    "supplied by")` is the share of supply routes longer than 30 days).
+  - Compare with `<`, `<=`, `>`, `>=`, `=` or `!=`, with a number or `own [limit]`. `along incoming
+    "followed by"` follows the relationship backwards.
+  - The editor lists the routes with their share and total and marks those that fail, so it shows which
+    steps to look at.
+  - A loop (5 % come back) is followed round until a route counts for less than a ten-millionth; with
+    `by` that settles. Without `by`, or when nothing leaves the loop, the formula says so and has no
+    value. Routes are followed one by one, up to 200,000 steps in all.
 - `list` and `only` take any value, also a text: `list([country] of "made by")` gives the
   different values in alphabetical order, comma-separated (`China, Taiwan`);
   `only([country] of "made by")` gives the value when all related elements have the same one,
@@ -183,7 +218,8 @@ related element and, if it has no attribute of that name, on the relationship th
 
 - `sum([cost] of "comesFrom")` adds up the cost on each `comesFrom` relationship.
 - `sum([quantity] * [mass] of "consists of")` takes the quantity from each relationship and the mass
-  from each part.
+  from each part. A number attribute named `quantity` also shows on the line as "×165", so one
+  element can stand for many identical ones; `sum([quantity] of "consists of")` counts them.
 - `any of "is provided by" where [fulfilment degree] >= 0.8` (a rule) checks the relationships' values.
 
 ## Model rules and pattern libraries

@@ -142,6 +142,58 @@ test("moving the marker back shows the diagram as it was, read-only, and back to
   expect((await timelineOf(request, seeded.project.id)).steps).toHaveLength(5);
 });
 
+test("looking back, an element's values and the table show the state of then, calculated values included (#200)", async ({ page, request }) => {
+  const seeded = await seed(request, "Timeline: values");
+  const crane = (status: string, capacity: string) => ({
+    ...seeded.element("crane", "RC 01", 100),
+    position: { x: 100, y: 300 },
+    data: {
+      label: "RC 01",
+      type: "Crane",
+      attributes: [
+        { id: "cap", name: "capacity", type: "number", value: capacity, unit: "t" },
+        { id: "twin", name: "twin lift", type: "derived", value: "", unit: "t", formula: "[attr:cap] * 2" },
+        { id: "status", name: "status", type: "string", value: status, unit: "" },
+      ],
+    },
+  });
+  await seeded.save([seeded.frame, seeded.motor, seeded.jaw, crane("in service", "40")], [seeded.link]);
+  await seeded.save([seeded.frame, seeded.motor, seeded.jaw, crane("retired", "65")], [seeded.link]);
+  await page.goto(`/project/${seeded.project.id}/view/${seeded.view.id}`);
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  const all = (await timelineOf(request, seeded.project.id)).steps;
+  await steps(page).nth(all.length - 2).click();
+  await expect(preview(page).locator(".react-flow__node")).toHaveCount(4);
+
+  // Clicking the crane shows its values as they were, not as they are now.
+  await preview(page).locator(".react-flow__node", { hasText: "RC 01" }).click();
+  const details = page.getByTestId("timeline-element-details");
+  await expect(details).toBeVisible();
+  await expect(page.getByTestId("timeline-element-name")).toHaveText("RC 01");
+  const values = page.getByTestId("timeline-element-value");
+  await expect(values.filter({ hasText: "capacity" })).toContainText("40");
+  await expect(values.filter({ hasText: "twin lift" })).toContainText("80");
+  await expect(values.filter({ hasText: "status" })).toContainText("in service");
+  await expect(details.locator("input, textarea")).toHaveCount(0);
+  await page.getByTestId("button-timeline-element-close").click();
+  await expect(details).toHaveCount(0);
+
+  // The table lists every element; a row opens the element.
+  await page.getByTestId("button-timeline-table").click();
+  const table = page.getByTestId("timeline-values-table");
+  await expect(table.getByTestId("timeline-values-row")).toHaveCount(4);
+  await expect(table.getByTestId("timeline-values-row").filter({ hasText: "RC 01" })).toContainText("80 t");
+  await table.getByTestId("timeline-values-row").filter({ hasText: "RC 01" }).click();
+  await expect(table).toHaveCount(0);
+  await expect(page.getByTestId("timeline-element-name")).toHaveText("RC 01");
+
+  // Now: the newer values, and looking changed nothing.
+  await page.getByTestId("button-timeline-now").click();
+  await expect(preview(page)).toHaveCount(0);
+  const stored = (await (await request.get(`/api/views/${seeded.view.id}/flow`)).json()).nodes as Array<{ data: { label: string; attributes?: Array<{ id: string; value: string }> } }>;
+  expect(stored.find((node) => node.data.label === "RC 01")!.data.attributes!.find((attribute) => attribute.id === "status")!.value).toBe("retired");
+});
+
 test("the marker moves with the buttons and the keyboard, from before the first step to now", async ({ page, request }) => {
   const seeded = await seed(request, "Timeline: marker");
   await open(page, seeded);

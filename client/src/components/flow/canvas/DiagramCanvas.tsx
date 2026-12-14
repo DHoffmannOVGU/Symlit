@@ -62,7 +62,6 @@ import { DiagramStoreProvider, useDiagramStore, useDiagramStoreApi } from "../st
 import { DiagramModelProvider, useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramScreenshot } from "../hooks/useDiagramScreenshot";
 import { useDiagramValidation } from "../hooks/useDiagramValidation";
-import { useFlowPlayback } from "../hooks/useFlowPlayback";
 import { ScreenshotDialog } from "../dialogs/ScreenshotDialog";
 import { CanvasDeleteDialog } from "./CanvasDeleteDialog";
 import { subscribeDiagramEvent } from "@/lib/diagram-events";
@@ -71,7 +70,6 @@ import { useDiagramCanvasPreferences } from "./useDiagramCanvasPreferences";
 import { useDiagramLeaveConfirmation } from "./useDiagramLeaveConfirmation";
 import { AggregationMarkerDefs } from "./AggregationMarkerDefs";
 import { CanvasAlignmentGuides } from "./CanvasAlignmentGuides";
-import { CanvasFlowStatusCard } from "./CanvasFlowStatusCard";
 import { CanvasInspectorPanels } from "./CanvasInspectorPanels";
 import { useCanvasDragPreview } from "./useCanvasDragPreview";
 import { useTutorialModelReporter } from "@/components/tutorial/useTutorialModelReporter";
@@ -92,9 +90,6 @@ export interface DiagramCanvasProps {
     name: string;
     metamodelSetup?: MetamodelSetup | null;
   }>;
-  viewMode?: "build" | "flow";
-  /** Switches between editing and flow mode (models only). */
-  onViewModeChange?: (mode: "build" | "flow") => void;
   displayMode?: "graph" | "table";
   onDisplayModeChange?: (mode: "graph" | "table") => void;
   /** The project belongs to the guided tutorial, which follows what is built. */
@@ -118,7 +113,6 @@ function FlowInner({
   projectType,
   displayMode = "graph",
   onDisplayModeChange,
-  onViewModeChange,
   isTutorialProject = false,
 }: DiagramCanvasProps) {
   const { fitView } = useReactFlow();
@@ -190,13 +184,12 @@ function FlowInner({
   });
 
   const {
-    isFlowMode,
     activeModelRules,
     inheritedModelRuleIds,
     configuredRelationTypes,
   } = useDiagramModel();
   const isTableMode = displayMode === "table";
-  const helpContent = useDiagramHelpContent(projectType, isFlowMode);
+  const helpContent = useDiagramHelpContent(projectType);
 
   const {
     openNodePanel,
@@ -245,20 +238,6 @@ function FlowInner({
     clearDragPreview,
   });
 
-  const playback = useFlowPlayback();
-  const {
-    flowCompleted,
-    flowCurrentTick,
-    flowEndLabel,
-    flowMaxTick,
-    flowRun,
-    flowCurrentTime,
-    flowEndTime,
-    flowLinkIds,
-    flowStartLabel,
-    isFlowRunning,
-  } = playback;
-
   const validation = useDiagramValidation({
     modelRules: activeModelRules,
     inheritedModelRuleIds,
@@ -295,7 +274,7 @@ function FlowInner({
   });
   const wasInitialized = useRef(false);
   if (nodesInitialized) wasInitialized.current = true;
-  const overview = isLargeDiagram && isZoomedOut && wasInitialized.current && !isFlowMode;
+  const overview = isLargeDiagram && isZoomedOut && wasInitialized.current;
 
   const {
     displayNodes,
@@ -305,12 +284,6 @@ function FlowInner({
     draggingNodeId,
     alwaysShowAccent,
     showNodeDescriptions,
-    flowCurrentTick,
-    flowRun,
-    flowCurrentTime,
-    flowLinkIds,
-    isFlowRunning,
-    flowCompleted,
     dragPreviewNode,
     overview,
   });
@@ -503,9 +476,7 @@ function FlowInner({
           <CanvasToolbar
             displayMode={displayMode}
             onDisplayModeChange={(mode) => onDisplayModeChange?.(mode)}
-            onFlowModeChange={onViewModeChange ? (on) => onViewModeChange(on ? "flow" : "build") : undefined}
             preferences={preferences}
-            playback={playback}
             selectedNodeIds={selectedNodeIds}
             canSavePattern={canSavePattern}
             onSavePattern={patternCreation.openPatternDialog}
@@ -532,20 +503,6 @@ function FlowInner({
         </div>
       )}
       </div>
-
-      {!isTableMode &&
-        isFlowMode &&
-        (isFlowRunning || flowCompleted || flowCurrentTick > 0) && (
-          <CanvasFlowStatusCard
-            completed={flowCompleted}
-            startLabel={flowStartLabel}
-            endLabel={flowEndLabel}
-            currentTick={flowCurrentTick}
-            maxTick={flowMaxTick}
-            currentTime={flowCurrentTime}
-            endTime={flowEndTime}
-          />
-        )}
 
       <SavePatternDialog {...patternCreation} />
       <PatternInsertDialog dialog={patternInsert.dialog} />

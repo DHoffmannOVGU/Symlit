@@ -108,3 +108,48 @@ test("a metamodel's kinds and relationship types can be changed after creating i
   await page.getByTestId(`button-edit-project-${model.id}`).click();
   await expect(page.getByRole("dialog").getByTestId("button-adjust-vocabulary")).toHaveCount(0);
 });
+
+test("Back up all downloads every project in one file, and Import restores a backup (#84)", async ({ page, request }) => {
+  const project = await (await request.post("/api/projects", { data: { name: "Backup: types", projectType: "metamodel" } })).json();
+  await page.goto("/projects");
+  const downloading = page.waitForEvent("download");
+  await page.getByTestId("button-backup-workspace").click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/^symlit-workspace-\d{4}-\d{2}-\d{2}\.json$/);
+  const backup = JSON.parse(await (await import("node:fs/promises")).readFile((await download.path())!, "utf8"));
+  expect(backup.export.kind).toBe("workspace");
+  expect(backup.projects.map((entry: { project: { name: string } }) => entry.project.name)).toContain("Backup: types");
+
+  // Restoring a backup (here one with just that project) adds its projects as new ones.
+  const one = { ...backup, projects: backup.projects.filter((entry: { project: { id: number } }) => entry.project.id === project.id) };
+  await page.getByTestId("input-import-project").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(one)) });
+  await expect(page.getByText("Restored 1 project from the backup", { exact: true })).toBeVisible();
+  const names = ((await (await request.get("/api/projects")).json()) as Array<{ name: string }>).map((p) => p.name);
+  expect(names).toContain("Backup: types (imported)");
+});
+
+test("a metamodel builds on another from the editor header, but not on one that builds on it (#100)", async ({ page, request }) => {
+  const base = await (await request.post("/api/projects", { data: { name: "Builds: base", projectType: "metamodel" } })).json();
+  const derived = await (await request.post("/api/projects", { data: { name: "Builds: derived", projectType: "metamodel" } })).json();
+  const view = await (await request.post(`/api/projects/${derived.id}/views`, { data: { name: "Types" } })).json();
+
+  await page.goto(`/project/${derived.id}/view/${view.id}`);
+  await expect(page.getByTestId("diagram-canvas-region")).toBeVisible();
+  const selector = page.getByTestId("button-metamodel-selector");
+  await expect(selector).toHaveText(/Build on metamodels/);
+  await selector.click();
+  await page.getByRole("option", { name: /Builds: base/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(selector).toHaveText(/1 Metamodel selected/);
+  await expect
+    .poll(async () => (await (await request.get(`/api/projects/${derived.id}`)).json()).referencedMetamodels)
+    .toEqual([base.id]);
+
+  // The base cannot build on the metamodel that builds on it.
+  const baseView = await (await request.post(`/api/projects/${base.id}/views`, { data: { name: "Types" } })).json();
+  await page.goto(`/project/${base.id}/view/${baseView.id}`);
+  await expect(page.getByTestId("diagram-canvas-region")).toBeVisible();
+  await page.getByTestId("button-metamodel-selector").click();
+  await expect(page.getByRole("option", { name: /Builds: base/ })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /Builds: derived/ })).toHaveCount(0);
+});

@@ -985,6 +985,33 @@ describe("a diagram as it was", () => {
     assert.deepEqual({ timeline: await getTimeline(project.id), first: await stored(view.id), second: await stored(second.id) }, before);
   });
 
+  test("calculated values are those of that point, over every diagram of then (#200)", async () => {
+    const { project, view, id } = await setup();
+    const yard = await createView({ projectId: project.id, name: "Yard" });
+    const crane = (capacity: string) =>
+      el(id("crane"), "Crane", 200, {
+        attributes: [
+          { id: "cap", name: "capacity", type: "number", value: capacity, unit: "t" },
+          { id: "twin", name: "twin lift", type: "derived", value: "", unit: "t", formula: "[attr:cap] * 2" },
+        ],
+      });
+    const terminal = el(id("cta"), "CTA", 0, {
+      attributes: [{ id: "total", name: "total capacity", type: "related", value: "", unit: "t", formula: 'sum([capacity] of "has")' }],
+    });
+    // The terminal alone here; its crane is related to it in the other diagram.
+    await save(view.id, [terminal]);
+    await save(yard.id, [terminal, crane("40")], [rel(id("has"), id("cta"), id("crane"), "has")]);
+    const before = (await lastStep(project.id)).id;
+    await save(yard.id, [terminal, crane("65")], [rel(id("has"), id("cta"), id("crane"), "has")]);
+    const after = (await lastStep(project.id)).id;
+
+    const then = await timelineFlowAt(project.id, view.id, before);
+    assert.deepEqual(then.calculated, { [id("cta")]: { total: "40" } });
+    assert.deepEqual((await timelineFlowAt(project.id, yard.id, before)).calculated?.[id("crane")], { twin: "80" });
+    assert.deepEqual((await timelineFlowAt(project.id, view.id, after)).calculated, { [id("cta")]: { total: "65" } });
+    assert.deepEqual((await timelineFlowAt(project.id, yard.id, after)).calculated?.[id("crane")], { twin: "130" });
+  });
+
   test("a diagram does not exist before it was created, nor does one of another project", async () => {
     const { project, view, second } = await buildHistory();
     const all = await steps(project.id);

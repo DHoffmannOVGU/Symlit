@@ -16,13 +16,14 @@ import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // Loads when first opened (it brings the form library).
 const EditViewDialog = lazyNamed(() => import("@/components/layout/EditViewDialog"), "EditViewDialog");
-import { Layers, Loader2, Plus, ArrowRight, Settings2, Save, Check, Workflow } from "lucide-react";
+import { Layers, Loader2, Plus, ArrowRight, Settings2, Save, Check } from "lucide-react";
 import {
   SidebarProvider,
   SidebarTrigger,
   SidebarInset,
 } from "@/components/ui/sidebar";
 import { MetamodelSelector } from "@/components/projects/MetamodelSelector";
+import { projectsBuildingOn } from "@/lib/metamodel-references";
 import {
   Card,
   CardHeader,
@@ -93,10 +94,6 @@ export default function ProjectView() {
   const [diagramDisplayMode, setDiagramDisplayMode] = useState<
     "graph" | "table"
   >("graph");
-  // Flow mode plays a model's behaviour; it is a way of looking, so it is not stored.
-  const [diagramViewMode, setDiagramViewMode] = useState<"build" | "flow">("build");
-  // Another diagram opens for editing.
-  useEffect(() => setDiagramViewMode("build"), [viewId]);
   const [activeDiagramDirtyState, setActiveDiagramDirtyState] = useState(false);
   const [activeDiagramSaveState, setActiveDiagramSaveState] = useState(false);
   // The modeling timeline's marker: null in the present, a step (or 0, the start) while looking back.
@@ -156,9 +153,19 @@ export default function ProjectView() {
   }, [viewId]);
 
   const handleMetamodelChange = (ids: number[]) => {
+    const before = selectedMetamodelIds;
     setSelectedMetamodelIds(ids);
     if (projectId) {
-      updateProject.mutate({ id: projectId, referencedMetamodels: ids });
+      updateProject.mutate(
+        { id: projectId, referencedMetamodels: ids },
+        {
+          // Refused (such as a metamodel that already builds on this one): back to what is stored.
+          onError: (error) => {
+            setSelectedMetamodelIds(before);
+            toast({ title: "The metamodels could not be changed", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+          },
+        },
+      );
     }
   };
 
@@ -241,9 +248,12 @@ export default function ProjectView() {
       ? "The model before the first step."
       : `The model after step ${timelineMarkerIndex + 1 + timeline.totalSteps - timeline.steps.length}: ${timeline.steps[timelineMarkerIndex].title}.`;
 
+  // A metamodel can build on others, but not on one that builds on it (#100).
+  const buildingOnThis =
+    project.projectType === "metamodel" ? projectsBuildingOn(allProjects ?? [], projectId) : new Set<number>();
   const availableMetamodels = (
     allProjects?.filter(
-      (p) => p.projectType === "metamodel" && p.id !== projectId,
+      (p) => p.projectType === "metamodel" && p.id !== projectId && (!buildingOnThis.has(p.id) || selectedMetamodelIds.includes(p.id)),
     ) || []
   ).concat(
     selectedMetamodelIds
@@ -342,35 +352,18 @@ export default function ProjectView() {
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                {project.projectType === "instance" && (
+                {(project.projectType === "instance" || (project.projectType === "metamodel" && !editingMetamodelPattern)) && (
                   // Set once per project: in narrow windows it gives way to the names on the left.
+                  // A metamodel builds on others: their types can be used and specialized here (#100).
                   <div className="max-w-[9.5rem] lg:max-w-none [&_button]:w-full [&_button]:min-w-0 lg:[&_button]:min-w-[200px]">
                     <MetamodelSelector
                       availableMetamodels={availableMetamodels}
                       selectedIds={selectedMetamodelIds}
                       onSelectionChange={handleMetamodelChange}
                       unavailableMetamodelIds={unavailableMetamodelIds}
+                      emptyLabel={project.projectType === "metamodel" ? "Build on metamodels" : undefined}
                     />
                   </div>
-                )}
-
-                {project.projectType === "instance" && viewId && timelineMarker === null && currentView?.isFlow === true && (
-                  // Flow mode plays the model's behaviour; here rather than in the canvas toolbar, which is full.
-                  <Button
-                    variant={diagramViewMode === "flow" ? "default" : "outline"}
-                    className="gap-2"
-                    aria-pressed={diagramViewMode === "flow"}
-                    data-testid="button-flow-mode"
-                    title={diagramViewMode === "flow" ? "Back to editing" : "Flow mode: play the behaviour from a start to an end element"}
-                    onClick={() => {
-                      const next = diagramViewMode === "flow" ? "build" : "flow";
-                      setDiagramViewMode(next);
-                      if (next === "flow") setDiagramDisplayMode("graph");
-                    }}
-                  >
-                    <Workflow className="h-4 w-4" />
-                    <span className="hidden xl:inline">Flow</span>
-                  </Button>
                 )}
 
                 {viewId && (
@@ -450,11 +443,6 @@ export default function ProjectView() {
                 }
                 referencedMetamodelIds={editingMetamodelPattern ? [project.id] : selectedMetamodelIds}
                 referencedMetamodels={editingMetamodelPattern ? [project, ...referencedMetamodels] : referencedMetamodels}
-                viewMode={diagramViewMode}
-                onViewModeChange={(mode) => {
-                  setDiagramViewMode(mode);
-                  if (mode === "flow") setDiagramDisplayMode("graph");
-                }}
                 displayMode={diagramDisplayMode}
                 onDisplayModeChange={(mode) => {
                   setDiagramDisplayMode(mode);
@@ -583,7 +571,6 @@ export default function ProjectView() {
         <MountWhenOpened open={!!editingView}>
           <EditViewDialog
           view={editingView}
-          projectType={project.projectType}
           open={!!editingView}
           onOpenChange={(open) => !open && setEditingView(null)}
         />

@@ -27,6 +27,8 @@ interface AttributeListSectionProps {
   /** Shown above the list, such as the attributes the type defines that are missing. */
   notice?: ReactNode;
   emptyText: string;
+  /** A type's attributes can be marked unique within the type (#190). */
+  allowUnique?: boolean;
 }
 
 /** The attributes of an element, type or relationship: the list, Add attribute, and the editor for one. */
@@ -41,6 +43,7 @@ export function AttributeListSection({
   actions,
   notice,
   emptyText,
+  allowUnique = false,
 }: AttributeListSectionProps) {
   const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
   const editedAttribute = editingAttribute ? attributes.find((attr) => attr.id === editingAttribute.id) : undefined;
@@ -84,6 +87,13 @@ export function AttributeListSection({
               onValueChange={(value) => list.handleAttributeChange(attr.id, "value", value)}
               onEdit={() => list.openAttributeEditor(attr.id)}
               onRemove={() => list.handleRemoveAttribute(attr.id)}
+              onMetadataChange={(metadata) =>
+                list.update((previous) =>
+                  previous.map((candidate) =>
+                    candidate.id === attr.id ? { ...candidate, metadata: metadata.length ? metadata : undefined } : candidate,
+                  ),
+                )
+              }
             />
           ),
         )}
@@ -128,6 +138,18 @@ export function AttributeListSection({
               setFormulaAutocomplete={list.setFormulaAutocomplete}
               updateFormulaAutocomplete={list.updateFormulaAutocomplete}
               applyFormulaAutocomplete={list.applyFormulaAutocomplete}
+              onUniqueChange={
+                allowUnique
+                  ? (id, unique) =>
+                      list.update((previous) =>
+                        previous.map((attr) => {
+                          if (attr.id !== id) return attr;
+                          const { unique: _was, ...rest } = attr;
+                          return unique ? { ...rest, unique: true } : rest;
+                        }),
+                      )
+                  : undefined
+              }
             />
           </TooltipProvider>
         ) : null}
