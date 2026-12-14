@@ -132,7 +132,11 @@ export const BaseCustomEdge = ({
   }
 
   // A branch of a bus: the bus's trunk shows the label all its lines share.
-  const labelShown = !(routed && edgeData?.route?.labelShared && !selected);
+  // An outcome of a decision is always shown, on a bus branch too: it differs per line (#219).
+  const outcome = typeof edgeData?.outcome === "string" ? edgeData.outcome.trim() : "";
+  // Not followed: its decision took another outcome, or no sequence gets to where it starts.
+  const notFollowed = edgeData?.notFollowed === true && !selected;
+  const labelShown = outcome !== "" || !(routed && edgeData?.route?.labelShared && !selected);
 
   const finalStrokeWidth = edgeData?.strokeWidth ?? (selected ? 3 : 2);
   const finalStrokeColor =
@@ -176,6 +180,7 @@ export const BaseCustomEdge = ({
         markerStart={resolvedMarkerStart}
         style={{
           ...style,
+          ...(notFollowed ? { opacity: 0.3 } : {}),
           strokeWidth: finalStrokeWidth,
           stroke: finalStrokeColor,
           strokeDasharray: getLineStyle(finalLineStyle),
@@ -192,7 +197,7 @@ export const BaseCustomEdge = ({
           className="animate-edge-flow"
         />
       )}
-      {labelShown && (edgeData?.label || edgeData?.multiplicity || quantity !== undefined || config.fallbackLabel) && (
+      {labelShown && (edgeData?.label || edgeData?.multiplicity || quantity !== undefined || outcome || config.fallbackLabel) && (
         <EdgeLabelRenderer>
           {(() => {
             const labelOffsetY =
@@ -204,8 +209,10 @@ export const BaseCustomEdge = ({
                   transform: `translate(-50%, -50%) translate(${labelX}px,${labelY + labelOffsetY}px)`,
                   pointerEvents: "all",
                   ...labelOverlayStyle,
+                  ...(notFollowed ? { opacity: 0.45 } : {}),
                 }}
                 className="nodrag nopan px-2 py-1 bg-background border border-border rounded text-xs shadow-sm"
+                data-not-followed={notFollowed ? "true" : undefined}
               >
                 {edgeData?.label && (
                   <span className="font-medium">{edgeData.label}</span>
@@ -235,6 +242,12 @@ export const BaseCustomEdge = ({
                   <>
                     {(edgeData?.label || edgeData?.multiplicity) && <span className="mx-1">·</span>}
                     <span className="font-semibold" data-testid="edge-quantity">{quantityLabel(quantity)}</span>
+                  </>
+                )}
+                {outcome && (
+                  <>
+                    {(edgeData?.label || edgeData?.multiplicity || quantity !== undefined) && <span className="mx-1">·</span>}
+                    <span className="font-mono text-[11px] text-primary" data-testid="edge-outcome-label">{outcome}</span>
                   </>
                 )}
                 {edgeData?.label && (

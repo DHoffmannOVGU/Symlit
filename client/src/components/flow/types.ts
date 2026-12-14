@@ -43,6 +43,8 @@ export interface NodeData {
   inheritStyle?: boolean;
   /** On a metamodel type: models use the types that specialize it, never it directly. */
   abstract?: boolean;
+  /** A model element that decides how a sequence goes on (#219). */
+  decision?: boolean;
   /** In a pattern: an element that is usually there already; inserting can bind an existing element to it. */
   slot?: { label?: string };
   /** In a pattern: one element per model, linked from every insert (catalog content). */
@@ -91,6 +93,8 @@ export interface CustomEdgeData {
   relationId?: string;
   /** The relationship's attributes: definitions in a metamodel, values in a model. */
   attributes?: NodeAttribute[];
+  /** Leaving a decision: when this relationship is followed, a condition or "otherwise" (#219). */
+  outcome?: string;
   [key: string]: unknown;
 }
 

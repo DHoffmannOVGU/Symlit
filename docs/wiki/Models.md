@@ -50,6 +50,26 @@ calculates over that structure; it does not play or simulate it.
 - The share of cases that stay within a limit is
   `share(sum([duration]) <= 240 along "followed by" by [share])`: it follows every route to its end
   and lists the ones that fail. See [Metamodels](Metamodels) for both.
+- A step that decides how the sequence goes on is marked as a **Decision** (in its panel). Each
+  relationship that leaves it then gets an **Outcome** (in the relationship's panel): a condition on the
+  decision's own values, such as `[remaining] >= 3970`, or `otherwise` for when no other outcome holds.
+  The line shows the outcome. Symlit works out which outcome holds and follows only that relationship:
+  - Steps that no followed relationship leads to are **not reached**. They are drawn faded, their
+    Related Formulas stay empty (with the reason), and they add nothing to what other elements add up
+    along that relationship, so a budget carried along *followed by* needs no helper attributes for
+    "which way did it go". Where two ways come together again, the step after counts as reached when
+    one of them is followed.
+  - `reached()` in a formula gives 1 for an element that is reached and 0 for one that is not, for
+    example to say whether a flight landed: `max([reached] of "lands with")` with `reached` being
+    the Derived Formula `reached()`.
+  - Model rules leave values of steps that are not reached alone instead of reporting that they could
+    not be checked.
+  - Validate names a decision without outcomes, an outcome that cannot be read or reads an attribute
+    the decision does not have, a relationship beside the outcomes that has none, several outcomes
+    that hold at once, and a decision where none holds and no `otherwise` exists.
+  - A decision works along the relationship its outcomes are on (by name); other relationships of
+    the same elements, such as *performed by*, are not affected. An outcome on a relationship that
+    does not leave a decision is not read, and Validate says so.
 - What depends on queues, on resources being busy or on the time of day is a question for a
   simulation tool; a model exports its elements, relationships and values for one.
 

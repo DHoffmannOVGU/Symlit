@@ -202,7 +202,10 @@ export function ruleBlockerDetails(condition: RuleCondition | null, element: Gra
     if (!attribute || !isCalculatedAttribute(attribute) || calculator.hasValue(owner, attribute)) return;
     const key = `${owner.id}\u0000${attribute.id}`;
     if (found.has(key)) return;
-    const why = calculator.explain(owner.id, attribute.id).problem?.message?.trim().replace(/\.$/, "") ?? "";
+    const problem = calculator.explain(owner.id, attribute.id).problem;
+    // Not reached (a decision took another outcome): nothing to check there, and nothing to fill in (#219).
+    if (problem?.notReached) return;
+    const why = problem?.message?.trim().replace(/\.$/, "") ?? "";
     found.set(key, { ownerId: owner.id, ownerName: owner.name || "an element", attributeName: attribute.name, why });
   };
   const operand = (side: RuleOperand | null) => {

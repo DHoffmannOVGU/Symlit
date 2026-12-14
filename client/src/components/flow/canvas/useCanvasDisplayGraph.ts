@@ -35,7 +35,7 @@ export function useCanvasDisplayGraph({
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
   const { isExternalNode, projectType, activeModelRules, inheritedModelRuleIds } = useDiagramModel();
-  const { ruleGraph } = useRelatedCalculation();
+  const { ruleGraph, reach } = useRelatedCalculation();
   // Rules look at what the elements are, not where: moving or selecting one does not evaluate them again.
   const ruleNodes = useNodeContent(nodes);
   // What a displayed element looks like follows from the element and these settings. Elements
@@ -132,7 +132,7 @@ export function useCanvasDisplayGraph({
   }, [inheritedModelRuleIds, modelRuleResults, projectType]);
 
   const decoratedCache = useRef(
-    new WeakMap<Node, { violation: unknown; tags: unknown; node: Node }>(),
+    new WeakMap<Node, { violation: unknown; tags: unknown; notReached: unknown; node: Node }>(),
   );
   const displayNodes = useMemo<Node[]>(
     () => {
@@ -141,11 +141,14 @@ export function useCanvasDisplayGraph({
         (node): Node => {
           const violation = modelRuleViolationByNodeId.get(node.id);
           const tags = modelRuleTagsByNodeId.get(node.id);
-          if (!violation && !tags?.length) return node;
+          // No sequence gets here: a decision before it took another outcome (#219).
+          const notReached = reach?.notReached.get(node.id);
+          if (!violation && !tags?.length && !notReached) return node;
           const known = cache.get(node);
-          if (known && known.violation === violation && known.tags === tags) return known.node;
-          const decorated = decorate(node, violation, tags);
-          cache.set(node, { violation, tags, node: decorated });
+          if (known && known.violation === violation && known.tags === tags && known.notReached === notReached) return known.node;
+          const ruled = violation || tags?.length ? decorate(node, violation, tags) : node;
+          const decorated = notReached ? { ...ruled, data: { ...ruled.data, notReached } } : ruled;
+          cache.set(node, { violation, tags, notReached, node: decorated });
           return decorated;
         },
       );
@@ -182,6 +185,7 @@ export function useCanvasDisplayGraph({
       modelRuleViolationByNodeId,
       modelRuleTagsByNodeId,
       dragPreviewNode,
+      reach,
     ],
   );
 
@@ -197,9 +201,12 @@ export function useCanvasDisplayGraph({
           edgeData.edgeType === "aggregation"
             ? { ...edge, zIndex: Math.max(edge.zIndex ?? 0, 10) }
             : edge;
-        return baseEdge;
+        // Its decision took another outcome, or no sequence gets to where it starts (#219).
+        return reach?.notFollowed.has(edge.id)
+          ? { ...baseEdge, data: { ...edgeData, ...baseEdge.data, notFollowed: true } }
+          : baseEdge;
       }),
-    [edges],
+    [edges, reach],
   );
 
   return {
