@@ -70,8 +70,14 @@ export dialog is ticked by default (and `includeReferencedMetamodels` defaults t
 API): the file then brings the metamodels along, and importing creates them as new projects next
 to the model. Untick it only for a file that will not be imported again.
 
-## Moving a workspace
+## Backing up and moving a workspace
 
-To move everything to another machine, either export and import the projects one by one, or
-copy the database: the `./data/` folder for the embedded database, or a dump of your
-PostgreSQL database.
+**Back up all** on the project list downloads every project of the workspace in one file
+(`symlit-workspace-<date>.json`, also `GET /api/workspace/backup`): diagrams, patterns, rules and
+symbols, each project once, with the metamodels of others that your models build on. **Import**
+reads the file back: every project in it becomes a new project, as with a project file, and the
+references between them are kept.
+
+You can also copy the database: the `./data/` folder for the embedded database (with the server
+stopped), or a dump of your PostgreSQL database. That keeps the timeline too, which a backup
+file does not.
