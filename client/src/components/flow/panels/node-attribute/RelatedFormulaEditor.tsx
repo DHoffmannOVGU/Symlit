@@ -19,8 +19,19 @@ export interface RelatedFormulaState {
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
+const percent = (share: number) => `${Number((share * 100).toFixed(share < 0.001 ? 3 : 1))} %`;
+const amount = (value: number) => String(Number(value.toFixed(4)));
+
 /** What one aggregate looked at, in a sentence. */
 export function describeExplanation(explanation: AggregateExplanation): string {
+  if (explanation.routes) {
+    const { count, meeting, cutOff, listed } = explanation.routes;
+    const parts = [`${plural(count, "route")}, ${meeting} of them ${meeting === 1 ? "meets" : "meet"} the comparison`];
+    if (count > listed.length) parts.push(`the ${listed.length} that count most are listed`);
+    if (cutOff > 0) parts.push(`routes round a loop were cut off once they counted for almost nothing (${cutOff < 0.00001 ? "under 0.001 %" : percent(cutOff)} in all)`);
+    if (explanation.without) parts.push(`${plural(explanation.without, "element")} on them without the attribute (adds nothing)`);
+    return parts.join("; ");
+  }
   const parts = [
     explanation.used.length
       ? `${plural(explanation.used.length, "related element")}: ${explanation.used.join(", ")}`
@@ -95,7 +106,10 @@ export function RelatedFormulaEditor({
           <code>count(of all)</code>. Add <code>where</code> to keep some:{" "}
           <code>where [status] = "released" and [mass] &gt; 1</code>. Inside, attributes are those of the related
           element; outside, those of this one. References follow renames, as in a Derived Formula. Each relationship
-          counts once, from all diagrams of the project.
+          counts once, from all diagrams of the project. <code>share</code> follows a relationship to its end and gives the
+          percentage of routes whose total meets a comparison:{" "}
+          <code>share(sum([duration]) &lt;= 240 along "followed by" by [share])</code>; <code>by</code> weights each
+          branch.
         </p>
         {relationships.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" data-testid={`related-formula-relationships-${index}`}>
@@ -142,9 +156,26 @@ export function RelatedFormulaEditor({
           <p className="text-muted-foreground">Calculated from the project's relationships once they are loaded.</p>
         )}
         {(state?.explanations ?? []).map((explanation, position) => (
-          <p key={position} className="mt-1 text-xs text-muted-foreground" data-testid={`related-formula-used-${index}`}>
-            {describeExplanation(explanation)}
-          </p>
+          <div key={position} className="mt-1 text-xs text-muted-foreground">
+            <p data-testid={`related-formula-used-${index}`}>{describeExplanation(explanation)}</p>
+            {explanation.routes ? (
+              <ol className="mt-1 space-y-0.5" data-testid={`related-formula-routes-${index}`}>
+                {explanation.routes.listed.map((route, place) => (
+                  <li key={place} className="flex gap-2">
+                    <span className={route.meets ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"} aria-hidden>
+                      {route.meets ? "✓" : "✗"}
+                    </span>
+                    <span className="w-12 shrink-0 text-right tabular-nums">{percent(route.share)}</span>
+                    <span className="w-12 shrink-0 text-right tabular-nums text-foreground">{amount(route.total)}</span>
+                    <span className="min-w-0 break-words">
+                      <span className="sr-only">{route.meets ? "meets: " : "does not meet: "}</span>
+                      {route.steps.join(" → ")}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+          </div>
         ))}
       </div>
     </div>
