@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { displayAttributeValue } from "@shared/attribute-values";
+import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "./MultiselectValue";
 import { AttributeMetadataButton } from "./AttributeMetadataButton";
 import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
@@ -34,6 +35,7 @@ const typeLabel = (type: NodeAttribute["type"]) =>
 function formatValue(attr: NodeAttribute, derived?: { value?: string; error?: string }) {
   if (attr.type === "derived" || attr.type === "related") return derived?.error ? "Invalid formula" : derived?.value || "–";
   if (attr.type === "boolean") return attr.value === "true" ? "Yes" : "No";
+  if (attr.type === "table") return describeLookupTable(attr.value ?? "");
   return displayAttributeValue(attr).trim() || "–";
 }
 
@@ -53,6 +55,8 @@ export function AttributeSummaryRow({
   onMetadataChange,
 }: AttributeSummaryRowProps) {
   const calculated = attr.type === "derived" || attr.type === "related";
+  // A table is edited in the attribute editor, not in the row (#222).
+  const inline = valueEditable && !calculated && attr.type !== "table";
   // A calculated attribute without a unit of its own shows the one its formula works out (#56).
   const unit = attr.type === "number" || calculated ? attr.unit.trim() || (calculated ? derived?.calculatedUnit ?? "" : "") : "";
   const options = sanitizeAttributeOptions(attr.options);
@@ -140,7 +144,7 @@ export function AttributeSummaryRow({
             {description}
           </p>
         ) : null}
-        {!valueEditable || calculated ? (
+        {!inline ? (
           <p className={cn("mt-1 text-sm", derived?.error && "text-destructive")}>
             <span className="text-xs text-muted-foreground">{valueLabel}: </span>
             {formatValue(attr, derived)}
@@ -153,7 +157,7 @@ export function AttributeSummaryRow({
           </p>
         ) : null}
       </button>
-      {valueEditable && !calculated ? <div className="shrink-0 pt-0.5">{valueField()}</div> : null}
+      {inline ? <div className="shrink-0 pt-0.5">{valueField()}</div> : null}
       <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
         <AttributeMetadataButton attributeName={attr.name} metadata={attr.metadata} index={index} onChange={onMetadataChange} />
         <Button

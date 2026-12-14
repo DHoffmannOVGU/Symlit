@@ -242,3 +242,13 @@ test("a formula can give a text or a date, stored as it is shown (#165, #168)", 
   assert.throws(() => calc('"soft" * 2'), /cannot be calculated with/);
   assert.throws(() => calc('max(1, "two")'), /cannot be calculated with/);
 });
+
+test("a Derived Formula looks a value up in the element's Table attribute (#222)", () => {
+  const curve: NodeAttribute = { id: "curve", name: "heating curve", value: "outdoor ; supply\n-12 ; 125\n15 ; 80", unit: "", type: "table" };
+  const outdoor = number("outdoor", "outdoor temperature", "1.5");
+  // The formula as the editor stores it, with references by id.
+  const stored = getStoredFormulaFromDisplay("interpolate([heating curve], [outdoor temperature])", [curve, outdoor], "result");
+  assert.equal(calc(stored, [curve, outdoor]), 102.5);
+  const empty: NodeAttribute = { ...curve, value: "" };
+  assert.throws(() => calc(stored, [empty, outdoor]), (error: unknown) => isFormulaPending(error));
+});

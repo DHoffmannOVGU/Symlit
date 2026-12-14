@@ -6,6 +6,7 @@
  * the editor and the tutorial checks calculate the same way.
  */
 import { parseIsoDate } from "./value-comparison";
+import { interpolateInTable, isTableFunction, lookupInTable as lookupCell, parseLookupTable, type LookupKey } from "./lookup-table";
 
 /**
  * A formula that is written correctly but cannot give a number yet: one of
@@ -422,6 +423,24 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     maxArgs: 0,
     apply: () => today().days,
   },
+  lookup: {
+    signature: "lookup([table], a, b, …)",
+    description:
+      "from a Table attribute, the next column's cell of the first row whose cells match a, b, …: a number, a range such as 9..10 or >= 7, a text, or * for any (#222)",
+    minArgs: 2,
+    maxArgs: Infinity,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
+  interpolate: {
+    signature: "interpolate([table], x) or interpolate([table], x, y)",
+    description:
+      "from a Table attribute of points (first column) and values (second), the value at x on straight lines between the points, flat beyond the ends; with x and y, over a grid of three columns (#222)",
+    minArgs: 2,
+    maxArgs: 3,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
   log: {
     signature: "log(x) or log(x, base)",
     description: "the logarithm to base 10, or to the base given",
@@ -829,6 +848,9 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
       if (args.length < fn.minArgs || args.length > fn.maxArgs) {
         throw new Error(`${token.value} takes ${fn.signature}.`);
       }
+      if (isTableFunction(fnName) && args[0]?.kind !== "reference") {
+        throw new Error(`${fnName}'s first value is a Table attribute in square brackets: ${fn.signature}.`);
+      }
       return { kind: "call", name: fnName, args };
     }
     if (isSymbol(token, "(")) {
@@ -933,7 +955,8 @@ function checkTexts(node: FormulaNode, isResult: boolean): void {
       checkTexts(node.right, false);
       return;
     case "call":
-      node.args.forEach((arg) => checkTexts(arg, isResult && node.name === "ifempty"));
+      // lookup's keys may be texts in quotes: lookup([zones], "ring") (#222).
+      node.args.forEach((arg, index) => checkTexts(arg, (isResult && node.name === "ifempty") || (node.name === "lookup" && index > 0)));
       return;
     case "if":
       checkTexts(node.then, isResult);
@@ -1044,6 +1067,7 @@ export function evaluateFormula(
             return evaluate(current.args[1]);
           }
         }
+        if (isTableFunction(current.name)) return applyTableFunction(current, current.args.map(evaluate));
         return applyFunction(current.name, current.args.map(evaluate));
       case "aggregate":
         if (!aggregateOf) throw new Error(RELATED_ONLY_MESSAGE);
@@ -1057,6 +1081,27 @@ export function evaluateFormula(
     }
   };
   return evaluate(node);
+}
+
+/**
+ * lookup and interpolate (#222): the first value is a Table attribute's
+ * text, the others the keys. A date key counts as its days.
+ */
+function applyTableFunction(node: Extract<FormulaNode, { kind: "call" }>, [table, ...given]: FormulaValue[]): FormulaValue {
+  const first = node.args[0];
+  const name = first?.kind === "reference" ? `[${first.name}]` : "the table";
+  if (typeof table !== "string" || dateText(table) !== null) {
+    throw new Error(`${node.name}: ${name} is not a Table attribute. Its first value is a table, as in ${functionNamed(node.name)!.signature}.`);
+  }
+  const parsed = parseLookupTable(table);
+  if (node.name === "lookup") {
+    const keys: LookupKey[] = given.map((value) => {
+      const dated = withDateText(value);
+      return dated instanceof FormulaDate ? dated.days : dated;
+    });
+    return lookupCell(parsed, keys, name);
+  }
+  return interpolateInTable(parsed, given.map(numberOf), name);
 }
 
 /**

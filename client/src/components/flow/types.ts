@@ -19,7 +19,7 @@ export interface NodeAttribute {
   description?: string;
   value: string;
   unit: string;
-  type: "string" | "number" | "boolean" | "date" | "list" | "multiselect" | "derived" | "related";
+  type: "string" | "number" | "boolean" | "date" | "list" | "multiselect" | "derived" | "related" | "table";
   formula?: string;
   options?: string[];
   /** Where the value comes from, who entered it, …: key/value texts (#54, shared/attribute-metadata.ts). */
