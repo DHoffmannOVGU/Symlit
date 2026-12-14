@@ -1043,8 +1043,8 @@ export class RelatedCalculator {
 
   /**
    * Whether an element meets a condition (what follows `where`). In a rule,
-   * an empty number reads as 0, as rules always have; in a formula's
-   * aggregate (`emptyIsPending`), it makes the result not calculated yet.
+   * an empty value compared by size (`<`, `>`) does not hold (#188); in a
+   * formula's aggregate (`emptyIsPending`), it makes the result not calculated yet.
    */
   meets(element: GraphElement, condition: ConditionNode, emptyIsPending = false, self?: GraphElement): boolean {
     return this.holds(element, condition, emptyIsPending, self);

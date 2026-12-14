@@ -176,6 +176,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- An empty value no longer reads as 0 when a rule compares by size: `<`, `>`,
+  `<=` and `>=` do not hold for it. `any of "must meet" has [max power limit]
+  < own [max power]` held for every requirement without a power limit and
+  gave false errors. Use `is not set` to find empty values. (#188)
 - Validate now reports a Related Formula aggregate that can only add up
   nothing because a name is misspelt: a relationship name that no
   relationship (and no metamodel relationship) has, such as

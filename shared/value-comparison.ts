@@ -112,10 +112,12 @@ export function compareValue(
     case "is-false":
       return FALSE_WORDS.includes(lowerValue);
     default: {
+      // An empty value is not smaller or larger than anything: it no longer reads as 0, which
+      // made `has [limit] < own [power]` hold for a related element without a limit (#188).
+      // A Related Formula treats an empty value as "not calculated yet" before it gets here.
+      if (value === "") return false;
       const numericValue = Number(value);
       const numericExpected = Number(expected);
-      // An empty value reads as 0 here, as it always has in model rules; the
-      // Related Formula treats an empty value as "not calculated yet" before it gets here.
       if (Number.isFinite(numericValue) && Number.isFinite(numericExpected)) return ordered(numericValue, operator, numericExpected);
       // Two dates compare by time: 2023-05-01 > 2022-01-01.
       const dateValue = parseIsoDate(value);
