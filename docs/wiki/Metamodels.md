@@ -118,6 +118,9 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   `only([country] of "made by")` gives the value when all related elements have the same one,
   and stays empty when they differ (Validate names the values). Both leave out related elements
   without a value.
+- `list` and `only` also read the related elements' own **name**, **type** and **description**:
+  `only([name] of "at berth")` shows a call's berth, `list([name] of "crewed by")` its crew. It
+  follows a rename. An attribute called `name` on the related element comes first.
 - Over no related elements, `count` and `sum` give 0 and `avg`, `min` and `max` are *not
   calculated yet*. Related elements without the attribute do not take part; one whose value is
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:

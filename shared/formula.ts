@@ -727,6 +727,9 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
       }
       const fn = functionNamed(token.value);
       if (!fn && !isAggregate) {
+        if (options.aggregates && ["name", "type", "description"].includes(lower) && isWord(peek(), "of")) {
+          throw new Error(`Write the related element's ${lower} in square brackets: list([${lower}] of "relationship").`);
+        }
         if (["of", "where", "and", "or", "all", "incoming", "outgoing"].includes(lower)) {
           throw new Error(options.aggregates ? `"${token.value}" belongs inside an aggregate such as sum([attribute] of "relationship").` : RELATED_ONLY_MESSAGE);
         }

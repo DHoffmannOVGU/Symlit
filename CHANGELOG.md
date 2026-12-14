@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Related Formulas: `list([name] of "crewed by")` and `only([name] of
+  "at berth")` read the related elements' names (also `[type]` and
+  `[description]`), so a name no longer has to be copied into a text
+  attribute. `name of "…"` without brackets says to write `[name]`. (#189)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names

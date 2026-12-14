@@ -333,6 +333,30 @@ function linkElementOf(relationship: GraphRelationship): GraphElement {
   };
 }
 
+/** What `list` and `only` can read of a related element besides its attributes (#189). */
+export const ELEMENT_FIELDS = ["name", "type", "description"] as const;
+
+/** Whether a reference in an aggregate may stand for the related element's name, type or description. */
+function readsElementField(reference: string, aggregate: AggregateNode): boolean {
+  return (aggregate.fn === "list" || aggregate.fn === "only") && (ELEMENT_FIELDS as readonly string[]).includes(reference.trim().toLowerCase());
+}
+
+/**
+ * A related element's name, type or description, as `list([name] of …)` and
+ * `only([type] of …)` read it: null when the reference names none of them,
+ * or when the element (or the relationship reaching it) has an attribute of
+ * that name, which comes first.
+ */
+export function elementFieldValue(reference: string, candidate: RelatedElement): string | null {
+  const key = reference.trim().toLowerCase();
+  if (!(ELEMENT_FIELDS as readonly string[]).includes(key)) return null;
+  if (namesAnAttribute(reference, candidate.attributes) || (candidate.via && namesAnAttribute(reference, candidate.via.attributes))) {
+    return null;
+  }
+  const value = key === "name" ? candidate.name : key === "type" ? candidate.type : candidate.description;
+  return (value ?? "").trim();
+}
+
 /**
  * The attribute a reference names on a related element: its own, or else
  * the relationship's that reaches it. Throws as resolveAttributeReference does.
@@ -931,23 +955,34 @@ export class RelatedCalculator {
     }
     const values: FormulaValue[] = [];
     for (const candidate of matching) {
+      const texts = node.fn === "list" || node.fn === "only";
       // A related element without the attribute added up (nor its relationship) does not take part.
-      let references: Map<string, { owner: GraphElement; attribute: GraphAttribute }>;
+      // list and only also read the element's own name, type and description (#189).
+      type Read = { owner: GraphElement; attribute: GraphAttribute } | { field: string };
+      let references: Map<string, Read>;
       try {
         references = new Map(
-          formulaReferenceNames(node.value!).map((name) => [name, resolveRelatedAttribute(name, candidate)]),
+          formulaReferenceNames(node.value!).map((name): [string, Read] => {
+            const field = texts ? elementFieldValue(name, candidate) : null;
+            if (field !== null) return [name, { field }];
+            return [name, resolveRelatedAttribute(name, candidate)];
+          }),
         );
       } catch {
         explanation.without += 1;
         continue;
       }
-      const texts = node.fn === "list" || node.fn === "only";
       let value: FormulaValue;
       try {
         value = evaluateFormula(
           node.value!,
           (name) => {
-            const { owner, attribute } = references.get(name)!;
+            const reference = references.get(name)!;
+            if ("field" in reference) {
+              if (reference.field === "") throw new FormulaPendingError(`The ${name.trim().toLowerCase()} of ${candidate.name || "an element"} is empty.`);
+              return reference.field;
+            }
+            const { owner, attribute } = reference;
             // list and only take a text as it is entered (a supplier's country) (#182).
             if (texts && !isCalculatedAttribute(attribute) && attribute.type !== "date" && attribute.type !== "number") {
               const raw = attribute.value == null ? "" : String(attribute.value).trim();
@@ -1420,6 +1455,8 @@ export function unlinkedRelatedReferences(stored: string, context?: Pick<Related
   if (!parts) return [];
   const attributes = parts.references
     .filter((reference) => reference.aggregate && !storedId(reference.name))
+    // list([name] of …) reads the element's name, which has no id to link (#189).
+    .filter((reference) => !readsElementField(reference.name, reference.aggregate!))
     .map((reference) => `[${reference.name}]`);
   const relationships = context?.linksRelationships
     ? parts.selectors
