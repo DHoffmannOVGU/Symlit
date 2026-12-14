@@ -127,3 +127,29 @@ test("Back up all downloads every project in one file, and Import restores a bac
   const names = ((await (await request.get("/api/projects")).json()) as Array<{ name: string }>).map((p) => p.name);
   expect(names).toContain("Backup: types (imported)");
 });
+
+test("a metamodel builds on another from the editor header, but not on one that builds on it (#100)", async ({ page, request }) => {
+  const base = await (await request.post("/api/projects", { data: { name: "Builds: base", projectType: "metamodel" } })).json();
+  const derived = await (await request.post("/api/projects", { data: { name: "Builds: derived", projectType: "metamodel" } })).json();
+  const view = await (await request.post(`/api/projects/${derived.id}/views`, { data: { name: "Types" } })).json();
+
+  await page.goto(`/project/${derived.id}/view/${view.id}`);
+  await expect(page.getByTestId("diagram-canvas-region")).toBeVisible();
+  const selector = page.getByTestId("button-metamodel-selector");
+  await expect(selector).toHaveText(/Build on metamodels/);
+  await selector.click();
+  await page.getByRole("option", { name: /Builds: base/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(selector).toHaveText(/1 Metamodel selected/);
+  await expect
+    .poll(async () => (await (await request.get(`/api/projects/${derived.id}`)).json()).referencedMetamodels)
+    .toEqual([base.id]);
+
+  // The base cannot build on the metamodel that builds on it.
+  const baseView = await (await request.post(`/api/projects/${base.id}/views`, { data: { name: "Types" } })).json();
+  await page.goto(`/project/${base.id}/view/${baseView.id}`);
+  await expect(page.getByTestId("diagram-canvas-region")).toBeVisible();
+  await page.getByTestId("button-metamodel-selector").click();
+  await expect(page.getByRole("option", { name: /Builds: base/ })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /Builds: derived/ })).toHaveCount(0);
+});
