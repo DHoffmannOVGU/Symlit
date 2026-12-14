@@ -22,6 +22,7 @@ import {
   type FormulaElement,
   formulaReferenceNames,
   isFormulaPending,
+  operatorTakesNoValue,
   parseFormula,
   type AggregateNode,
   type ConditionNode,
@@ -474,6 +475,17 @@ export class NotANumberError extends Error {
 
 /** The quoted text of a value that is not a number, shortened for a message. */
 const quotedValue = (raw: string) => `"${raw.length > 40 ? `${raw.slice(0, 37)}...` : raw}"`;
+
+/** Throws NotANumberError when an entered number or date attribute holds a text that is not one. */
+function assertNumberOrEmpty(attribute: GraphAttribute, element: GraphElement): void {
+  if (attribute.type !== "number" && attribute.type !== "date") return;
+  const raw = attribute.value == null ? "" : String(attribute.value).trim();
+  if (raw === "" || Number.isFinite(formulaNumberOf(raw, attribute.type))) return;
+  throw new NotANumberError(
+    `"${attribute.name}" of ${element.name || "an element"} holds ${quotedValue(raw)}, which is not ${attribute.type === "date" ? "a date" : "a number"}.`,
+    { elementId: element.id, attributeId: attribute.id },
+  );
+}
 
 export interface FormulaLoopProblem extends FormulaPlace {
   attributeName: string;
@@ -1128,6 +1140,10 @@ export class RelatedCalculator {
     ) {
       // A number compared with nothing is not known yet.
       throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);
+    } else if (emptyIsPending && !operatorTakesNoValue(operator)) {
+      // A text in a number attribute ("8 °C") is not a number: the condition cannot be decided,
+      // so `if()` is not calculated rather than taking its else branch (#133).
+      assertNumberOrEmpty(attribute, owner);
     }
     return compareValue(current, operator, value, attribute.type);
   }
@@ -1153,6 +1169,7 @@ export class RelatedCalculator {
       }
     } else {
       raw = attribute.value == null ? "" : String(attribute.value).trim();
+      if (emptyIsPending) assertNumberOrEmpty(attribute, self);
     }
     if (raw.trim() !== "") return raw;
     if (emptyIsPending) throw new FormulaPendingError(`"${attribute.name}" of ${self.name || "this element"} has no value yet.`);
