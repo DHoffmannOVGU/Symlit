@@ -5,7 +5,7 @@
  */
 import type { z } from "zod";
 import type { EdgeRoute } from "@shared/edge-route";
-import { normalizeHandleId, type HandleSide } from "@shared/relationships";
+import { normalizeHandleId, quantityLabel, relationshipQuantity, type HandleSide } from "@shared/relationships";
 import { flowSyncInputSchema, type layoutInputSchema, type layoutResponseSchema } from "@shared/routes";
 import { storage } from "../storage";
 import { magicLayout, type LayoutDirection, type LayoutEdgeInput, type LayoutNodeInput } from "./magic-layout";
@@ -78,7 +78,8 @@ const POINTS_UP = new Set(["generalization", "realization"]);
 const labelOf = (data: Record<string, unknown>) => {
   const label = typeof data.label === "string" ? data.label.trim() : "";
   const multiplicity = typeof data.multiplicity === "string" && data.multiplicity.trim() ? `[${data.multiplicity.trim()}]` : "";
-  return [label, multiplicity].filter(Boolean).join(" · ") || undefined;
+  const quantity = relationshipQuantity(data);
+  return [label, multiplicity, quantity === undefined ? "" : quantityLabel(quantity)].filter(Boolean).join(" · ") || undefined;
 };
 
 type DiagramNode = { id: string; data?: unknown; position?: { x: number; y: number }; parentId?: string | null; type?: string };

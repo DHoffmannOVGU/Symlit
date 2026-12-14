@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Relationships: a number attribute named `quantity` on a relationship shows
+  on its line as "×165", so one Turbine element linked with quantity 165
+  stands for all 165. Roll-ups multiply by it
+  (`sum([quantity] * [rated power] of "consists of")`) and
+  `sum([quantity] of "consists of")` counts them. (part of #49)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names
