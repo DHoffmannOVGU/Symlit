@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { api } from "@shared/routes";
+import { sendError } from "../http-guards";
 import { DEFAULT_TUTORIAL, findTutorial, type TutorialDefinition } from "@shared/tutorial";
 import { createTutorial, deleteTutorial } from "../services/tutorial";
 
@@ -9,8 +10,7 @@ export function registerTutorialRoutes(app: Express) {
     try {
       res.status(201).json(await createTutorial(req.workspaceUser!.id, tutorial));
     } catch (error) {
-      console.error("Failed to create the tutorial:", error);
-      res.status(500).json({ message: "The tutorial could not be created." });
+      sendError(res, error, "The tutorial could not be created.");
     }
   };
 

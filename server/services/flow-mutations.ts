@@ -110,7 +110,7 @@ export function flowRevision(flow: { nodes: FlowNodeWithPosition[]; edges: FlowE
 
 /** A relationship id of the save already belongs to a relationship in another diagram. */
 export class RelationshipIdTakenError extends Error {
-  readonly status = 409;
+  readonly status = 400;
   constructor(readonly ids: string[]) {
     super(
       ids.length === 1

@@ -1,6 +1,6 @@
-import type { Express, Response } from "express";
-import { z } from "zod";
+import type { Express } from "express";
 import { api } from "@shared/routes";
+import { sendError } from "../http-guards";
 import { duplicateProject } from "../services/project-duplicate";
 import { createProjectFromTemplate, listProjectTemplates } from "../services/project-templates";
 
@@ -36,18 +36,4 @@ export function registerProjectTemplateRoutes(app: Express) {
       sendError(res, err, "The project could not be created. Nothing was saved.");
     }
   });
-}
-
-function sendError(res: Response, err: unknown, fallback: string) {
-  if (err instanceof z.ZodError) {
-    res.status(400).json({ message: err.errors[0].message });
-    return;
-  }
-  const status = (err as { status?: number }).status;
-  if (status && status < 500) {
-    res.status(status).json({ message: (err as Error).message });
-    return;
-  }
-  console.error(fallback, err);
-  res.status(500).json({ message: fallback });
 }
