@@ -76,6 +76,7 @@ import { ProjectEditDialog } from "@/components/projects/ProjectEditDialog";
 import { metamodelSetupDraftOf, type MetamodelSetupDraft } from "@/components/projects/MetamodelSetupFields";
 import { normalizeMetamodelSetup } from "@shared/metamodel-setup";
 import { getProjectTypeMeta } from "@/components/projects/project-types";
+import { ThemeSwitch } from "@/components/theme/ThemeSwitch";
 
 type ProjectSort = "edited" | "name" | "created";
 const SORT_STORAGE_KEY = "symlit.project-sort";
@@ -246,7 +247,7 @@ function ProjectCard({
                   </AlertDialogDescription>
                   {dependents.length > 0 && (
                     <div
-                      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
                       data-testid="delete-project-dependents"
                     >
                       <p className="font-medium">
@@ -303,7 +304,7 @@ function ProjectCard({
               <Badge
                 key={referenced.id}
                 variant="secondary"
-                className="h-5 border-violet-200 bg-violet-50 px-1.5 text-[10px] text-violet-700 dark:border-violet-800 dark:bg-violet-900/20 dark:text-violet-300"
+                className="h-5 border-violet-200 bg-violet-50 px-1.5 text-[10px] text-violet-700"
               >
                 {referenced.name}
               </Badge>
@@ -311,7 +312,7 @@ function ProjectCard({
           </div>
         )}
       </CardHeader>
-      <CardFooter className="mt-auto flex items-center justify-between gap-2 border-t bg-slate-50/50 pt-4 text-sm text-muted-foreground dark:bg-slate-900/50">
+      <CardFooter className="mt-auto flex items-center justify-between gap-2 border-t bg-slate-50/50 pt-4 text-sm text-muted-foreground">
         <span title={changedAt ? format(new Date(changedAt), "PPp") : undefined}>
           {changedAt
             ? `Edited ${formatDistanceToNow(new Date(changedAt), { addSuffix: true })}`
@@ -405,7 +406,7 @@ function ProjectGrid({
         {[1, 2, 3].map((index) => (
           <div
             key={index}
-            className="h-48 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800"
+            className="h-48 animate-pulse rounded-xl bg-slate-200"
           />
         ))}
       </div>
@@ -416,7 +417,7 @@ function ProjectGrid({
       return <TemplateEmptyState templates={templates} onSelectTemplate={onSelectTemplate} />;
     }
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-24 text-center dark:border-slate-700 dark:bg-slate-900">
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-card py-24 text-center">
         <Folder className="mx-auto mb-4 h-8 w-8 text-slate-400" />
         <h3 className="text-xl font-medium text-foreground">No projects found</h3>
         <p className="mx-auto mt-1 max-w-sm text-muted-foreground">
@@ -722,7 +723,7 @@ export default function ProjectList() {
     .filter((entry): entry is { project: Project; openedAt: number } => Boolean(entry));
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6 md:p-10">
+    <div className="min-h-screen bg-background p-4 sm:p-6 md:p-10">
       <div className="mx-auto max-w-7xl space-y-7">
         {/* A compact header: the projects themselves should be visible without scrolling. */}
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -745,6 +746,7 @@ export default function ProjectList() {
             </div>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <ThemeSwitch className="self-start sm:mr-1 sm:self-auto" />
             <input
               ref={importInputRef}
               type="file"
@@ -808,7 +810,7 @@ export default function ProjectList() {
           <div className="flex flex-col gap-4 rounded-2xl border border-border/60 bg-card/60 p-3 md:flex-row md:items-center md:justify-between">
             <div className="relative w-full md:max-w-md">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className="border-slate-200 bg-background pl-10 dark:border-slate-800" placeholder="Search by name or description..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search projects by name or description" data-testid="input-search-projects" />
+              <Input className="border-slate-200 bg-background pl-10" placeholder="Search by name or description..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search projects by name or description" data-testid="input-search-projects" />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Select value={sortBy} onValueChange={(value) => setSortBy(value as ProjectSort)}>

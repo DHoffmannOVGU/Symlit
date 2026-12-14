@@ -10,6 +10,7 @@ import type {
   SidebarCreateMetamodelNodeDetail,
   SidebarCreateMetamodelNodeDragPayload,
 } from "../sidebar/SidebarConstants";
+import { elementInk, elementTint } from "@/lib/element-colors";
 
 export interface MetamodelCreatePaletteContext {
   referencedProjects: Project[];
@@ -126,25 +127,25 @@ export function MetamodelCreatePalette({
         }
         title={entry.hover}
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-white/40",
-          disabled ? "cursor-not-allowed opacity-50" : "cursor-grab hover:bg-white/10 active:cursor-grabbing",
+          "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-fg/40",
+          disabled ? "cursor-not-allowed opacity-50" : "cursor-grab hover:bg-fg/10 active:cursor-grabbing",
         )}
         data-testid={entry.testId}
       >
         <span
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-          style={{ backgroundColor: `${entry.color}25`, color: entry.color }}
+          style={{ backgroundColor: elementTint(entry.color), color: elementInk(entry.color) }}
         >
           <ElementIcon name={entry.iconName} className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className="truncate text-sm font-medium text-white">{entry.label}</span>
+            <span className="truncate text-sm font-medium text-fg">{entry.label}</span>
             {entry.kind !== "Kind" ? (
-              <span className="shrink-0 text-[10px] uppercase tracking-wide text-white/60">{entry.kind}</span>
+              <span className="shrink-0 text-[10px] uppercase tracking-wide text-fg/60">{entry.kind}</span>
             ) : null}
           </span>
-          {entry.description ? <span className="block truncate text-xs text-white/60">{entry.description}</span> : null}
+          {entry.description ? <span className="block truncate text-xs text-fg/60">{entry.description}</span> : null}
         </span>
       </button>
     );
@@ -160,11 +161,11 @@ export function MetamodelCreatePalette({
           type="button"
           onClick={() => toggle(key)}
           aria-expanded={open}
-          className="flex w-full items-center gap-1.5 rounded px-1 py-1 text-left text-xs font-semibold text-white/60 hover:text-white/80"
+          className="flex w-full items-center gap-1.5 rounded px-1 py-1 text-left text-xs font-semibold text-fg/60 hover:text-fg/80"
         >
           <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
           <span className="min-w-0 flex-1 truncate">{title}</span>
-          <span className="font-mono text-[10px] text-white/60">{search ? `${visible.length}/${entries.length}` : entries.length}</span>
+          <span className="font-mono text-[10px] text-fg/60">{search ? `${visible.length}/${entries.length}` : entries.length}</span>
         </button>
         {open ? (
           <div className="space-y-0.5">
@@ -186,14 +187,14 @@ export function MetamodelCreatePalette({
       {/* Eight kinds need no search; it appears once referenced metamodels add their types. */}
       {hasMetamodels ? (
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/60" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg/60" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => event.key === "Escape" && setQuery("")}
             placeholder="Find a kind or type…"
             aria-label="Find a kind or type"
-            className="h-8 w-full rounded-md border border-white/10 bg-white/5 pl-8 pr-7 text-sm text-white placeholder:text-white/60 focus:border-white/30 focus:outline-none"
+            className="h-8 w-full rounded-md border border-fg/10 bg-fg/5 pl-8 pr-7 text-sm text-fg placeholder:text-fg/60 focus:border-fg/30 focus:outline-none"
             data-testid="input-palette-search"
           />
           {query ? (
@@ -201,7 +202,7 @@ export function MetamodelCreatePalette({
               type="button"
               onClick={() => setQuery("")}
               aria-label="Clear search"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-white/60 hover:text-white"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-fg/60 hover:text-fg"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -209,7 +210,7 @@ export function MetamodelCreatePalette({
         </div>
       ) : null}
 
-      {disabled ? <p className="px-1 text-xs text-white/60">Open a diagram to add types.</p> : null}
+      {disabled ? <p className="px-1 text-xs text-fg/60">Open a diagram to add types.</p> : null}
 
       {renderGroup(BUILT_IN_GROUP, "New type of a built-in kind", builtIn)}
 
@@ -225,7 +226,7 @@ export function MetamodelCreatePalette({
               type="button"
               variant="ghost"
               size="sm"
-              className="ml-1 h-auto px-0 text-xs text-red-100 underline hover:bg-transparent hover:text-white"
+              className="ml-1 h-auto px-0 text-xs text-red-600 underline hover:bg-transparent hover:text-fg"
               onClick={() => retryReferencedFlows(key, "all")}
               data-testid="button-retry-referenced-classes"
             >
@@ -233,21 +234,21 @@ export function MetamodelCreatePalette({
             </Button>
           </div>
         ) : loading ? (
-          <p className="px-2 text-xs text-white/60">Loading types…</p>
+          <p className="px-2 text-xs text-fg/60">Loading types…</p>
         ) : entries.length === 0 ? (
-          <p className="px-2 text-xs text-white/60">This metamodel has no types yet.</p>
+          <p className="px-2 text-xs text-fg/60">This metamodel has no types yet.</p>
         ) : null;
         return renderGroup(key, `Specialize a type of ${project.name}`, failed ? [] : entries, status);
       })}
 
       {nothingFound ? (
-        <p className="px-2 text-xs text-white/60" data-testid="palette-nothing-found">
+        <p className="px-2 text-xs text-fg/60" data-testid="palette-nothing-found">
           Nothing matches “{query.trim()}”.
         </p>
       ) : null}
 
       {!hasMetamodels && !disabled ? (
-        <p className="px-1 text-xs text-white/60">Click a kind to place a new type, or drag it to a spot.</p>
+        <p className="px-1 text-xs text-fg/60">Click a kind to place a new type, or drag it to a spot.</p>
       ) : null}
     </div>
   );

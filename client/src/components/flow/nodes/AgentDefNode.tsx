@@ -10,7 +10,7 @@ const config: BasePartNodeConfig = {
   defaultIconBg: "rgba(14, 165, 233, 0.12)",
   hoverBorderClass: "group-hover:!border-sky-500",
   containerClassName: `
-    px-4 py-3 shadow-xl rounded-xl bg-card border-2 transition-all duration-200 h-full w-full min-w-[180px] group
+    px-4 py-3 shadow-md rounded-xl bg-node border-2 transition-all duration-200 h-full w-full min-w-[180px] group
   `,
   selectedClassName: "shadow-lg translate-y-[-2px]",
 };

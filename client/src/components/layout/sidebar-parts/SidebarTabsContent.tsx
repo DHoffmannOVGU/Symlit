@@ -119,7 +119,7 @@ export function SidebarTabsContent({
     />
   );
   return (
-    <SidebarContent className="bg-[#1e293b]">
+    <SidebarContent className="bg-sidebar">
               {projectType === "instance" ? (
                 <Tabs
                   // Keyed so the selected tab resets when switching between an
@@ -130,19 +130,19 @@ export function SidebarTabsContent({
                 >
                   <TabsList
                     className={cn(
-                      "grid w-full bg-white/5 p-1 text-white/60",
+                      "grid w-full bg-muted p-1 text-muted-foreground",
                       "grid-cols-2",
                     )}
                   >
                     <TabsTrigger
                       value="metamodels"
-                      className="text-xs font-semibold uppercase tracking-wide data-[state=active]:bg-white data-[state=active]:text-slate-900"
+                      className="text-xs font-semibold data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
                     >
                       Add elements
                     </TabsTrigger>
                     <TabsTrigger
                       value="diagrams"
-                      className="text-xs font-semibold uppercase tracking-wide data-[state=active]:bg-white data-[state=active]:text-slate-900"
+                      className="text-xs font-semibold data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
                     >
                       Diagrams
                     </TabsTrigger>
@@ -180,19 +180,19 @@ export function SidebarTabsContent({
                 >
                   <TabsList
                     className={cn(
-                      "grid w-full bg-white/5 p-1 text-white/60",
+                      "grid w-full bg-muted p-1 text-muted-foreground",
                       "grid-cols-2",
                     )}
                   >
                     <TabsTrigger
                       value="node-types"
-                      className="text-xs font-semibold uppercase tracking-wide data-[state=active]:bg-white data-[state=active]:text-slate-900"
+                      className="text-xs font-semibold data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
                     >
                       Add elements
                     </TabsTrigger>
                     <TabsTrigger
                       value="diagrams"
-                      className="text-xs font-semibold uppercase tracking-wide data-[state=active]:bg-white data-[state=active]:text-slate-900"
+                      className="text-xs font-semibold data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
                     >
                       Diagrams
                     </TabsTrigger>
@@ -206,7 +206,7 @@ export function SidebarTabsContent({
                       <SidebarGroupContent>
                         {hasReferencedMetamodels && (
                           <div className="mb-3 px-1">
-                            <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/75">
+                            <label className="flex items-center gap-2 rounded-lg border border-fg/10 bg-fg/5 px-3 py-2 text-xs text-fg/75">
                               <Checkbox
                                 checked={includeReferencedMetamodelViews}
                                 onCheckedChange={(checked) =>
@@ -219,7 +219,7 @@ export function SidebarTabsContent({
                         )}
                         <SidebarMenu>
                           {views.length === 0 ? (
-                            <div className="px-4 py-8 text-center text-white/60 text-xs italic">
+                            <div className="px-4 py-8 text-center text-fg/60 text-xs italic">
                               No diagrams yet.
                             </div>
                           ) : (
@@ -250,14 +250,14 @@ export function SidebarTabsContent({
                             referencedViews.filter(({ project }) => project.id !== projectId).map(
                               ({ project, views, isLoading, isError }) => (
                                 <div key={project.id} className="mt-3 mb-2">
-                                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/60">
+                                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-fg/60">
                                     {project.name}
                                   </div>
                                   {isLoading && (
                                     <SidebarMenuItem>
                                       <SidebarMenuButton
                                         asChild
-                                        className="text-white/60"
+                                        className="text-fg/60"
                                       >
                                         <span>Loading referenced views...</span>
                                       </SidebarMenuButton>
@@ -277,7 +277,7 @@ export function SidebarTabsContent({
                                     <SidebarMenuItem>
                                       <SidebarMenuButton
                                         asChild
-                                        className="text-white/60"
+                                        className="text-fg/60"
                                       >
                                         <span>No diagrams available</span>
                                       </SidebarMenuButton>
@@ -318,7 +318,7 @@ export function SidebarTabsContent({
                         <div className="px-2 pt-3">
                           <Button
                             variant="ghost"
-                            className="w-full justify-center gap-2 rounded-md border border-white/10 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white"
+                            className="w-full justify-center gap-2 rounded-md border border-fg/10 bg-fg/5 text-fg/75 hover:bg-fg/10 hover:text-fg"
                             onClick={onCreateView}
                             data-testid="button-create-view-sidebar"
                           >

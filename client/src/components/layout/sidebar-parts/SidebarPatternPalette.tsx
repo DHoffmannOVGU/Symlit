@@ -127,8 +127,8 @@ export function SidebarPatternPalette({
 
   return (
     <SidebarGroup>
-      <div className="mt-2 flex items-center justify-between border-t border-white/10 px-2 py-2">
-        <SidebarGroupLabel className="flex h-auto items-center gap-2 p-0 text-xs font-bold uppercase tracking-wider text-white/60">
+      <div className="mt-2 flex items-center justify-between border-t border-fg/10 px-2 py-2">
+        <SidebarGroupLabel className="flex h-auto items-center gap-2 p-0 text-xs font-bold uppercase tracking-wider text-fg/60">
           <Sparkles className="h-3 w-3" />
           Patterns
         </SidebarGroupLabel>
@@ -141,7 +141,7 @@ export function SidebarPatternPalette({
               setCreateError(null);
               setCreating(true);
             }}
-            className="rounded p-1 text-white/60 hover:bg-white/10 hover:text-white"
+            className="rounded p-1 text-fg/60 hover:bg-fg/10 hover:text-fg"
             title="New pattern"
             aria-label="New pattern"
             data-testid="button-new-pattern"
@@ -152,13 +152,13 @@ export function SidebarPatternPalette({
       </div>
       {patterns.length >= SEARCH_FROM && (
         <div className="relative mb-2 px-2">
-          <Search className="pointer-events-none absolute left-4 top-1/2 h-3 w-3 -translate-y-1/2 text-white/40" />
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-3 w-3 -translate-y-1/2 text-fg/40" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Find a pattern"
             aria-label="Find a pattern"
-            className="h-7 w-full rounded-md border border-white/10 bg-white/5 pl-7 pr-2 text-xs text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-white/30"
+            className="h-7 w-full rounded-md border border-fg/10 bg-fg/5 pl-7 pr-2 text-xs text-fg placeholder:text-fg/40 focus:outline-none focus:ring-1 focus:ring-fg/30"
             data-testid="input-find-pattern"
           />
         </div>
@@ -167,7 +167,7 @@ export function SidebarPatternPalette({
         <SidebarMenu>
           {isLoading && (
             <SidebarMenuItem>
-              <SidebarMenuButton asChild className="text-white/60">
+              <SidebarMenuButton asChild className="text-fg/60">
                 <span>Loading patterns...</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -181,14 +181,14 @@ export function SidebarPatternPalette({
           )}
           {!isLoading && !isError && patterns.length === 0 && (
             <SidebarMenuItem>
-              <SidebarMenuButton asChild className="text-white/60">
+              <SidebarMenuButton asChild className="text-fg/60">
                 <span>No patterns yet</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
           {patterns.length > 0 && visible.length === 0 && (
             <SidebarMenuItem>
-              <SidebarMenuButton asChild className="text-white/60">
+              <SidebarMenuButton asChild className="text-fg/60">
                 <span>No pattern matches</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -219,8 +219,8 @@ export function SidebarPatternPalette({
                   className={cn(
                     "pr-14 transition-all duration-200",
                     isActive
-                      ? "bg-primary text-white hover:bg-primary/90"
-                      : "text-white/70 hover:bg-white/5 hover:pl-3 hover:text-white",
+                      ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                      : "text-fg/70 hover:bg-fg/5 hover:pl-3 hover:text-fg",
                   )}
                 >
                   {pattern.from ? (
@@ -231,7 +231,7 @@ export function SidebarPatternPalette({
                       <span className="truncate font-medium">
                         {pattern.name}
                       </span>
-                      <span className="truncate text-[10px] text-white/60">
+                      <span className="truncate text-[10px] text-fg/60">
                         {pattern.from}
                       </span>
                     </span>
@@ -251,7 +251,7 @@ export function SidebarPatternPalette({
                         {pattern.name}
                       </span>
                       {count !== undefined && (
-                        <span className="shrink-0 text-[10px] text-white/50">{count}</span>
+                        <span className="shrink-0 text-[10px] text-fg/50">{count}</span>
                       )}
                     </Link>
                   )}
@@ -268,8 +268,8 @@ export function SidebarPatternPalette({
                   className={cn(
                     pattern.from ? "right-1" : "right-7",
                     canInsert
-                      ? "text-white/60 hover:bg-white/10 hover:text-white"
-                      : "cursor-not-allowed text-white/20 hover:bg-transparent",
+                      ? "text-fg/60 hover:bg-fg/10 hover:text-fg"
+                      : "cursor-not-allowed text-fg/20 hover:bg-transparent",
                   )}
                   title={canInsert ? "Insert pattern into this diagram" : insertHint}
                 >
@@ -282,7 +282,7 @@ export function SidebarPatternPalette({
                       event.stopPropagation();
                       onConfigurePattern(pattern);
                     }}
-                    className="text-white/60 opacity-0 transition-opacity hover:bg-white/10 hover:text-white group-hover/item:opacity-100"
+                    className="text-fg/60 opacity-0 transition-opacity hover:bg-fg/10 hover:text-fg group-hover/item:opacity-100"
                     title="Configure pattern"
                     data-testid={`button-configure-pattern-${pattern.id}`}
                   >

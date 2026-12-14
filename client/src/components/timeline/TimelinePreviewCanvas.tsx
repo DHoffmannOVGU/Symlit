@@ -94,7 +94,7 @@ function PreviewInner({ projectId, viewId, marker, latestStepId, title }: Timeli
         <Button
           variant="outline"
           size="sm"
-          className="absolute right-3 top-3 z-10 gap-1.5 bg-white"
+          className="absolute right-3 top-3 z-10 gap-1.5 bg-card"
           onClick={() => {
             setShowTable(true);
             setOpenId(null);
@@ -154,7 +154,7 @@ function PreviewInner({ projectId, viewId, marker, latestStepId, title }: Timeli
         >
           <AggregationMarkerDefs />
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} className="opacity-50" />
-          <Controls className="border-border bg-white shadow-lg" showInteractive={false} />
+          <Controls className="border-border bg-card shadow-lg" showInteractive={false} />
         </ReactFlow>
       )}
     </div>

@@ -108,7 +108,8 @@ test("a type's style reaches matching elements and leaves elements with their ow
   await page.goto(instanceUrl);
   const matching = card(page, "Matching sensor");
   await expect(matching).toHaveCSS("border-top-style", "dashed");
-  await expect(matching).toHaveCSS("background-color", "rgba(59, 130, 246, 0.1)");
+  // The type's tint: blue at 14% over the light theme's white node colour.
+  await expect(matching).toHaveCSS("background-color", "color(srgb 0.892392 0.931373 0.995059)");
   await expect(matching.getByTestId("element-type-label")).toHaveCount(0);
 
   // The element with its own style is unchanged.

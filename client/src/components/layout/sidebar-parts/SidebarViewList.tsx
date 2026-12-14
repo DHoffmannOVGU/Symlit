@@ -45,7 +45,7 @@ export function SidebarViewList({
       <SidebarGroupContent>
         <SidebarMenu>
           {views.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs italic text-white/60">
+            <div className="px-4 py-8 text-center text-xs italic text-fg/60">
               No diagrams yet.
             </div>
           ) : (
@@ -72,7 +72,7 @@ export function SidebarViewList({
         <div className="px-2 pt-3">
           <Button
             variant="ghost"
-            className="w-full justify-center gap-2 rounded-md border border-white/10 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white"
+            className="w-full justify-center gap-2 rounded-md border border-fg/10 bg-fg/5 text-fg/75 hover:bg-fg/10 hover:text-fg"
             onClick={onCreateView}
             data-testid="button-create-view-sidebar"
           >

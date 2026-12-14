@@ -2,6 +2,23 @@ import tailwindcssAnimate from "tailwindcss-animate";
 import typography from "@tailwindcss/typography";
 import type { Config } from "tailwindcss";
 
+/*
+ * Tailwind's palette colours read CSS variables (client/src/palette.css) so the
+ * dark theme can swap light tints and dark text shades: bg-emerald-50 with
+ * text-emerald-800 stays a readable note in both themes without dark: variants.
+ */
+const PALETTE_FAMILIES = [
+  "slate", "gray", "zinc", "neutral", "stone", "red", "orange", "amber", "yellow", "lime", "green",
+  "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose",
+] as const;
+const PALETTE_SHADES = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"] as const;
+const themedPalette = Object.fromEntries(
+  PALETTE_FAMILIES.map((family) => [
+    family,
+    Object.fromEntries(PALETTE_SHADES.map((shade) => [shade, `rgb(var(--tw-${family}-${shade}) / <alpha-value>)`])),
+  ]),
+);
+
 export default {
   darkMode: ["class"],
   content: ["./client/index.html", "./client/src/**/*.{js,jsx,ts,tsx}"],
@@ -13,6 +30,30 @@ export default {
         sm: ".1875rem", /* 3px */
       },
       colors: {
+        ...themedPalette,
+        /** The page's text colour as a colour of its own, for text-fg/60 and bg-fg/5 (sidebar). */
+        fg: "hsl(var(--foreground) / <alpha-value>)",
+        /** Text on an element with a solid fill: set per element (lib/element-colors.ts onSolidText). */
+        "on-solid": "rgb(var(--on-solid, 255 255 255) / <alpha-value>)",
+        "subtle-foreground": "hsl(var(--subtle-foreground) / <alpha-value>)",
+        "accent-text": "hsl(var(--accent-text) / <alpha-value>)",
+        "accent-subtle": "hsl(var(--accent-subtle) / <alpha-value>)",
+        success: "hsl(var(--success) / <alpha-value>)",
+        warning: "hsl(var(--warning) / <alpha-value>)",
+        "danger-subtle": "hsl(var(--danger-subtle) / <alpha-value>)",
+        raised: "hsl(var(--raised) / <alpha-value>)",
+        canvas: {
+          DEFAULT: "hsl(var(--canvas) / <alpha-value>)",
+          grid: "hsl(var(--canvas-grid) / <alpha-value>)",
+        },
+        node: {
+          DEFAULT: "hsl(var(--node) / <alpha-value>)",
+          border: "hsl(var(--node-border) / <alpha-value>)",
+        },
+        edge: {
+          DEFAULT: "hsl(var(--edge) / <alpha-value>)",
+          label: "hsl(var(--edge-label) / <alpha-value>)",
+        },
         // Flat / base colors (regular buttons)
         background: "hsl(var(--background) / <alpha-value>)",
         foreground: "hsl(var(--foreground) / <alpha-value>)",

@@ -442,7 +442,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   if (!open) return null;
 
   return (
-    <section className="absolute inset-x-0 bottom-0 z-30 flex flex-col border-t bg-background shadow-[0_-12px_30px_rgba(15,23,42,0.16)]" style={{ height: panelHeight }} data-testid="model-rules-panel">
+    <section className="absolute inset-x-0 bottom-0 z-30 flex flex-col border-t bg-background shadow-[0_-12px_30px_rgba(0,0,0,0.16)]" style={{ height: panelHeight }} data-testid="model-rules-panel">
       <div
         role="separator"
         aria-label="Resize model rules panel"
