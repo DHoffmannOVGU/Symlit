@@ -220,6 +220,8 @@
   available under Apache-2.0.
 
 ### Fixed
+- Canvas toolbar: **Align** is available only with two or more elements
+  selected, as its label says; with one it did nothing.
 - An empty value no longer reads as 0 when a rule compares by size: `<`, `>`,
   `<=` and `>=` do not hold for it. `any of "must meet" has [max power limit]
   < own [max power]` held for every requirement without a power limit and
