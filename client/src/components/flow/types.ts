@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { MagicRelationType } from "@shared/metamodel-setup";
 import type { EdgeRoute } from "@shared/edge-route";
+import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 
 export type AnchorSide = "top" | "right" | "bottom" | "left";
 
@@ -21,6 +22,8 @@ export interface NodeAttribute {
   type: "string" | "number" | "boolean" | "date" | "list" | "multiselect" | "derived" | "related";
   formula?: string;
   options?: string[];
+  /** Where the value comes from, who entered it, …: key/value texts (#54, shared/attribute-metadata.ts). */
+  metadata?: AttributeMetadataEntry[];
   inheritedFrom?: {
     nodeId: string;
     attrId: string;

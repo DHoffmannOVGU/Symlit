@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Attribute metadata (#54): a small tag button beside each attribute (of an
+  element, a type or a relationship) opens its metadata: Source, Author,
+  Domain, and fields of one's own. Stored with the attribute as key/value
+  texts (`metadata`), so it travels in the project file; the button is
+  highlighted and its tooltip lists the entries when there are any.
 - Formulas calculate units (#56): a Derived or Related Formula works out the
   unit of its result from what it reads (kW × h gives kW·h), shown in the
   editor when the attribute has no unit of its own. The editor and Validate

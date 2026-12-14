@@ -1,6 +1,8 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { displayAttributeValue } from "@shared/attribute-values";
 import { MultiselectValue } from "./MultiselectValue";
+import { AttributeMetadataButton } from "./AttributeMetadataButton";
+import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -21,6 +23,8 @@ interface AttributeSummaryRowProps {
   onValueChange: (value: string) => void;
   onEdit: () => void;
   onRemove: () => void;
+  /** Sets the attribute's metadata (#54). */
+  onMetadataChange: (metadata: AttributeMetadataEntry[]) => void;
 }
 
 const typeLabel = (type: NodeAttribute["type"]) =>
@@ -46,6 +50,7 @@ export function AttributeSummaryRow({
   onValueChange,
   onEdit,
   onRemove,
+  onMetadataChange,
 }: AttributeSummaryRowProps) {
   const calculated = attr.type === "derived" || attr.type === "related";
   // A calculated attribute without a unit of its own shows the one its formula works out (#56).
@@ -150,6 +155,7 @@ export function AttributeSummaryRow({
       </button>
       {valueEditable && !calculated ? <div className="shrink-0 pt-0.5">{valueField()}</div> : null}
       <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
+        <AttributeMetadataButton attributeName={attr.name} metadata={attr.metadata} index={index} onChange={onMetadataChange} />
         <Button
           type="button"
           variant="ghost"

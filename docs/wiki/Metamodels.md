@@ -20,6 +20,8 @@ in the project list: nothing already drawn is removed, only what the palette off
 
 Double-click a type to edit it:
 
+- **Attribute metadata:** the tag button beside an attribute records where its value comes from
+  and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
