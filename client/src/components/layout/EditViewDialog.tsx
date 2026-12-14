@@ -1,6 +1,4 @@
-import { useState, useEffect } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
+import { useState, useEffect, type FormEvent } from "react";
 import type { View } from "@shared/schema";
 import { z } from "zod";
 import {
@@ -10,14 +8,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
+import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -48,6 +39,7 @@ const editViewSchema = z.object({
 });
 
 type EditViewValues = z.infer<typeof editViewSchema>;
+type EditViewErrors = Partial<Record<keyof EditViewValues, string>>;
 
 export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps) {
   const { toast } = useToast();
@@ -57,24 +49,28 @@ export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const isPattern = view?.viewType === "pattern";
 
-  const form = useForm<EditViewValues>({
-    resolver: zodResolver(editViewSchema),
-    defaultValues: {
-      name: "",
-      description: "",
-    },
-  });
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [errors, setErrors] = useState<EditViewErrors>({});
 
   useEffect(() => {
     if (view && open) {
-      form.reset({
-        name: view.name,
-        description: view.description || "",
-      });
+      setName(view.name);
+      setDescription(view.description || "");
+      setErrors({});
     }
-  }, [view, open, form]);
+  }, [view, open]);
 
-  const onSubmit = async (data: EditViewValues) => {
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const parsed = editViewSchema.safeParse({ name, description });
+    if (!parsed.success) {
+      const issues = parsed.error.flatten().fieldErrors;
+      setErrors({ name: issues.name?.[0], description: issues.description?.[0] });
+      return;
+    }
+    setErrors({});
+    const data = parsed.data;
     if (!view) return;
     
     try {
@@ -136,40 +132,49 @@ export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps
             </Button>
           </DialogHeader>
 
-          <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Name</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder="e.g. Logical Architecture" data-testid="input-view-name" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
+          <form onSubmit={onSubmit} className="space-y-4" noValidate>
+            <div className="space-y-2">
+              <Label htmlFor="edit-view-name" className={errors.name ? "text-destructive" : undefined}>
+                Name
+              </Label>
+              <Input
+                id="edit-view-name"
+                name="name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="e.g. Logical Architecture"
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "edit-view-name-error" : undefined}
+                data-testid="input-view-name"
+              />
+              {errors.name && (
+                <p id="edit-view-name-error" className="text-sm font-medium text-destructive">
+                  {errors.name}
+                </p>
               )}
-            />
+            </div>
 
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Description</FormLabel>
-                  <FormControl>
-                    <Textarea 
-                      {...field} 
-                      placeholder="Describe the purpose of this diagram..." 
-                      className="resize-none"
-                      data-testid="textarea-view-description"
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
+            <div className="space-y-2">
+              <Label htmlFor="edit-view-description" className={errors.description ? "text-destructive" : undefined}>
+                Description
+              </Label>
+              <Textarea
+                id="edit-view-description"
+                name="description"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="Describe the purpose of this diagram..."
+                className="resize-none"
+                aria-invalid={Boolean(errors.description)}
+                aria-describedby={errors.description ? "edit-view-description-error" : undefined}
+                data-testid="textarea-view-description"
+              />
+              {errors.description && (
+                <p id="edit-view-description-error" className="text-sm font-medium text-destructive">
+                  {errors.description}
+                </p>
               )}
-            />
+            </div>
 
             <DialogFooter>
               <Button
@@ -189,7 +194,6 @@ export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps
               </Button>
             </DialogFooter>
           </form>
-        </Form>
       </DialogContent>
     </Dialog>
 
