@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- Hosted edition (`SYMLIT_AUTH`): `browser` gives every browser its own workspace
+  on the server with no login (a signed cookie, 30 days after the last visit,
+  renewed on use); `oidc` signs people in through OpenID Connect (Auth0,
+  Keycloak, Google, a university's SSO), `replit` through Replit's sign-in, with
+  `SYMLIT_ALLOWED_EMAILS` to limit who may. Each person sees only their own
+  projects. A `.replit` file deploys Symlit on Replit Autoscale; see the new
+  Hosting page. The project list shows the version, the licence (AGPL-3.0) and a
+  "Source code" link (`SYMLIT_SOURCE_URL`). `server/auth-provider.ts` can still
+  return a sign-in of one's own.
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text
@@ -326,9 +335,6 @@
   leaves empty, and the element's panel says what the field holds. Rules no
   longer read a value that cannot be calculated as 0: only "is not set" holds
   for it, as when it is compared with a calculation (#133).
-- Pluggable sign-in: `server/auth-provider.ts` returns an `AuthProvider`, so a hosted
-  deployment can add its own login without changing the rest of the server. The local
-  edition is unchanged.
 
 ## v0.1.0 – first local edition
 

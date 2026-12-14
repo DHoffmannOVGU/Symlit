@@ -1,14 +1,27 @@
 import { createLocalAuth, type AuthProvider } from "./auth";
+import { createBrowserAuth } from "./browser-auth";
 import type { AppConfig } from "./config";
+import { createOidcAuth } from "./oidc-auth";
 
 /**
- * Chooses how requests are tied to a user. The local edition is single-user
- * with no login.
+ * Chooses how requests are tied to a user (SYMLIT_AUTH):
  *
- * A hosted deployment replaces only this file, returning its own
- * `AuthProvider` (see `server/auth.ts`), so updates from the public repository
- * merge without touching the hosted sign-in code.
+ * - "local" (default): single-user, no login.
+ * - "browser": hosted; every browser gets its own workspace on the server.
+ * - "oidc" / "replit": hosted; people sign in through OpenID Connect.
+ *
+ * A deployment with a sign-in of its own can still replace this file and
+ * return its own `AuthProvider` (see `server/auth.ts`).
  */
 export function createAuthProvider(config: AppConfig): AuthProvider | Promise<AuthProvider> {
-  return createLocalAuth(config.localUserName);
+  const auth = config.auth ?? { mode: "local" };
+  switch (auth.mode) {
+    case "browser":
+      return createBrowserAuth(auth);
+    case "oidc":
+    case "replit":
+      return createOidcAuth(auth);
+    default:
+      return createLocalAuth(config.localUserName);
+  }
 }

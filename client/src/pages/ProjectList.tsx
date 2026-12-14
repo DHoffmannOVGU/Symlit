@@ -24,6 +24,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { getAppConfig } from "@/lib/app-config";
 import {
   useProjectTemplates,
   useDeleteProject,
@@ -462,7 +463,10 @@ export default function ProjectList() {
     userId,
     isLoading: authLoading,
     refreshSession,
+    authKind,
+    signOutUrl,
   } = useAuth();
+  const appConfig = getAppConfig();
   const [, setLocation] = useLocation();
   const { data: projects, isLoading } = useProjects(userId);
   // A running tutorial can have steps that happen on this page.
@@ -737,8 +741,16 @@ export default function ProjectList() {
                   Good to see you
                   {user.displayName && user.displayName !== DEFAULT_LOCAL_USER_NAME ? `, ${user.displayName}` : ""}.
                 </h1>
-                <span className="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-0.5 text-xs font-medium text-primary">
-                  Local workspace
+                <span
+                  className="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-0.5 text-xs font-medium text-primary"
+                  title={
+                    authKind === "browser"
+                      ? "Your projects are stored on the server for this browser. Use Back up all to keep a copy or to move them to another browser."
+                      : undefined
+                  }
+                  data-testid="badge-workspace-kind"
+                >
+                  {authKind === "browser" ? "Workspace in this browser" : appConfig.edition === "hosted" ? "Your workspace" : "Local workspace"}
                 </span>
               </div>
               <p className="text-sm text-muted-foreground">Your Symlit projects: metamodels and the models built from them.</p>
@@ -846,6 +858,34 @@ export default function ProjectList() {
             </TabsContent>
           ))}
         </Tabs>
+
+        {/* AGPL-3.0 section 13: users of a hosted Symlit are offered its source code. */}
+        <footer
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200 pt-4 text-xs text-muted-foreground dark:border-slate-800"
+          data-testid="footer-project-list"
+        >
+          <span>Symlit {appConfig.version}</span>
+          <span aria-hidden="true">·</span>
+          <span>AGPL-3.0</span>
+          {appConfig.sourceUrl ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <a href={appConfig.sourceUrl} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+                Source code
+              </a>
+            </>
+          ) : null}
+          {authKind === "browser" ? (
+            <span className="sm:ml-auto">
+              Your projects are stored on the server for this browser. It finds them again for 30 days after your last visit; Back up all keeps a copy.
+            </span>
+          ) : null}
+          {signOutUrl ? (
+            <a href={signOutUrl} className="underline-offset-2 hover:underline sm:ml-auto">
+              Sign out
+            </a>
+          ) : null}
+        </footer>
       </div>
 
       <ProjectCreateDialog

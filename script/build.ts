@@ -9,6 +9,7 @@ const allowlist = [
   "drizzle-orm",
   "drizzle-zod",
   "express",
+  "openid-client",
   "pg",
   "zod",
 ];

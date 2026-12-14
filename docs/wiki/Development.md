@@ -41,9 +41,8 @@ code; edits made directly in the wiki are overwritten by the next publish.
 
 ## Hosting with your own sign-in
 
-The local edition has no login. To host Symlit for several users, keep your deployment in a
-separate (private) repository that pulls releases from this one, and replace only
-`server/auth-provider.ts`. It returns an `AuthProvider` (defined in `server/auth.ts`):
+Symlit already comes with an account per browser and with OpenID Connect sign-in; see
+[Hosting](Hosting). For a sign-in of your own, replace only `server/auth-provider.ts`. It returns an `AuthProvider` (defined in `server/auth.ts`):
 
 - `setup(app)` mounts session middleware and your login, callback and logout routes.
 - `attachUser` sets `req.workspaceUser` (create users with `storage.getOrCreateUser`) and
@@ -53,3 +52,4 @@ separate (private) repository that pulls releases from this one, and replace onl
 
 Projects already belong to their user, so each account only sees its own work. Use
 PostgreSQL (`DATABASE_URL`) when hosting, and set `HOST=0.0.0.0` and `SYMLIT_ALLOWED_HOSTS`.
+Changes to how Symlit is hosted belong in this repository (AGPL-3.0), not in a private copy.
