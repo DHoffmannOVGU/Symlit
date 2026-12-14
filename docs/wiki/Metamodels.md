@@ -128,6 +128,26 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
+- `share` is the one aggregate that goes further than one step: it follows a relationship from this
+  element to where it ends, keeps every route apart, and gives the percentage of routes whose total
+  meets a comparison:
+  `share(sum([duration]) <= 240 along "followed by" by [share])` is the share of patients who are
+  through within 240 minutes. A mean cannot say that: where routes come together in one element, one
+  value per element holds their average, not how many are over the limit.
+  - A route's total adds up the value over its elements, this one included. An element without the
+    attribute adds nothing; one whose value is still empty makes the result not calculated yet.
+  - `by [share]` weights each branch: the attribute of the relationship, or else of the element it leads
+    to. Shares count relative to the other branches of the same element, so 85 and 15 mean the same as
+    0.85 and 0.15. Validate names an element whose branches add up to neither 100 nor 1, since the
+    result alone does not show that some share is missing or counted twice. Without `by`, every route counts the same (`share(sum([lead time]) > 30 along
+    "supplied by")` is the share of supply routes longer than 30 days).
+  - Compare with `<`, `<=`, `>`, `>=`, `=` or `!=`, with a number or `own [limit]`. `along incoming
+    "followed by"` follows the relationship backwards.
+  - The editor lists the routes with their share and total and marks those that fail, so it shows which
+    steps to look at.
+  - A loop (5 % come back) is followed round until a route counts for less than a ten-millionth; with
+    `by` that settles. Without `by`, or when nothing leaves the loop, the formula says so and has no
+    value. Routes are followed one by one, up to 200,000 steps in all.
 - `list` and `only` take any value, also a text: `list([country] of "made by")` gives the
   different values in alphabetical order, comma-separated (`China, Taiwan`);
   `only([country] of "made by")` gives the value when all related elements have the same one,

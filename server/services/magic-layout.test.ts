@@ -167,7 +167,7 @@ test("the layout starts at the given origin, and unknown ends are left out", asy
 });
 
 test("a flow runs left to right, with the parts it does not reach after it", async () => {
-  // The flow mode demo: a passenger handed from one ride to the next, and a line serving a station.
+  // A journey: a passenger handed from one ride to the next, and a line serving a station.
   const nodes = [
     node("Ride M3", { active: true }),
     node("Passenger"),

@@ -336,7 +336,6 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
           description: view.description ?? null,
           viewType,
           modelRules: (view.modelRules ?? []).map(remapRule),
-          isFlow: view.isFlow === true,
         })
         .returning();
       if (view.id !== undefined) viewIds.set(view.id, createdView.id);

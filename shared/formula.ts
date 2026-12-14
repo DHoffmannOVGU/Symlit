@@ -79,7 +79,7 @@ function today(): FormulaDate {
 }
 
 /** A formula value as a number: a date as its days; a text cannot be one. */
-function numberOf(value: FormulaValue): number {
+export function numberOf(value: FormulaValue): number {
   const dated = withDateText(value);
   if (typeof dated === "string") throw textInCalculation(dated);
   return dated instanceof FormulaDate ? dated.days : dated;
@@ -110,7 +110,7 @@ export type FormulaNode =
  * their one value when they all agree (#182): for texts such as a supplier's
  * country, which the others cannot take.
  */
-export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max", "list", "only"] as const;
+export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max", "list", "only", "share"] as const;
 export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
 
 /**
@@ -177,7 +177,33 @@ export interface AggregateNode {
   value: FormulaNode | null;
   selector: RelatedSelector;
   where: ConditionNode | null;
+  /** Only for `share`: what a route's total is compared with, and how its branches are weighted. */
+  route?: RouteCondition;
 }
+
+/**
+ * `share(sum([duration]) <= 240 along "followed by" by [share])` (#209): the
+ * share, in percent, of the routes from this element along a relationship
+ * whose total meets the comparison. A route goes from this element to an
+ * element the relationship leads no further from; its total adds up `value`
+ * over its elements, this one included. With `by`, a route counts with the
+ * product of its branches' shares (an attribute of the relationship, or of
+ * the element it leads to; taken relative to the other branches of the same
+ * element); without, every route counts the same.
+ */
+export interface RouteCondition {
+  operator: RouteOperator;
+  /** The number a route's total is compared with (not read when `own` is given). */
+  limit: number;
+  /** `own [limit]`: compared with this attribute of the formula's element. */
+  own?: { name: string; start?: number; end?: number };
+  by: { name: string; start?: number; end?: number } | null;
+}
+
+export const ROUTE_OPERATORS = ["less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal", "equals", "not-equals"] as const;
+export type RouteOperator = (typeof ROUTE_OPERATORS)[number];
+
+const SHARE_SIGNATURE = 'share reads share(sum([attribute]) <= 240 along "relationship" by [share]); "by" can be left out.';
 
 export interface ParseOptions {
   /**
@@ -685,6 +711,46 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
     return node;
   };
 
+  /** share(sum([duration]) <= 240 along "followed by" by [share]), from after its opening parenthesis. */
+  const routeShare = (): AggregateNode => {
+    if (!options.aggregates) throw new Error(RELATED_ONLY_MESSAGE);
+    if (!isWord(tokens[position++], "sum") || !isSymbol(tokens[position++], "(")) throw new Error(SHARE_SIGNATURE);
+    const value = sum();
+    expectClose();
+    if (formulaAggregates(value).length > 0) {
+      throw new Error("Inside share, the values added up come from the elements on the route themselves.");
+    }
+    const symbol = tokens[position++];
+    const operator = symbol?.type === "symbol" ? COMPARISON_SYMBOLS[symbol.value] : undefined;
+    if (!operator || !(ROUTE_OPERATORS as readonly string[]).includes(operator)) {
+      throw new Error(`share compares a route's total with =, !=, <, >, <= or >=. ${SHARE_SIGNATURE}`);
+    }
+    const compared = conditionValue();
+    const limit = compared.own ? 0 : Number(compared.value);
+    if (!compared.own && (compared.value.trim() === "" || !Number.isFinite(limit))) {
+      throw new Error("share compares a route's total with a number or own [attribute].");
+    }
+    if (!isWord(tokens[position++], "along")) throw new Error(SHARE_SIGNATURE);
+    if (isWord(peek(), "all")) throw new Error('A route follows one relationship: along "followed by", or along incoming "followed by".');
+    const node: AggregateNode = {
+      kind: "aggregate",
+      fn: "share",
+      value,
+      selector: selector(),
+      where: null,
+      route: { operator: operator as RouteOperator, limit, ...(compared.own ? { own: compared.own } : {}), by: null },
+    };
+    if (isWord(peek(), "by")) {
+      position += 1;
+      const reference = tokens[position++];
+      if (reference?.type !== "reference") throw new Error("After by comes the attribute that holds a branch's share: by [share].");
+      node.route!.by = { name: reference.value, start: reference.start, end: reference.end };
+    }
+    if (!isSymbol(peek(), ")")) throw new Error(SHARE_SIGNATURE);
+    position += 1;
+    return node;
+  };
+
   const primary = (): FormulaNode => {
     const token = tokens[position++];
     if (!token) throw new Error("Formula is incomplete.");
@@ -715,6 +781,11 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
       }
       // pi and today need no parentheses (#175).
       if ((lower === "pi" || lower === "today") && !isSymbol(peek(), "(")) return { kind: "call", name: lower, args: [] };
+      if (lower === "share") {
+        if (!isSymbol(peek(), "(")) throw new Error(SHARE_SIGNATURE);
+        position += 1;
+        return routeShare();
+      }
       const fnName = FUNCTION_ALIASES[lower] ?? lower;
       const isAggregate = (AGGREGATE_FUNCTIONS as readonly string[]).includes(fnName);
       if (isAggregate && isSymbol(peek(), "(")) {
@@ -730,7 +801,7 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
         if (options.aggregates && ["name", "type", "description"].includes(lower) && isWord(peek(), "of")) {
           throw new Error(`Write the related element's ${lower} in square brackets: list([${lower}] of "relationship").`);
         }
-        if (["of", "where", "and", "or", "all", "incoming", "outgoing"].includes(lower)) {
+        if (["of", "where", "and", "or", "all", "incoming", "outgoing", "along", "by"].includes(lower)) {
           throw new Error(options.aggregates ? `"${token.value}" belongs inside an aggregate such as sum([attribute] of "relationship").` : RELATED_ONLY_MESSAGE);
         }
         throw new Error(
@@ -834,7 +905,7 @@ export function parseFormula(formula: string, options: ParseOptions = {}): Formu
     if (rest.type === "symbol" && rest.value in COMPARISON_SYMBOLS) {
       throw new Error(`"${rest.value}" compares values only in a condition: after where, or in if(…). For example if([shape] = "ring", 1, 2).`);
     }
-    if (reader.isWord(rest, "of") || reader.isWord(rest, "where")) {
+    if (reader.isWord(rest, "of") || reader.isWord(rest, "where") || reader.isWord(rest, "along") || reader.isWord(rest, "by")) {
       throw new Error(options.aggregates ? `"${rest.value}" belongs inside an aggregate such as sum([attribute] of "relationship").` : RELATED_ONLY_MESSAGE);
     }
     throw new Error("Formula is incomplete.");
@@ -1009,7 +1080,7 @@ function applyFunction(name: string, given: FormulaValue[]): FormulaValue {
  * numbers (a date as its days); min, max and avg of dates are a date.
  * `values` is not empty for min, max and avg.
  */
-export function aggregateValues(fn: Exclude<AggregateFunction, "count">, values: FormulaValue[]): FormulaValue {
+export function aggregateValues(fn: Exclude<AggregateFunction, "count" | "share">, values: FormulaValue[]): FormulaValue {
   if (fn === "list" || fn === "only") return listOrOnly(fn, values);
   const numbers = values.map(numberOf);
   if (fn === "sum") return numbers.reduce((total, value) => total + value, 0);
@@ -1127,6 +1198,11 @@ export function scopedReferences(node: FormulaNode): ScopedReference[] {
           }
         };
         conditions(current.where);
+        // by [share] is the relationship's (or the reached element's); own [limit] this element's.
+        const by = current.route?.by;
+        if (by && by.start !== undefined && by.end !== undefined) found.push({ name: by.name, start: by.start, end: by.end, aggregate: current });
+        const own = current.route?.own;
+        if (own && own.start !== undefined && own.end !== undefined) found.push({ name: own.name, start: own.start, end: own.end, aggregate: null });
         return;
       }
       default:
@@ -1234,6 +1310,11 @@ export function printFormula(node: FormulaNode): string {
       case "if":
         return `if(${printCondition(current.condition)}, ${print(current.then)}, ${print(current.otherwise)})`;
       case "aggregate": {
+        if (current.route) {
+          const { operator, limit, own, by } = current.route;
+          const compared = own ? `own [${own.name}]` : String(limit);
+          return `share(sum(${print(current.value!)}) ${OPERATOR_TEXT[operator]} ${compared} along ${printSelector(current.selector)}${by ? ` by [${by.name}]` : ""})`;
+        }
         const value = current.value ? `${print(current.value)} ` : "";
         const where = current.where ? ` where ${printCondition(current.where)}` : "";
         return `${current.fn}(${value}of ${printSelector(current.selector)}${where})`;

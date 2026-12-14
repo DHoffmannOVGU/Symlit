@@ -43,6 +43,14 @@
   stands for all 165. Roll-ups multiply by it
   (`sum([quantity] * [rated power] of "consists of")`) and
   `sum([quantity] of "consists of")` counts them. (part of #49)
+- Related Formulas: `share(sum([duration]) <= 240 along "followed by" by
+  [share])` follows a relationship from an element to where it ends and gives
+  the percentage of routes whose total meets the comparison, each route
+  counting with its branches' shares (or all the same without `by`). It
+  answers what a mean cannot, such as "82 % within four hours". The editor
+  lists the routes and marks those that fail; a loop that a share of the
+  routes takes is followed until it no longer counts. Validate names an
+  element whose branches' shares add up to neither 100 nor 1. (#209)
 - Related Formulas: `list([country] of "made by")` gives the related
   elements' different values (also texts) comma-separated, and `only(...)`
   their one shared value; when they differ it stays empty and Validate names
@@ -51,19 +59,6 @@
   (radians), `rad(degrees)` and `deg(radians)`, `pi`, and `today()`. A date
   in quotes calculates as a date: `("2026-12-13" - [launch date]) / 365.25`.
   (#175)
-- Flow diagrams: a diagram of a model can be marked as a flow diagram in its
-  settings. Only flow diagrams show the Flow button, and Validate checks them
-  as a flow: a Behavior or Event not connected to it, a flow that begins in
-  several places, steps on a loop nothing enters, a step that flows to
-  itself, and durations that are not numbers or are missing beside timed
-  steps. The setting travels in the project file. (part of #62)
-- Flow mode is back: **Flow** in a flow diagram's header plays its behaviour from a
-  marked start to a marked end element. It follows only relationships with a
-  Behavior or Event at one end (control flow, and object flows such as a
-  passenger handed from one step to the next); the rest of the diagram fades.
-  An element's `duration` attribute sets how long it takes, an Info flow
-  starts its target at once, and an element with several inputs waits for
-  all of them. The card shows when the end is reached. (part of #62)
 - Magic layout: one click (the wand next to Auto layout) arranges a diagram
   so that it reads well. Relationships run in horizontal and vertical lines
   only, around the elements, and attach to the side that faces where they go;
@@ -208,6 +203,15 @@
   reference (`GET /api/nodes/:nodeId/equivalents`). Like Generalization, it is
   about types: formulas, rules, validation and relationship suggestions in
   models leave it out.
+
+### Removed
+- Flow mode: playing a diagram's behaviour (the Flow button, start and end
+  marks, the run's times on the elements), the *Flow diagram* setting of a
+  diagram and Validate's flow checks. Symlit calculates over a model's
+  structure and leaves playing it out to a simulation tool; processes are
+  ordinary diagrams, with Related Formulas such as `share` over their steps.
+  A project file that still carries the setting imports as before, without
+  it. A relationship's flow type stays.
 
 ### Changed
 - Exporting a model includes its metamodels by default, in the export dialog

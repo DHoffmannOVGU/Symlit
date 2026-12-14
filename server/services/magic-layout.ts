@@ -36,7 +36,7 @@ export interface LayoutNodeInput {
   group?: string;
   /** Orders the members of a grid. */
   label?: string;
-  /** A Behavior or an Event: an element a flow runs through (flow mode plays these). */
+  /** A Behavior or an Event: an element a flow runs through (the steps of a process). */
   active?: boolean;
 }
 
@@ -1243,7 +1243,7 @@ export async function magicLayout(
   const stacks = findStacks(nodes, usable, inGrid, flows);
   const aside = new Set([...inGrid, ...stacks.flatMap((stack) => stack.leaves.map((leaf) => leaf.id))]);
   const fans = findFans(usable, aside, flows);
-  // A flow runs left to right, as time does in flow mode and the timeline; the
+  // A flow runs left to right, as time does in the timeline; the
   // other relationships follow the same direction.
   const directions: LayoutDirection[] = options.direction ? [options.direction] : flow ? ["RIGHT"] : ["DOWN", "RIGHT"];
   // Every combination is tried and the best picture kept; large diagrams get fewer tries.

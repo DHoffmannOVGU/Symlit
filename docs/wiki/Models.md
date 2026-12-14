@@ -39,38 +39,19 @@ uses. Each adds a group of types to the palette. A relationship between elements
 metamodels is allowed when one of them defines it, for which it has to build on the other and
 show its type.
 
-## Flow mode: playing a behaviour
+## Processes
 
-A diagram that shows behaviour is marked as a **flow diagram** in its settings (the gear beside
-the diagram in the sidebar, then *Flow diagram*). Only flow diagrams get flow mode and the flow
-checks; a model without behaviour never sees them.
+A process is modelled like anything else: steps (Behaviors and Events) as elements, and a relationship
+such as *followed by* from each step to the next, with a `share` attribute where it branches. Symlit
+calculates over that structure; it does not play or simulate it.
 
-**Flow** in the header of a flow diagram switches to flow mode; pressing it again or **Back to editing** leaves it. Select an
-element and **Mark Start**, another and **Mark End**, then **Start Flow**, or step forward and back.
-
-- Flow mode follows relationships with a **Behavior** or **Event** element at one end: Behavior to
-  Behavior is control flow, Behavior to Object to Behavior is an object flow (a passenger or a train
-  handed from one step to the next). Relationships between two Objects fade and are not followed.
-- An element takes the number in its **duration** attribute. Without one, a Behavior takes 1 and an
-  Object or Event takes 0. The next element starts when this one finishes; over a relationship whose
-  flow type is **Info** it starts at the same time. The duration can be a formula.
-- An element with several incoming flows **waits for all of them** that the run reaches. An input
-  that comes back round a loop does not hold it up, and an element runs at most 5 times, so a loop
-  ends.
-- Each element shows when it started (`t = 0, 34`); the flow card shows the time and when the end
-  element is done, in the unit of the durations.
-
-Flow mode has no decisions with conditions, no swimlanes, and does not count items; it is a way of
-looking at the model, and changes nothing in it except the start and end marks.
-
-**Validate** on a flow diagram also checks the flow:
-
-- a Behavior or Event that no relationship connects to the flow;
-- a flow that begins in several places (a run starts from one; the others run only where a flow
-  reaches them). An Object handed in at the start does not count;
-- steps on a loop that no start leads to;
-- a step that flows to itself (flow mode ignores it);
-- a `duration` that is not a number, or is empty while other steps have one.
+- The expected time from a step to the end is a Related Formula that reads the next steps' own:
+  `[duration] + sum([share] * [time to end] of "followed by") / 100`.
+- The share of cases that stay within a limit is
+  `share(sum([duration]) <= 240 along "followed by" by [share])`: it follows every route to its end
+  and lists the ones that fail. See [Metamodels](Metamodels) for both.
+- What depends on queues, on resources being busy or on the time of day is a question for a
+  simulation tool; a model exports its elements, relationships and values for one.
 
 ## Checking the model
 
