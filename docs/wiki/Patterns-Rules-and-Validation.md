@@ -69,6 +69,8 @@ for Machine where count(of "consists of") < 2
 - Attributes go in square brackets, texts in quotes; `name`, `description` and `type` are the element's own.
 - Compare with `=`, `!=`, `<`, `>`, `<=`, `>=` or `contains`; check with `is set`, `is not set`,
   `is true`, `is false`. Combine with `and`, `or`, `not` and parentheses.
+- An empty value is not smaller or larger than anything: `<`, `>`, `<=` and `>=` do not hold for it, on
+  either side (it is not read as 0). Check for it with `is not set`.
 - Dates compare in time when both sides are ISO dates, as a date attribute stores them:
   `[commissioned] > "2022-01-01"`, `[end] >= [start]`. A time may follow (`2022-01-01T08:30`; UTC
   unless it says otherwise).

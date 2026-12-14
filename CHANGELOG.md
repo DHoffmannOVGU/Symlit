@@ -176,6 +176,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- An empty value no longer reads as 0 when a rule compares by size: `<`, `>`,
+  `<=` and `>=` do not hold for it. `any of "must meet" has [max power limit]
+  < own [max power]` held for every requirement without a power limit and
+  gave false errors. Use `is not set` to find empty values. (#188)
 - Same as has an effect in models: a rule for a type also looks at elements
   of a type that is Same as it (and `type = "…"` holds for them), as for a
   subtype. A rule made for a type a metamodel shows from another metamodel

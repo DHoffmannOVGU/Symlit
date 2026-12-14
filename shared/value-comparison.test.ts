@@ -60,3 +60,38 @@ test("a model rule compares a date attribute with a date (#50)", () => {
   assert.equal(holds('[commissioned] <= "2019-08-15"', "T1"), true);
   assert.equal(holds("[decommissioned] < [commissioned]", "T3"), true);
 });
+
+test("an empty value is not smaller or larger than anything (#188)", () => {
+  for (const operator of ["less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal"] as const) {
+    assert.equal(compareValue("", operator, "600", "number"), false, operator);
+    assert.equal(compareValue(null, operator, "600"), false, operator);
+  }
+  // A value of 0 still compares as 0.
+  assert.equal(compareValue("0", "less-than", "600", "number"), true);
+  // Is not set still holds for it.
+  assert.equal(compareValue("", "missing", undefined, "number"), true);
+});
+
+test("a has comparison does not hold for a related element without the value (#188)", () => {
+  const number = (id: string, name: string, value: string) => ({ id, name, type: "number", value });
+  const graph: RelatedGraph = {
+    elements: [
+      { id: "C", name: "GEN4", type: "Car generation", attributes: [number("p", "max power", "600"), number("m", "min mass", "900")] },
+      { id: "R1", name: "GEN4 power", type: "Requirement", attributes: [number("l", "max power limit", "600"), number("n", "min mass limit", "")] },
+      { id: "R2", name: "GEN4 minimum mass", type: "Requirement", attributes: [number("l", "max power limit", ""), number("n", "min mass limit", "880")] },
+      { id: "R3", name: "GEN4 recycled content", type: "Requirement", attributes: [number("l", "max power limit", ""), number("n", "min mass limit", "")] },
+    ],
+    relationships: ["R1", "R2", "R3"].map((target) => ({ source: "C", target, name: "must meet" })),
+  };
+  const calculator = new RelatedCalculator(graph);
+  const holds = (text: string) => ruleHolds(parseRuleCondition(text), graph.elements[0], calculator);
+  // GEN4's 600 kW is within the only limit there is: no requirement without a limit counts.
+  assert.equal(holds('any of "must meet" has [max power limit] < own [max power]'), false);
+  assert.equal(holds('any of "must meet" has [max power limit] >= own [max power]'), true);
+  assert.equal(holds('any of "must meet" has [min mass limit] > own [min mass]'), false);
+  assert.equal(holds('none of "must meet" has [max power limit] < own [max power]'), true);
+  // The same for an element's own empty value.
+  const bare = { id: "X", name: "X", type: "Car generation", attributes: [number("p", "max power", "")] };
+  assert.equal(ruleHolds(parseRuleCondition("[max power] < 600"), bare, calculator), false);
+  assert.equal(ruleHolds(parseRuleCondition("[max power] is not set"), bare, calculator), true);
+});
