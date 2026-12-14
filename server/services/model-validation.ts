@@ -9,6 +9,7 @@ import {
 } from "@shared/metamodel-inheritance";
 import {
   formulaLoopIssues,
+  formulaUnitIssues,
   invalidFormulaIssues,
   readAttributeKeys,
   unmatchedAggregateIssues,
@@ -372,6 +373,8 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
     }),
   );
   if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
+  // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
+  issues.push(...formulaUnitIssues(calculator, model.nodes.map((node) => node.id)));
   if (project.projectType === "instance" && view.isFlow) {
     issues.push(
       ...flowIssues(

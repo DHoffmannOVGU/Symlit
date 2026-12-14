@@ -133,6 +133,8 @@ export function NodeAttributePanel({
       return {
         references: [],
         explanations: result.explanations,
+        calculatedUnit: result.units.unit,
+        unitProblems: result.units.problems,
         ...(result.problem
           ? result.problem.pending
             ? { pending: result.problem.message }

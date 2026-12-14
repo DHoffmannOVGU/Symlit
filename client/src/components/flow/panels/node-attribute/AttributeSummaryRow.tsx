@@ -15,7 +15,7 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string };
+  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[] };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
   onValueChange: (value: string) => void;
@@ -48,7 +48,8 @@ export function AttributeSummaryRow({
   onRemove,
 }: AttributeSummaryRowProps) {
   const calculated = attr.type === "derived" || attr.type === "related";
-  const unit = attr.type === "number" || calculated ? attr.unit.trim() : "";
+  // A calculated attribute without a unit of its own shows the one its formula works out (#56).
+  const unit = attr.type === "number" || calculated ? attr.unit.trim() || (calculated ? derived?.calculatedUnit ?? "" : "") : "";
   const options = sanitizeAttributeOptions(attr.options);
   const description = attr.description?.trim();
 
@@ -139,6 +140,11 @@ export function AttributeSummaryRow({
             <span className="text-xs text-muted-foreground">{valueLabel}: </span>
             {formatValue(attr, derived)}
             {unit && formatValue(attr, derived) !== "–" ? ` ${unit}` : ""}
+          </p>
+        ) : null}
+        {calculated && derived?.unitProblems?.length ? (
+          <p className="mt-1 text-xs text-amber-700" data-testid={`attribute-unit-warning-${index}`}>
+            Units may be off: {derived.unitProblems.join("; ")}.
           </p>
         ) : null}
       </button>

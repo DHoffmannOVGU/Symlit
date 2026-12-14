@@ -7,7 +7,7 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import type {
 } from "../types";
-import { formulaLoopIssues, invalidFormulaIssues, readAttributeKeys, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
 import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
@@ -185,6 +185,8 @@ export function useDiagramValidation({
         }),
       );
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
+      // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
+      issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
     }
     // A flow diagram is also checked as a flow: steps connected, one start, durations.
     if (isFlowDiagram) {

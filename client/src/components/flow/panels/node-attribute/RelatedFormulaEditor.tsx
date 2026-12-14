@@ -8,6 +8,7 @@ import type { NodeAttribute } from "../../types";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useRelatedCalculation } from "../../related/RelatedCalculationProvider";
+import { FormulaUnitNote } from "./FormulaUnitNote";
 
 export interface RelatedFormulaState {
   value?: string;
@@ -15,6 +16,9 @@ export interface RelatedFormulaState {
   pending?: string;
   explanations?: AggregateExplanation[];
   note?: string;
+  /** The unit the formula works out, and units that do not fit (#56). */
+  calculatedUnit?: string;
+  unitProblems?: string[];
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -146,6 +150,9 @@ export function RelatedFormulaEditor({
             {describeExplanation(explanation)}
           </p>
         ))}
+        <div className="mt-1">
+          <FormulaUnitNote state={state} unit={attr.unit} index={index} />
+        </div>
       </div>
     </div>
   );

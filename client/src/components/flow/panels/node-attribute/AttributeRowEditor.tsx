@@ -32,6 +32,7 @@ import {
 } from "../../utils/attribute-formula";
 import type { FormulaAutocompleteState } from "./formula-utils";
 import { UnitPicker } from "./UnitPicker";
+import { FormulaUnitNote } from "./FormulaUnitNote";
 
 export type DerivedAttributeStateMap = globalThis.Map<
   string,
@@ -44,6 +45,10 @@ export type DerivedAttributeStateMap = globalThis.Map<
     explanations?: AggregateExplanation[];
     /** A Related Formula on a type: what happens instead of a value. */
     note?: string;
+    /** The unit the formula works out from what it reads ("kW·h"), when it can tell (#56). */
+    calculatedUnit?: string;
+    /** Where units in the formula do not fit (kg + m, MWh shown as GWh). */
+    unitProblems?: string[];
   }
 >;
 
@@ -569,6 +574,7 @@ export function AttributeRowEditor({
                   />
                 </div>
               </div>
+              <FormulaUnitNote state={derivedAttributeState.get(attr.id)} unit={attr.unit} index={index} />
               {derivedAttributeState.get(attr.id)?.references?.length ? (
                 <p className="text-[11px] text-muted-foreground">
                   Depends on{" "}

@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- Formulas calculate units (#56): a Derived or Related Formula works out the
+  unit of its result from what it reads (kW × h gives kW·h), shown in the
+  editor when the attribute has no unit of its own. The editor and Validate
+  warn where units do not fit: kg + m, MWh + kWh, values of related elements
+  in different units, a comparison with `own [...]` in another unit, and a
+  result in another unit than the attribute's with no conversion (or the
+  factor turned round). Unknown unit words ("doses") count as quantities of
+  their own. Warnings only; values are unchanged. On the 11 modelling-run
+  models it reports one mismatch (people added to doses).
 - Relationships: a number attribute named `quantity` on a relationship shows
   on its line as "×165", so one Turbine element linked with quantity 165
   stands for all 165. Roll-ups multiply by it
