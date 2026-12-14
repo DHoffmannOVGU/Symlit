@@ -58,10 +58,11 @@ Importing a project file (`server/services/project-import.ts`)
   the file gives the same model.
 
 Creating and duplicating (`e2e/project-templates.spec.ts`, `server/project-templates.test.ts`)
-- **C1** Creating is two steps: what to start from (empty metamodel, empty
-  model, or a template), then name, description and only the choices that
-  apply (a metamodel's purpose; a model's metamodel). A template decides the
-  project type.
+- **C1** Creating is one small step: what it is (a metamodel, a model, or a
+  project from a template), its name, and only the choice that applies (a
+  model's metamodel). A new metamodel offers every kind and relationship
+  type; narrowing them is optional and folded away. A template decides the
+  project type and the description.
 - **C2** An empty model can be based on one of the user's metamodels; a
   metamodel's card offers "New model from this metamodel".
 - **C3** An empty project gets a first diagram ("Main") and opens on it.

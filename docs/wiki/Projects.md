@@ -5,11 +5,13 @@ can be sorted.
 
 ## Creating a project
 
-**New project** asks in two steps:
+**New project** asks for little: whether it is a **metamodel**, a **model** or a project
+**from a template**, and its name. A model also asks which metamodel its types come from (the
+built-in types if none). A metamodel offers every kind and relationship type unless you narrow
+them. The description is added later with **Edit** on the project's card.
 
-1. **What to start from:** an empty metamodel, an empty model, or a template.
-2. **Only what applies:** name and description; for a metamodel its purpose (which kinds and
-   relationships it uses); for a model the metamodel it is based on.
+While there is nothing to continue yet, the project list leads with the first tutorial and, beside
+it, the same ways to start. Once you have projects they come first and the tutorials follow.
 
 Empty projects get a first diagram called **Main** and open on it.
 

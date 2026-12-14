@@ -1,5 +1,6 @@
 import { DEFAULT_LOCAL_USER_NAME } from "@shared/authorization";
-import { TutorialCards } from "@/components/tutorial/TutorialCard";
+import { TutorialCard, TutorialCards, tutorialOverview } from "@/components/tutorial/TutorialCard";
+import { TUTORIALS, type TutorialDefinition } from "@shared/tutorial";
 import { TutorialCoach } from "@/components/tutorial/TutorialCoach";
 import { useTutorialCoachOnProjectList } from "@/components/tutorial/useTutorialCoach";
 import { WorkspaceUnavailable } from "@/components/WorkspaceUnavailable";
@@ -294,9 +295,9 @@ function ProjectCard({
             {project.name}
           </Link>
         </CardTitle>
-        <CardDescription className="mb-2 line-clamp-2 min-h-[40px]">
-          {project.description || "No description provided."}
-        </CardDescription>
+        {project.description && (
+          <CardDescription className="mb-2 line-clamp-2">{project.description}</CardDescription>
+        )}
         {referencedMetamodels.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {referencedMetamodels.map((referenced) => (
@@ -323,56 +324,86 @@ function ProjectCard({
   );
 }
 
-function TemplateEmptyState({
-  templates,
-  onSelectTemplate,
+/**
+ * The top of the page while there is nothing to continue: one suggested
+ * tutorial, and beside it the ways to start a project of one's own.
+ */
+function StartPanel({
+  tutorial,
+  startHere,
+  projects,
+  options,
+  onSelectStart,
+  onImport,
 }: {
-  templates: ProjectStartOption[];
-  onSelectTemplate: (templateId: string) => void;
+  /** The tutorial to suggest; none once all are done or begun. */
+  tutorial: TutorialDefinition | null;
+  startHere: boolean;
+  projects: Project[] | undefined;
+  options: ProjectStartOption[];
+  onSelectStart: (startId: string) => void;
+  onImport: () => void;
 }) {
   return (
-    <div className="rounded-3xl border border-dashed border-primary/25 bg-gradient-to-br from-card to-primary/[0.06] p-6 sm:p-10">
-      <div className="mx-auto max-w-3xl text-center">
-        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-          <Folder className="h-7 w-7" />
+    <section aria-labelledby="start-heading" className="space-y-4" data-testid="start-panel">
+      <div className="max-w-3xl">
+        <h2 id="start-heading" className="text-lg font-semibold tracking-tight">
+          Model a system in your own vocabulary
+        </h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          First define the types of things you care about and how they may relate: a metamodel. Then build models from
+          them, calculate with their attributes, and let rules check the result.
+        </p>
+      </div>
+      <div className={tutorial ? "grid gap-4 lg:grid-cols-5" : undefined}>
+        {tutorial && (
+          <div className="lg:col-span-3">
+            <TutorialCard
+              tutorial={tutorial}
+              number={TUTORIALS.indexOf(tutorial) + 1}
+              projects={projects}
+              startHere={startHere}
+              featured
+            />
+          </div>
+        )}
+        <div className="rounded-2xl border bg-card p-5 lg:col-span-2">
+          <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            {tutorial ? "Or start your own" : "Start a project"}
+          </h3>
+          <div className={tutorial ? "mt-3 grid gap-1" : "mt-3 grid gap-1 sm:grid-cols-2 lg:grid-cols-3"}>
+            {options.map((option) => {
+              const meta = getProjectTypeMeta(option.projectType);
+              const Icon = meta.icon;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => onSelectStart(option.id)}
+                  className="group flex items-start gap-3 rounded-xl p-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  data-testid={`button-template-${option.id}`}
+                >
+                  <div className={`rounded-lg p-2 ${meta.iconClassName}`}>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium leading-5">{option.name}</p>
+                    <p className="text-xs leading-4 text-muted-foreground">{option.description}</p>
+                  </div>
+                  <ArrowDownRight className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+            Have a project file, an Ecore model or an XMI?{" "}
+            <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={onImport}>
+              Import it
+            </button>
+          </p>
         </div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-          New workspace
-        </p>
-        <h3 className="mt-2 text-2xl font-semibold tracking-tight">
-          Start with a model that fits your work
-        </h3>
-        <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-          Start from a project template with a first diagram to build on, or
-          begin with an empty metamodel or model.
-        </p>
       </div>
-      <div className="mx-auto mt-8 grid max-w-5xl gap-3 md:grid-cols-3">
-        {templates.map((template) => (
-          <button
-            key={template.id}
-            type="button"
-            onClick={() => onSelectTemplate(template.id)}
-            className="group rounded-2xl border border-border/70 bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            data-testid={`button-template-${template.id}`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className={`rounded-xl p-2.5 ${getProjectTypeMeta(template.projectType).iconClassName}`}>
-                {(() => {
-                  const TemplateIcon = getProjectTypeMeta(template.projectType).icon;
-                  return <TemplateIcon className="h-5 w-5" />;
-                })()}
-              </div>
-              <ArrowDownRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:translate-y-0.5 group-hover:text-primary" />
-            </div>
-            <p className="mt-6 font-semibold">{template.name}</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {template.description}
-            </p>
-          </button>
-        ))}
-      </div>
-    </div>
+    </section>
   );
 }
 
@@ -384,9 +415,6 @@ function ProjectGrid({
   onNewModel,
   isLoading,
   allProjects,
-  templates = [],
-  onSelectTemplate,
-  showTemplateState = false,
 }: {
   projects?: Project[];
   onDelete: (id: number) => void;
@@ -395,9 +423,6 @@ function ProjectGrid({
   onNewModel: (metamodel: Project) => void;
   isLoading: boolean;
   allProjects?: Project[];
-  templates?: ProjectStartOption[];
-  onSelectTemplate?: (templateId: string) => void;
-  showTemplateState?: boolean;
 }) {
   if (isLoading) {
     return (
@@ -412,15 +437,12 @@ function ProjectGrid({
     );
   }
   if (!projects?.length) {
-    if (showTemplateState && onSelectTemplate) {
-      return <TemplateEmptyState templates={templates} onSelectTemplate={onSelectTemplate} />;
-    }
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-24 text-center dark:border-slate-700 dark:bg-slate-900">
-        <Folder className="mx-auto mb-4 h-8 w-8 text-slate-400" />
-        <h3 className="text-xl font-medium text-foreground">No projects found</h3>
-        <p className="mx-auto mt-1 max-w-sm text-muted-foreground">
-          Get started by creating your first project to organize your system diagrams.
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center dark:border-slate-700 dark:bg-slate-900">
+        <Folder className="mx-auto mb-3 h-7 w-7 text-slate-400" />
+        <h3 className="text-base font-medium text-foreground">No project matches</h3>
+        <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+          Try another search, or look under All.
         </p>
       </div>
     );
@@ -721,6 +743,17 @@ export default function ProjectList() {
     })
     .filter((entry): entry is { project: Project; openedAt: number } => Boolean(entry));
 
+  const hasProjects = !!visibleProjects?.length;
+  const tutorials = tutorialOverview(projects);
+  // Nothing to continue yet: no project, or only ones that were never opened
+  // here (the demo project) and no tutorial begun. The page then leads with how to start.
+  const showStart = !isLoading && (!hasProjects || (tutorials.newcomer && recentProjects.length === 0));
+  // The tutorials come before the projects while someone is learning, and after them otherwise.
+  const tutorialsFirst = showStart || tutorials.running;
+  const tutorialCards = (
+    <TutorialCards projects={projects} featuredId={showStart ? tutorials.next?.id : undefined} />
+  );
+
   return (
     <div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6 md:p-10">
       <div className="mx-auto max-w-7xl space-y-7">
@@ -771,17 +804,17 @@ export default function ProjectList() {
               <Upload className="mr-2 h-4 w-4" />
               {importProject.isPending || importEcore.isPending ? "Importing…" : "Import"}
             </Button>
-            <Button
+            {hasProjects && <Button
               variant="outline"
               className="w-full sm:w-auto"
-              disabled={isBackingUp || !projects?.length}
+              disabled={isBackingUp}
               onClick={() => void handleBackup()}
               title="Download every project of this workspace as one file; Import restores them"
               data-testid="button-backup-workspace"
             >
               <Download className="mr-2 h-4 w-4" />
               {isBackingUp ? "Backing up…" : "Back up all"}
-            </Button>
+            </Button>}
             <Button onClick={() => openCreateDialog()} className="w-full sm:w-auto" data-testid="button-new-project">
               <Plus className="mr-2 h-4 w-4" />
               New project
@@ -789,7 +822,18 @@ export default function ProjectList() {
           </div>
         </header>
 
-        <TutorialCards projects={projects} />
+        {showStart && (
+          <StartPanel
+            tutorial={tutorials.next}
+            startHere={tutorials.newcomer}
+            projects={projects}
+            options={templates}
+            onSelectStart={openCreateDialog}
+            onImport={() => importInputRef.current?.click()}
+          />
+        )}
+
+        {tutorialsFirst && tutorialCards}
 
         {!search.trim() && activeTab === "all" && recentProjects.length > 0 && (
           <section aria-labelledby="recent-projects-heading" className="space-y-3">
@@ -804,7 +848,7 @@ export default function ProjectList() {
           </section>
         )}
 
-        <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "all" | ProjectType)} className="w-full">
+        {hasProjects && <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "all" | ProjectType)} className="w-full">
           <div className="flex flex-col gap-4 rounded-2xl border border-border/60 bg-card/60 p-3 md:flex-row md:items-center md:justify-between">
             <div className="relative w-full md:max-w-md">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -824,8 +868,8 @@ export default function ProjectList() {
               <span className="hidden text-xs font-medium text-muted-foreground sm:inline">Filter:</span>
               <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-lg bg-muted/50 p-1 md:w-auto">
                 <TabsTrigger value="all" data-testid="tab-all" className="flex-1 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm">All ({visibleProjects?.length ?? 0})</TabsTrigger>
-                <TabsTrigger value="metamodel" className="flex flex-1 gap-2 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm" data-testid="tab-metamodel"><Layers className="h-3.5 w-3.5" />Meta ({metamodelCount})</TabsTrigger>
-                <TabsTrigger value="instance" className="flex flex-1 gap-2 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm" data-testid="tab-instance"><Box className="h-3.5 w-3.5" />Instance ({instanceCount})</TabsTrigger>
+                <TabsTrigger value="metamodel" className="flex flex-1 gap-2 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm" data-testid="tab-metamodel"><Layers className="h-3.5 w-3.5" />Metamodels ({metamodelCount})</TabsTrigger>
+                <TabsTrigger value="instance" className="flex flex-1 gap-2 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm" data-testid="tab-instance"><Box className="h-3.5 w-3.5" />Models ({instanceCount})</TabsTrigger>
               </TabsList>
             </div>
           </div>
@@ -839,13 +883,12 @@ export default function ProjectList() {
                 onNewModel={(metamodel) => openCreateDialog(BLANK_MODEL, metamodel.id)}
                 isLoading={isLoading}
                 allProjects={visibleProjects}
-                templates={templates}
-                onSelectTemplate={openCreateDialog}
-                showTemplateState={!visibleProjects?.length}
               />
             </TabsContent>
           ))}
-        </Tabs>
+        </Tabs>}
+
+        {!tutorialsFirst && tutorialCards}
       </div>
 
       <ProjectCreateDialog

@@ -77,7 +77,6 @@ export function ProjectEditDialog({
             <MetamodelSetupFields
               value={metamodelSetup}
               onChange={onMetamodelSetupChange}
-              hint="Choosing a purpose suggests kinds and relationship types again; customize them below."
               customizeOpen
             />
           )}
