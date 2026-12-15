@@ -144,9 +144,10 @@ export const diagramGraph = (nodes: RuleNode[], edges: RuleEdge[]): RelatedGraph
   relationships: edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.edgeType ?? edge.type })),
 });
 
-// One calculator per graph: the views that show rule results evaluate the same graph.
+// One calculator per graph: the views that show rule results, and Validate's
+// checks after the rules, evaluate the same graph.
 const calculators = new WeakMap<RelatedGraph, RelatedCalculator>();
-const calculatorFor = (graph: RelatedGraph) => {
+export const calculatorFor = (graph: RelatedGraph) => {
   let calculator = calculators.get(graph);
   if (!calculator) {
     calculator = new RelatedCalculator(graph);
