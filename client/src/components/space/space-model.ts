@@ -845,66 +845,12 @@ export function numericAttributes(model: SpaceModel, limit = 40): Array<{ name: 
 }
 
 /**
- * The calculated attribute values in an elements CSV export (its `attributes`
- * column, one row per element and diagram), by element id. The export is the
- * one place the server hands out what formulas work out to.
+ * The attribute values of a project's elements with its formulas worked out,
+ * by element id: read from the project's graph, which is where the editor
+ * gets them from too.
  */
-export function calculatedFromCsv(csv: string): Map<string, SpaceAttribute[]> {
-  const rows = parseCsv(csv);
-  const header = rows[0] ?? [];
-  const idColumn = header.indexOf("element_id");
-  const attributesColumn = header.indexOf("attributes");
+export function calculatedFromGraph(elements: Array<{ id: string; attributes: unknown[] }>): Map<string, SpaceAttribute[]> {
   const result = new Map<string, SpaceAttribute[]>();
-  if (idColumn === -1 || attributesColumn === -1) return result;
-  for (const row of rows.slice(1)) {
-    const id = row[idColumn];
-    if (!id || result.has(id)) continue;
-    try {
-      result.set(id, attributesOf({ attributes: JSON.parse(row[attributesColumn] || "[]") }));
-    } catch {
-      // A row that does not parse leaves the element with its stored values.
-    }
-  }
+  for (const element of elements) result.set(element.id, attributesOf({ attributes: element.attributes }));
   return result;
-}
-
-/** Rows of a CSV text: fields in double quotes may hold commas, line breaks and doubled quotes. */
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (quoted) {
-      if (char === '"') {
-        if (text[index + 1] === '"') {
-          field += '"';
-          index += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        field += char;
-      }
-    } else if (char === '"') {
-      quoted = true;
-    } else if (char === ",") {
-      row.push(field);
-      field = "";
-    } else if (char === "\n" || char === "\r") {
-      if (char === "\r" && text[index + 1] === "\n") index += 1;
-      row.push(field);
-      field = "";
-      rows.push(row);
-      row = [];
-    } else {
-      field += char;
-    }
-  }
-  if (field !== "" || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows;
 }

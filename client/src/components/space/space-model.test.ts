@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildSpaceModel,
-  calculatedFromCsv,
+  calculatedFromGraph,
   cardSize,
   elementPosition,
   FLAT_RISE,
   numberOf,
   numericAttributes,
-  parseCsv,
   projectStack,
   type SpaceFlowInput,
   type SpaceModelInput,
@@ -267,17 +266,12 @@ test("a card is as large as the editor draws it", () => {
   assert.deepEqual(cardSize({ label: "Pump", _nodeStyle: { width: 260, height: 180 } }), { width: 260, height: 180 });
 });
 
-test("calculated values are read from the elements export", () => {
-  const csv = [
-    '"view_id","element_id","name","attributes"',
-    '"1","n1","Pump, main","[{""name"":""power"",""value"":""30"",""unit"":""kW"",""type"":""related""}]"',
-    '"2","n1","Pump, main","[{""name"":""power"",""value"":""ignored: the first row of an element counts""}]"',
-    '"1","n2","Two',
-    'lines","not json"',
-  ].join("\r\n");
-  assert.deepEqual(parseCsv('a,"b ""c""",d\n"1\n2",,3'), [["a", 'b "c"', "d"], ["1\n2", "", "3"]]);
-  const values = calculatedFromCsv(csv);
-  assert.deepEqual(values.get("n1"), [{ name: "power", value: "30", unit: "kW", type: "related" }]);
-  assert.equal(values.has("n2"), false);
-  assert.equal(calculatedFromCsv("no,such,columns\n1,2,3").size, 0);
+test("calculated values are read from the project's graph", () => {
+  const values = calculatedFromGraph([
+    { id: "n1", attributes: [{ id: "a1", name: "power", value: 30, unit: "kW", type: "related" }, { name: "  ", value: "no name, left out" }] },
+    { id: "n2", attributes: [] },
+  ]);
+  assert.deepEqual(values.get("n1"), [{ id: "a1", name: "power", value: "30", unit: "kW", type: "related" }]);
+  assert.deepEqual(values.get("n2"), []);
+  assert.equal(values.has("n3"), false);
 });

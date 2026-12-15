@@ -23,10 +23,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Project } from "@shared/schema";
-import { api, buildUrl } from "@shared/routes";
+import { api } from "@shared/routes";
 import { readProjectSymbols, type ProjectSymbol } from "@shared/symbols";
 import { apiCall } from "@/lib/api-client";
-import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,7 +43,7 @@ import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { applyPreferredOrder } from "@/components/layout/sidebar/useViewOrdering";
 import {
   buildSpaceModel,
-  calculatedFromCsv,
+  calculatedFromGraph,
   numberOf,
   numericAttributes,
   projectStack,
@@ -295,17 +294,14 @@ export function ModelSpace({ project, projects, fromViewId }: ModelSpaceProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allViews, flowsSignature]);
 
-  // What the formulas work out to: the elements export is where the server hands that out.
+  // What the formulas work out to: the project's graph, which the editor asks for too (a save makes it stale).
   const calculatedQuery = useQuery({
-    queryKey: [api.projects.export.path, project.id, "calculated", flowsSignature],
-    queryFn: async () => {
-      const response = await apiRequest(api.projects.export.method, buildUrl(api.projects.export.path, { id: project.id }), { format: "elements-csv" });
-      return calculatedFromCsv(await response.text());
-    },
+    queryKey: [api.projects.graph.path, project.id],
+    queryFn: async () => apiCall(api.projects.graph, { params: { id: project.id } }),
     enabled: !viewsPending && !flowsPending && allViews.length > 0,
     staleTime: 0,
   });
-  const calculated = calculatedQuery.data;
+  const calculated = useMemo(() => (calculatedQuery.data ? calculatedFromGraph(calculatedQuery.data.elements) : undefined), [calculatedQuery.data]);
 
   const loading = viewsPending || flowsPending || (allViews.length > 0 && calculatedQuery.isPending);
 
