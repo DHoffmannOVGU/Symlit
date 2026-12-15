@@ -5,6 +5,7 @@ import {
   formatFormulaValue,
   type FormulaElement,
   type FormulaValue,
+  FormulaOutOfRangeError,
   FormulaPendingError,
   formulaReferenceNames,
   parseFormula,
@@ -27,7 +28,7 @@ export interface EvaluatedAttributeResult {
   references: string[];
 }
 
-export { FormulaPendingError, isFormulaPending } from "@shared/formula";
+export { FormulaOutOfRangeError, FormulaPendingError, isFormulaOutOfRange, isFormulaPending } from "@shared/formula";
 
 interface ResolvedReference {
   attribute: NodeAttribute;
@@ -240,7 +241,15 @@ export const evaluateDerivedAttribute = (
     const { attribute: referenced, displayName } = resolved.get(name)!;
     let nextValue: FormulaValue;
     if (referenced.type === "derived") {
-      nextValue = evaluateDerivedAttribute(referenced, attributes, [...stack, attribute.id]).value;
+      try {
+        nextValue = evaluateDerivedAttribute(referenced, attributes, [...stack, attribute.id]).value;
+      } catch (error) {
+        // Out of range in the value read, not here: say which value (#261).
+        if (error instanceof FormulaOutOfRangeError && !error.message.startsWith('"')) {
+          throw new FormulaOutOfRangeError(`"${displayName}" cannot be calculated: ${error.message}`);
+        }
+        throw error;
+      }
     } else {
       const raw = String(referenced.value ?? "").trim();
       // An empty input is "not known yet", not zero.

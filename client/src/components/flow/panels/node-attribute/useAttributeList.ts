@@ -8,6 +8,7 @@ import {
   formatDerivedValue,
   getDisplayFormula,
   getStoredFormulaFromDisplay,
+  isFormulaOutOfRange,
   isFormulaPending,
 } from "../../utils/attribute-formula";
 import type { DerivedAttributeStateMap } from "./AttributeRowEditor";
@@ -126,7 +127,9 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
           attr.id,
           isFormulaPending(error)
             ? { references: [], pending: error.message }
-            : { references: [], error: error instanceof Error ? error.message : "Invalid formula." },
+            : isFormulaOutOfRange(error)
+              ? { references: [], outOfRange: error.message }
+              : { references: [], error: error instanceof Error ? error.message : "Invalid formula." },
         );
       }
     });

@@ -14,6 +14,7 @@ export interface RelatedFormulaState {
   value?: string;
   error?: string;
   pending?: string;
+  outOfRange?: string;
   explanations?: AggregateExplanation[];
   note?: string;
   /** The unit the formula works out, and units that do not fit (#56). */
@@ -148,6 +149,8 @@ export function RelatedFormulaEditor({
       <div className="rounded-md border bg-muted/20 px-3 py-2 text-sm" data-testid={`related-formula-result-${index}`}>
         {state?.error ? (
           <p className="text-destructive">Invalid formula: {state.error}</p>
+        ) : state?.outOfRange ? (
+          <p className="text-amber-700 dark:text-amber-300">Cannot be calculated: {state.outOfRange}</p>
         ) : state?.note ? (
           <p className="text-muted-foreground">{state.note}</p>
         ) : state?.pending ? (

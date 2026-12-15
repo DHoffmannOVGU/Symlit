@@ -138,7 +138,9 @@ export function NodeAttributePanel({
         ...(result.problem
           ? result.problem.pending
             ? { pending: result.problem.message }
-            : { error: result.problem.message }
+            : result.problem.outOfRange
+              ? { outOfRange: result.problem.message }
+              : { error: result.problem.message }
           : { value: formatDerivedValue(result.value ?? Number.NaN) }),
       };
     },
