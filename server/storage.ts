@@ -20,6 +20,7 @@ import type {
 import { eq, and, desc } from "drizzle-orm";
 import {
   getFlow as getFlowService,
+  getFlows as getFlowsService,
   getFlowRecovery as getFlowRecoveryService,
   insertNodeIntoView as insertNodeIntoViewService,
   syncFlow as syncFlowService,
@@ -75,6 +76,7 @@ export interface IStorage {
   getFlow(
     viewId: number,
   ): Promise<{ nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }>;
+  getFlows(viewIds: number[]): ReturnType<typeof getFlowsService>;
   syncFlow(
     viewId: number,
     nodes: SyncFlowNodeInput[],
@@ -143,12 +145,11 @@ export class DatabaseStorage implements IStorage {
     if (!project) throw new Error("Project not found");
 
     const viewRows = await this.getViews(projectId);
-    const viewsWithFlow = await Promise.all(
-      viewRows.map(async (view) => {
-        const flow = await this.getFlow(view.id);
-        return { ...view, nodes: flow.nodes, edges: flow.edges };
-      }),
-    );
+    const flows = await this.getFlows(viewRows.map((view) => view.id));
+    const viewsWithFlow = viewRows.map((view) => {
+      const flow = flows.get(view.id)!;
+      return { ...view, nodes: flow.nodes, edges: flow.edges };
+    });
     return { project, views: viewsWithFlow };
   }
 
@@ -237,6 +238,10 @@ export class DatabaseStorage implements IStorage {
 
   getFlow(viewId: number) {
     return getFlowService(viewId);
+  }
+
+  getFlows(viewIds: number[]) {
+    return getFlowsService(viewIds);
   }
 
   getFlowRecovery(viewId: number) {

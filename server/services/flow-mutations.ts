@@ -42,11 +42,24 @@ export function validateFlowRecords(
   if (!result.success) throw result.error;
 }
 
-export async function getFlow(
-  viewId: number,
-): Promise<{ nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }> {
-  const flowNodes = await db
+type Flow = { nodes: FlowNodeWithPosition[]; edges: FlowEdge[] };
+
+export async function getFlow(viewId: number): Promise<Flow> {
+  return (await getFlows([viewId])).get(viewId)!;
+}
+
+/**
+ * The flows of several diagrams, by view id, in two queries however many
+ * diagrams there are (a whole project for export and Validate). Each flow is
+ * checked as `getFlow` checks it; a view without content gets an empty flow.
+ */
+export async function getFlows(viewIds: number[]): Promise<Map<number, Flow>> {
+  const byView = new Map<number, Flow>(viewIds.map((id) => [id, { nodes: [], edges: [] }]));
+  if (viewIds.length === 0) return byView;
+
+  const nodeRows = await db
     .select({
+      viewId: nodeViews.viewId,
       id: nodes.id,
       projectId: nodes.projectId,
       type: nodes.type,
@@ -57,23 +70,17 @@ export async function getFlow(
     })
     .from(nodeViews)
     .innerJoin(nodes, eq(nodeViews.nodeId, nodes.id))
-    .where(eq(nodeViews.viewId, viewId));
+    .where(inArray(nodeViews.viewId, viewIds));
+  for (const { viewId, ...node } of nodeRows) byView.get(viewId)!.nodes.push(node as FlowNodeWithPosition);
 
-  const flowEdges = await db
-    .select()
-    .from(edges)
-    .where(eq(edges.viewId, viewId));
+  const edgeRows = await db.select().from(edges).where(inArray(edges.viewId, viewIds));
+  for (const edge of edgeRows) byView.get(edge.viewId)!.edges.push(edge);
 
-  const result = flowResponseSchema.safeParse({
-    nodes: flowNodes,
-    edges: flowEdges,
-  });
-  if (!result.success) throw result.error;
-
-  return {
-    nodes: flowNodes as FlowNodeWithPosition[],
-    edges: flowEdges,
-  };
+  for (const flow of Array.from(byView.values())) {
+    const result = flowResponseSchema.safeParse(flow);
+    if (!result.success) throw result.error;
+  }
+  return byView;
 }
 
 /**
