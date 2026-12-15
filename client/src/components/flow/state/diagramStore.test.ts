@@ -99,3 +99,19 @@ test("selecting and opening panels keeps canvas selection and panels consistent"
   assert.equal(s().selectedEdgeId, null);
   assert.equal(s().edgePanelOpen, false);
 });
+
+test("a snapshot equal to the last one is not stored again, also when it is a copy", () => {
+  const store = createDiagramStore();
+  const s = () => store.getState();
+  s().setNodes([node("a"), node("b")]);
+  s().takeSnapshot();
+  // A copy of the same graph (new objects, same content) is the same undo step.
+  s().takeSnapshot(s().nodes.map((n) => ({ ...n, position: { ...n.position } })), [...s().edges]);
+  assert.equal(s().past.length, 1);
+  // One element moved: a new step.
+  s().takeSnapshot([s().nodes[0], node("b", 5)]);
+  assert.equal(s().past.length, 2);
+  // One element fewer: a new step.
+  s().takeSnapshot([s().nodes[0]]);
+  assert.equal(s().past.length, 3);
+});
