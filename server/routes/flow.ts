@@ -20,7 +20,7 @@ export function registerFlowRoutes(app: Express) {
       res.json({ ...flow, revision: flowRevision(flow) });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        console.error("Saved flow failed validation:", err.errors[0]?.message);
+        console.error("Saved flow failed validation:", err.issues[0]?.message);
         return res.status(422).json({
           message:
             "This diagram contains invalid saved data and cannot be shown as it is.",
@@ -82,7 +82,7 @@ export function registerFlowRoutes(app: Express) {
     } catch (err) {
       if (err instanceof z.ZodError) {
         // Layout options are nested, so the message says which one is wrong.
-        const issue = err.errors[0];
+        const issue = err.issues[0];
         return res.status(400).json({ message: issue.path.length > 0 ? `${issue.path.join(".")}: ${issue.message}` : issue.message });
       }
       sendError(res, err, "The diagram could not be laid out. Nothing was changed.");

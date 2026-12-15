@@ -411,7 +411,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       const message = error instanceof Error ? error.message : "The view could not be updated.";
       toast({
         title: "Could not save model rules",
-        description: message === "Required"
+        description: message === "Required" || /, received undefined$/.test(message)
           ? "The API is still running the previous rule schema. Restart the development server and try again."
           : message,
         variant: "destructive",

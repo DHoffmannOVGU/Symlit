@@ -167,14 +167,14 @@ const appendSchemaIssues = (
   type: FlowRecoveryIssue["type"],
   id: string,
   index: number,
-  result: { success: false; error: { issues: Array<{ path: (string | number)[]; message: string }> } },
+  result: { success: false; error: { issues: Array<{ path: PropertyKey[]; message: string }> } },
 ) => {
   for (const issue of result.error.issues) {
     issues.push({
       type,
       id,
       index,
-      field: issue.path.length > 0 ? issue.path.join(".") : "record",
+      field: issue.path.length > 0 ? issue.path.map(String).join(".") : "record",
       message: issue.message,
     });
   }
