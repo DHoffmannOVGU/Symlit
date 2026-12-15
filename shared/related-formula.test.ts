@@ -642,6 +642,36 @@ test("if(…) picks a value by a condition on the element, and count([…]) coun
   assert.equal(empty.value("M5", "passes"), 2);
   const bySize = new RelatedCalculator({ elements: [element("E", "T", [number("n", ""), derived("c", "if([n] > 2, 1, 0)")])], relationships: [] });
   assert.throws(() => bySize.value("E", "c"), isFormulaPending);
+  // A text in a number attribute does not take the else branch: if() is not calculated, and Validate says why (#133).
+  const heatPump = (temperature: string) =>
+    new RelatedCalculator({
+      elements: [
+        element("Nov", "Month", [
+          number("fjord temperature", temperature),
+          number("min source", "2"),
+          derived("mode", 'if([fjord temperature] >= own [min source], "full power", "reduced")'),
+          derived("power", "if([fjord temperature] = 8, 60, 30)"),
+          derived("own side", 'if([min source] <= own [fjord temperature], "full power", "reduced")'),
+        ]),
+      ],
+      relationships: [],
+    });
+  assert.equal(heatPump("8").value("Nov", "mode"), "full power");
+  assert.equal(heatPump("1").value("Nov", "mode"), "reduced");
+  const text = heatPump("8 °C");
+  for (const name of ["mode", "power", "own side"]) {
+    assert.throws(() => text.value("Nov", name), /"fjord temperature" of Nov holds "8 °C", which is not a number/);
+  }
+  assert.deepEqual(
+    text.formulaLoopProblems(["Nov"]).map((problem) => problem.attributeId),
+    ["fjord temperature", "mode", "power", "own side"],
+  );
+  // "is set" still only asks whether there is a value.
+  const isSet = new RelatedCalculator({
+    elements: [element("E", "T", [number("n", "8 °C"), derived("c", "if([n] is set, 1, 0)")])],
+    relationships: [],
+  });
+  assert.equal(isSet.value("E", "c"), 1);
   // count([…]) is for multiselect attributes.
   const wrong = new RelatedCalculator({ elements: [element("E", "T", [number("n", "2"), derived("c", "count([n])")])], relationships: [] });
   assert.throws(() => wrong.value("E", "c"), /counts the options chosen in a multiselect attribute/);
