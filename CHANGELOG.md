@@ -220,6 +220,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- Units: `share(…)` gives a percentage, so a share attribute in % no longer
+  gets a warning that it "gives a time (min)". The route's total is now
+  checked like any sum: a limit `own [budget]` in hours against durations in
+  minutes, or durations in different units along the route, are named in
+  Validate and in the attribute editor. (#246)
 - Formulas: an `if()` whose condition compares a number attribute holding a
   text (such as "8 °C") is no longer decided as false, which took the else
   branch and calculated everything after it from the wrong value. It is now
