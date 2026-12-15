@@ -220,6 +220,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- Units: `share(…)` gives a percentage, so a share attribute in % no longer
+  gets a warning that it "gives a time (min)". The route's total is now
+  checked like any sum: a limit `own [budget]` in hours against durations in
+  minutes, or durations in different units along the route, are named in
+  Validate and in the attribute editor. (#246)
 - Element panel: a Derived Formula that reads a Related Formula, such as
   `if([capacity] > 0, round([load] / [capacity] * 100, 1), 0)` with
   `capacity` summed over "performed by", shows the value the table shows. It
