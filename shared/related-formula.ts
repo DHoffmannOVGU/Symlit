@@ -542,14 +542,6 @@ interface LoopProbe {
   loops: Array<{ places: FormulaPlace[]; labels: string[] }>;
 }
 
-/** A relationship's own values, to tell two relationships with the same ends and name apart. */
-function valuesSignature(relationship: GraphRelationship): string {
-  return (relationship.attributes ?? [])
-    .map((attribute) => `${attribute.name.trim().toLowerCase()}=${typeof attribute.value === "object" && attribute.value !== null ? JSON.stringify(attribute.value) : String(attribute.value ?? "")}`)
-    .sort()
-    .join("\u0001");
-}
-
 /** Calculates the Derived and Related Formulas of a graph's elements. */
 export class RelatedCalculator {
   private readonly elements = new Map<string, GraphElement>();
@@ -1468,6 +1460,14 @@ export function graphRelationshipOf(edge: {
     ...(typeof data.relationId === "string" && data.relationId ? { relationId: data.relationId } : {}),
     ...(Array.isArray(data.attributes) && data.attributes.length ? { attributes: data.attributes as GraphAttribute[] } : {}),
   };
+}
+
+/** A relationship's own values, to tell two relationships with the same ends and name apart. */
+function valuesSignature(relationship: GraphRelationship): string {
+  return (relationship.attributes ?? [])
+    .map((attribute) => `${attribute.name.trim().toLowerCase()}=${typeof attribute.value === "object" && attribute.value !== null ? JSON.stringify(attribute.value) : String(attribute.value ?? "")}`)
+    .sort()
+    .join("\u0001");
 }
 
 /** A relationship's name: its label. */
