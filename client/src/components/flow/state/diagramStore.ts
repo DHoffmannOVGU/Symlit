@@ -109,9 +109,18 @@ function selectOnly<T extends { id: string; selected?: boolean }>(items: T[], id
   return changed ? next : items;
 }
 
-const sameGraph = (a: Snapshot, b: Snapshot) =>
-  JSON.stringify(a.nodes) === JSON.stringify(b.nodes) &&
-  JSON.stringify(a.edges) === JSON.stringify(b.edges);
+/**
+ * Whether two lists hold the same items, compared as JSON. Items that are the
+ * same object are equal without serialising them: most of a large graph is
+ * unchanged between two undo steps, so this touches only what changed.
+ */
+function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((item, index) => item === b[index] || JSON.stringify(item) === JSON.stringify(b[index]));
+}
+
+const sameGraph = (a: Snapshot, b: Snapshot) => sameItems(a.nodes, b.nodes) && sameItems(a.edges, b.edges);
 
 export function createDiagramStore() {
   return createStore<DiagramState>()((set, get) => ({
