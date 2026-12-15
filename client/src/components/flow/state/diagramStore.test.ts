@@ -99,3 +99,26 @@ test("selecting and opening panels keeps canvas selection and panels consistent"
   assert.equal(s().selectedEdgeId, null);
   assert.equal(s().edgePanelOpen, false);
 });
+
+test("selecting copies only the elements and relationships whose selection changes", () => {
+  const store = createDiagramStore();
+  const s = () => store.getState();
+  s().setNodes([node("a"), node("b"), node("c")]);
+  s().setEdges([{ id: "ab", source: "a", target: "b" }] as never);
+  const [a, b, c] = s().nodes;
+  const edges = s().edges;
+  s().selectNode("b");
+  assert.equal(s().nodes[0], a);
+  assert.notEqual(s().nodes[1], b);
+  assert.equal(s().nodes[1].selected, true);
+  assert.equal(s().nodes[2], c);
+  // Nothing about the relationships changed: the list stays the same.
+  assert.equal(s().edges, edges);
+  const selectedNodes = s().nodes;
+  s().selectNode("b");
+  assert.equal(s().nodes, selectedNodes);
+  s().selectEdge("ab");
+  assert.deepEqual(s().nodes.map((n) => !!n.selected), [false, false, false]);
+  assert.equal(s().nodes[0], a);
+  assert.equal(s().edges[0].selected, true);
+});
