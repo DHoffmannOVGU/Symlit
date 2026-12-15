@@ -21,6 +21,7 @@ import {
   Sparkles,
   Puzzle,
   RefreshCw,
+  Rotate3d,
   Share2,
   SlidersHorizontal,
   CircleHelp,
@@ -35,6 +36,8 @@ type Props = {
   projectType: ProjectType;
   displayMode?: "graph" | "table";
   onDisplayModeChange?: (mode: "graph" | "table") => void;
+  /** Opens the 3D view of the whole project (an experiment). */
+  onOpenSpace?: () => void;
   canUndo: boolean;
   canRedo: boolean;
   canStraightenEdge?: boolean;
@@ -140,6 +143,7 @@ export function DiagramToolbar(props: Props) {
   const {
     displayMode = "graph",
     onDisplayModeChange,
+    onOpenSpace,
     canUndo,
     canRedo,
     canStraightenEdge = false,
@@ -200,6 +204,7 @@ export function DiagramToolbar(props: Props) {
                 active={displayMode === "table"}
                 onClick={() => onDisplayModeChange("table")}
               />
+              {onOpenSpace && <ToolbarButton icon={Rotate3d} id="3d" label="3D" showLabel onClick={onOpenSpace} />}
             </div>
           )}
           {onDisplayModeChange && <ToolbarDivider />}
