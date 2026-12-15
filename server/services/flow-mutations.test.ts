@@ -6,6 +6,8 @@ import { db } from "../db";
 import { withTestDatabase } from "../testing/test-db";
 import { edges, nodeViews, nodes, projects, users, views } from "@shared/schema";
 import {
+  FlowConflictError,
+  flowRevision,
   getFlow,
   getFlowRecovery,
   getFlows,
@@ -253,4 +255,31 @@ test("getFlows loads several diagrams at once, each as getFlow does", async () =
   assert.equal(flows.get(first.id)!.edges.length, 1);
   assert.deepEqual(flows.get(empty.id), { nodes: [], edges: [] });
   assert.equal((await getFlows([])).size, 0);
+});
+
+test("two saves based on the same revision at the same moment: one goes through, the other is a conflict (#74)", async () => {
+  const suffix = randomUUID();
+  const [user] = await db.insert(users).values({ username: `race-${suffix}` }).returning();
+  const [project] = await db
+    .insert(projects)
+    .values({ userId: user.id, name: "Concurrent saves fixture", projectType: "instance" })
+    .returning();
+  const [view] = await db.insert(views).values({ projectId: project.id, name: "Shared" }).returning();
+  const node = (label: string) => ({ id: `${suffix}-a`, type: "part", position: { x: 0, y: 0 }, data: { label } });
+  const { revision: opened } = await syncFlow(view.id, [node("Opened")], []);
+  assert.ok(opened);
+
+  const results = await Promise.allSettled([
+    syncFlow(view.id, [node("Tab one")], [], { baseRevision: opened! }),
+    syncFlow(view.id, [node("Tab two")], [], { baseRevision: opened! }),
+  ]);
+  const saved = results.filter((result) => result.status === "fulfilled");
+  const refused = results.filter((result) => result.status === "rejected");
+  assert.equal(saved.length, 1, "exactly one of the two saves goes through");
+  assert.equal(refused.length, 1);
+  assert.ok((refused[0] as PromiseRejectedResult).reason instanceof FlowConflictError);
+
+  // The winner's revision is the stored one, so its next save goes through.
+  const stored = await getFlow(view.id);
+  assert.equal((saved[0] as PromiseFulfilledResult<{ revision: string | null }>).value.revision, flowRevision(stored));
 });

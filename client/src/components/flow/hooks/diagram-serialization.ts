@@ -21,6 +21,10 @@ type SerializableNode = {
   position: { x: number; y: number };
   data?: unknown;
   parentId?: string | null;
+  /** Set by React Flow when the element is resized by hand. */
+  width?: number;
+  height?: number;
+  style?: unknown;
 };
 
 type SerializableEdge = {
@@ -57,7 +61,9 @@ const comparedNodeData = (node: SerializableNode, type: string) => {
   // Calculated values follow from the rest, and a Related Formula's from
   // other elements: recalculating one is not an edit.
   const storedData = withoutCalculatedValues(node.data);
-  const rawData = isRecord(storedData) ? storedData : {};
+  // The size is compared on its own (see elementSize): data._nodeStyle is
+  // only where it is stored, and is out of date on the canvas after a resize.
+  const { _nodeStyle: _size, ...rawData } = isRecord(storedData) ? storedData : {};
   // An instance element that matches its type shows the type's style, which
   // the canvas copies onto it after loading. That copy is not an edit, so
   // the style is left out when comparing; matching or not still counts.
@@ -129,8 +135,9 @@ export const normalizeFlow = (
       : "part";
   const nodeParts = [...nodes].sort(byId).map((node) => {
     const type = node.type || defaultType;
-    // Keys in sorted order: data, id, parentId, position, type.
-    return `{"data":${comparedNodeDataJson(node, type)},"id":${JSON.stringify(node.id)},"parentId":${JSON.stringify(node.parentId ?? null)},"position":${JSON.stringify({ x: node.position.x, y: node.position.y })},"type":${JSON.stringify(type)}}`;
+    const size = elementSize(node);
+    // Keys in sorted order: data, id, parentId, position, size (only when set), type.
+    return `{"data":${comparedNodeDataJson(node, type)},"id":${JSON.stringify(node.id)},"parentId":${JSON.stringify(node.parentId ?? null)},"position":${JSON.stringify({ x: node.position.x, y: node.position.y })}${size ? `,"size":${JSON.stringify(size)}` : ""},"type":${JSON.stringify(type)}}`;
   });
   const edgeParts = [...edges].sort(byId).map(comparedEdgeJson);
   return `{"edges":[${edgeParts.join(",")}],"nodes":[${nodeParts.join(",")}]}`;
@@ -184,15 +191,14 @@ export function toSavePayload(
 ): { nodes: InsertFlowNode[]; edges: InsertFlowEdge[] } {
   return {
     nodes: nodes.map((n) => {
-      const nodeStyle = n.style as { width?: number; height?: number } | undefined;
-      const shouldSaveStyle = nodeStyle?.width != null || nodeStyle?.height != null;
+      const size = elementSize(n);
       return {
         id: n.id,
         type: n.type || (projectType === "metamodel" ? "partdef" : "part"),
         position: n.position,
         data: {
           ...n.data,
-          ...(shouldSaveStyle ? { _nodeStyle: { width: nodeStyle!.width, height: nodeStyle!.height } } : {}),
+          ...(size ? { _nodeStyle: size } : {}),
         },
         parentId: n.parentId ?? null,
       };
@@ -226,6 +232,23 @@ const normalizeEdgeType = (
   isMagicRelationType(value)
     ? value
     : "association";
+
+const numberOrUndefined = (...values: unknown[]) =>
+  values.find((value): value is number => typeof value === "number");
+
+/**
+ * The size an element was given by hand, if any. Resizing it on the canvas
+ * sets `width`/`height` (React Flow); a loaded diagram has it as `style`
+ * (from data._nodeStyle); the save payload only in data._nodeStyle. Each
+ * dimension is taken from the first of these that has it.
+ */
+export const elementSize = (node: SerializableNode): { width?: number; height?: number } | undefined => {
+  const style = isRecord(node.style) ? node.style : {};
+  const saved = isRecord(node.data) && isRecord(node.data._nodeStyle) ? node.data._nodeStyle : {};
+  const width = numberOrUndefined(node.width, style.width, saved.width);
+  const height = numberOrUndefined(node.height, style.height, saved.height);
+  return width === undefined && height === undefined ? undefined : { width, height };
+};
 
 const readSavedNodeStyle = (
   value: unknown,

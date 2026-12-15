@@ -227,6 +227,12 @@
   (0) and showed the else branch (0 %). A Related Formula that has no value
   yet now leaves such a formula not calculated rather than choosing a
   branch. (#247)
+- Validate (also the API's) reports a model rule that reads an attribute no
+  element of its type has, such as a misspelt `[reliabilty] < [threshold]`,
+  with the closest name ("did you mean [reliability]?"). Such a rule never
+  held, so a requirement it guards passed silently. What `where` and `has`
+  read of related elements is looked for on every element and relationship
+  of the model. (#215)
 - Formulas: an `if()` whose condition compares a number attribute holding a
   text (such as "8 °C") is no longer decided as false, which took the else
   branch and calculated everything after it from the wrong value. It is now
