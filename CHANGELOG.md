@@ -220,6 +220,13 @@
   available under Apache-2.0.
 
 ### Fixed
+- Element panel: a Derived Formula that reads a Related Formula, such as
+  `if([capacity] > 0, round([load] / [capacity] * 100, 1), 0)` with
+  `capacity` summed over "performed by", shows the value the table shows. It
+  used to calculate the Related Formula without the element's relationships
+  (0) and showed the else branch (0 %). A Related Formula that has no value
+  yet now leaves such a formula not calculated rather than choosing a
+  branch. (#247)
 - Formulas: an `if()` whose condition compares a number attribute holding a
   text (such as "8 °C") is no longer decided as false, which took the else
   branch and calculated everything after it from the wrong value. It is now
