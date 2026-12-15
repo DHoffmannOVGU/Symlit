@@ -229,6 +229,12 @@
   sidebar's pattern list at once; before, only after a reload.
 - Canvas toolbar: **Align** is available only with two or more elements
   selected, as its label says; with one it did nothing.
+- Formulas: an `if()` whose condition compares a number attribute holding a
+  text (such as "8 °C") is no longer decided as false, which took the else
+  branch and calculated everything after it from the wrong value. It is now
+  not calculated, and Validate names it among the values the text leaves
+  empty. The same goes for `own [attribute]` and a `where` in a Related
+  Formula. (#133)
 - An empty value no longer reads as 0 when a rule compares by size: `<`, `>`,
   `<=` and `>=` do not hold for it. `any of "must meet" has [max power limit]
   < own [max power]` held for every requirement without a power limit and

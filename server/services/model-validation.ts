@@ -147,8 +147,8 @@ export async function resolveMetamodel(
   const ownViews = project.id === null ? [] : await storage.getViews(project.id);
   const ownNodesById = new Map<string, FlowNodeWithPosition>();
   const ownEdges: FlowEdge[] = [];
-  for (const view of ownViews) {
-    const flow = await storage.getFlow(view.id);
+  const ownFlows = await storage.getFlows(ownViews.map((view) => view.id));
+  for (const flow of Array.from(ownFlows.values())) {
     flow.nodes.forEach((n) => ownNodesById.set(n.id, n));
     ownEdges.push(...flow.edges);
   }
@@ -189,8 +189,9 @@ export async function resolveMetamodel(
 
   for (const mmId of Array.from(metamodelIdsToLoad)) {
     const mmViews = await storage.getViews(mmId);
+    const mmFlows = await storage.getFlows(mmViews.map((view) => view.id));
     for (const view of mmViews) {
-      const flow = await storage.getFlow(view.id);
+      const flow = mmFlows.get(view.id)!;
       // A type shown from a metamodel this one builds on belongs to that one.
       const shownFrom = new Map(flow.nodes.flatMap((n) => (typeof n.projectId === "number" ? [[n.id, n.projectId] as const] : [])));
       for (const candidate of Array.isArray(view.modelRules) ? view.modelRules : []) {
