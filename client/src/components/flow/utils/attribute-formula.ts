@@ -263,11 +263,29 @@ export const evaluateDerivedAttribute = (
 };
 
 /**
+ * A Related Formula as a Derived Formula sees it: the value it was calculated
+ * to (empty when it is not known here). The element alone has none of its
+ * relationships, so calculating it again here would sum nothing and give 0,
+ * and `if([capacity] > 0, …)` would take its else branch (#247).
+ */
+const withRelatedAsValue = (attribute: NodeAttribute): NodeAttribute => {
+  if (attribute.type !== "related") return attribute;
+  const value = String(attribute.value ?? "").trim();
+  const numeric = value === "" || Number.isFinite(Number(value));
+  return { ...attribute, type: numeric ? "number" : "string", formula: undefined, value };
+};
+
+/**
  * What `if(…)` and `count([attribute])` read: the element's own attributes,
  * compared as a Related Formula's `where` compares them (#148).
  */
 const ownElement = (attributes: NodeAttribute[], resolved: Map<string, ResolvedReference>): FormulaElement => {
-  const self: GraphElement = { id: "self", name: "", type: "", attributes: attributes as unknown as GraphAttribute[] };
+  const self: GraphElement = {
+    id: "self",
+    name: "",
+    type: "",
+    attributes: attributes.map(withRelatedAsValue) as unknown as GraphAttribute[],
+  };
   let calculator: RelatedCalculator | null = null;
   return {
     meets: (condition) => (calculator ??= new RelatedCalculator({ elements: [self], relationships: [] })).meets(self, condition, true, self),

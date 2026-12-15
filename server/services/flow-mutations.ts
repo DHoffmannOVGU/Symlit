@@ -44,6 +44,9 @@ export function validateFlowRecords(
 }
 
 type Flow = { nodes: FlowNodeWithPosition[]; edges: FlowEdge[] };
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** The database, or a transaction to read inside it. */
+type Reader = Pick<Transaction, "select">;
 
 export async function getFlow(viewId: number): Promise<Flow> {
   return (await getFlows([viewId])).get(viewId)!;
@@ -54,11 +57,11 @@ export async function getFlow(viewId: number): Promise<Flow> {
  * diagrams there are (a whole project for export and Validate). Each flow is
  * checked as `getFlow` checks it; a view without content gets an empty flow.
  */
-export async function getFlows(viewIds: number[]): Promise<Map<number, Flow>> {
+export async function getFlows(viewIds: number[], reader: Reader = db): Promise<Map<number, Flow>> {
   const byView = new Map<number, Flow>(viewIds.map((id) => [id, { nodes: [], edges: [] }]));
   if (viewIds.length === 0) return byView;
 
-  const nodeRows = await db
+  const nodeRows = await reader
     .select({
       viewId: nodeViews.viewId,
       id: nodes.id,
@@ -74,7 +77,7 @@ export async function getFlows(viewIds: number[]): Promise<Map<number, Flow>> {
     .where(inArray(nodeViews.viewId, viewIds));
   for (const { viewId, ...node } of nodeRows) byView.get(viewId)!.nodes.push(node as FlowNodeWithPosition);
 
-  const edgeRows = await db.select().from(edges).where(inArray(edges.viewId, viewIds));
+  const edgeRows = await reader.select().from(edges).where(inArray(edges.viewId, viewIds));
   for (const edge of edgeRows) byView.get(edge.viewId)!.edges.push(edge);
 
   for (const flow of Array.from(byView.values())) {
@@ -141,10 +144,10 @@ export class FlowConflictError extends Error {
   }
 }
 
-/** The revision of a diagram as it is stored now; null for a damaged one. */
-export async function currentRevision(viewId: number): Promise<string | null> {
+/** The revision of a diagram as it is stored now (or in `reader`'s transaction); null for a damaged one. */
+export async function currentRevision(viewId: number, reader: Reader = db): Promise<string | null> {
   try {
-    return flowRevision(await getFlow(viewId));
+    return flowRevision((await getFlows([viewId], reader)).get(viewId)!);
   } catch {
     // A damaged diagram has no revision; saving a repaired copy must work.
     return null;
@@ -266,8 +269,6 @@ export async function getFlowRecovery(viewId: number) {
   };
 }
 
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
 /**
  * Elements live at project scope and are placed in diagrams through
  * `node_views`. An element is deleted once it is no longer placed in any
@@ -365,11 +366,6 @@ export async function syncFlow(
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
   if (!view) throw new NotFoundError("View not found");
 
-  if (options.baseRevision !== undefined) {
-    const stored = await currentRevision(viewId);
-    if (stored !== null && stored !== options.baseRevision) throw new FlowConflictError();
-  }
-
   const [project] = await db
     .select({
       id: projects.id,
@@ -405,7 +401,19 @@ export async function syncFlow(
   );
 
   let relabeled = 0;
+  let revision: string | null = null;
   await db.transaction(async (tx) => {
+    // Saves of one diagram take turns from here (#74): two saves based on the
+    // same revision both passed the check when it ran before the transaction,
+    // and the second overwrote the first. NO KEY UPDATE still lets elements
+    // be placed in the diagram meanwhile (that only needs a key-share lock).
+    const [locked] = await tx.select({ id: views.id }).from(views).where(eq(views.id, viewId)).for("no key update");
+    if (!locked) throw new NotFoundError("View not found");
+    if (options.baseRevision !== undefined) {
+      const stored = await currentRevision(viewId, tx);
+      if (stored !== null && stored !== options.baseRevision) throw new FlowConflictError();
+    }
+
     // In a metamodel, a renamed relationship renames the model relationships made from it.
     const renamed =
       project.projectType === "metamodel"
@@ -494,8 +502,11 @@ export async function syncFlow(
       const touched = [...previouslyPlaced.map((row) => row.nodeId), ...nodeIds];
       await recordViewChanges(tx, view, before, await readViewSnapshot(tx, view, touched, labels), labels);
     }
+    // Read before committing: a change committed right after this one must
+    // not be part of the revision this save hands back.
+    revision = await currentRevision(viewId, tx);
   });
-  return { revision: await currentRevision(viewId), relabeled };
+  return { revision, relabeled };
 }
 
 /**
