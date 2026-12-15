@@ -252,3 +252,21 @@ test("a Derived Formula looks a value up in the element's Table attribute (#222)
   const empty: NodeAttribute = { ...curve, value: "" };
   assert.throws(() => calc(stored, [empty, outdoor]), (error: unknown) => isFormulaPending(error));
 });
+
+test("if() on a Related Formula reads its calculated value, and waits while it has none (#247)", () => {
+  const capacity = (value: string): NodeAttribute => ({
+    id: "capacity",
+    name: "capacity",
+    value,
+    unit: "bags/h",
+    type: "related",
+    formula: 'sum([capacity] of "performed by")',
+  });
+  const formula = "if([capacity] > 0, round([load] / [capacity] * 100, 1), 0)";
+  const step = (value: string) => [number("load", "load", "2600"), capacity(value)];
+  // As the panel calculates it: with the Related Formula's value over the model.
+  assert.equal(calc(formula, step("3000")), 86.7);
+  // Not calculated over the model (yet): not the else branch's 0.
+  assert.throws(() => calc(formula, step("")), (error) => isFormulaPending(error));
+  assert.throws(() => calc("[load] / [capacity]", step("")), (error) => isFormulaPending(error));
+});

@@ -256,6 +256,28 @@ describe("views and diagrams", () => {
     assert.deepEqual(loaded.json.nodes[0].position, { x: 42, y: 24 });
   });
 
+  test("inserting an unknown element answers 404, one of an unrelated project 400", async () => {
+    const project = await createProject();
+    const view = await createView(project.id);
+    const missing = await request("POST", `/api/views/${view.id}/nodes/no-such-element/insert`, { position: { x: 0, y: 0 } });
+    assert.equal(missing.status, 404, missing.text);
+    assert.equal(missing.json.message, "Node not found");
+
+    const stranger = await createProject({ name: "Stranger" });
+    const strangerView = await createView(stranger.id);
+    const flow = sampleFlow(`foreign${stranger.id}`);
+    await request("POST", `/api/views/${strangerView.id}/sync`, flow);
+    const foreign = await request("POST", `/api/views/${view.id}/nodes/${flow.nodes[0].id}/insert`, { position: { x: 0, y: 0 } });
+    assert.equal(foreign.status, 400, foreign.text);
+    assert.equal(foreign.json.message, "Node does not belong to this project or a referenced metamodel");
+
+    // Saving a diagram that shows it is refused the same way, and changes nothing.
+    const save = await request("POST", `/api/views/${view.id}/sync`, { nodes: [flow.nodes[0]], edges: [] });
+    assert.equal(save.status, 400, save.text);
+    assert.equal(save.json.message, "The diagram contains an element of a project this one does not reference.");
+    assert.deepEqual((await request("GET", `/api/views/${view.id}/flow`)).json.nodes, []);
+  });
+
   test("inserting an element says how the diagram's revision changed, so the next save is not a conflict", async () => {
     const project = await createProject();
     const first = await createView(project.id, "First");

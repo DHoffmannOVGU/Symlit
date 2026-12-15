@@ -220,6 +220,30 @@
   available under Apache-2.0.
 
 ### Fixed
+- Units: `share(…)` gives a percentage, so a share attribute in % no longer
+  gets a warning that it "gives a time (min)". The route's total is now
+  checked like any sum: a limit `own [budget]` in hours against durations in
+  minutes, or durations in different units along the route, are named in
+  Validate and in the attribute editor. (#246)
+- Element panel: a Derived Formula that reads a Related Formula, such as
+  `if([capacity] > 0, round([load] / [capacity] * 100, 1), 0)` with
+  `capacity` summed over "performed by", shows the value the table shows. It
+  used to calculate the Related Formula without the element's relationships
+  (0) and showed the else branch (0 %). A Related Formula that has no value
+  yet now leaves such a formula not calculated rather than choosing a
+  branch. (#247)
+- Validate (also the API's) reports a model rule that reads an attribute no
+  element of its type has, such as a misspelt `[reliabilty] < [threshold]`,
+  with the closest name ("did you mean [reliability]?"). Such a rule never
+  held, so a requirement it guards passed silently. What `where` and `has`
+  read of related elements is looked for on every element and relationship
+  of the model. (#215)
+- Formulas: an `if()` whose condition compares a number attribute holding a
+  text (such as "8 °C") is no longer decided as false, which took the else
+  branch and calculated everything after it from the wrong value. It is now
+  not calculated, and Validate names it among the values the text leaves
+  empty. The same goes for `own [attribute]` and a `where` in a Related
+  Formula. (#133)
 - An empty value no longer reads as 0 when a rule compares by size: `<`, `>`,
   `<=` and `>=` do not hold for it. `any of "must meet" has [max power limit]
   < own [max power]` held for every requirement without a power limit and
