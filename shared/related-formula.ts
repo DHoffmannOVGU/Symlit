@@ -542,6 +542,14 @@ interface LoopProbe {
   loops: Array<{ places: FormulaPlace[]; labels: string[] }>;
 }
 
+/** A relationship's own values, to tell two relationships with the same ends and name apart. */
+function valuesSignature(relationship: GraphRelationship): string {
+  return (relationship.attributes ?? [])
+    .map((attribute) => `${attribute.name.trim().toLowerCase()}=${typeof attribute.value === "object" && attribute.value !== null ? JSON.stringify(attribute.value) : String(attribute.value ?? "")}`)
+    .sort()
+    .join("\u0001");
+}
+
 /** Calculates the Derived and Related Formulas of a graph's elements. */
 export class RelatedCalculator {
   private readonly elements = new Map<string, GraphElement>();
@@ -572,11 +580,13 @@ export class RelatedCalculator {
     this.typeParents = graph.typeParents;
     this.typeNames = graph.typeNames;
     for (const element of graph.elements) this.elements.set(element.id, element);
-    // The same relationship drawn in several diagrams counts once.
+    // The same relationship drawn in several diagrams counts once: same ends,
+    // same name and same values. A relationship from an element to itself
+    // counts like any other (a coupler, a step that repeats itself, #270).
     const seen = new Set<string>();
     for (const relationship of graph.relationships) {
-      const key = `${relationship.source}\u0000${relationship.target}\u0000${relationship.name.trim().toLowerCase()}`;
-      if (seen.has(key) || relationship.source === relationship.target) continue;
+      const key = [relationship.source, relationship.target, relationship.name.trim().toLowerCase(), valuesSignature(relationship)].join("\u0000");
+      if (seen.has(key)) continue;
       seen.add(key);
       const out = this.outgoing.get(relationship.source) ?? [];
       out.push(relationship);
@@ -593,19 +603,22 @@ export class RelatedCalculator {
    */
   related(elementId: string, selector: RelatedSelector): RelatedElement[] {
     const matches = (relationship: GraphRelationship) => selectorMatches(relationship, selector.relationship);
-    const reached = new Map<string, GraphRelationship>();
+    // An element counts once, except that each relationship with values of
+    // its own counts on its own: two couplers from a division to itself, one
+    // an octave down and one up, are two (#270).
+    const reached = new Map<unknown, [string, GraphRelationship]>();
+    const reach = (id: string, relationship: GraphRelationship) => {
+      const key = relationship.attributes?.length ? relationship : id;
+      if (!reached.has(key)) reached.set(key, [id, relationship]);
+    };
     if (selector.direction !== "incoming") {
-      for (const relationship of this.outgoing.get(elementId) ?? []) {
-        if (matches(relationship) && !reached.has(relationship.target)) reached.set(relationship.target, relationship);
-      }
+      for (const relationship of this.outgoing.get(elementId) ?? []) if (matches(relationship)) reach(relationship.target, relationship);
     }
     if (selector.direction !== "outgoing") {
-      for (const relationship of this.incoming.get(elementId) ?? []) {
-        if (matches(relationship) && !reached.has(relationship.source)) reached.set(relationship.source, relationship);
-      }
+      for (const relationship of this.incoming.get(elementId) ?? []) if (matches(relationship)) reach(relationship.source, relationship);
     }
     const result: RelatedElement[] = [];
-    for (const [id, relationship] of Array.from(reached.entries())) {
+    for (const [id, relationship] of Array.from(reached.values())) {
       const element = this.elements.get(id);
       if (!element) continue;
       result.push(relationship.attributes?.length ? { ...element, via: this.linkElement(relationship) } : element);
