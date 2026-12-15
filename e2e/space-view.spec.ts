@@ -36,7 +36,7 @@ test("the 3D view shows a model above its metamodel, an element's connections, h
   expect((await request.post(`/api/views/${overview.id}/nodes/${feed.id}/insert`, { data: { position: { x: 0, y: 0 } } })).ok()).toBe(true);
 
   await page.goto(`/project/${model.id}/view/${process.id}`);
-  await page.getByTestId("button-toolbar-3d").click();
+  await page.getByTestId("button-open-3d").click();
   await expect(page).toHaveURL(new RegExp(`/project/${model.id}/3d\\?from=${process.id}$`));
 
   // Two layers: the model's two diagrams on top, the metamodel's diagram below.

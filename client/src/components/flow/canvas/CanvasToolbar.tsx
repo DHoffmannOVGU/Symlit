@@ -1,5 +1,4 @@
 import { useCallback, useMemo } from "react";
-import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
@@ -44,7 +43,7 @@ export function CanvasToolbar({
   onScreenshot,
   onValidate,
 }: CanvasToolbarProps) {
-  const { projectType, projectId, viewId, isPatternView } = useDiagramModel();
+  const { projectType } = useDiagramModel();
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
   const setEdges = useDiagramStore((state) => state.setEdges);
@@ -83,12 +82,6 @@ export function CanvasToolbar({
       projectType={projectType}
       displayMode={displayMode}
       onDisplayModeChange={onDisplayModeChange}
-      // The 3D view shows the saved diagrams: leaving through the diagram's own guard offers to save first.
-      onOpenSpace={
-        isPatternView
-          ? undefined
-          : () => dispatchDiagramEvent("diagram-leave-request", { href: `/project/${projectId}/3d?from=${viewId}` })
-      }
       canUndo={canUndo}
       canRedo={canRedo}
       canStraightenEdge={Boolean(
