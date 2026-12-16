@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildParentMapFromNodes } from "@shared/metamodel-inheritance";
+import { typeParentMap } from "@shared/metamodel-inheritance";
 import { validateInstanceModel } from "@shared/model-validation";
 
 const metamodel = {
@@ -127,7 +127,7 @@ test("reports missing endpoints, unsupported relations, and invalid labels", () 
 });
 
 test("builds a usable parent map from type nodes", () => {
-  const parentMap = buildParentMapFromNodes([
+  const parentMap = typeParentMap([], [
     { id: "sensor", data: { typeId: "device" } },
     { id: "device", data: { typeId: "component" } },
     { id: "component", data: { typeId: "component" } },

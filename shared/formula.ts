@@ -21,6 +21,17 @@ export const isFormulaPending = (error: unknown): error is FormulaPendingError =
   error instanceof FormulaPendingError;
 
 /**
+ * Not calculated because a related element's calculated value cannot be
+ * calculated (an input missing further up a chain), as opposed to nothing to
+ * take (no related element) or an input left empty. Still pending, so it does
+ * not stop saving, but ifempty does not fall back on it: a running balance
+ * would silently restart after a gap (#279).
+ */
+export class FormulaGapError extends FormulaPendingError {
+  readonly gap = true;
+}
+
+/**
  * A date a formula gives (#165): days since 1970-01-01 UTC, as a date reads
  * in a formula, but shown and stored as a date. A date plus or minus a number
  * of days is a date; the difference of two dates is a number of days.
@@ -316,7 +327,8 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
   },
   ifempty: {
     signature: "ifempty(x, default)",
-    description: "x, or default when x is not calculated yet (an empty input, max over no related elements)",
+    description:
+      "x, or default when x has nothing to take (an empty input, max over no related elements); not when a related element's value cannot be calculated",
     minArgs: 2,
     maxArgs: 2,
     // Calculated lazily by evaluateFormula: the default only when x has no value.
@@ -1036,11 +1048,12 @@ export function evaluateFormula(
       }
       case "call":
         if (current.name === "ifempty") {
-          // Only a value not calculated yet falls back (#163); a mistake still shows.
+          // Only a value not calculated yet falls back (#163); a mistake still shows,
+          // and so does a gap further up a chain (#279).
           try {
             return evaluate(current.args[0]);
           } catch (error) {
-            if (!isFormulaPending(error)) throw error;
+            if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
             return evaluate(current.args[1]);
           }
         }

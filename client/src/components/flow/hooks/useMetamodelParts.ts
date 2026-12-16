@@ -149,53 +149,68 @@ const NO_REFERENCED_PARTS: ReferencedParts = {
   relationTypes: [],
 };
 
-/** Loads the types, relationships and rules of the referenced metamodels (and the ones they reference). */
+type ReferencedFlow = {
+  nodes?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["nodes"];
+  edges?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["edges"];
+};
+
+/** The JSON a GET answers, or `null` when the thing is gone (404). */
+async function getJson<T>(url: string): Promise<T | null> {
+  const res = await apiRequest("GET", url, undefined, { allowNotFound: true });
+  return res ? ((await res.json()) as T) : null;
+}
+
+/**
+ * Loads the types, relationships and rules of the referenced metamodels (and
+ * the ones they reference). Requests that do not depend on each other go out
+ * together: the projects of one level of references, then the diagram lists
+ * of all metamodels, then all their diagrams. The result is put together in
+ * the same order as if they had been loaded one by one.
+ */
 async function loadReferencedParts(
   referencedMetamodelIds: number[],
   referencedMetamodels: Array<{ id: number; name: string; metamodelSetup?: MetamodelSetup | null }>,
   isCancelled: () => boolean,
 ): Promise<ReferencedParts | null> {
+  // Breadth first, one level of references at a time.
   const metamodelIdsToLoad = new Set<number>();
-  const queue = [...referencedMetamodelIds];
   const allRelationTypes: MagicRelationType[] = [];
-  while (queue.length > 0) {
+  let level = referencedMetamodelIds;
+  while (level.length > 0) {
+    const ids = level.filter((id, index) => id && !metamodelIdsToLoad.has(id) && level.indexOf(id) === index);
+    ids.forEach((id) => metamodelIdsToLoad.add(id));
+    const projects = await Promise.all(
+      ids.map(
+        async (id): Promise<{ metamodelSetup?: unknown; referencedMetamodels?: unknown } | undefined> =>
+          (await getJson(`/api/projects/${id}`)) ?? referencedMetamodels.find((candidate) => candidate.id === id),
+      ),
+    );
     if (isCancelled()) return null;
-    const nextId = queue.shift();
-    if (!nextId || metamodelIdsToLoad.has(nextId)) continue;
-    metamodelIdsToLoad.add(nextId);
-
-    const projectRes = await apiRequest("GET", `/api/projects/${nextId}`, undefined, { allowNotFound: true });
-    if (isCancelled()) return null;
-    const project = projectRes
-      ? await projectRes.json()
-      : referencedMetamodels.find((candidate) => candidate.id === nextId);
-    if (isCancelled()) return null;
-    if (!project) continue;
-    const setup = normalizeMetamodelSetup(project.metamodelSetup);
-    allRelationTypes.push(...getConfiguredMagicRelationTypes(setup));
-    const nestedIds = Array.isArray(project?.referencedMetamodels) ? (project.referencedMetamodels as number[]) : [];
-    nestedIds.forEach((id) => {
-      if (!metamodelIdsToLoad.has(id)) queue.push(id);
-    });
+    const next: number[] = [];
+    for (const project of projects) {
+      if (!project) continue;
+      allRelationTypes.push(...getConfiguredMagicRelationTypes(normalizeMetamodelSetup(project.metamodelSetup)));
+      const nestedIds = Array.isArray(project.referencedMetamodels) ? (project.referencedMetamodels as number[]) : [];
+      next.push(...nestedIds.filter((id) => !metamodelIdsToLoad.has(id)));
+    }
+    level = next;
   }
 
-  const parts: ReferencedParts = { partDefs: [], partDefNodes: [], partDefEdges: [], modelRules: [], relationTypes: [] };
-  for (const mmId of Array.from(metamodelIdsToLoad)) {
-    if (isCancelled()) return null;
-    const viewsRes = await apiRequest("GET", `/api/projects/${mmId}/views`, undefined, { allowNotFound: true });
-    if (isCancelled()) return null;
-    if (!viewsRes) continue;
+  const metamodelIds = Array.from(metamodelIdsToLoad);
+  const viewLists = await Promise.all(
+    metamodelIds.map((mmId) => getJson<Array<{ id: number; modelRules?: unknown }>>(`/api/projects/${mmId}/views`)),
+  );
+  if (isCancelled()) return null;
+  const flows = await Promise.all(
+    viewLists.map((mmViews) => Promise.all((mmViews ?? []).map((view) => getJson<ReferencedFlow>(`/api/views/${view.id}/flow`)))),
+  );
+  if (isCancelled()) return null;
 
-    const mmViews = await viewsRes.json();
-    if (isCancelled()) return null;
-    for (const view of mmViews) {
-      const flowRes = await apiRequest("GET", `/api/views/${view.id}/flow`, undefined, { allowNotFound: true });
-      if (isCancelled()) return null;
-      const flow = (flowRes ? await flowRes.json() : {}) as {
-        nodes?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["nodes"];
-        edges?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["edges"];
-      };
-      if (isCancelled()) return null;
+  const parts: ReferencedParts = { partDefs: [], partDefNodes: [], partDefEdges: [], modelRules: [], relationTypes: [] };
+  metamodelIds.forEach((mmId, metamodelIndex) => {
+    (viewLists[metamodelIndex] ?? []).forEach((view, viewIndex) => {
+      const loaded = flows[metamodelIndex][viewIndex];
+      const flow = loaded ?? {};
       // A type shown from a metamodel this one builds on belongs to that one (#68).
       const shownFrom = new Map(
         (flow.nodes ?? []).flatMap((node) => {
@@ -209,7 +224,7 @@ async function loadReferencedParts(
           if (parsed.success) parts.modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id, (id) => shownFrom.get(id)));
         });
       }
-      if (!flowRes) continue;
+      if (!loaded) return;
       const resolved = resolveReferencedMetamodelFlow({
         metamodelId: mmId,
         viewId: view.id,
@@ -219,8 +234,8 @@ async function loadReferencedParts(
       parts.partDefs.push(...resolved.partDefs);
       parts.partDefNodes.push(...resolved.partDefNodes);
       parts.partDefEdges.push(...resolved.partDefEdges);
-    }
-  }
+    });
+  });
   parts.relationTypes = Array.from(new Set(allRelationTypes));
   return parts;
 }

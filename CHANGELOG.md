@@ -229,6 +229,14 @@
   sidebar's pattern list at once; before, only after a reload.
 - Canvas toolbar: **Align** is available only with two or more elements
   selected, as its label says; with one it did nothing.
+- Formulas: `ifempty(x, default)` no longer falls back when `x` reads a
+  related element's calculated value that cannot be calculated (an input
+  left empty further up a chain). A running balance such as
+  `ifempty(only([volume after] of incoming "followed by"), [start volume])`
+  used to restart at the start volume after a gap, and every later step got
+  a plausible but wrong value; now those steps stay empty and the element
+  panel says which value further up is missing. No related element, or an
+  entered input left empty, still gives the default. (#279)
 - Related Formulas: a relationship from an element to itself (an organ's
   Sub and Super coupler on its own division, a step that repeats itself) was
   left out of every aggregate without a message. It now counts like any
