@@ -8,7 +8,7 @@ import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
 import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
-import { buildParentMap, buildParentMapFromNodes, mergeParentMaps } from "@shared/metamodel-inheritance";
+import { typeParentMap } from "@shared/metamodel-inheritance";
 import { missingTypeAttributeCopies } from "@shared/type-attributes";
 import { db } from "../db";
 import { chunks } from "./flow-mutations";
@@ -172,7 +172,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       }
     }
   }
-  const typeParents = mergeParentMaps(buildParentMap(typeEdges), buildParentMapFromNodes(typeNodes));
+  const typeParents = typeParentMap(typeEdges, typeNodes);
   for (const [fileId, record] of Array.from(elementRecord)) {
     if (kindOf.get(elementOwner.get(fileId)!) !== "instance") continue;
     const typeId = record.data.typeId;

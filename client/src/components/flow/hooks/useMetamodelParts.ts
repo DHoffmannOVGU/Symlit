@@ -5,15 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Edge } from "@xyflow/react";
 import type { DiagramNode as Node } from "../types";
 import { apiRequest } from "@/lib/queryClient";
-import { PARTDEF_DEFAULT_ACCENT_COLOR } from "../nodes/PartDefNode";
-import { ACTIONDEF_DEFAULT_ACCENT_COLOR } from "../nodes/ActionDefNode";
-import { CONCERNDEF_DEFAULT_ACCENT_COLOR } from "../nodes/ConcernDefNode";
-import { AGENTDEF_DEFAULT_ACCENT_COLOR } from "../nodes/AgentDefNode";
-import { REQUIREMENTDEF_DEFAULT_ACCENT_COLOR } from "../nodes/RequirementDefNode";
-import { EVENTDEF_DEFAULT_ACCENT_COLOR } from "../nodes/EventDefNode";
-import { CAPABILITYDEF_DEFAULT_ACCENT_COLOR } from "../nodes/CapabilityDefNode";
-import { MEASUREDEF_DEFAULT_ACCENT_COLOR } from "../nodes/MeasureDefNode";
 import type { NodeData } from "../types";
+import { ELEMENT_KINDS, elementKindStyle } from "../nodes/element-kinds";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import { modelRuleSchema, type ModelRule, type ProjectType } from "@shared/contracts";
 import {
@@ -61,78 +54,16 @@ const getEdgeType = (value: unknown): CustomEdgeData["edgeType"] =>
     ? value
     : "association";
 
-const DEFAULT_INSTANCE_TYPE_NODES: Node[] = [
-  {
-    id: "__default_part__",
-    type: "partdef",
-    position: { x: 0, y: 0 },
-    data: { label: "Object", type: "Object", icon: "Box", color: PARTDEF_DEFAULT_ACCENT_COLOR },
-  },
-  {
-    id: "__default_action__",
-    type: "actiondef",
-    position: { x: 0, y: 0 },
-    data: { label: "Behavior", type: "Behavior", icon: "Zap", color: ACTIONDEF_DEFAULT_ACCENT_COLOR },
-  },
-  {
-    id: "__default_concern__",
-    type: "concerndef",
-    position: { x: 0, y: 0 },
-    data: { label: "Concern", type: "Concern", icon: "Shield", color: CONCERNDEF_DEFAULT_ACCENT_COLOR },
-  },
-  {
-    id: "__default_agent__",
-    type: "agentdef",
-    position: { x: 0, y: 0 },
-    data: { label: "Performer", type: "Performer", icon: "Bot", color: AGENTDEF_DEFAULT_ACCENT_COLOR },
-  },
-  {
-    id: "__default_requirement__",
-    type: "requirementdef",
-    position: { x: 0, y: 0 },
-    data: { label: "Need", type: "Need", icon: "BadgeCheck", color: REQUIREMENTDEF_DEFAULT_ACCENT_COLOR },
-  },
-  {
-    id: "__default_event__",
-    type: "eventdef",
-    position: { x: 0, y: 0 },
-    data: { label: "Event", type: "Event", icon: "Radio", color: EVENTDEF_DEFAULT_ACCENT_COLOR },
-  },
-  {
-    id: "__default_capability__",
-    type: "capabilitydef",
-    position: { x: 0, y: 0 },
-    data: { label: "Capability", type: "Capability", icon: "Gem", color: CAPABILITYDEF_DEFAULT_ACCENT_COLOR },
-  },
-  {
-    id: "__default_measure__",
-    type: "measuredef",
-    position: { x: 0, y: 0 },
-    data: { label: "Measure", type: "Measure", icon: "Gauge", color: MEASUREDEF_DEFAULT_ACCENT_COLOR },
-  },
-];
+/** The built-in types (one per kind) that a model without a metamodel can use. */
+const DEFAULT_INSTANCE_TYPE_NODES: Node[] = ELEMENT_KINDS.map((kind) => ({
+  id: kind.builtInTypeId,
+  type: kind.id,
+  position: { x: 0, y: 0 },
+  data: { label: kind.label, type: kind.label, icon: kind.iconName, color: kind.color },
+}));
 
 /** Icon and colour of an element kind (Object, Behavior, ...) when it has none of its own. */
-export const getDefaultStyleForType = (type: string | undefined) => {
-  switch (type) {
-    case "actiondef":
-      return { icon: "Zap", color: ACTIONDEF_DEFAULT_ACCENT_COLOR };
-    case "concerndef":
-      return { icon: "Shield", color: CONCERNDEF_DEFAULT_ACCENT_COLOR };
-    case "agentdef":
-      return { icon: "Bot", color: AGENTDEF_DEFAULT_ACCENT_COLOR };
-    case "requirementdef":
-      return { icon: "BadgeCheck", color: REQUIREMENTDEF_DEFAULT_ACCENT_COLOR };
-    case "eventdef":
-      return { icon: "Radio", color: EVENTDEF_DEFAULT_ACCENT_COLOR };
-    case "capabilitydef":
-      return { icon: "Gem", color: CAPABILITYDEF_DEFAULT_ACCENT_COLOR };
-    case "measuredef":
-      return { icon: "Gauge", color: MEASUREDEF_DEFAULT_ACCENT_COLOR };
-    default:
-      return { icon: "Box", color: PARTDEF_DEFAULT_ACCENT_COLOR };
-  }
-};
+export const getDefaultStyleForType = elementKindStyle;
 
 type ReferencedParts = {
   partDefs: PartDefSummary[];
@@ -150,53 +81,68 @@ const NO_REFERENCED_PARTS: ReferencedParts = {
   relationTypes: [],
 };
 
-/** Loads the types, relationships and rules of the referenced metamodels (and the ones they reference). */
+type ReferencedFlow = {
+  nodes?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["nodes"];
+  edges?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["edges"];
+};
+
+/** The JSON a GET answers, or `null` when the thing is gone (404). */
+async function getJson<T>(url: string): Promise<T | null> {
+  const res = await apiRequest("GET", url, undefined, { allowNotFound: true });
+  return res ? ((await res.json()) as T) : null;
+}
+
+/**
+ * Loads the types, relationships and rules of the referenced metamodels (and
+ * the ones they reference). Requests that do not depend on each other go out
+ * together: the projects of one level of references, then the diagram lists
+ * of all metamodels, then all their diagrams. The result is put together in
+ * the same order as if they had been loaded one by one.
+ */
 async function loadReferencedParts(
   referencedMetamodelIds: number[],
   referencedMetamodels: Array<{ id: number; name: string; metamodelSetup?: MetamodelSetup | null }>,
   isCancelled: () => boolean,
 ): Promise<ReferencedParts | null> {
+  // Breadth first, one level of references at a time.
   const metamodelIdsToLoad = new Set<number>();
-  const queue = [...referencedMetamodelIds];
   const allRelationTypes: MagicRelationType[] = [];
-  while (queue.length > 0) {
+  let level = referencedMetamodelIds;
+  while (level.length > 0) {
+    const ids = level.filter((id, index) => id && !metamodelIdsToLoad.has(id) && level.indexOf(id) === index);
+    ids.forEach((id) => metamodelIdsToLoad.add(id));
+    const projects = await Promise.all(
+      ids.map(
+        async (id): Promise<{ metamodelSetup?: unknown; referencedMetamodels?: unknown } | undefined> =>
+          (await getJson(`/api/projects/${id}`)) ?? referencedMetamodels.find((candidate) => candidate.id === id),
+      ),
+    );
     if (isCancelled()) return null;
-    const nextId = queue.shift();
-    if (!nextId || metamodelIdsToLoad.has(nextId)) continue;
-    metamodelIdsToLoad.add(nextId);
-
-    const projectRes = await apiRequest("GET", `/api/projects/${nextId}`, undefined, { allowNotFound: true });
-    if (isCancelled()) return null;
-    const project = projectRes
-      ? await projectRes.json()
-      : referencedMetamodels.find((candidate) => candidate.id === nextId);
-    if (isCancelled()) return null;
-    if (!project) continue;
-    const setup = normalizeMetamodelSetup(project.metamodelSetup);
-    allRelationTypes.push(...getConfiguredMagicRelationTypes(setup));
-    const nestedIds = Array.isArray(project?.referencedMetamodels) ? (project.referencedMetamodels as number[]) : [];
-    nestedIds.forEach((id) => {
-      if (!metamodelIdsToLoad.has(id)) queue.push(id);
-    });
+    const next: number[] = [];
+    for (const project of projects) {
+      if (!project) continue;
+      allRelationTypes.push(...getConfiguredMagicRelationTypes(normalizeMetamodelSetup(project.metamodelSetup)));
+      const nestedIds = Array.isArray(project.referencedMetamodels) ? (project.referencedMetamodels as number[]) : [];
+      next.push(...nestedIds.filter((id) => !metamodelIdsToLoad.has(id)));
+    }
+    level = next;
   }
 
-  const parts: ReferencedParts = { partDefs: [], partDefNodes: [], partDefEdges: [], modelRules: [], relationTypes: [] };
-  for (const mmId of Array.from(metamodelIdsToLoad)) {
-    if (isCancelled()) return null;
-    const viewsRes = await apiRequest("GET", `/api/projects/${mmId}/views`, undefined, { allowNotFound: true });
-    if (isCancelled()) return null;
-    if (!viewsRes) continue;
+  const metamodelIds = Array.from(metamodelIdsToLoad);
+  const viewLists = await Promise.all(
+    metamodelIds.map((mmId) => getJson<Array<{ id: number; modelRules?: unknown }>>(`/api/projects/${mmId}/views`)),
+  );
+  if (isCancelled()) return null;
+  const flows = await Promise.all(
+    viewLists.map((mmViews) => Promise.all((mmViews ?? []).map((view) => getJson<ReferencedFlow>(`/api/views/${view.id}/flow`)))),
+  );
+  if (isCancelled()) return null;
 
-    const mmViews = await viewsRes.json();
-    if (isCancelled()) return null;
-    for (const view of mmViews) {
-      const flowRes = await apiRequest("GET", `/api/views/${view.id}/flow`, undefined, { allowNotFound: true });
-      if (isCancelled()) return null;
-      const flow = (flowRes ? await flowRes.json() : {}) as {
-        nodes?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["nodes"];
-        edges?: Parameters<typeof resolveReferencedMetamodelFlow>[0]["edges"];
-      };
-      if (isCancelled()) return null;
+  const parts: ReferencedParts = { partDefs: [], partDefNodes: [], partDefEdges: [], modelRules: [], relationTypes: [] };
+  metamodelIds.forEach((mmId, metamodelIndex) => {
+    (viewLists[metamodelIndex] ?? []).forEach((view, viewIndex) => {
+      const loaded = flows[metamodelIndex][viewIndex];
+      const flow = loaded ?? {};
       // A type shown from a metamodel this one builds on belongs to that one (#68).
       const shownFrom = new Map(
         (flow.nodes ?? []).flatMap((node) => {
@@ -210,7 +156,7 @@ async function loadReferencedParts(
           if (parsed.success) parts.modelRules.push(canonicalizeReferencedModelRule(parsed.data, mmId, view.id, (id) => shownFrom.get(id)));
         });
       }
-      if (!flowRes) continue;
+      if (!loaded) return;
       const resolved = resolveReferencedMetamodelFlow({
         metamodelId: mmId,
         viewId: view.id,
@@ -220,8 +166,8 @@ async function loadReferencedParts(
       parts.partDefs.push(...resolved.partDefs);
       parts.partDefNodes.push(...resolved.partDefNodes);
       parts.partDefEdges.push(...resolved.partDefEdges);
-    }
-  }
+    });
+  });
   parts.relationTypes = Array.from(new Set(allRelationTypes));
   return parts;
 }

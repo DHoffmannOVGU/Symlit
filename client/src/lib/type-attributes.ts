@@ -135,3 +135,32 @@ export function attributesForRelationChange(
   const next = recalculateDerivedAttributes([...fresh, ...own]);
   return next.length ? next : undefined;
 }
+
+/**
+ * The calculated attributes an element took from its type whose formula now
+ * differs from the type's (#280): changed on purpose in the element, since
+ * a type's change reaches every copy that still had its previous formula.
+ * Each with the type's attribute, to go back to it.
+ */
+export function formulasOwnToElement(
+  elementAttributes: NodeAttribute[],
+  typeId: string,
+  types: TypeWithAttributes[],
+  parentMap: Map<string, Set<string>>,
+): Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> {
+  const byId = new Map(types.map((type) => [type.id, type]));
+  const definitions = new Map<string, NodeAttribute>();
+  for (const ancestorId of Array.from(getTypeAncestors(typeId, parentMap))) {
+    for (const attr of attributesFromType(ancestorId, byId.get(ancestorId)?.data?.attributes)) {
+      if (!definitions.has(attr.id)) definitions.set(attr.id, attr);
+    }
+  }
+  const own: Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> = [];
+  for (const attribute of elementAttributes) {
+    if (attribute.type !== "derived" && attribute.type !== "related") continue;
+    const typeAttribute = definitions.get(attribute.inheritedFrom?.attrId ?? attribute.id);
+    if (!typeAttribute || typeAttribute.type !== attribute.type) continue;
+    if ((attribute.formula ?? "").trim() !== (typeAttribute.formula ?? "").trim()) own.push({ attribute, typeAttribute });
+  }
+  return own;
+}

@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { NotFoundError } from "./errors";
 import {
   users,
   projects,
@@ -20,9 +21,11 @@ import type {
 import { eq, and, desc } from "drizzle-orm";
 import {
   getFlow as getFlowService,
+  getFlows as getFlowsService,
   getFlowRecovery as getFlowRecoveryService,
   insertNodeIntoView as insertNodeIntoViewService,
   syncFlow as syncFlowService,
+  type FollowedTypeChanges,
 } from "./services/flow-mutations";
 import {
   createView as createViewService,
@@ -78,12 +81,13 @@ export interface IStorage {
   getFlow(
     viewId: number,
   ): Promise<{ nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }>;
+  getFlows(viewIds: number[]): ReturnType<typeof getFlowsService>;
   syncFlow(
     viewId: number,
     nodes: SyncFlowNodeInput[],
     edges: FlowEdgeInput[],
     options?: { baseRevision?: string },
-  ): Promise<{ revision: string | null; relabeled: number }>;
+  ): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }>;
   insertNodeIntoView(
     viewId: number,
     nodeId: string,
@@ -120,7 +124,7 @@ export class DatabaseStorage implements IStorage {
       .set({ displayName })
       .where(eq(users.id, id))
       .returning();
-    if (!user) throw new Error("User not found");
+    if (!user) throw new NotFoundError("User not found");
     return user;
   }
 
@@ -143,15 +147,14 @@ export class DatabaseStorage implements IStorage {
 
   async getProjectExportData(projectId: number) {
     const project = await this.getProject(projectId);
-    if (!project) throw new Error("Project not found");
+    if (!project) throw new NotFoundError("Project not found");
 
     const viewRows = await this.getViews(projectId);
-    const viewsWithFlow = await Promise.all(
-      viewRows.map(async (view) => {
-        const flow = await this.getFlow(view.id);
-        return { ...view, nodes: flow.nodes, edges: flow.edges };
-      }),
-    );
+    const flows = await this.getFlows(viewRows.map((view) => view.id));
+    const viewsWithFlow = viewRows.map((view) => {
+      const flow = flows.get(view.id)!;
+      return { ...view, nodes: flow.nodes, edges: flow.edges };
+    });
     return { project, views: viewsWithFlow };
   }
 
@@ -172,7 +175,7 @@ export class DatabaseStorage implements IStorage {
       .set({ ...update, updatedAt: new Date() })
       .where(eq(projects.id, id))
       .returning();
-    if (!project) throw new Error("Project not found");
+    if (!project) throw new NotFoundError("Project not found");
     return project;
   }
 
@@ -222,7 +225,7 @@ export class DatabaseStorage implements IStorage {
       .set(update)
       .where(eq(views.id, id))
       .returning();
-    if (!view) throw new Error("View not found");
+    if (!view) throw new NotFoundError("View not found");
     await this.touchProject(view.projectId);
     return view;
   }
@@ -257,6 +260,10 @@ export class DatabaseStorage implements IStorage {
     return getFlowService(viewId);
   }
 
+  getFlows(viewIds: number[]) {
+    return getFlowsService(viewIds);
+  }
+
   getFlowRecovery(viewId: number) {
     return getFlowRecoveryService(viewId);
   }
@@ -266,7 +273,7 @@ export class DatabaseStorage implements IStorage {
     newNodes: SyncFlowNodeInput[],
     newEdges: FlowEdgeInput[],
     options?: { baseRevision?: string },
-  ): Promise<{ revision: string | null; relabeled: number }> {
+  ): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }> {
     return syncFlowService(viewId, newNodes, newEdges, options);
   }
 

@@ -3,6 +3,7 @@ import { withoutCalculatedValues } from "@shared/related-formula";
 import { normalizeRelationship } from "@shared/relationships";
 import { copyOfRelationship, hiddenRelationships, relationshipKey, sameRelationshipData, withSharedData } from "@shared/relationship-copies";
 import { db } from "../db";
+import { NotFoundError } from "../errors";
 import {
   edges,
   nodes,
@@ -23,6 +24,7 @@ import {
   flowSyncInputSchema,
 } from "@shared/routes";
 import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
+import { changedCalculatedAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
 import { canonical } from "./timeline-engine";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
@@ -42,11 +44,27 @@ export function validateFlowRecords(
   if (!result.success) throw result.error;
 }
 
-export async function getFlow(
-  viewId: number,
-): Promise<{ nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }> {
-  const flowNodes = await db
+type Flow = { nodes: FlowNodeWithPosition[]; edges: FlowEdge[] };
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** The database, or a transaction to read inside it. */
+type Reader = Pick<Transaction, "select">;
+
+export async function getFlow(viewId: number): Promise<Flow> {
+  return (await getFlows([viewId])).get(viewId)!;
+}
+
+/**
+ * The flows of several diagrams, by view id, in two queries however many
+ * diagrams there are (a whole project for export and Validate). Each flow is
+ * checked as `getFlow` checks it; a view without content gets an empty flow.
+ */
+export async function getFlows(viewIds: number[], reader: Reader = db): Promise<Map<number, Flow>> {
+  const byView = new Map<number, Flow>(viewIds.map((id) => [id, { nodes: [], edges: [] }]));
+  if (viewIds.length === 0) return byView;
+
+  const nodeRows = await reader
     .select({
+      viewId: nodeViews.viewId,
       id: nodes.id,
       projectId: nodes.projectId,
       type: nodes.type,
@@ -57,23 +75,17 @@ export async function getFlow(
     })
     .from(nodeViews)
     .innerJoin(nodes, eq(nodeViews.nodeId, nodes.id))
-    .where(eq(nodeViews.viewId, viewId));
+    .where(inArray(nodeViews.viewId, viewIds));
+  for (const { viewId, ...node } of nodeRows) byView.get(viewId)!.nodes.push(node as FlowNodeWithPosition);
 
-  const flowEdges = await db
-    .select()
-    .from(edges)
-    .where(eq(edges.viewId, viewId));
+  const edgeRows = await reader.select().from(edges).where(inArray(edges.viewId, viewIds));
+  for (const edge of edgeRows) byView.get(edge.viewId)!.edges.push(edge);
 
-  const result = flowResponseSchema.safeParse({
-    nodes: flowNodes,
-    edges: flowEdges,
-  });
-  if (!result.success) throw result.error;
-
-  return {
-    nodes: flowNodes as FlowNodeWithPosition[],
-    edges: flowEdges,
-  };
+  for (const flow of Array.from(byView.values())) {
+    const result = flowResponseSchema.safeParse(flow);
+    if (!result.success) throw result.error;
+  }
+  return byView;
 }
 
 /**
@@ -120,6 +132,11 @@ export class RelationshipIdTakenError extends Error {
   }
 }
 
+/** An element of a project that the diagram's project neither is nor references. */
+export class ForeignElementError extends Error {
+  readonly status = 400;
+}
+
 /** The diagram changed since the revision a save was based on. */
 export class FlowConflictError extends Error {
   readonly status = 409;
@@ -128,10 +145,10 @@ export class FlowConflictError extends Error {
   }
 }
 
-/** The revision of a diagram as it is stored now; null for a damaged one. */
-export async function currentRevision(viewId: number): Promise<string | null> {
+/** The revision of a diagram as it is stored now (or in `reader`'s transaction); null for a damaged one. */
+export async function currentRevision(viewId: number, reader: Reader = db): Promise<string | null> {
   try {
-    return flowRevision(await getFlow(viewId));
+    return flowRevision((await getFlows([viewId], reader)).get(viewId)!);
   } catch {
     // A damaged diagram has no revision; saving a repaired copy must work.
     return null;
@@ -253,8 +270,6 @@ export async function getFlowRecovery(viewId: number) {
   };
 }
 
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
 /**
  * Elements live at project scope and are placed in diagrams through
  * `node_views`. An element is deleted once it is no longer placed in any
@@ -333,6 +348,38 @@ async function relabelModelRelationships(
   return relabeled;
 }
 
+/** Elements in other projects that took over a type's changed formula or unit, by project. */
+export type FollowedTypeChanges = Map<number, string[]>;
+
+/**
+ * Gives the elements made from a type the formulas and units a metamodel save
+ * changed on it (#280), where they still have the type's previous one; an
+ * element whose formula differs was changed on purpose and keeps its own.
+ */
+async function followTypeChanges(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  changes: TypeAttributeChange[],
+): Promise<FollowedTypeChanges> {
+  const followed: FollowedTypeChanges = new Map();
+  const seen = new Set<string>();
+  for (const attrId of Array.from(new Set(changes.map((change) => change.attrId)))) {
+    const rows = await tx
+      .select({ id: nodes.id, projectId: nodes.projectId, data: nodes.data })
+      .from(nodes)
+      .where(sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`);
+    for (const row of rows) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      const data = (row.data ?? {}) as Record<string, unknown>;
+      const attributes = followTypeAttributeChanges(data.attributes, changes);
+      if (!attributes) continue;
+      await tx.update(nodes).set({ data: { ...data, attributes } }).where(eq(nodes.id, row.id));
+      followed.set(row.projectId, [...(followed.get(row.projectId) ?? []), row.id]);
+    }
+  }
+  return followed;
+}
+
 /** Rows per insert: PostgreSQL takes at most 65535 parameters per statement. */
 const INSERT_CHUNK = 1000;
 export const chunks = <T>(rows: T[]): T[][] => {
@@ -346,16 +393,11 @@ export async function syncFlow(
   newNodes: SyncFlowNodeInput[],
   newEdges: FlowEdgeInput[],
   options: { baseRevision?: string } = {},
-): Promise<{ revision: string | null; relabeled: number }> {
+): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }> {
   validateFlowRecords(newNodes, newEdges);
 
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
-  if (!view) throw new Error("View not found");
-
-  if (options.baseRevision !== undefined) {
-    const stored = await currentRevision(viewId);
-    if (stored !== null && stored !== options.baseRevision) throw new FlowConflictError();
-  }
+  if (!view) throw new NotFoundError("View not found");
 
   const [project] = await db
     .select({
@@ -365,7 +407,7 @@ export async function syncFlow(
     })
     .from(projects)
     .where(eq(projects.id, view.projectId));
-  if (!project) throw new Error("Project not found");
+  if (!project) throw new NotFoundError("Project not found");
 
   // Relationship ids are unique across all diagrams (they are the primary
   // key). Say so instead of failing on the constraint.
@@ -392,7 +434,20 @@ export async function syncFlow(
   );
 
   let relabeled = 0;
+  let followed: FollowedTypeChanges = new Map();
+  let revision: string | null = null;
   await db.transaction(async (tx) => {
+    // Saves of one diagram take turns from here (#74): two saves based on the
+    // same revision both passed the check when it ran before the transaction,
+    // and the second overwrote the first. NO KEY UPDATE still lets elements
+    // be placed in the diagram meanwhile (that only needs a key-share lock).
+    const [locked] = await tx.select({ id: views.id }).from(views).where(eq(views.id, viewId)).for("no key update");
+    if (!locked) throw new NotFoundError("View not found");
+    if (options.baseRevision !== undefined) {
+      const stored = await currentRevision(viewId, tx);
+      if (stored !== null && stored !== options.baseRevision) throw new FlowConflictError();
+    }
+
     // In a metamodel, a renamed relationship renames the model relationships made from it.
     const renamed =
       project.projectType === "metamodel"
@@ -401,6 +456,16 @@ export async function syncFlow(
             newEdges,
           )
         : new Map<string, string>();
+    // In a metamodel, a type's changed formula or unit reaches the elements made from it (#280).
+    const typeChanges: TypeAttributeChange[] = [];
+    if (project.projectType === "metamodel" && nodeIds.length > 0) {
+      const saved = new Map(newNodes.map((node) => [node.id, node.data]));
+      const stored = await tx
+        .select({ id: nodes.id, data: nodes.data })
+        .from(nodes)
+        .where(and(inArray(nodes.id, nodeIds), eq(nodes.projectId, view.projectId)));
+      for (const row of stored) typeChanges.push(...changedCalculatedAttributes(view.projectId, row.id, row.data, saved.get(row.id)));
+    }
     const previouslyPlaced = await tx
       .select({ nodeId: nodeViews.nodeId })
       .from(nodeViews)
@@ -428,9 +493,7 @@ export async function syncFlow(
         const existingNode = existingNodeById.get(canonicalNode.id);
         if (!existingNode || existingNode.projectId === view.projectId) return true;
         if (!allowedExternalProjectIds.has(existingNode.projectId)) {
-          throw new Error(
-            "Referenced node does not belong to an allowed metamodel",
-          );
+          throw new ForeignElementError("The diagram contains an element of a project this one does not reference.");
         }
         return false;
       });
@@ -479,12 +542,16 @@ export async function syncFlow(
     );
     await tx.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, view.projectId));
     if (renamed.size > 0) relabeled = await relabelModelRelationships(tx, renamed);
+    if (typeChanges.length > 0) followed = await followTypeChanges(tx, typeChanges);
     if (before) {
       const touched = [...previouslyPlaced.map((row) => row.nodeId), ...nodeIds];
       await recordViewChanges(tx, view, before, await readViewSnapshot(tx, view, touched, labels), labels);
     }
+    // Read before committing: a change committed right after this one must
+    // not be part of the revision this save hands back.
+    revision = await currentRevision(viewId, tx);
   });
-  return { revision: await currentRevision(viewId), relabeled };
+  return { revision, relabeled, followed };
 }
 
 /**
@@ -537,7 +604,7 @@ export async function insertNodeIntoView(
   position: { x: number; y: number },
 ): Promise<void> {
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
-  if (!view) throw new Error("View not found");
+  if (!view) throw new NotFoundError("View not found");
 
   const [project] = await db
     .select({
@@ -546,17 +613,15 @@ export async function insertNodeIntoView(
     })
     .from(projects)
     .where(eq(projects.id, view.projectId));
-  if (!project) throw new Error("Project not found");
+  if (!project) throw new NotFoundError("Project not found");
 
   const [node] = await db.select().from(nodes).where(eq(nodes.id, nodeId));
-  if (!node) throw new Error("Node not found");
+  if (!node) throw new NotFoundError("Node not found");
   const canReference =
     node.projectId === view.projectId ||
     (project.referencedMetamodels ?? []).includes(node.projectId);
   if (!canReference) {
-    throw new Error(
-      "Node does not belong to this project or a referenced metamodel",
-    );
+    throw new ForeignElementError("Node does not belong to this project or a referenced metamodel");
   }
 
   await db.transaction(async (tx) => {

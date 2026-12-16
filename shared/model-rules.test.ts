@@ -294,3 +294,58 @@ test("a rule for a type looks at elements of a type that is Same as it (#68)", a
     ["ann"],
   );
 });
+
+test("a rule that reads an attribute no element of its type has says so, with the name meant (#215)", () => {
+  const requirement = (id: string, reliability: string) => ({
+    id,
+    name: id,
+    type: "Reliability requirement",
+    attributes: [
+      { id: "r", name: "reliability", type: "number", value: reliability },
+      { id: "t", name: "threshold", type: "number", value: "0.99" },
+    ],
+  });
+  const graph: RelatedGraph = {
+    elements: [
+      requirement("crewSafety", "0.903"),
+      requirement("missionSuccess", "0.995"),
+      { id: "Lander", name: "Lander", type: "Vehicle", attributes: [{ id: "m", name: "mass", type: "number", value: "15" }] },
+    ],
+    relationships: [{ source: "Lander", target: "crewSafety", name: "must meet", attributes: [{ id: "w", name: "weight", type: "number", value: "1" }] }],
+  };
+  const nodes = graph.elements.map((element) => ({ id: element.id, type: "part", data: { label: element.name, type: element.type } }));
+  const rule = (expression: string, targetType = "Reliability requirement"): ModelRule =>
+    ({
+      id: "rel",
+      name: "Reliability below the threshold",
+      enabled: true,
+      targetType,
+      expression,
+      outcome: { kind: "issue", severity: "error" },
+    }) as ModelRule;
+  const messages = (expression: string, targetType?: string) =>
+    modelRuleIssues([rule(expression, targetType)], nodes, [], graph, { projectType: "metamodel" }).map((issue) => [issue.id, issue.message]);
+
+  // Spelt right: the requirement that misses its threshold, nothing else.
+  assert.deepEqual(messages("[reliability] < [threshold]"), [
+    ["crewSafety", "Reliability below the threshold: crewSafety matches this condition."],
+  ]);
+  // Misspelt: no requirement matches, and Validate says why, once.
+  assert.deepEqual(messages("[reliabilty] < [threshold]"), [
+    [
+      "crewSafety",
+      "Reliability below the threshold: reads [reliabilty], which no Reliability requirement has (did you mean [reliability]?): it compares nothing there. Check the name in the rule.",
+    ],
+  ]);
+  // Inside a calculation and in own [...] too; a name far from any has no suggestion.
+  assert.match(messages("[reliability] * 2 < [treshold]")[0][1], /reads \[treshold\], which no Reliability requirement has \(did you mean \[threshold\]\?\)/);
+  assert.match(messages("[colour] = \"red\"")[0][1], /reads \[colour\], which no Reliability requirement has: it compares/);
+  // What has reads of related elements: known on any element or relationship of the model.
+  assert.deepEqual(messages('any of "must meet" has [weight] > 0', "Vehicle"), [["Lander", "Reliability below the threshold: Lander matches this condition. Because of crewSafety (weight = 1)."]]);
+  assert.match(
+    messages('any of "must meet" has [reliabilityy] < own [mass]', "Vehicle")[0][1],
+    /reads \[reliabilityy\], which no element or relationship of the model has \(did you mean \[reliability\]\?\)/,
+  );
+  // A type with no element in the diagram gives nothing.
+  assert.deepEqual(messages("[reliabilty] < 1", "Satellite"), []);
+});

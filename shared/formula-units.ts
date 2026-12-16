@@ -114,6 +114,9 @@ export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (messag
       return sources.reference(node.name);
     case "chosen":
       return plain();
+    case "bound":
+      // A bound is in the attribute's own unit.
+      return sources.reference(node.name);
     case "negate":
       return infer(node.operand);
     case "binary": {
@@ -288,7 +291,50 @@ export class FormulaUnits {
     };
     if (node.where) for (const candidate of related) checkCondition(node.where, ofCandidate(candidate), own, warn);
     if (node.fn === "count") return plain();
+    if (node.fn === "share") return this.share(owner, node, ofCandidate, own, warn);
     if (node.fn === "list" || !node.value) return UNKNOWN;
+    return this.summed(node, related, ofCandidate, own, warn);
+  }
+
+  /**
+   * `share(sum([duration]) <= own [budget] along "then")` (#246): a route's
+   * total adds up the value over this element and those along the
+   * relationship, so their units must agree, and so must the limit's. The
+   * result is a percentage, whatever the total is in.
+   */
+  private share(
+    owner: GraphElement,
+    node: AggregateNode,
+    ofCandidate: (candidate: RelatedElement) => (name: string) => InferredUnit,
+    own: (name: string) => InferredUnit,
+    warn: (message: string) => void,
+  ): InferredUnit {
+    const route = node.route;
+    if (node.value && route) {
+      const onRoutes: RelatedElement[] = [owner];
+      const seen = new Set([owner.id]);
+      for (let index = 0; index < onRoutes.length && onRoutes.length < 1000; index += 1) {
+        for (const next of this.calculator.related(onRoutes[index].id, node.selector)) {
+          if (seen.has(next.id)) continue;
+          seen.add(next.id);
+          onRoutes.push(next);
+        }
+      }
+      const total = this.summed(node, onRoutes, ofCandidate, own, warn);
+      if (route.own) agree(total, own(route.own.name), "compares a route's total in", warn);
+    }
+    const percent = parseUnit("%");
+    return percent ? { kind: "unit", unit: percent, factor: 1 } : plain();
+  }
+
+  /** The unit of `value` added up over these elements, which must agree. */
+  private summed(
+    node: AggregateNode,
+    related: RelatedElement[],
+    ofCandidate: (candidate: RelatedElement) => (name: string) => InferredUnit,
+    own: (name: string) => InferredUnit,
+    warn: (message: string) => void,
+  ): InferredUnit {
     // Each related element's value, in its units; they must agree to be added up.
     const values = related.map((candidate) => ({
       candidate,

@@ -26,6 +26,11 @@ Double-click a type to edit it:
 
 - **Attribute metadata:** the tag button beside an attribute records where its value comes from
   and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
+- **Range:** the arrows button beside a Number attribute records the lowest and highest value it may
+  take (a battery of 400 to 750 Wh, a tolerance), on a type as the default for new elements or on
+  an element. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
+  the range is shown under it and in the table, and Validate says when the value lies outside it.
+  `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
@@ -37,8 +42,13 @@ Double-click a type to edit it:
   lists it but does not place it, and Validate reports an element that has it as its type.
 
 A new element of the type gets copies of its attributes and follows its style. Later changes to
-the type's attributes do not reach existing elements; their editor offers to add attributes the
-type gained. Later changes to the style reach every element that still matches its type.
+the type's attributes mostly do not reach existing elements; their editor offers to add attributes
+the type gained. A changed **formula or unit of a calculated attribute** does reach them: saving the
+type gives every element whose formula (or unit) is still the type's previous one the new one, and
+recalculates its values, in every model. An element whose formula differs was changed on purpose
+and keeps it; its editor says so and offers **Use the type's**. An element that lacks an attribute
+the new formula reads keeps its formula too, until that attribute is added. Later changes to the
+style reach every element that still matches its type.
 
 ## Calculated attributes
 
@@ -63,6 +73,11 @@ element:
   calculated. The condition compares as `where` does: an empty number compared by size (`<`, `>`)
   makes the result *not calculated yet*.
 - `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
+- `lowest([consumption])` and `highest([consumption])`: the lowest and highest value of a Number's
+  **range**, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
+  aggregate they read the related element's range: `sum(highest([mass]) of "consists of")`. A bound
+  that is not set leaves the result *not calculated yet* (`ifempty(lowest([payload]), 0)` falls
+  back); on an attribute that is not a Number they are a mistake.
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
   A date plus or minus days is a date: `[brew date] + [lead time] / 24` gives `2027-01-03T12:00`,
@@ -75,7 +90,10 @@ element:
   "hard"))`. A text in quotes can only be the result (a value of `if` or `ifempty`, or the whole
   formula), not be calculated with. Rules and `where` compare it like any text.
 - `ifempty(x, default)`: `x`, or `default` when `x` is *not calculated yet* (an input without a
-  value, a division by zero, `max` over no related elements). A mistake in `x` still shows.
+  value, a division by zero, `max` over no related elements). A mistake in `x` still shows, and
+  so does a gap further up: when a related element's calculated value cannot be calculated (an
+  hour before with an input left empty), `x` stays empty and says why, so a running balance does
+  not silently restart at the default.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -160,7 +178,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   calculated yet*. Related elements without the attribute do not take part; one whose value is
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:
   the first step of a chain starts at 0 with
-  `ifempty(max([end] of incoming "followed by"), 0)`.
+  `ifempty(max([end] of incoming "followed by"), 0)`. When a step before it cannot be
+  calculated, the chain stays empty from there instead of starting again at 0.
 - References are linked, as in a Derived Formula: a renamed attribute or relationship keeps working and
   shows by its new name. This element's own attributes are always linked. Inside an aggregate, a
   reference is linked when the related elements share the attribute, because they got it from one type
@@ -171,6 +190,9 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   aggregate reaches, including a type related to itself ("Part consists of Part").
 - The editor shows which related elements it used and how many a `where` left out, and offers this
   element's relationships to insert. A Derived Formula can use a Related Formula of its element.
+- A relationship from an element to itself counts like any other (a coupler from a division to itself).
+  A related element counts once, but each relationship to it with values of its own counts on its own:
+  two couplers from I Choir to itself, octave shift -1 and +1, are two.
 - A loop (a rework path that leads back, so that a total reads itself) has no value: the attribute stays
   empty, and its editor and Validate name the loop.
 

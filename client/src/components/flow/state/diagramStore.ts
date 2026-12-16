@@ -92,9 +92,35 @@ export interface DiagramState {
   setEdgeTableFilter: (value: string) => void;
 }
 
-const sameGraph = (a: Snapshot, b: Snapshot) =>
-  JSON.stringify(a.nodes) === JSON.stringify(b.nodes) &&
-  JSON.stringify(a.edges) === JSON.stringify(b.edges);
+/**
+ * Marks exactly the item with this id as selected. Only items whose selection
+ * changes are copied, and the list itself is kept when none does: the canvas
+ * keeps the displayed copy of every unchanged element (useCanvasDisplayGraph),
+ * so selecting one element re-renders that element, not all of them.
+ */
+function selectOnly<T extends { id: string; selected?: boolean }>(items: T[], id: string | null): T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    const selected = item.id === id;
+    if (!!item.selected === selected) return item;
+    changed = true;
+    return { ...item, selected };
+  });
+  return changed ? next : items;
+}
+
+/**
+ * Whether two lists hold the same items, compared as JSON. Items that are the
+ * same object are equal without serialising them: most of a large graph is
+ * unchanged between two undo steps, so this touches only what changed.
+ */
+function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((item, index) => item === b[index] || JSON.stringify(item) === JSON.stringify(b[index]));
+}
+
+const sameGraph = (a: Snapshot, b: Snapshot) => sameItems(a.nodes, b.nodes) && sameItems(a.edges, b.edges);
 
 export function createDiagramStore() {
   return createStore<DiagramState>()((set, get) => ({
@@ -147,16 +173,16 @@ export function createDiagramStore() {
 
     selectNode: (nodeId) =>
       set((state) => ({
-        nodes: state.nodes.map((node) => ({ ...node, selected: node.id === nodeId })),
-        edges: state.edges.map((edge) => ({ ...edge, selected: false })),
+        nodes: selectOnly(state.nodes, nodeId),
+        edges: selectOnly(state.edges, null),
         selectedNodeId: nodeId,
         selectedEdgeId: null,
         edgePanelOpen: false,
       })),
     selectEdge: (edgeId) =>
       set((state) => ({
-        edges: state.edges.map((edge) => ({ ...edge, selected: edge.id === edgeId })),
-        nodes: state.nodes.map((node) => ({ ...node, selected: false })),
+        edges: selectOnly(state.edges, edgeId),
+        nodes: selectOnly(state.nodes, null),
         selectedEdgeId: edgeId,
         selectedNodeId: null,
         nodePanelOpen: false,
