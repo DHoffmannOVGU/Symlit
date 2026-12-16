@@ -1,4 +1,5 @@
 import { parseMultiselectValue } from "@shared/attribute-values";
+import { rangeBound } from "@shared/attribute-range";
 import {
   RelatedCalculator,
   resolveAttributeReference,
@@ -229,6 +230,10 @@ const ownElement = (attributes: NodeAttribute[], resolved: Map<string, ResolvedR
         throw new Error(`count([${displayName}]) counts the options chosen in a multiselect attribute; "${displayName}" is not one.`);
       }
       return parseMultiselectValue(attribute.value).length;
+    },
+    bound: (name, which) => {
+      const { attribute, displayName } = resolved.get(name)!;
+      return rangeBound(attribute, which, displayName);
     },
   };
 };

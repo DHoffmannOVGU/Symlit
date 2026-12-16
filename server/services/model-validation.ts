@@ -1,4 +1,5 @@
 import { duplicateValueIssues } from "@shared/unique-values";
+import { outOfRangeIssues, type RangeCheckAttribute } from "@shared/attribute-range";
 import { storage } from "../storage";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
@@ -28,6 +29,12 @@ import {
 import { metamodelKnowledge } from "./relationship-links";
 import { unknownIconIssues } from "@shared/icon-check";
 import { readProjectSymbols } from "@shared/symbols";
+
+/** An element or type as the range check reads it: its stored attributes. */
+const rangeCheckElementOf = (node: { id: string; data?: unknown }) => ({
+  id: node.id,
+  attributes: (node.data as { attributes?: RangeCheckAttribute[] } | null | undefined)?.attributes ?? [],
+});
 
 /** The custom symbols a project's elements can show: its own and its metamodels' (#57). */
 async function symbolIdsOf(project: Pick<Project, "symbols" | "referencedMetamodels">): Promise<Set<string>> {
@@ -312,6 +319,8 @@ export async function validateView(
     const formulaIssues = [
       ...invalidFormulaIssues(model.nodes.map(graphElementOf)),
       ...unknownIconIssues(model.nodes, await context.symbolIds()),
+      // A type's default outside the range given for it.
+      ...outOfRangeIssues(model.nodes.map(rangeCheckElementOf)),
     ];
     if (ownRules.length === 0) return formulaIssues;
     return [
@@ -384,6 +393,8 @@ export async function validateView(
   );
   issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
   issues.push(...unknownIconIssues(model.nodes, await context.symbolIds()));
+  // A Number whose value lies outside the range given for it, or whose range runs backwards.
+  issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf)));
   // The calculator the rules used: values calculated for them are not calculated again.
   const calculator = calculatorFor(graph);
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).

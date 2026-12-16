@@ -94,6 +94,11 @@ export function AttributeListSection({
                   ),
                 )
               }
+              onRangeChange={(range) =>
+                list.update((previous) =>
+                  previous.map((candidate) => (candidate.id === attr.id ? { ...candidate, range } : candidate)),
+                )
+              }
             />
           ),
         )}
