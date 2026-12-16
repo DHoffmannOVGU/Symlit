@@ -75,7 +75,10 @@ element:
   "hard"))`. A text in quotes can only be the result (a value of `if` or `ifempty`, or the whole
   formula), not be calculated with. Rules and `where` compare it like any text.
 - `ifempty(x, default)`: `x`, or `default` when `x` is *not calculated yet* (an input without a
-  value, a division by zero, `max` over no related elements). A mistake in `x` still shows.
+  value, a division by zero, `max` over no related elements). A mistake in `x` still shows, and
+  so does a gap further up: when a related element's calculated value cannot be calculated (an
+  hour before with an input left empty), `x` stays empty and says why, so a running balance does
+  not silently restart at the default.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -160,7 +163,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   calculated yet*. Related elements without the attribute do not take part; one whose value is
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:
   the first step of a chain starts at 0 with
-  `ifempty(max([end] of incoming "followed by"), 0)`.
+  `ifempty(max([end] of incoming "followed by"), 0)`. When a step before it cannot be
+  calculated, the chain stays empty from there instead of starting again at 0.
 - References are linked, as in a Derived Formula: a renamed attribute or relationship keeps working and
   shows by its new name. This element's own attributes are always linked. Inside an aggregate, a
   reference is linked when the related elements share the attribute, because they got it from one type
@@ -171,6 +175,9 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   aggregate reaches, including a type related to itself ("Part consists of Part").
 - The editor shows which related elements it used and how many a `where` left out, and offers this
   element's relationships to insert. A Derived Formula can use a Related Formula of its element.
+- A relationship from an element to itself counts like any other (a coupler from a division to itself).
+  A related element counts once, but each relationship to it with values of its own counts on its own:
+  two couplers from I Choir to itself, octave shift -1 and +1, are two.
 - A loop (a rework path that leads back, so that a total reads itself) has no value: the attribute stays
   empty, and its editor and Validate name the loop.
 

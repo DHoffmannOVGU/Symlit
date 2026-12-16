@@ -54,6 +54,17 @@ const outOfRange = (what: string, value: number, rule: string): never => {
 };
 
 /**
+ * Not calculated because a related element's calculated value cannot be
+ * calculated (an input missing further up a chain), as opposed to nothing to
+ * take (no related element) or an input left empty. Still pending, so it does
+ * not stop saving, but ifempty does not fall back on it: a running balance
+ * would silently restart after a gap (#279).
+ */
+export class FormulaGapError extends FormulaPendingError {
+  readonly gap = true;
+}
+
+/**
  * A date a formula gives (#165): days since 1970-01-01 UTC, as a date reads
  * in a formula, but shown and stored as a date. A date plus or minus a number
  * of days is a date; the difference of two dates is a number of days.
@@ -349,7 +360,8 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
   },
   ifempty: {
     signature: "ifempty(x, default)",
-    description: "x, or default when x is not calculated yet (an empty input, max over no related elements)",
+    description:
+      "x, or default when x has nothing to take (an empty input, max over no related elements); not when a related element's value cannot be calculated",
     minArgs: 2,
     maxArgs: 2,
     // Calculated lazily by evaluateFormula: the default only when x has no value.
@@ -656,8 +668,8 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
       return { value: "", own: { name: reference.value, start: reference.start, end: reference.end } };
     }
     if (token?.type === "string") return { value: token.value, valueStart: token.start, valueEnd: token.end };
-    if (token?.type === "number") return { value: String(token.value) };
-    if (isSymbol(token, "-") && peek()?.type === "number") return { value: String(-(tokens[position++] as { value: number }).value) };
+    if (token?.type === "number") return { value: numberLiteral(token.value) };
+    if (isSymbol(token, "-") && peek()?.type === "number") return { value: numberLiteral(-(tokens[position++] as { value: number }).value) };
     if (token?.type === "name" && ["yes", "no", "true", "false"].includes(token.value.toLowerCase())) {
       return { value: token.value.toLowerCase() };
     }
@@ -1071,11 +1083,12 @@ export function evaluateFormula(
       }
       case "call":
         if (current.name === "ifempty") {
-          // Only a value not calculated yet falls back (#163); a mistake still shows.
+          // Only a value not calculated yet falls back (#163); a mistake still shows,
+          // and so does a gap further up a chain (#279).
           try {
             return evaluate(current.args[0]);
           } catch (error) {
-            if (!isFormulaPending(error)) throw error;
+            if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
             return evaluate(current.args[1]);
           }
         }
@@ -1259,6 +1272,21 @@ export function namedSelectors(node: FormulaNode): Array<RelatedSelector & { rel
     .sort((a, b) => a.start - b.start);
 }
 
+/**
+ * A number as a formula writes it: in decimals, never with an exponent,
+ * because the formula language reads no exponent (0.0000001, not 1e-7).
+ * Otherwise the shortest text that reads back as the same number.
+ */
+export function numberLiteral(value: number): string {
+  const text = String(value);
+  const exponential = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
+  if (!exponential) return text;
+  const [, sign, lead, rest = "", power] = exponential;
+  const exponent = Number(power);
+  if (exponent < 0) return `${sign}0.${"0".repeat(-exponent - 1)}${lead}${rest}`;
+  return `${sign}${lead}${rest}${"0".repeat(exponent - rest.length)}`;
+}
+
 /** A text in quotes, as a formula writes it: typographic quotes when it holds a straight one. */
 export const quoteText = (text: string) => (text.includes('"') ? `“${text}”` : `"${text}"`);
 
@@ -1287,7 +1315,7 @@ export const operatorTakesNoValue = (operator: ConditionOperator) =>
 export function printConditionValue(value: string): string {
   const trimmed = value.trim();
   // Bare only when it reads back as the same text: 0.50 and .5 stay in quotes.
-  if (/^-?\d+(\.\d+)?$/.test(trimmed) && String(Number(trimmed)) === trimmed) return trimmed;
+  if (/^-?\d+(\.\d+)?$/.test(trimmed) && numberLiteral(Number(trimmed)) === trimmed) return trimmed;
   if (["yes", "no", "true", "false"].includes(trimmed.toLowerCase())) return trimmed.toLowerCase();
   return quoteText(value);
 }
@@ -1321,7 +1349,7 @@ export function printFormula(node: FormulaNode): string {
   const print = (current: FormulaNode, context = 0, right = false): string => {
     switch (current.kind) {
       case "number":
-        return String(current.value);
+        return numberLiteral(current.value);
       case "text":
         return quoteText(current.value);
       case "reference":
@@ -1347,7 +1375,7 @@ export function printFormula(node: FormulaNode): string {
       case "aggregate": {
         if (current.route) {
           const { operator, limit, own, by } = current.route;
-          const compared = own ? `own [${own.name}]` : String(limit);
+          const compared = own ? `own [${own.name}]` : numberLiteral(limit);
           return `share(sum(${print(current.value!)}) ${OPERATOR_TEXT[operator]} ${compared} along ${printSelector(current.selector)}${by ? ` by [${by.name}]` : ""})`;
         }
         const value = current.value ? `${print(current.value)} ` : "";

@@ -220,6 +220,21 @@
   available under Apache-2.0.
 
 ### Fixed
+- Formulas: `ifempty(x, default)` no longer falls back when `x` reads a
+  related element's calculated value that cannot be calculated (an input
+  left empty further up a chain). A running balance such as
+  `ifempty(only([volume after] of incoming "followed by"), [start volume])`
+  used to restart at the start volume after a gap, and every later step got
+  a plausible but wrong value; now those steps stay empty and the element
+  panel says which value further up is missing. No related element, or an
+  entered input left empty, still gives the default. (#279)
+- Related Formulas: a relationship from an element to itself (an organ's
+  Sub and Super coupler on its own division, a step that repeats itself) was
+  left out of every aggregate without a message. It now counts like any
+  other; a formula that reads itself through it is reported as a loop. Two
+  relationships with the same ends and name but different values of their
+  own (octave shift -1 and +1) count as two, also in a `where`; the same
+  relationship drawn in two diagrams still counts once. (#270)
 - Units: `share(…)` gives a percentage, so a share attribute in % no longer
   gets a warning that it "gives a time (min)". The route's total is now
   checked like any sum: a limit `own [budget]` in hours against durations in

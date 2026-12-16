@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
-import { formatDerivedValue, remapStoredFormulaReferences } from "../utils/attribute-formula";
+import { formatDerivedValue } from "../utils/attribute-formula";
 
 import type {
   CustomEdgeData,
@@ -377,21 +377,11 @@ export function NodeAttributePanel({
       );
       updateAttributes((prev) => {
         const remappedInherited = inheritedDrafts.map(({ source, next }) => {
-          if (source.type === "related" && source.formula?.trim()) {
-            // Its own references get the new ids; those inside aggregates name the related elements' attributes.
-            return normalizeAttribute({ ...next, formula: remapOwnReferences(source.formula, inheritedAttributeIdMap) });
-          }
-          if (source.type !== "derived" || !source.formula?.trim()) {
+          if ((source.type !== "related" && source.type !== "derived") || !source.formula?.trim()) {
             return next;
           }
-
-          return normalizeAttribute({
-            ...next,
-            formula: remapStoredFormulaReferences(
-              source.formula,
-              inheritedAttributeIdMap,
-            ),
-          });
+          // Its own references get the new ids; those inside a Related Formula's aggregates name the related elements' attributes.
+          return normalizeAttribute({ ...next, formula: remapOwnReferences(source.formula, inheritedAttributeIdMap) });
         });
         return [...prev, ...remappedInherited];
       });

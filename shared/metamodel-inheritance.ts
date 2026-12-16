@@ -1,69 +1,56 @@
-import type { MagicRelationType } from "./metamodel-setup";
+/*
+ * Which types a metamodel type specializes. A metamodel says it in two ways: a
+ * Generalization relationship from the special type to the general one, or
+ * the special type's own `typeId`. Both end up in one parent map, which
+ * `getTypeAncestors` walks.
+ */
 
-export type MetamodelEdgeType = MagicRelationType | (string & {});
+/** Which types each type specializes directly: type id → its parents' ids. */
+export type ParentMap = Map<string, Set<string>>;
 
+/** A metamodel relationship, as far as inheritance needs it. */
 export type MetamodelEdgeLike = {
-  edgeType: MetamodelEdgeType;
-  label?: string;
-  sourceTypeId: string;
-  targetTypeId: string;
+  edgeType?: string | null;
+  sourceTypeId?: string;
+  targetTypeId?: string;
 };
 
+/** A metamodel type, as far as inheritance needs it: its id and its own `data.typeId`. */
 export type MetamodelNodeLike = {
   id: string;
-  data?: { typeId?: string | null } | null;
+  data?: unknown;
 };
 
-export const buildParentMap = (edges: MetamodelEdgeLike[]) => {
-  const parentMap = new Map<string, Set<string>>();
-  edges.forEach((edge) => {
-    if (edge.edgeType !== "generalization") return;
-    const existing = parentMap.get(edge.sourceTypeId);
-    if (existing) {
-      existing.add(edge.targetTypeId);
-      return;
-    }
-    parentMap.set(edge.sourceTypeId, new Set([edge.targetTypeId]));
-  });
+const typeIdOf = (data: unknown) => {
+  const typeId = data && typeof data === "object" ? (data as { typeId?: unknown }).typeId : undefined;
+  return typeof typeId === "string" ? typeId : undefined;
+};
+
+/**
+ * The parent map of a metamodel (or of several, with ids as the caller uses
+ * them): from its Generalization relationships and from the types that name
+ * their parent in `data.typeId`.
+ */
+export function typeParentMap(edges: Iterable<MetamodelEdgeLike>, nodes: Iterable<MetamodelNodeLike> = []): ParentMap {
+  const parentMap: ParentMap = new Map();
+  const add = (childId: string, parentId: string) => {
+    const parents = parentMap.get(childId);
+    if (parents) parents.add(parentId);
+    else parentMap.set(childId, new Set([parentId]));
+  };
+  for (const edge of Array.from(edges)) {
+    if (edge.edgeType !== "generalization" || !edge.sourceTypeId || !edge.targetTypeId) continue;
+    add(edge.sourceTypeId, edge.targetTypeId);
+  }
+  for (const node of Array.from(nodes)) {
+    const parentId = typeIdOf(node.data);
+    if (parentId && parentId !== node.id) add(node.id, parentId);
+  }
   return parentMap;
-};
+}
 
-export const buildParentMapFromNodes = (nodes: MetamodelNodeLike[]) => {
-  const parentMap = new Map<string, Set<string>>();
-  nodes.forEach((node) => {
-    const parentId = node.data?.typeId;
-    if (!parentId || parentId === node.id) return;
-    const existing = parentMap.get(node.id);
-    if (existing) {
-      existing.add(parentId);
-      return;
-    }
-    parentMap.set(node.id, new Set([parentId]));
-  });
-  return parentMap;
-};
-
-export const mergeParentMaps = (
-  ...maps: Array<Map<string, Set<string>>>
-) => {
-  const merged = new Map<string, Set<string>>();
-  maps.forEach((map) => {
-    map.forEach((parents, childId) => {
-      const existing = merged.get(childId);
-      if (!existing) {
-        merged.set(childId, new Set(parents));
-        return;
-      }
-      parents.forEach((parentId) => existing.add(parentId));
-    });
-  });
-  return merged;
-};
-
-export const getTypeAncestors = (
-  typeId: string,
-  parentMap: Map<string, Set<string>>,
-) => {
+/** A type and every type it specializes, directly or further up (each once). */
+export const getTypeAncestors = (typeId: string, parentMap: ParentMap) => {
   const ancestors = new Set<string>();
   const stack = [typeId];
 

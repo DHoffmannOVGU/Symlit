@@ -1,5 +1,11 @@
 import { parseMultiselectValue } from "@shared/attribute-values";
-import { RelatedCalculator, storedFormulaValue, type GraphAttribute, type GraphElement } from "@shared/related-formula";
+import {
+  RelatedCalculator,
+  resolveAttributeReference,
+  storedFormulaValue,
+  type GraphAttribute,
+  type GraphElement,
+} from "@shared/related-formula";
 import {
   evaluateFormula,
   formatFormulaValue,
@@ -45,89 +51,17 @@ const getStoredReferenceValue = (attributeId: string) =>
 export const formatStoredAttributeReference = (attributeId: string) =>
   `[${getStoredReferenceValue(attributeId)}]`;
 
-export const remapStoredFormulaReferences = (
-  formula: string,
-  attributeIdMap: Map<string, string>,
-) =>
-  formula.replace(/\[(attr:[^\]]+)\]/g, (match, rawReference) => {
-    if (!isStoredAttributeReference(rawReference)) {
-      return match;
-    }
-
-    const sourceAttributeId = rawReference.slice(ATTRIBUTE_REFERENCE_PREFIX.length);
-    const nextAttributeId = attributeIdMap.get(sourceAttributeId);
-    return nextAttributeId ? formatStoredAttributeReference(nextAttributeId) : match;
-  });
-
-const buildAttributeNameIndex = (
-  attributes: NodeAttribute[],
-  currentAttributeId?: string,
-) => {
-  const attributesByName = new Map<string, NodeAttribute>();
-  const duplicateNames = new Set<string>();
-
-  attributes
-    .filter((candidate) => candidate.id !== currentAttributeId)
-    .forEach((candidate) => {
-      const key = candidate.name.trim().toLowerCase();
-      if (!key) return;
-      if (attributesByName.has(key)) {
-        duplicateNames.add(key);
-        return;
-      }
-      attributesByName.set(key, candidate);
-    });
-
-  return {
-    attributesByName,
-    duplicateNames,
-  };
-};
-
+/**
+ * The attribute a Derived Formula's reference names, by stored id or by name,
+ * as every formula resolves it (resolveAttributeReference), and the name to show.
+ */
 const resolveReference = (
   rawValue: string,
   attributes: NodeAttribute[],
   currentAttributeId?: string,
 ): ResolvedReference => {
-  const trimmed = rawValue.trim();
-  const attributesById = new Map(
-    attributes
-      .filter((candidate) => candidate.id !== currentAttributeId)
-      .map((candidate) => [candidate.id, candidate] as const),
-  );
-
-  if (isStoredAttributeReference(trimmed)) {
-    const attributeId = trimmed.slice(ATTRIBUTE_REFERENCE_PREFIX.length);
-    const attribute = attributesById.get(attributeId);
-    if (!attribute) {
-      throw new Error("Referenced attribute no longer exists.");
-    }
-
-    return {
-      attribute,
-      displayName: attribute.name || "Untitled",
-    };
-  }
-
-  const { attributesByName, duplicateNames } = buildAttributeNameIndex(
-    attributes,
-    currentAttributeId,
-  );
-  const referenceKey = trimmed.toLowerCase();
-
-  if (duplicateNames.has(referenceKey)) {
-    throw new Error(`Attribute reference "${trimmed}" is ambiguous.`);
-  }
-
-  const attribute = attributesByName.get(referenceKey);
-  if (!attribute) {
-    throw new Error(`Unknown attribute "${trimmed}".`);
-  }
-
-  return {
-    attribute,
-    displayName: attribute.name || "Untitled",
-  };
+  const attribute = resolveAttributeReference(rawValue, attributes, currentAttributeId);
+  return { attribute, displayName: attribute.name || "Untitled" };
 };
 
 export const getStoredFormulaFromDisplay = (
