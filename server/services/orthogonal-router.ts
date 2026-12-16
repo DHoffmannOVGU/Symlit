@@ -149,6 +149,12 @@ export class OrthogonalRouter {
   /** Per element and side: where lines attach already. */
   private ends = new Map<string, Array<{ side: RouteSide; at: number }>>();
   private rects: Map<string, RouterRect>;
+  /**
+   * The search's bookkeeping per state (grid point and direction), kept from
+   * one line to the next instead of allocated and cleared for each: a state
+   * counts as unvisited unless `visited` holds the current search's number.
+   */
+  private search: { cost: Float64Array; previous: Int32Array; visited: Uint32Array; number: number } | undefined;
 
   constructor(rects: Map<string, RouterRect>, drawn: RouterSegment[], ends: Array<{ id: string; point: RoutePoint }>) {
     this.rects = rects;
@@ -348,8 +354,20 @@ export class OrthogonalRouter {
       const dy = y < target.y - MARGIN ? target.y - MARGIN - y : y > target.y + target.height + MARGIN ? y - target.y - target.height - MARGIN : 0;
       return dx + dy;
     };
-    const cost = new Float64Array(size * 4).fill(Infinity);
-    const previous = new Int32Array(size * 4).fill(-1);
+    this.search ??= {
+      cost: new Float64Array(size * 4),
+      previous: new Int32Array(size * 4),
+      visited: new Uint32Array(size * 4),
+      number: 0,
+    };
+    const { cost, previous, visited } = this.search;
+    const searchNumber = (this.search.number += 1);
+    const costOf = (state: number) => (visited[state] === searchNumber ? cost[state] : Infinity);
+    const visit = (state: number, g: number, before: number) => {
+      visited[state] = searchNumber;
+      cost[state] = g;
+      previous[state] = before;
+    };
     const heap = new Heap();
     /** Where a search started: a port of `from` (with its point on the border) or a point of the group's lines. */
     const startPort = new Map<number, Port>();
@@ -357,15 +375,15 @@ export class OrthogonalRouter {
       tree.forEach((_, index) => {
         for (let dir = 0; dir < 4; dir += 1) {
           const state = index * 4 + dir;
-          cost[state] = 0;
+          visit(state, 0, -1);
           heap.push(heuristic(index), state);
         }
       });
     } else {
       for (const port of this.ports(from)) {
         const state = port.grid * 4 + outward[port.side];
-        if (cost[state] <= MARGIN) continue;
-        cost[state] = MARGIN;
+        if (costOf(state) <= MARGIN) continue;
+        visit(state, MARGIN, -1);
         startPort.set(state, port);
         heap.push(MARGIN + heuristic(port.grid), state);
       }
@@ -399,9 +417,8 @@ export class OrthogonalRouter {
         if (!this.free[to]) continue;
         const nextState = to * 4 + next;
         const g2 = g + this.stepCost(index, to, next, groupNumber) + (next === dir ? 0 : BEND);
-        if (g2 < cost[nextState]) {
-          cost[nextState] = g2;
-          previous[nextState] = state;
+        if (g2 < costOf(nextState)) {
+          visit(nextState, g2, state);
           heap.push(g2 + heuristic(to), nextState);
         }
       }
