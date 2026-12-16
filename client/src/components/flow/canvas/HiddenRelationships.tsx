@@ -1,6 +1,7 @@
 import { createElement, useCallback, useMemo, type ReactNode } from "react";
 import { HiddenRelationshipsContext, type HiddenRelationshipsValue } from "../nodes/hidden-relationships-context";
 import { useQuery } from "@tanstack/react-query";
+import { useShallow } from "zustand/react/shallow";
 import { api, buildUrl } from "@shared/routes";
 import { relationshipKey } from "@shared/relationship-copies";
 import { apiRequest } from "@/lib/queryClient";
@@ -48,8 +49,10 @@ function useAddCopies() {
 export function HiddenRelationshipsProvider({ children }: { children: ReactNode }) {
   const { viewId } = useDiagramModel();
   const revision = useDiagramStore((state) => state.revision);
-  const nodes = useDiagramStore((state) => state.nodes);
-  const edges = useDiagramStore((state) => state.edges);
+  // Which elements and relationships are here, not where they are: every element card reads
+  // this provider, so a value that changed with each drag step or selection re-rendered all of them.
+  const nodeIds = useDiagramStore(useShallow((state) => state.nodes.map((node) => node.id)));
+  const edgeKeys = useDiagramStore(useShallow((state) => state.edges.map(relationshipKey)));
   const addCopies = useAddCopies();
   const query = useQuery({
     queryKey: [api.flow.hiddenRelationships.path, viewId, revision],
@@ -60,12 +63,12 @@ export function HiddenRelationshipsProvider({ children }: { children: ReactNode 
 
   // As the diagram is now: its elements and the relationships it shows.
   const hidden = useMemo(() => {
-    const placed = new Set(nodes.map((node) => node.id));
-    const shown = new Set(edges.map((edge) => relationshipKey(edge)));
+    const placed = new Set(nodeIds);
+    const shown = new Set(edgeKeys);
     return (query.data ?? []).filter(
       (item) => placed.has(item.copy.source) && placed.has(item.copy.target) && !shown.has(item.key),
     );
-  }, [edges, nodes, query.data]);
+  }, [edgeKeys, nodeIds, query.data]);
 
   const counts = useMemo(() => {
     const result = new Map<string, number>();
