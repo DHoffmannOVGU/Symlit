@@ -242,3 +242,28 @@ test("a formula can give a text or a date, stored as it is shown (#165, #168)", 
   assert.throws(() => calc('"soft" * 2'), /cannot be calculated with/);
   assert.throws(() => calc('max(1, "two")'), /cannot be calculated with/);
 });
+
+test("if() on a Related Formula reads its calculated value, and waits while it has none (#247)", () => {
+  const capacity = (value: string): NodeAttribute => ({
+    id: "capacity",
+    name: "capacity",
+    value,
+    unit: "bags/h",
+    type: "related",
+    formula: 'sum([capacity] of "performed by")',
+  });
+  const formula = "if([capacity] > 0, round([load] / [capacity] * 100, 1), 0)";
+  const step = (value: string) => [number("load", "load", "2600"), capacity(value)];
+  // As the panel calculates it: with the Related Formula's value over the model.
+  assert.equal(calc(formula, step("3000")), 86.7);
+  // Not calculated over the model (yet): not the else branch's 0.
+  assert.throws(() => calc(formula, step("")), (error) => isFormulaPending(error));
+  assert.throws(() => calc("[load] / [capacity]", step("")), (error) => isFormulaPending(error));
+});
+
+test("lowest() and highest() read the range of a Number in the element panel", () => {
+  const consumption: NodeAttribute = { ...number("c", "consumption", "12"), range: { min: "8", max: "20" } };
+  assert.equal(calc("round(900 / highest([consumption]))", [consumption]), 45);
+  assert.equal(calc("900 / lowest([consumption])", [consumption]), 112.5);
+  assert.throws(() => calc("lowest([consumption])", [number("c", "consumption", "12")]), (error: unknown) => isFormulaPending(error));
+});

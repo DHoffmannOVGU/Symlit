@@ -378,6 +378,52 @@ test("an attribute's metadata: source, author, domain and fields of one's own, k
   ]);
 });
 
+test("a Number's range: lowest and highest value beside the value, kept with it, checked by Validate", async ({ page, request }) => {
+  const created = await createProjectWithViews(request, {
+    name: "Battery options",
+    projectType: "instance",
+    views: [
+      {
+        name: "Main",
+        nodes: [
+          {
+            id: "pack",
+            type: "part",
+            position: { x: 0, y: 0 },
+            data: { label: "Pack", type: "Battery", attributes: [{ id: "cap", name: "capacity", type: "number", value: "500", unit: "Wh" }] },
+          },
+        ],
+        edges: [],
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await openEditor(page, "Pack");
+
+  await page.getByTestId("button-attr-range-0").click();
+  const popover = page.getByTestId("attribute-range-0");
+  await popover.getByTestId("input-range-min").fill("400");
+  await popover.getByTestId("input-range-max").fill("750");
+  await popover.getByTestId("button-range-done").click();
+  await expect(page.getByTestId("attribute-range-text-0")).toHaveText("Range: 400 – 750 Wh");
+  await expect(page.getByTestId("attribute-range-warning-0")).toHaveCount(0);
+
+  // The value is still the one formulas use; outside the range it is marked.
+  await page.getByTestId("input-attr-value-0").fill("800");
+  await expect(page.getByTestId("attribute-range-warning-0")).toHaveText("800 Wh is above its range 400 – 750 Wh.");
+  await page.getByTestId("button-save-attributes").click();
+  await saveDiagram(page);
+
+  const flow = await (await request.get(`/api/views/${firstViewId}/flow`)).json();
+  expect(flow.nodes[0].data.attributes[0]).toMatchObject({ value: "800", range: { min: "400", max: "750" } });
+
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByTestId("validation-results")).toContainText('"capacity": 800 Wh is above its range 400 – 750 Wh.');
+  const checked = await (await request.post(`/api/projects/${project.id}/validate`)).json();
+  expect(JSON.stringify(checked)).toContain("is above its range 400 – 750 Wh");
+});
+
 test("an attribute marked unique within its type makes Validate report elements that share a value (#190)", async ({ page, request }) => {
   const metamodel = await createProjectWithViews(request, {
     name: "Unique serials",
@@ -442,4 +488,58 @@ test("an attribute marked unique within its type makes Validate report elements 
   // The whole-model check through the API says the same.
   const checked = await (await request.post(`/api/projects/${inst.id}/validate`)).json();
   expect(JSON.stringify(checked)).toContain("is not unique among Battery elements");
+});
+
+test("a formula changed on the type reaches its elements; one changed on purpose is marked and can go back (#280)", async ({ page, request }) => {
+  const { metamodelUrl, instanceUrl, batteryTypeId } = await createProjects(request, "follow");
+  const metaViewId = /\/view\/(\d+)/.exec(metamodelUrl)![1];
+  const instViewId = /\/view\/(\d+)/.exec(instanceUrl)![1];
+  const typeAttributes = (formula: string) => [
+    { id: "capacity", name: "capacity", type: "number", value: "", unit: "Wh" },
+    { id: "reserve", name: "reserve", type: "derived", formula, value: "", unit: "Wh" },
+  ];
+  const meta = await (await request.get(`/api/views/${metaViewId}/flow`)).json();
+  meta.nodes[0].data.attributes = typeAttributes("[capacity] * 0.1");
+  expect((await request.post(`/api/views/${metaViewId}/sync`, { data: { nodes: meta.nodes, edges: meta.edges } })).ok()).toBe(true);
+
+  const pack = (id: string, label: string, formula: string) => ({
+    id,
+    type: "part",
+    position: { x: id === "copy" ? 80 : 400, y: 80 },
+    data: {
+      label,
+      type: "Battery",
+      typeId: batteryTypeId,
+      inheritStyle: true,
+      attributes: typeAttributes(formula).map((attribute) => ({
+        ...attribute,
+        value: attribute.id === "capacity" ? "200" : "",
+        inheritedFrom: { nodeId: batteryTypeId, attrId: attribute.id },
+      })),
+    },
+  });
+  const inst = await (await request.get(`/api/views/${instViewId}/flow`)).json();
+  const nodes = [pack(`copy`, "Copy pack", "[capacity] * 0.1"), pack(`own`, "Own pack", "[capacity] * 0.5")];
+  expect((await request.post(`/api/views/${instViewId}/sync`, { data: { nodes, edges: inst.edges } })).ok()).toBe(true);
+
+  // The type's formula is corrected.
+  meta.nodes[0].data.attributes = typeAttributes("[capacity] * 0.2");
+  const saved = await request.post(`/api/views/${metaViewId}/sync`, { data: { nodes: meta.nodes, edges: meta.edges } });
+  expect((await saved.json()).followedTypeChanges).toBe(1);
+
+  await page.goto(instanceUrl);
+  await openElement(page, "Copy pack");
+  await expect(page.getByTestId("attribute-summary-1")).toContainText("Value: 40 Wh");
+  await expect(page.getByTestId("attribute-own-formula-reserve")).toHaveCount(0);
+  await page.getByTestId("button-cancel-attributes").click();
+
+  await openElement(page, "Own pack");
+  await expect(page.getByTestId("attribute-summary-1")).toContainText("Value: 100 Wh");
+  await expect(page.getByTestId("attribute-own-formula-reserve")).toContainText("is calculated with a formula other than Battery's");
+  await page.getByTestId("button-use-type-formula-reserve").click();
+  await expect(page.getByTestId("attribute-own-formula-reserve")).toHaveCount(0);
+  await saveElementAndDiagram(page);
+  await page.reload();
+  await openElement(page, "Own pack");
+  await expect(page.getByTestId("attribute-summary-1")).toContainText("Value: 40 Wh");
 });
