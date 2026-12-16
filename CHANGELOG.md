@@ -43,6 +43,19 @@
   stands for all 165. Roll-ups multiply by it
   (`sum([quantity] * [rated power] of "consists of")`) and
   `sum([quantity] of "consists of")` counts them. (part of #49)
+- Decisions (#219): a model element can be marked as a **Decision**, and each
+  relationship that leaves it carries an **Outcome**: a condition on the
+  decision's values (`[remaining] >= 3970`) or `otherwise`. Symlit works out
+  which outcome holds. Steps behind an outcome that does not hold are not
+  reached: they are drawn faded, their Related Formulas stay empty with the
+  reason, aggregates and route shares leave them out, and model rules do not
+  report them as "could not be checked". `reached()` gives 1 or 0 in a
+  formula. Validate names decisions without outcomes, outcomes that cannot be
+  read or name an attribute the decision lacks, several that hold at once and
+  none that holds. Magic layout leaves room for the outcome on the line.
+  Stored as `decision: true` on the element and `outcome` on the
+  relationship; the graph API returns both. A separate Decision type with
+  "if yes"/"if no" relationships and helper attributes is no longer needed.
 - Related Formulas: `share(sum([duration]) <= 240 along "followed by" by
   [share])` follows a relationship from an element to where it ends and gives
   the percentage of routes whose total meets the comparison, each route

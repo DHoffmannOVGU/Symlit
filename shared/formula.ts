@@ -17,6 +17,17 @@ export class FormulaPendingError extends Error {
   readonly pending = true;
 }
 
+/**
+ * A value that is not calculated because its element is not reached (#219):
+ * a decision before it took another outcome. Not a mistake and nothing to
+ * fill in: rules do not report it as a value they could not check.
+ */
+export class NotReachedError extends FormulaPendingError {
+  readonly notReached = true;
+}
+
+export const isNotReached = (error: unknown): error is NotReachedError => error instanceof NotReachedError;
+
 export const isFormulaPending = (error: unknown): error is FormulaPendingError =>
   error instanceof FormulaPendingError;
 
@@ -414,6 +425,14 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     minArgs: 1,
     maxArgs: 1,
     apply: ([value]) => (value * 180) / Math.PI,
+  },
+  reached: {
+    signature: "reached()",
+    description: "1 when the element is reached, 0 when a decision before it took another outcome",
+    minArgs: 0,
+    maxArgs: 0,
+    // Asked of the element (FormulaElement.reached) by evaluateFormula.
+    apply: () => 1,
   },
   today: {
     signature: "today()",
@@ -1044,6 +1063,7 @@ export function evaluateFormula(
             return evaluate(current.args[1]);
           }
         }
+        if (current.name === "reached") return !element?.reached || element.reached() ? 1 : 0;
         return applyFunction(current.name, current.args.map(evaluate));
       case "aggregate":
         if (!aggregateOf) throw new Error(RELATED_ONLY_MESSAGE);
@@ -1125,6 +1145,8 @@ export interface FormulaElement {
   meets(condition: ConditionNode): boolean;
   /** How many options of a multiselect attribute are chosen. */
   chosen(name: string): number;
+  /** Whether the element is reached: no decision before it took another outcome (#219). Left out: reached. */
+  reached?(): boolean;
 }
 
 /** A reference in a formula's text, and whose attribute it names. */

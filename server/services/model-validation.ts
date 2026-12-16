@@ -13,6 +13,7 @@ import {
   invalidFormulaIssues,
   readAttributeKeys,
   unevenShareIssues,
+  decisionIssues,
   unmatchedAggregateIssues,
   validateInstanceModel,
   wholeModelOf,
@@ -408,6 +409,7 @@ export async function validateView(
     }),
   );
   issues.push(...unevenShareIssues(calculator, model.nodes.map((node) => node.id)));
+  issues.push(...decisionIssues(calculator, model.nodes.map((node) => node.id)));
   if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
   // A value marked unique within its type, given to several elements of it (#190).
   issues.push(...duplicateValueIssues(typeNodes, parentMap, graph.elements, model.nodes.map((node) => node.id)));

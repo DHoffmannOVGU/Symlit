@@ -25,6 +25,10 @@ interface PartNodeData {
   /** In a pattern: how many copies an insert makes (#134). */
   repeat?: string;
   type?: string;
+  /** Decides how a sequence goes on; its outgoing relationships carry the outcomes (#219). */
+  decision?: boolean;
+  /** Why no sequence gets here: a decision before it took another outcome. */
+  notReached?: string;
   icon?: string;
   color?: string;
   isDraft?: boolean;
@@ -226,9 +230,12 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           ${fixedSize ? "" : "max-w-[300px]"}
           ${selected ? config.selectedClassName : alwaysShowAccent ? "" : "border-border"}
           ${isDraft ? "border-dashed opacity-80" : ""}
+          ${nodeData.notReached && !selected ? "opacity-40" : ""}
         `}
         ref={cardRef}
         data-testid="element-card"
+        data-not-reached={nodeData.notReached ? "true" : undefined}
+        title={nodeData.notReached || undefined}
         data-fixed-size={fixedSize ? "true" : "false"}
         style={{
           borderWidth: appearance.borderWidth,
@@ -266,6 +273,17 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           >
             <ElementIcon name={nodeData.icon} className="w-4 h-4" />
           </div>
+
+          {nodeData.decision ? (
+            <div
+              className={`flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider ${onSolid ? "text-white/90" : "text-muted-foreground"}`}
+              title="Decision: the relationships that leave it carry the outcomes"
+              data-testid="element-decision-marker"
+            >
+              <span className="inline-block h-2 w-2 rotate-45 border border-current" aria-hidden />
+              Decision
+            </div>
+          ) : null}
 
           {appearance.showTypeLabel ? (
             <div
