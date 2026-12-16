@@ -17,7 +17,7 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[] };
+  derived?: { value?: string; error?: string; outOfRange?: string; calculatedUnit?: string; unitProblems?: string[] };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
   onValueChange: (value: string) => void;
@@ -31,7 +31,7 @@ const typeLabel = (type: NodeAttribute["type"]) =>
   attributeTypes.find((candidate) => candidate.value === type)?.label ?? type;
 
 /** Shown value of an attribute, as text. */
-function formatValue(attr: NodeAttribute, derived?: { value?: string; error?: string }) {
+function formatValue(attr: NodeAttribute, derived?: { value?: string; error?: string; outOfRange?: string }) {
   if (attr.type === "derived" || attr.type === "related") return derived?.error ? "Invalid formula" : derived?.value || "–";
   if (attr.type === "boolean") return attr.value === "true" ? "Yes" : "No";
   return displayAttributeValue(attr).trim() || "–";
@@ -145,6 +145,11 @@ export function AttributeSummaryRow({
             <span className="text-xs text-muted-foreground">{valueLabel}: </span>
             {formatValue(attr, derived)}
             {unit && formatValue(attr, derived) !== "–" ? ` ${unit}` : ""}
+          </p>
+        ) : null}
+        {calculated && derived?.outOfRange && !derived.error ? (
+          <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid={`attribute-out-of-range-${index}`}>
+            Cannot be calculated: {derived.outOfRange}
           </p>
         ) : null}
         {calculated && derived?.unitProblems?.length ? (

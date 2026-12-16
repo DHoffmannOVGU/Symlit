@@ -43,6 +43,8 @@ export type DerivedAttributeStateMap = globalThis.Map<
     references: string[];
     error?: string;
     pending?: string;
+    /** A function got a value out of its range (#261): "asin of 1.144: the value must be from -1 to 1." */
+    outOfRange?: string;
     /** A Related Formula: what its aggregates looked at. */
     explanations?: AggregateExplanation[];
     /** A Related Formula on a type: what happens instead of a value. */
@@ -577,11 +579,16 @@ export function AttributeRowEditor({
                       "min-h-8 rounded-md border px-3 py-2 text-sm",
                       derivedAttributeState.get(attr.id)?.error
                         ? "border-destructive/50 bg-destructive/5 text-destructive"
-                        : "border-border/70 bg-muted/20",
+                        : derivedAttributeState.get(attr.id)?.outOfRange
+                          ? "border-amber-500/50 bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
+                          : "border-border/70 bg-muted/20",
                     )}
                     data-testid={`input-attr-value-${index}`}
                   >
                     {derivedAttributeState.get(attr.id)?.error ||
+                      (derivedAttributeState.get(attr.id)?.outOfRange
+                        ? `Cannot be calculated: ${derivedAttributeState.get(attr.id)?.outOfRange}`
+                        : undefined) ||
                       derivedAttributeState.get(attr.id)?.value ||
                       (derivedAttributeState.get(attr.id)?.pending
                         ? `Not calculated yet: ${derivedAttributeState.get(attr.id)?.pending}`

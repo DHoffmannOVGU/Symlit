@@ -21,6 +21,39 @@ export const isFormulaPending = (error: unknown): error is FormulaPendingError =
   error instanceof FormulaPendingError;
 
 /**
+ * A formula that is written correctly but whose inputs are out of a
+ * function's range (#261): asin of 1.144, the square root of a negative
+ * number, ln of 0. Unlike a mistake in the formula, it works for other
+ * values, so it says which value was out of range rather than "Invalid
+ * formula"; unlike a pending value, nothing will fill it in: an input is
+ * most likely wrong, so Validate reports it.
+ */
+export class FormulaOutOfRangeError extends Error {
+  readonly outOfRange = true;
+  /**
+   * Set by the calculator of a model: the attribute whose formula went out
+   * of range, and what that formula read ("height = 286 m"). A value that
+   * reads it gets the same error, so Validate reports the source once.
+   */
+  source?: { elementId: string; attributeId: string; inputs: string[] };
+  constructor(message: string) {
+    super(message);
+    this.name = "FormulaOutOfRangeError";
+  }
+}
+
+export const isFormulaOutOfRange = (error: unknown): error is FormulaOutOfRangeError =>
+  error instanceof FormulaOutOfRangeError;
+
+/** A number as an out-of-range message shows it: 1.144, not 1.1440000000000001. */
+const shownNumber = (value: number) => (Number.isFinite(value) ? Number(value.toPrecision(6)).toString() : String(value));
+
+/** Throws FormulaOutOfRangeError: "asin of 1.144: the value must be from -1 to 1." */
+const outOfRange = (what: string, value: number, rule: string): never => {
+  throw new FormulaOutOfRangeError(`${what} of ${shownNumber(value)}: ${rule}.`);
+};
+
+/**
  * Not calculated because a related element's calculated value cannot be
  * calculated (an input missing further up a chain), as opposed to nothing to
  * take (no related element) or an input left empty. Still pending, so it does
@@ -321,7 +354,7 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     minArgs: 1,
     maxArgs: 1,
     apply: ([value]) => {
-      if (value < 0) throw new Error("sqrt: the value must not be negative.");
+      if (value < 0) outOfRange("sqrt", value, "the value must not be negative");
       return Math.sqrt(value);
     },
   },
@@ -354,7 +387,7 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     minArgs: 1,
     maxArgs: 1,
     apply: ([value]) => {
-      if (value <= 0) throw new Error("ln: the value must be greater than 0.");
+      if (value <= 0) outOfRange("ln", value, "the value must be greater than 0");
       return Math.log(value);
     },
   },
@@ -392,7 +425,7 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     minArgs: 1,
     maxArgs: 1,
     apply: ([value]) => {
-      if (value < -1 || value > 1) throw new Error("asin: the value must be from -1 to 1.");
+      if (value < -1 || value > 1) outOfRange("asin", value, "the value must be from -1 to 1");
       return Math.asin(value);
     },
   },
@@ -402,7 +435,7 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     minArgs: 1,
     maxArgs: 1,
     apply: ([value]) => {
-      if (value < -1 || value > 1) throw new Error("acos: the value must be from -1 to 1.");
+      if (value < -1 || value > 1) outOfRange("acos", value, "the value must be from -1 to 1");
       return Math.acos(value);
     },
   },
@@ -440,15 +473,15 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     minArgs: 1,
     maxArgs: 2,
     apply: ([value, base = 10]) => {
-      if (value <= 0) throw new Error("log: the value must be greater than 0.");
-      if (base <= 0 || base === 1) throw new Error("log: the base must be greater than 0 and not 1.");
+      if (value <= 0) outOfRange("log", value, "the value must be greater than 0");
+      if (base <= 0 || base === 1) outOfRange("log base", base, "the base must be greater than 0 and not 1");
       return base === 10 ? Math.log10(value) : Math.log(value) / Math.log(base);
     },
   },
 };
 
 const finite = (value: number, message: string) => {
-  if (!Number.isFinite(value)) throw new Error(message);
+  if (!Number.isFinite(value)) throw new FormulaOutOfRangeError(message);
   return value;
 };
 
@@ -456,7 +489,9 @@ const finite = (value: number, message: string) => {
 function power(base: number, exponent: number): number {
   if (base === 0 && exponent < 0) throw new FormulaPendingError("Cannot divide by zero (0 to a negative power).");
   if (base < 0 && !Number.isInteger(exponent)) {
-    throw new Error("^: a negative value has no power with a fractional exponent.");
+    throw new FormulaOutOfRangeError(
+      `^: ${shownNumber(base)} ^ ${shownNumber(exponent)}: a negative value has no power with a fractional exponent.`,
+    );
   }
   return finite(base ** exponent, "^: the result is too large.");
 }

@@ -22,6 +22,7 @@ import {
   type FormulaValue,
   type FormulaElement,
   formulaReferenceNames,
+  isFormulaOutOfRange,
   isFormulaPending,
   numberOf,
   operatorTakesNoValue,
@@ -465,7 +466,7 @@ const ROUTE_LENGTH_LIMIT = 2_000;
 export interface CalculationResult {
   value: FormulaValue | null;
   /** Why there is no value: a mistake (error) or something still missing (pending). */
-  problem: { message: string; pending: boolean } | null;
+  problem: { message: string; pending: boolean; outOfRange?: boolean } | null;
   explanations: AggregateExplanation[];
 }
 
@@ -525,6 +526,8 @@ export interface FormulaLoopProblem extends FormulaPlace {
   attributeName: string;
   /** Whether the attribute is in the loop itself, or depends on one. */
   inLoop: boolean;
+  /** A function in its formula got a value out of its range (#261): asin of 1.144. */
+  outOfRange?: boolean;
   message: string;
   /**
    * A value in a loop of formulas that is empty because the loop waits for a
@@ -687,6 +690,21 @@ export class RelatedCalculator {
             waiting.push({ elementId, attribute });
             continue;
           }
+          if (isFormulaOutOfRange(error)) {
+            // Reported where it goes out of range; a value that reads that one is empty for the same reason.
+            const source = error.source;
+            if (source && (source.elementId !== elementId || source.attributeId !== attribute.id)) continue;
+            const reads = source?.inputs.length ? ` It reads ${source.inputs.join(", ")}.` : "";
+            problems.push({
+              elementId,
+              attributeId: attribute.id,
+              attributeName: attribute.name,
+              inLoop: false,
+              outOfRange: true,
+              message: `"${attribute.name}" cannot be calculated: ${error.message.replace(/\.$/, "")}.${reads} Is an input wrong?`,
+            });
+            continue;
+          }
           if (error instanceof NotANumberError || error instanceof DifferingValuesError) {
             problems.push({
               elementId,
@@ -792,7 +810,8 @@ export class RelatedCalculator {
       return { value: this.value(elementId, attributeId), problem: null, explanations };
     } catch (error) {
       const pending = error instanceof FormulaPendingError;
-      return { value: null, problem: { message: (error as Error).message, pending }, explanations };
+      const outOfRange = isFormulaOutOfRange(error);
+      return { value: null, problem: { message: (error as Error).message, pending, ...(outOfRange ? { outOfRange } : {}) }, explanations };
     } finally {
       this.explaining = null;
     }
@@ -889,6 +908,10 @@ export class RelatedCalculator {
       this.remember(key, { value });
       return value;
     } catch (error) {
+      // Out of a function's range here, not in a value it reads (#261): say what it read.
+      if (isFormulaOutOfRange(error) && !error.source) {
+        error.source = { elementId: element.id, attributeId: attribute.id, inputs: this.inputsOf(element, attribute) };
+      }
       // A loop that starts here: solved by repeating it, when it settles.
       if (error instanceof CircularFormulaError && !this.solving && this.startsLoop(error, element, attribute)) {
         const solved = this.solveLoop(element, attribute, key, error);
@@ -901,6 +924,26 @@ export class RelatedCalculator {
       this.stack.pop();
       this.explaining = explaining;
     }
+  }
+
+  /** The values an attribute's formula reads directly, as text ("height = 286 m"), for a message. */
+  private inputsOf(element: GraphElement, attribute: GraphAttribute): string[] {
+    const inputs: string[] = [];
+    try {
+      const node = this.parse(attribute.formula?.trim() ?? "", attribute.type === "related");
+      for (const name of formulaReferenceNames(node)) {
+        const input = resolveAttributeReference(name, element.attributes, attribute.id);
+        try {
+          const shown = formatCalculatedValue(this.attributeValue(element, input));
+          if (shown !== "") inputs.push(`${input.name} = ${shown}${input.unit?.trim() ? ` ${input.unit.trim()}` : ""}`);
+        } catch {
+          // An input without a value is not what went out of range.
+        }
+      }
+    } catch {
+      // Nothing more to say than the error itself.
+    }
+    return Array.from(new Set(inputs));
   }
 
   private remember(key: string, memo: Memo) {

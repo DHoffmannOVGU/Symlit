@@ -103,6 +103,26 @@ const SAME_UNIT_FUNCTIONS = new Set(["min", "max", "sum", "avg", "ifempty"]);
 const FIRST_ARGUMENT_FUNCTIONS = new Set(["round", "floor", "ceil", "abs"]);
 const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg"]);
 
+/** Angles (#262): asin, acos and atan give radians, deg() degrees, rad() radians. */
+const RADIANS = parseUnit("rad")!;
+const DEGREES = parseUnit("°")!;
+const ANGLE_FUNCTIONS = new Set(["asin", "acos", "atan"]);
+const TRIG_FUNCTIONS = new Set(["sin", "cos", "tan"]);
+const angle = (unit: Unit): InferredUnit => ({ kind: "unit", unit, factor: 1 });
+
+/** Whether a value is an angle in this unit as written: degrees with no factor that could convert them. */
+const isAngleIn = (value: InferredUnit | undefined, unit: Unit) =>
+  value?.kind === "unit" &&
+  sameScale(value.factor, 1) &&
+  Object.keys(value.unit.dimension).length === 0 &&
+  sameScale(value.unit.scale, unit.scale) &&
+  value.unit.text !== "" &&
+  !hasOwnWords(value.unit);
+
+/** Whether a unit is an angle (° or rad, as calculated). */
+export const isAngleUnit = (unit: Unit) =>
+  Object.keys(unit.dimension).length === 0 && (sameScale(unit.scale, RADIANS.scale) || sameScale(unit.scale, DEGREES.scale)) && /°|deg|rad/.test(unit.text);
+
 export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (message: string) => void): InferredUnit {
   const infer = (child: FormulaNode) => inferUnit(child, sources, warn);
   switch (node.kind) {
@@ -151,6 +171,18 @@ export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (messag
         const power = node.args[1].value;
         return { kind: "unit", unit: unitPower(args[0].unit, power), factor: args[0].factor ** power };
       }
+      if (TRIG_FUNCTIONS.has(name) && isAngleIn(args[0], DEGREES)) {
+        warn(`it takes ${name} of an angle in ${(args[0] as { unit: Unit }).unit.text}, but ${name} reads radians: write ${name}(rad(…))`);
+      }
+      if (ANGLE_FUNCTIONS.has(name)) return angle(RADIANS);
+      if (name === "deg") {
+        if (isAngleIn(args[0], DEGREES)) warn(`it takes deg of an angle already in ${(args[0] as { unit: Unit }).unit.text}: deg turns radians into degrees`);
+        return angle(DEGREES);
+      }
+      if (name === "rad") {
+        if (isAngleIn(args[0], RADIANS)) warn(`it takes rad of an angle already in ${(args[0] as { unit: Unit }).unit.text}: rad turns degrees into radians`);
+        return angle(RADIANS);
+      }
       if (PLAIN_FUNCTIONS.has(name) || name === "sqrt" || name === "pow") return plain(NaN);
       return UNKNOWN;
     }
@@ -198,6 +230,11 @@ export function resultUnitProblem(result: InferredUnit, declared: Unit | undefin
   if (sameScale(unit.scale, declared.scale)) return null;
   const needed = conversionFactor(unit, declared);
   const from = unit.text || "a plain number";
+  // Radians where degrees are wanted, or the other way round (#262): deg() and rad() convert.
+  if (unconverted && isAngleUnit(unit) && isAngleUnit(declared)) {
+    const into = sameScale(declared.scale, DEGREES.scale) ? "deg" : "rad";
+    return `it gives an angle in ${unit.text}, but the attribute is in ${declared.text}: write ${into}(…) to convert`;
+  }
   if (unconverted) {
     return `it gives ${from}, but the attribute is in ${declared.text}: multiply by ${formatFactor(needed)} to convert`;
   }
