@@ -2,11 +2,12 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import { useReactFlow } from "@xyflow/react";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 import { api, buildUrl } from "@shared/routes";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { toCanvasGraph } from "../hooks/diagram-serialization";
+import type { DiagramNode } from "../types";
 import { originOf } from "@shared/pattern-updates";
 import { useOfferRelationships } from "./HiddenRelationships";
 
@@ -25,7 +26,6 @@ export interface PatternInsertOptions {
 }
 
 export function useCanvasInsertion() {
-  const nodes = useDiagramStore((state) => state.nodes);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const diagramStore = useDiagramStoreApi();
   const setEdges = useDiagramStore((state) => state.setEdges);
@@ -36,16 +36,8 @@ export function useCanvasInsertion() {
   const { viewId } = useDiagramModel();
   const { screenToFlowPosition } = useReactFlow();
   const { toast } = useToast();
-  const pendingSelectionRef = useRef<{
-    beforeIds: Set<string>;
-    targetNodeId?: string;
-  } | null>(null);
   const insertNodeIntoView = useCallback(
     async (nodeId: string, position?: { x: number; y: number }) => {
-      pendingSelectionRef.current = {
-        beforeIds: new Set(nodes.map((node) => node.id)),
-        targetNodeId: nodeId,
-      };
       try {
         const targetPosition =
           position ??
@@ -75,16 +67,17 @@ export function useCanvasInsertion() {
         );
         if (!insertedNode) throw new Error("Inserted node not found");
 
+        // The placed element is selected alone. Only elements whose selection changes are
+        // copied, so the other cards keep their displayed object and do not re-render.
+        const selectOnly = (node: DiagramNode, id: string) =>
+          !!node.selected === (node.id === id) ? node : { ...node, selected: node.id === id };
         setNodes((current) => {
           if (current.some((node) => node.id === insertedNode.id)) {
-            return current.map((node) => ({
-              ...node,
-              selected: node.id === insertedNode.id,
-            }));
+            return current.map((node) => selectOnly(node, insertedNode.id));
           }
 
           return [
-            ...current.map((node) => ({ ...node, selected: false })),
+            ...current.map((node) => selectOnly(node, insertedNode.id)),
             {
               id: insertedNode.id,
               type: insertedNode.type,
@@ -100,7 +93,6 @@ export function useCanvasInsertion() {
         const label = (insertedNode.data as { label?: unknown } | null)?.label;
         void offerRelationships(insertedNode.id, typeof label === "string" && label ? label : "The element");
       } catch (error) {
-        pendingSelectionRef.current = null;
         console.error("Failed to insert node into view:", error);
         toast({
           variant: "destructive",
@@ -109,7 +101,7 @@ export function useCanvasInsertion() {
         });
       }
     },
-    [diagramStore, nodes, offerRelationships, screenToFlowPosition, viewId, setNodes, setSelectedEdgeId, setSelectedNodeId, toast],
+    [diagramStore, offerRelationships, screenToFlowPosition, viewId, setNodes, setSelectedEdgeId, setSelectedNodeId, toast],
   );
 
   /**
@@ -198,32 +190,6 @@ export function useCanvasInsertion() {
     },
     [diagramStore, screenToFlowPosition, setEdges, setNodes, setSelectedEdgeId, setSelectedNodeId, takeSnapshot, toast, viewId],
   );
-
-  useEffect(() => {
-    const pending = pendingSelectionRef.current;
-    if (!pending) return;
-    if (nodes.length === 0) return;
-
-    const newNodeIds = nodes
-      .filter((node) => !pending.beforeIds.has(node.id))
-      .map((node) => node.id);
-
-    const targetId =
-      pending.targetNodeId &&
-      new Set(nodes.map((node) => node.id)).has(pending.targetNodeId)
-        ? pending.targetNodeId
-        : newNodeIds[0];
-
-    if (!targetId) return;
-    pendingSelectionRef.current = null;
-    setSelectedEdgeId(null);
-    setNodes((current) =>
-      current.map((node) => ({
-        ...node,
-        selected: node.id === targetId,
-      })),
-    );
-  }, [nodes, setNodes, setSelectedEdgeId]);
 
   return {
     insertNodeIntoView,
