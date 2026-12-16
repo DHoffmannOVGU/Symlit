@@ -22,13 +22,12 @@ import {
   type ValidationTypeNode,
   type ValidationRelationEdge,
 } from "@shared/model-validation";
-import { canonicalizeReferencedModelRule, modelRuleIssues } from "@shared/model-rules";
+import { calculatorFor, canonicalizeReferencedModelRule, modelRuleIssues } from "@shared/model-rules";
 import {
   graphElementOf,
   graphFromFlows,
   linkRelationships,
   metamodelRelationsOf,
-  RelatedCalculator,
   type RelatedGraph,
 } from "@shared/related-formula";
 import { metamodelKnowledge } from "./relationship-links";
@@ -148,8 +147,8 @@ export async function resolveMetamodel(
   const ownViews = project.id === null ? [] : await storage.getViews(project.id);
   const ownNodesById = new Map<string, FlowNodeWithPosition>();
   const ownEdges: FlowEdge[] = [];
-  for (const view of ownViews) {
-    const flow = await storage.getFlow(view.id);
+  const ownFlows = await storage.getFlows(ownViews.map((view) => view.id));
+  for (const flow of Array.from(ownFlows.values())) {
     flow.nodes.forEach((n) => ownNodesById.set(n.id, n));
     ownEdges.push(...flow.edges);
   }
@@ -190,8 +189,9 @@ export async function resolveMetamodel(
 
   for (const mmId of Array.from(metamodelIdsToLoad)) {
     const mmViews = await storage.getViews(mmId);
+    const mmFlows = await storage.getFlows(mmViews.map((view) => view.id));
     for (const view of mmViews) {
-      const flow = await storage.getFlow(view.id);
+      const flow = mmFlows.get(view.id)!;
       // A type shown from a metamodel this one builds on belongs to that one.
       const shownFrom = new Map(flow.nodes.flatMap((n) => (typeof n.projectId === "number" ? [[n.id, n.projectId] as const] : [])));
       for (const candidate of Array.isArray(view.modelRules) ? view.modelRules : []) {
@@ -264,16 +264,48 @@ export async function projectRuleGraph(
 }
 
 /**
+ * What validating a diagram reads beyond the diagram itself, the same for
+ * every diagram of a project: the metamodels a model follows, the project's
+ * graph (all its diagrams, as rules and Related Formulas see them) and the
+ * custom symbols. Each is loaded when first asked for, and once, so that
+ * validating a whole model does not load them again for each diagram.
+ */
+export interface ProjectValidationContext {
+  projectId: number;
+  metamodel: () => ReturnType<typeof resolveMetamodel>;
+  graph: () => Promise<RelatedGraph>;
+  symbolIds: () => Promise<Set<string>>;
+}
+
+const once = <T>(load: () => Promise<T>) => {
+  let loaded: Promise<T> | undefined;
+  return () => (loaded ??= load());
+};
+
+export function projectValidationContext(project: Project): ProjectValidationContext {
+  return {
+    projectId: project.id,
+    metamodel: once(() => resolveMetamodel(project)),
+    graph: once(() => projectRuleGraph(project)),
+    symbolIds: once(() => symbolIdsOf(project)),
+  };
+}
+
+/**
  * What Validate reports for a diagram, as the editor does: for a model, the
  * metamodels' and its own rules, its elements and relationships against the
  * metamodels (types, relationships, multiplicities, attributes of the type),
  * and values a loop of formulas leaves empty; for a metamodel, its rules.
  */
-export async function validateView(viewId: number, options: { formulaLoops?: boolean } = {}): Promise<ValidationIssue[] | null> {
+export async function validateView(
+  viewId: number,
+  options: { formulaLoops?: boolean; context?: ProjectValidationContext } = {},
+): Promise<ValidationIssue[] | null> {
   const view = await storage.getView(viewId);
   if (!view) return null;
   const project = await storage.getProject(view.projectId);
   if (!project) return [];
+  const context = options.context?.projectId === project.id ? options.context : projectValidationContext(project);
   const model = await storage.getFlow(viewId);
   const ownRules = (Array.isArray(view.modelRules) ? view.modelRules : []).flatMap((candidate) => {
     const parsed = modelRuleSchema.safeParse(candidate);
@@ -284,11 +316,11 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
     // A type's formula that cannot give a value leaves it empty on every element (#162).
     const formulaIssues = [
       ...invalidFormulaIssues(model.nodes.map(graphElementOf)),
-      ...unknownIconIssues(model.nodes, await symbolIdsOf(project)),
+      ...unknownIconIssues(model.nodes, await context.symbolIds()),
     ];
     if (ownRules.length === 0) return formulaIssues;
     return [
-      ...modelRuleIssues(ownRules, model.nodes, model.edges, await projectRuleGraph(project), {
+      ...modelRuleIssues(ownRules, model.nodes, model.edges, await context.graph(), {
         projectType: "metamodel",
       }),
       ...formulaIssues,
@@ -304,7 +336,8 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
         : null;
   if (!modelOf) return [];
 
-  const { typeNodes, relationEdges, typeParents, modelRules } = await resolveMetamodel(modelOf);
+  const { typeNodes, relationEdges, typeParents, modelRules } =
+    modelOf === project ? await context.metamodel() : await resolveMetamodel(modelOf);
   const parentMap = mergeParentMaps(
     buildParentMap(
       relationEdges.map((e) => ({
@@ -322,7 +355,7 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
   // Rules and formulas read the whole project, as in the editor (a pattern only itself).
   const graph =
     project.projectType === "instance"
-      ? await projectRuleGraph(project)
+      ? await context.graph()
       : await (async () => {
           const knowledge = await metamodelKnowledge([project.id]);
           return linkRelationships(
@@ -365,8 +398,9 @@ export async function validateView(viewId: number, options: { formulaLoops?: boo
     ),
   );
   issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
-  issues.push(...unknownIconIssues(model.nodes, await symbolIdsOf(project)));
-  const calculator = new RelatedCalculator(graph);
+  issues.push(...unknownIconIssues(model.nodes, await context.symbolIds()));
+  // The calculator the rules used: values calculated for them are not calculated again.
+  const calculator = calculatorFor(graph);
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   issues.push(
     ...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), {
@@ -394,10 +428,12 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   const project = await storage.getProject(projectId);
   if (!project) return null;
   const diagrams = (await storage.getViews(projectId)).filter((view) => view.viewType !== "pattern");
+  // The metamodels and the project's graph are loaded once for all its diagrams.
+  const context = projectValidationContext(project);
   const issues: ValidationIssue[] = [];
   const seen = new Set<string>();
   for (const diagram of diagrams) {
-    for (const issue of (await validateView(diagram.id, { formulaLoops: false })) ?? []) {
+    for (const issue of (await validateView(diagram.id, { formulaLoops: false, context })) ?? []) {
       const key = `${issue.type}\u0000${issue.id}\u0000${issue.message}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -405,8 +441,8 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     }
   }
   if (project.projectType === "instance") {
-    const graph = await projectRuleGraph(project);
-    issues.push(...formulaLoopIssues(new RelatedCalculator(graph), graph.elements.map((element) => element.id)));
+    const graph = await context.graph();
+    issues.push(...formulaLoopIssues(calculatorFor(graph), graph.elements.map((element) => element.id)));
   }
   return issues;
 }

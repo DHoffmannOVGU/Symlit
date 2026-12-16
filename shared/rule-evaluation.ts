@@ -329,3 +329,110 @@ export function ruleWitnesses(condition: RuleCondition | null, element: GraphEle
   walk(condition);
   return Array.from(found.values());
 }
+
+/** An attribute a rule reads that nothing it looks at has (#215), and the closest name there is. */
+export type UnknownRuleAttribute = { name: string; related: boolean; suggestion: string | null };
+
+const ATTRIBUTE_ID_PREFIX = "attr:";
+const FIELD_NAMES = new Set(["name", "type", "description"]);
+const attributeKey = (name: string) => name.trim().toLowerCase();
+
+/** The number of single-letter edits between two names (for "did you mean"). */
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const kept = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = kept;
+    }
+  }
+  return row[b.length];
+}
+
+/** The known name closest to a misspelt one, when it is close enough to be a typo. */
+function closestName(name: string, known: Iterable<string>): string | null {
+  const key = attributeKey(name);
+  let best: { name: string; distance: number } | null = null;
+  for (const candidate of Array.from(known)) {
+    const distance = editDistance(key, attributeKey(candidate));
+    if (distance <= Math.max(1, Math.floor(key.length / 4)) && (!best || distance < best.distance)) best = { name: candidate, distance };
+  }
+  return best?.name ?? null;
+}
+
+/**
+ * The attributes a rule's condition reads that no element it looks at has
+ * (`targets`, the elements of its type in the whole model), or, for what
+ * `where` and `has` read of related elements, that no element or
+ * relationship of the model has (#215). A misspelt `[reliabilty] < 1` is
+ * never true, so the rule would pass silently. Names are matched as
+ * formulas match them, case aside; a related element's `[name]`, `[type]`
+ * and `[description]` are not attributes to look for. Nothing is reported while the rule looks at no element.
+ */
+export function unknownRuleAttributes(
+  condition: RuleCondition | null,
+  targets: GraphElement[],
+  graph: { elements: GraphElement[]; relationships: Array<{ attributes?: GraphAttribute[] }> },
+): UnknownRuleAttribute[] {
+  if (!condition || targets.length === 0) return [];
+  const own = new Map<string, string>();
+  for (const target of targets) for (const attribute of target.attributes) own.set(attributeKey(attribute.name), attribute.name);
+  let anywhere: Map<string, string> | null = null;
+  const everywhere = () => {
+    if (!anywhere) {
+      anywhere = new Map(own);
+      for (const element of graph.elements) for (const attribute of element.attributes) anywhere.set(attributeKey(attribute.name), attribute.name);
+      for (const relationship of graph.relationships) {
+        for (const attribute of relationship.attributes ?? []) anywhere.set(attributeKey(attribute.name), attribute.name);
+      }
+    }
+    return anywhere;
+  };
+  const found = new Map<string, UnknownRuleAttribute>();
+  const read = (name: string, related: boolean) => {
+    const key = attributeKey(name);
+    if (!key || key.startsWith(ATTRIBUTE_ID_PREFIX) || (related && FIELD_NAMES.has(key)) || found.has(key)) return;
+    const known = related ? everywhere() : own;
+    if (known.has(key)) return;
+    found.set(key, { name: name.trim(), related, suggestion: closestName(name, known.values()) });
+  };
+  const operand = (side: RuleOperand | null) => {
+    if (side?.kind !== "value") return;
+    for (const name of formulaReferenceNames(side.node)) read(name, false);
+  };
+  const where = (node: ConditionNode | null) => {
+    if (!node) return;
+    if (node.kind !== "compare") {
+      where(node.left);
+      where(node.right);
+      return;
+    }
+    if (node.own) read(node.own.name, false);
+    if (node.field.kind === "attribute") read(node.field.name, true);
+  };
+  const walk = (node: RuleCondition) => {
+    switch (node.kind) {
+      case "and":
+      case "or":
+        walk(node.left);
+        walk(node.right);
+        return;
+      case "not":
+        walk(node.operand);
+        return;
+      case "compare":
+        operand(node.left);
+        operand(node.right);
+        return;
+      case "related":
+        where(node.where);
+        where(node.has);
+        return;
+    }
+  };
+  walk(condition);
+  return Array.from(found.values());
+}

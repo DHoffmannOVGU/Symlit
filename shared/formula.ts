@@ -640,8 +640,8 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
       return { value: "", own: { name: reference.value, start: reference.start, end: reference.end } };
     }
     if (token?.type === "string") return { value: token.value, valueStart: token.start, valueEnd: token.end };
-    if (token?.type === "number") return { value: String(token.value) };
-    if (isSymbol(token, "-") && peek()?.type === "number") return { value: String(-(tokens[position++] as { value: number }).value) };
+    if (token?.type === "number") return { value: numberLiteral(token.value) };
+    if (isSymbol(token, "-") && peek()?.type === "number") return { value: numberLiteral(-(tokens[position++] as { value: number }).value) };
     if (token?.type === "name" && ["yes", "no", "true", "false"].includes(token.value.toLowerCase())) {
       return { value: token.value.toLowerCase() };
     }
@@ -1246,6 +1246,21 @@ export function namedSelectors(node: FormulaNode): Array<RelatedSelector & { rel
     .sort((a, b) => a.start - b.start);
 }
 
+/**
+ * A number as a formula writes it: in decimals, never with an exponent,
+ * because the formula language reads no exponent (0.0000001, not 1e-7).
+ * Otherwise the shortest text that reads back as the same number.
+ */
+export function numberLiteral(value: number): string {
+  const text = String(value);
+  const exponential = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
+  if (!exponential) return text;
+  const [, sign, lead, rest = "", power] = exponential;
+  const exponent = Number(power);
+  if (exponent < 0) return `${sign}0.${"0".repeat(-exponent - 1)}${lead}${rest}`;
+  return `${sign}${lead}${rest}${"0".repeat(exponent - rest.length)}`;
+}
+
 /** A text in quotes, as a formula writes it: typographic quotes when it holds a straight one. */
 export const quoteText = (text: string) => (text.includes('"') ? `“${text}”` : `"${text}"`);
 
@@ -1274,7 +1289,7 @@ export const operatorTakesNoValue = (operator: ConditionOperator) =>
 export function printConditionValue(value: string): string {
   const trimmed = value.trim();
   // Bare only when it reads back as the same text: 0.50 and .5 stay in quotes.
-  if (/^-?\d+(\.\d+)?$/.test(trimmed) && String(Number(trimmed)) === trimmed) return trimmed;
+  if (/^-?\d+(\.\d+)?$/.test(trimmed) && numberLiteral(Number(trimmed)) === trimmed) return trimmed;
   if (["yes", "no", "true", "false"].includes(trimmed.toLowerCase())) return trimmed.toLowerCase();
   return quoteText(value);
 }
@@ -1308,7 +1323,7 @@ export function printFormula(node: FormulaNode): string {
   const print = (current: FormulaNode, context = 0, right = false): string => {
     switch (current.kind) {
       case "number":
-        return String(current.value);
+        return numberLiteral(current.value);
       case "text":
         return quoteText(current.value);
       case "reference":
@@ -1334,7 +1349,7 @@ export function printFormula(node: FormulaNode): string {
       case "aggregate": {
         if (current.route) {
           const { operator, limit, own, by } = current.route;
-          const compared = own ? `own [${own.name}]` : String(limit);
+          const compared = own ? `own [${own.name}]` : numberLiteral(limit);
           return `share(sum(${print(current.value!)}) ${OPERATOR_TEXT[operator]} ${compared} along ${printSelector(current.selector)}${by ? ` by [${by.name}]` : ""})`;
         }
         const value = current.value ? `${print(current.value)} ` : "";

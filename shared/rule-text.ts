@@ -25,6 +25,7 @@ import {
   formulaAggregates,
   formulaReader,
   namedSelectors,
+  numberLiteral,
   operatorTakesNoValue,
   printCondition,
   printConditionValue,
@@ -312,8 +313,8 @@ export function literalValue(operand: RuleOperand | null): string | null {
   if (operand.kind === "text" || operand.kind === "truth") return operand.value;
   if (operand.kind !== "value") return null;
   const { node } = operand;
-  if (node.kind === "number") return String(node.value);
-  if (node.kind === "negate" && node.operand.kind === "number") return String(-node.operand.value);
+  if (node.kind === "number") return numberLiteral(node.value);
+  if (node.kind === "negate" && node.operand.kind === "number") return numberLiteral(-node.operand.value);
   return null;
 }
 
