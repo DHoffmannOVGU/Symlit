@@ -253,7 +253,7 @@ describe("recording steps", () => {
     // An element of a project this one does not reference: refused inside the transaction.
     const stranger = await setup();
     await save(stranger.view.id, [el(stranger.id("x"), "X")]);
-    await assert.rejects(() => save(view.id, [el(id("a"), "Changed"), el(id("new"), "New", 100), el(stranger.id("x"), "X", 200)]), /allowed metamodel/);
+    await assert.rejects(() => save(view.id, [el(id("a"), "Changed"), el(id("new"), "New", 100), el(stranger.id("x"), "X", 200)]), /does not reference/);
     // A save based on an outdated revision.
     await assert.rejects(() => syncFlow(view.id, [el(id("a"), "Changed")], [], { baseRevision: "outdated" }), FlowConflictError);
     // A relationship to an element that is not in the diagram.

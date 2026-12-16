@@ -478,3 +478,35 @@ test("a recalculated value is not an unsaved change; a changed formula or input 
   assert.notEqual(withAttributes([mass, { ...total, formula: 'count(of "consists of")' }, reserve]), before);
   assert.notEqual(withAttributes([{ ...mass, value: "3" }, total, reserve]), before);
 });
+
+test("resizing an element by hand is an unsaved change, and the new size is saved", () => {
+  const stored = {
+    nodes: [
+      { id: "a", type: "part", projectId: 1, position: { x: 0, y: 0 }, data: { label: "A", _nodeStyle: { width: 320, height: 180 } }, createdAt: null },
+      { id: "b", type: "part", projectId: 1, position: { x: 400, y: 0 }, data: { label: "B" }, createdAt: null },
+    ],
+    edges: [],
+  };
+  const canvas = toCanvasGraph(stored);
+  const loaded = diagramSignature(canvas.nodes, canvas.edges, "instance");
+
+  // React Flow's resizer sets width/height on the node (not its style); a
+  // horizontal-only resize sets just the width.
+  const resized = canvas.nodes.map((n) =>
+    n.id === "a" ? { ...n, width: 400 } : n.id === "b" ? { ...n, width: 250, height: 150 } : n,
+  );
+  const edited = diagramSignature(resized, canvas.edges, "instance");
+  assert.notEqual(edited, loaded, "a resize counts as an unsaved change");
+
+  const payload = toSavePayload(resized, canvas.edges, "instance");
+  assert.deepEqual((payload.nodes[0].data as { _nodeStyle?: unknown })._nodeStyle, { width: 400, height: 180 });
+  assert.deepEqual((payload.nodes[1].data as { _nodeStyle?: unknown })._nodeStyle, { width: 250, height: 150 });
+  // After saving, the canvas (with its old data._nodeStyle) is not unsaved
+  // again: otherwise automatic saving would save over and over.
+  assert.equal(diagramSignature(payload.nodes, payload.edges, "instance"), edited);
+
+  // And the stored copy fetched after the save loads as saved.
+  const reloaded = toCanvasGraph({ nodes: payload.nodes.map((n) => ({ ...n, projectId: 1, createdAt: null })), edges: [] } as never);
+  assert.equal(diagramSignature(reloaded.nodes, reloaded.edges, "instance"), edited);
+  assert.deepEqual(reloaded.nodes[1].style, { width: 250, height: 150 });
+});

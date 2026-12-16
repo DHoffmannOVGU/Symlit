@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { refreshFollowedProjects } from "../services/type-formula-follow";
 import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
@@ -64,16 +65,13 @@ export function registerFlowRoutes(app: Express) {
         const stored = await storage.getFlow(viewId);
         if (renamedRelationships(stored.edges, input.edges).size > 0) await recordRelationshipLinks();
       }
-      const { revision, relabeled } = await storage.syncFlow(viewId, input.nodes, input.edges, {
+      const { revision, relabeled, followed } = await storage.syncFlow(viewId, input.nodes, input.edges, {
         baseRevision: input.baseRevision,
       });
-      res.json({ success: true, revision, relabeled });
+      // Elements that took over a type's changed formula or unit get their values recalculated (#280).
+      const followedTypeChanges = followed.size > 0 ? await refreshFollowedProjects(followed) : 0;
+      res.json({ success: true, revision, relabeled, followedTypeChanges });
     } catch (err) {
-      if (err instanceof Error && err.message === "Referenced node does not belong to an allowed metamodel") {
-        return res.status(400).json({
-          message: "The diagram contains an element of a project this one does not reference.",
-        });
-      }
       sendError(res, err, "The diagram could not be saved. Nothing was changed.");
     }
   });
@@ -110,13 +108,7 @@ export function registerFlowRoutes(app: Express) {
       await storage.insertNodeIntoView(viewId, nodeId, input.position);
       res.json({ success: true, revisionBefore, revision: await currentRevision(viewId) });
     } catch (err) {
-      if (err instanceof Error && err.message.includes("not found")) {
-        res.status(404).json({ message: err.message });
-      } else if (err instanceof Error && err.message.includes("referenced metamodel")) {
-        res.status(400).json({ message: err.message });
-      } else {
-        sendError(res, err);
-      }
+      sendError(res, err);
     }
   });
 }

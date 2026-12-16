@@ -984,6 +984,8 @@ export const api = {
           revision: z.string().nullable().optional(),
           /** Model relationships that took the new name of a metamodel relationship this save renamed. */
           relabeled: z.number().optional(),
+          /** Elements in models that took over a formula or unit this save changed on their type (#280). */
+          followedTypeChanges: z.number().optional(),
         }),
         400: errorSchemas.validation,
         404: errorSchemas.notFound,

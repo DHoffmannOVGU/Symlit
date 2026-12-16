@@ -443,3 +443,57 @@ test("an attribute marked unique within its type makes Validate report elements 
   const checked = await (await request.post(`/api/projects/${inst.id}/validate`)).json();
   expect(JSON.stringify(checked)).toContain("is not unique among Battery elements");
 });
+
+test("a formula changed on the type reaches its elements; one changed on purpose is marked and can go back (#280)", async ({ page, request }) => {
+  const { metamodelUrl, instanceUrl, batteryTypeId } = await createProjects(request, "follow");
+  const metaViewId = /\/view\/(\d+)/.exec(metamodelUrl)![1];
+  const instViewId = /\/view\/(\d+)/.exec(instanceUrl)![1];
+  const typeAttributes = (formula: string) => [
+    { id: "capacity", name: "capacity", type: "number", value: "", unit: "Wh" },
+    { id: "reserve", name: "reserve", type: "derived", formula, value: "", unit: "Wh" },
+  ];
+  const meta = await (await request.get(`/api/views/${metaViewId}/flow`)).json();
+  meta.nodes[0].data.attributes = typeAttributes("[capacity] * 0.1");
+  expect((await request.post(`/api/views/${metaViewId}/sync`, { data: { nodes: meta.nodes, edges: meta.edges } })).ok()).toBe(true);
+
+  const pack = (id: string, label: string, formula: string) => ({
+    id,
+    type: "part",
+    position: { x: id === "copy" ? 80 : 400, y: 80 },
+    data: {
+      label,
+      type: "Battery",
+      typeId: batteryTypeId,
+      inheritStyle: true,
+      attributes: typeAttributes(formula).map((attribute) => ({
+        ...attribute,
+        value: attribute.id === "capacity" ? "200" : "",
+        inheritedFrom: { nodeId: batteryTypeId, attrId: attribute.id },
+      })),
+    },
+  });
+  const inst = await (await request.get(`/api/views/${instViewId}/flow`)).json();
+  const nodes = [pack(`copy`, "Copy pack", "[capacity] * 0.1"), pack(`own`, "Own pack", "[capacity] * 0.5")];
+  expect((await request.post(`/api/views/${instViewId}/sync`, { data: { nodes, edges: inst.edges } })).ok()).toBe(true);
+
+  // The type's formula is corrected.
+  meta.nodes[0].data.attributes = typeAttributes("[capacity] * 0.2");
+  const saved = await request.post(`/api/views/${metaViewId}/sync`, { data: { nodes: meta.nodes, edges: meta.edges } });
+  expect((await saved.json()).followedTypeChanges).toBe(1);
+
+  await page.goto(instanceUrl);
+  await openElement(page, "Copy pack");
+  await expect(page.getByTestId("attribute-summary-1")).toContainText("Value: 40 Wh");
+  await expect(page.getByTestId("attribute-own-formula-reserve")).toHaveCount(0);
+  await page.getByTestId("button-cancel-attributes").click();
+
+  await openElement(page, "Own pack");
+  await expect(page.getByTestId("attribute-summary-1")).toContainText("Value: 100 Wh");
+  await expect(page.getByTestId("attribute-own-formula-reserve")).toContainText("is calculated with a formula other than Battery's");
+  await page.getByTestId("button-use-type-formula-reserve").click();
+  await expect(page.getByTestId("attribute-own-formula-reserve")).toHaveCount(0);
+  await saveElementAndDiagram(page);
+  await page.reload();
+  await openElement(page, "Own pack");
+  await expect(page.getByTestId("attribute-summary-1")).toContainText("Value: 40 Wh");
+});
