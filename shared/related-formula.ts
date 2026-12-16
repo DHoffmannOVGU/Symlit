@@ -17,6 +17,7 @@ import {
   evaluateFormula,
   formatFormulaValue,
   FormulaDate,
+  FormulaGapError,
   FormulaPendingError,
   type FormulaValue,
   type FormulaElement,
@@ -1200,6 +1201,8 @@ export class RelatedCalculator {
       return { value: matching.length, explanation };
     }
     const values: FormulaValue[] = [];
+    // The first related value that could not be calculated, which list and only left out.
+    let gap: FormulaGapError | null = null;
     for (const candidate of matching) {
       const texts = node.fn === "list" || node.fn === "only";
       // A related element without the attribute added up (nor its relationship) does not take part.
@@ -1235,7 +1238,16 @@ export class RelatedCalculator {
               if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "an element"} has no value yet.`);
               return raw;
             }
-            return this.attributeValue(owner, attribute);
+            if (!isCalculatedAttribute(attribute)) return this.attributeValue(owner, attribute);
+            try {
+              return this.attributeValue(owner, attribute);
+            } catch (error) {
+              // A related value that cannot be calculated is a gap, not "nothing to take" (#279).
+              if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
+              throw new FormulaGapError(
+                `"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`,
+              );
+            }
           },
           undefined,
           this.formulaElement(candidate, element),
@@ -1243,6 +1255,7 @@ export class RelatedCalculator {
       } catch (error) {
         // list and only leave out related elements without a value, as min and max leave none to take.
         if (texts && isFormulaPending(error)) {
+          if (error instanceof FormulaGapError) gap ??= error;
           explanation.without += 1;
           continue;
         }
@@ -1257,6 +1270,7 @@ export class RelatedCalculator {
       this.probe.waits.push(`${owner} (${related.length === 0 ? "no related elements to take it from" : "none of its related elements has a value"})`);
       return { value: 0, explanation };
     }
+    if (values.length === 0 && gap) throw gap;
     if (values.length === 0) {
       throw new FormulaPendingError(
         related.length === 0 ? "There are no related elements yet." : "None of the related elements has a value to take.",
