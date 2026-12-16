@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- A calculated value that stays empty because an input has no value says
+  why: the element panel shows "Not calculated yet: "mass" of Instrument unit
+  has no value yet." under the value, the table shows it on hovering the cell,
+  and Validate lists a **hint** per empty input that empties other elements'
+  values (a roll-up), naming what waits for it. Empty is still not taken as 0;
+  the hint suggests entering 0 or `where [mass] is set`. Hints are counted
+  apart from issues, and the API's issues carry `severity: "hint"`. (#214)
 - Metamodels: a formula or unit changed on a type's calculated attribute now
   reaches the elements made from it. Saving the type updates every element
   whose formula (or unit) is still the type's previous one, in every model,

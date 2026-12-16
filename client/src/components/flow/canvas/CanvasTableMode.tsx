@@ -5,6 +5,7 @@ import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useElementSelection } from "../state/useElementSelection";
 import { useCanvasTableRows } from "./useCanvasTableRows";
+import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import {
   Card,
   CardContent,
@@ -103,16 +104,19 @@ export interface CanvasTableModeProps {
 /** One attribute value in the elements table, editable in place where that makes sense. */
 function AttributeCell({
   attribute,
+  elementId,
   disabled,
   onBegin,
   onChange,
 }: {
   attribute: NodeAttribute | undefined;
+  elementId: string;
   disabled: boolean;
   onBegin: () => void;
   onChange: (attributeId: string, value: string) => void;
 }) {
   // The element does not have this attribute.
+  const { pendingReason } = useRelatedCalculation();
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
   const unit =
     attribute.type === "number" || attribute.type === "derived" || attribute.type === "related" ? attribute.unit?.trim() : "";
@@ -122,10 +126,19 @@ function AttributeCell({
   let field: React.ReactNode;
   if (attribute.type === "derived" || attribute.type === "related") {
     // Calculated from other attributes, or from related elements: shown, not edited.
+    // Empty, it says what it waits for (#214).
+    const pending = attribute.value ? null : pendingReason(elementId, attribute.id);
     field = (
       <span
         className="px-2 text-sm"
-        title={attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
+        title={
+          pending
+            ? `Not calculated yet: ${pending}`
+            : attribute.type === "related"
+              ? "Calculated over related elements"
+              : "Calculated by a formula"
+        }
+        data-pending={pending ? "true" : undefined}
       >
         {attribute.value || "–"}
       </span>
@@ -452,6 +465,7 @@ export function CanvasTableMode({
                             <AttributeCell
                               key={name}
                               attribute={row.attributes.find((attr) => attr.name.trim().toLowerCase() === name.toLowerCase())}
+                              elementId={row.id}
                               disabled={isReadOnly}
                               onBegin={onBeginAttributeEdit}
                               onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}
