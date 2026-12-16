@@ -77,14 +77,20 @@ export function useSyncFlow() {
       // What the save changed is on the modeling timeline.
       void queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
       const relabeled = result?.relabeled ?? 0;
-      if (variables.quiet && relabeled === 0) return;
+      const followed = result?.followedTypeChanges ?? 0;
+      if (variables.quiet && relabeled === 0 && followed === 0) return;
+      const notes = [
+        relabeled > 0
+          ? `${relabeled === 1 ? "1 relationship in models now carries" : `${relabeled} relationships in models now carry`} the new name.`
+          : "",
+        followed > 0
+          ? `${followed === 1 ? "1 element in models now calculates" : `${followed} elements in models now calculate`} with the type's new formula or unit.`
+          : "",
+      ].filter(Boolean);
       toast({
         title: "Saved",
-        description:
-          relabeled > 0
-            ? `Your diagram has been saved. ${relabeled === 1 ? "1 relationship in models now carries" : `${relabeled} relationships in models now carry`} the new name.`
-            : "Your diagram has been saved successfully.",
-        duration: relabeled > 0 ? 4000 : 2000,
+        description: notes.length > 0 ? `Your diagram has been saved. ${notes.join(" ")}` : "Your diagram has been saved successfully.",
+        duration: notes.length > 0 ? 4000 : 2000,
       });
     },
     onError: (error) => {

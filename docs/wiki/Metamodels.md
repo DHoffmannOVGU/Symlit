@@ -37,8 +37,13 @@ Double-click a type to edit it:
   lists it but does not place it, and Validate reports an element that has it as its type.
 
 A new element of the type gets copies of its attributes and follows its style. Later changes to
-the type's attributes do not reach existing elements; their editor offers to add attributes the
-type gained. Later changes to the style reach every element that still matches its type.
+the type's attributes mostly do not reach existing elements; their editor offers to add attributes
+the type gained. A changed **formula or unit of a calculated attribute** does reach them: saving the
+type gives every element whose formula (or unit) is still the type's previous one the new one, and
+recalculates its values, in every model. An element whose formula differs was changed on purpose
+and keeps it; its editor says so and offers **Use the type's**. An element that lacks an attribute
+the new formula reads keeps its formula too, until that attribute is added. Later changes to the
+style reach every element that still matches its type.
 
 ## Calculated attributes
 

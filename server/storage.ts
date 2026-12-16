@@ -25,6 +25,7 @@ import {
   getFlowRecovery as getFlowRecoveryService,
   insertNodeIntoView as insertNodeIntoViewService,
   syncFlow as syncFlowService,
+  type FollowedTypeChanges,
 } from "./services/flow-mutations";
 import {
   createView as createViewService,
@@ -83,7 +84,7 @@ export interface IStorage {
     nodes: SyncFlowNodeInput[],
     edges: FlowEdgeInput[],
     options?: { baseRevision?: string },
-  ): Promise<{ revision: string | null; relabeled: number }>;
+  ): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }>;
   insertNodeIntoView(
     viewId: number,
     nodeId: string,
@@ -254,7 +255,7 @@ export class DatabaseStorage implements IStorage {
     newNodes: SyncFlowNodeInput[],
     newEdges: FlowEdgeInput[],
     options?: { baseRevision?: string },
-  ): Promise<{ revision: string | null; relabeled: number }> {
+  ): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }> {
     return syncFlowService(viewId, newNodes, newEdges, options);
   }
 

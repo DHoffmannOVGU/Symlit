@@ -24,6 +24,7 @@ import {
   flowSyncInputSchema,
 } from "@shared/routes";
 import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
+import { changedCalculatedAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
 import { canonical } from "./timeline-engine";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
@@ -347,6 +348,38 @@ async function relabelModelRelationships(
   return relabeled;
 }
 
+/** Elements in other projects that took over a type's changed formula or unit, by project. */
+export type FollowedTypeChanges = Map<number, string[]>;
+
+/**
+ * Gives the elements made from a type the formulas and units a metamodel save
+ * changed on it (#280), where they still have the type's previous one; an
+ * element whose formula differs was changed on purpose and keeps its own.
+ */
+async function followTypeChanges(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  changes: TypeAttributeChange[],
+): Promise<FollowedTypeChanges> {
+  const followed: FollowedTypeChanges = new Map();
+  const seen = new Set<string>();
+  for (const attrId of Array.from(new Set(changes.map((change) => change.attrId)))) {
+    const rows = await tx
+      .select({ id: nodes.id, projectId: nodes.projectId, data: nodes.data })
+      .from(nodes)
+      .where(sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`);
+    for (const row of rows) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      const data = (row.data ?? {}) as Record<string, unknown>;
+      const attributes = followTypeAttributeChanges(data.attributes, changes);
+      if (!attributes) continue;
+      await tx.update(nodes).set({ data: { ...data, attributes } }).where(eq(nodes.id, row.id));
+      followed.set(row.projectId, [...(followed.get(row.projectId) ?? []), row.id]);
+    }
+  }
+  return followed;
+}
+
 /** Rows per insert: PostgreSQL takes at most 65535 parameters per statement. */
 const INSERT_CHUNK = 1000;
 export const chunks = <T>(rows: T[]): T[][] => {
@@ -360,7 +393,7 @@ export async function syncFlow(
   newNodes: SyncFlowNodeInput[],
   newEdges: FlowEdgeInput[],
   options: { baseRevision?: string } = {},
-): Promise<{ revision: string | null; relabeled: number }> {
+): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }> {
   validateFlowRecords(newNodes, newEdges);
 
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
@@ -401,6 +434,7 @@ export async function syncFlow(
   );
 
   let relabeled = 0;
+  let followed: FollowedTypeChanges = new Map();
   let revision: string | null = null;
   await db.transaction(async (tx) => {
     // Saves of one diagram take turns from here (#74): two saves based on the
@@ -422,6 +456,16 @@ export async function syncFlow(
             newEdges,
           )
         : new Map<string, string>();
+    // In a metamodel, a type's changed formula or unit reaches the elements made from it (#280).
+    const typeChanges: TypeAttributeChange[] = [];
+    if (project.projectType === "metamodel" && nodeIds.length > 0) {
+      const saved = new Map(newNodes.map((node) => [node.id, node.data]));
+      const stored = await tx
+        .select({ id: nodes.id, data: nodes.data })
+        .from(nodes)
+        .where(and(inArray(nodes.id, nodeIds), eq(nodes.projectId, view.projectId)));
+      for (const row of stored) typeChanges.push(...changedCalculatedAttributes(view.projectId, row.id, row.data, saved.get(row.id)));
+    }
     const previouslyPlaced = await tx
       .select({ nodeId: nodeViews.nodeId })
       .from(nodeViews)
@@ -498,6 +542,7 @@ export async function syncFlow(
     );
     await tx.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, view.projectId));
     if (renamed.size > 0) relabeled = await relabelModelRelationships(tx, renamed);
+    if (typeChanges.length > 0) followed = await followTypeChanges(tx, typeChanges);
     if (before) {
       const touched = [...previouslyPlaced.map((row) => row.nodeId), ...nodeIds];
       await recordViewChanges(tx, view, before, await readViewSnapshot(tx, view, touched, labels), labels);
@@ -506,7 +551,7 @@ export async function syncFlow(
     // not be part of the revision this save hands back.
     revision = await currentRevision(viewId, tx);
   });
-  return { revision, relabeled };
+  return { revision, relabeled, followed };
 }
 
 /**
