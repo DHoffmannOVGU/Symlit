@@ -2,6 +2,7 @@ import { useReactFlow } from "@xyflow/react";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useCallback, useEffect, useState, type DragEvent } from "react";
 import type { DiagramNode as Node } from "../types";
+import { magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import {
   DRAG_PREVIEW_HEIGHT,
   DRAG_PREVIEW_NODE_ID,
@@ -11,18 +12,6 @@ import {
   type SidebarCreateMetamodelNodeDragPayload,
   type SidebarNodeTransfer,
 } from "./diagramCanvasTypes";
-
-
-const NODE_TYPE_DEFAULT_LABEL: Record<DragPreviewState["nodeType"], string> = {
-  partdef: "Object",
-  actiondef: "Behavior",
-  concerndef: "Concern",
-  agentdef: "Performer",
-  requirementdef: "Need",
-  eventdef: "Event",
-  capabilitydef: "Capability",
-  measuredef: "Measure",
-};
 
 function buildDragPreviewNode(dragPreview: DragPreviewState): Node {
   return {
@@ -36,7 +25,7 @@ function buildDragPreviewNode(dragPreview: DragPreviewState): Node {
       label: dragPreview.typeLabel || "New node",
       type:
         dragPreview.typeLabel ||
-        NODE_TYPE_DEFAULT_LABEL[dragPreview.nodeType],
+        magicNodeTypeCatalog.find((kind) => kind.id === dragPreview.nodeType)?.label,
       icon: dragPreview.icon,
       color: dragPreview.color,
       alwaysShowAccent: true,

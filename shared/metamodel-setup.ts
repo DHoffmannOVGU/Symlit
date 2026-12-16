@@ -17,7 +17,7 @@ export type MagicNodeType = (typeof magicNodeTypeEnum)[number];
  * Built-in kinds that were renamed, old name -> current name. Stored
  * diagrams keep the old name until they are saved again.
  */
-const RENAMED_KINDS: Record<string, { label: string; nodeType: string }> = {
+const RENAMED_KINDS: Record<string, { label: string; nodeType: MagicNodeType }> = {
   Part: { label: "Object", nodeType: "partdef" },
   Action: { label: "Behavior", nodeType: "actiondef" },
   Agent: { label: "Performer", nodeType: "agentdef" },
@@ -42,6 +42,12 @@ export function currentKindLabel(
   if (element.typeId) return typeLabel;
   const isBuiltInKind = element.nodeType === renamed.nodeType || element.nodeType === "part" || !element.nodeType;
   return isBuiltInKind ? renamed.label : typeLabel;
+}
+
+/** The built-in kind a type name stands for, also under its old name (Part, Action, ...). */
+export function magicNodeTypeNamed(typeLabel: unknown): MagicNodeType | undefined {
+  if (typeof typeLabel !== "string") return undefined;
+  return magicNodeTypeCatalog.find((kind) => kind.label === typeLabel)?.id ?? RENAMED_KINDS[typeLabel]?.nodeType;
 }
 
 /** Whether a stored type name means the built-in Need kind (also under its old name). */
