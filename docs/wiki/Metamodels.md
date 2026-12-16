@@ -26,6 +26,10 @@ Double-click a type to edit it:
 
 - **Attribute metadata:** the tag button beside an attribute records where its value comes from
   and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
+- **Range:** the arrows button beside a Number attribute records the lowest and highest value it may
+  take (a battery of 400 to 750 Wh, a tolerance), on a type as the default for new elements or on
+  an element. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
+  the range is shown under it and in the table, and Validate says when the value lies outside it.
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
