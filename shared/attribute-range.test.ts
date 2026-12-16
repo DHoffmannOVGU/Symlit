@@ -33,7 +33,8 @@ test("a value outside its range, or a range that runs backwards, is a problem; a
   assert.equal(rangeProblem({ ...battery, value: "" }), null);
   assert.equal(rangeProblem({ ...battery, value: "380" }), "380 Wh is below its range 400 – 750 Wh");
   assert.equal(rangeProblem({ ...battery, value: "800" }), "800 Wh is above its range 400 – 750 Wh");
-  assert.equal(rangeProblem({ ...battery, value: "9", range: { max: "8" } }), "9 Wh is above its range ≤ 8 Wh");
+  assert.equal(rangeProblem({ ...battery, value: "9", range: { max: "8" } }), "9 Wh is above its highest value, 8 Wh");
+  assert.equal(rangeProblem({ ...battery, value: "-1", range: { min: "0" } }), "-1 Wh is below its lowest value, 0 Wh");
   assert.equal(
     rangeProblem({ ...battery, value: "", range: { min: "750", max: "400" } }),
     "its range 750 – 400 Wh runs backwards: the lowest value is above the highest",

@@ -73,8 +73,13 @@ export function rangeProblem(attribute: RangeCheckAttribute): string | null {
   if (raw === "" || !Number.isFinite(Number(raw))) return null;
   const value = Number(raw);
   const unit = attribute.unit?.trim() ? ` ${attribute.unit.trim()}` : "";
-  if (min !== undefined && value < min) return `${raw}${unit} is below its range ${shown}`;
-  if (max !== undefined && value > max) return `${raw}${unit} is above its range ${shown}`;
+  const both = min !== undefined && max !== undefined;
+  if (min !== undefined && value < min) {
+    return both ? `${raw}${unit} is below its range ${shown}` : `${raw}${unit} is below its lowest value, ${range.min}${unit}`;
+  }
+  if (max !== undefined && value > max) {
+    return both ? `${raw}${unit} is above its range ${shown}` : `${raw}${unit} is above its highest value, ${range.max}${unit}`;
+  }
   return null;
 }
 
