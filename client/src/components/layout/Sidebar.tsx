@@ -510,6 +510,7 @@ export function Sidebar({
         />
 
         <SidebarFooterActions
+          projectId={projectId}
           projectType={projectType}
           currentViewId={currentViewId}
           canEditMetamodels={canEditMetamodels}

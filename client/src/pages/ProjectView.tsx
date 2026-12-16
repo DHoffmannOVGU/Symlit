@@ -1,7 +1,7 @@
 import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
-import { useCallback, useState, useEffect } from "react";
-import { useRoute, Redirect, Link, useLocation } from "wouter";
+import { Suspense, useCallback, useState, useEffect } from "react";
+import { useRoute, Redirect, Link, useLocation, useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useProject,
@@ -16,7 +16,7 @@ import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // Loads when first opened (it brings the form library).
 const EditViewDialog = lazyNamed(() => import("@/components/layout/EditViewDialog"), "EditViewDialog");
-import { Layers, Loader2, Plus, ArrowRight, Settings2, Save, Check } from "lucide-react";
+import { Layers, Loader2, Plus, ArrowRight, Settings2, Save, Check, Rotate3d } from "lucide-react";
 import {
   SidebarProvider,
   SidebarTrigger,
@@ -53,6 +53,9 @@ const NO_PROJECTS: Project[] = [];
 // Loads when the timeline's marker is first moved back.
 const TimelinePreviewCanvas = lazyNamed(() => import("@/components/timeline/TimelinePreviewCanvas"), "TimelinePreviewCanvas");
 
+// The 3D view (an experiment) brings its own renderer: it loads when the view is opened.
+const ModelSpace = lazyNamed(() => import("@/components/space/ModelSpace"), "ModelSpace");
+
 /** Leaves a page that cannot be shown, saying why instead of silently landing elsewhere. */
 function RedirectWithNotice({ to, title, description }: { to: string; title: string; description: string }) {
   const { toast } = useToast();
@@ -73,12 +76,16 @@ export default function ProjectView() {
   } = useAuth();
   const [, setLocation] = useLocation();
 
-  // Routes: /project/:id or /project/:id/view/:viewId
+  // Routes: /project/:id, /project/:id/view/:viewId or /project/:id/3d
   const [, paramsProject] = useRoute("/project/:id");
   const [, paramsView] = useRoute("/project/:id/view/:viewId");
+  const [isSpaceView, paramsSpace] = useRoute("/project/:id/3d");
+  const search = useSearch();
 
-  const projectId = Number(paramsProject?.id || paramsView?.id);
+  const projectId = Number(paramsProject?.id || paramsView?.id || paramsSpace?.id);
   const viewId = paramsView?.viewId ? Number(paramsView.viewId) : undefined;
+  // The diagram the 3D view was opened from: where its "Diagram" button goes back to.
+  const spaceFromViewId = isSpaceView ? Number(new URLSearchParams(search).get("from")) || undefined : undefined;
 
   const { data: project, isLoading: projectLoading } = useProject(projectId);
   const { data: views, isLoading: viewsLoading } = useViews(projectId);
@@ -336,6 +343,15 @@ export default function ProjectView() {
                 <span className="min-w-0 shrink text-sm font-semibold truncate max-w-[150px] md:max-w-[300px]">
                   {project.name}
                 </span>
+                {isSpaceView && (
+                  <>
+                    <span className="text-muted-foreground">/</span>
+                    <span className="min-w-0 shrink-[2] truncate text-sm text-muted-foreground">3D view</span>
+                    <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-violet-700">
+                      Experiment
+                    </span>
+                  </>
+                )}
                 {viewId && (
                   <>
                     <span className="text-muted-foreground">/</span>
@@ -413,7 +429,18 @@ export default function ProjectView() {
 
           <main className="flex-1 relative flex flex-col overflow-hidden">
             <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            {viewId && timelineMarker !== null ? (
+            {isSpaceView ? (
+              <Suspense
+                fallback={
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground" role="status">
+                    <Loader2 className="h-7 w-7 animate-spin text-primary" />
+                    <span className="text-sm">Loading the 3D view…</span>
+                  </div>
+                }
+              >
+                <ModelSpace project={project} projects={allProjects ?? NO_PROJECTS} fromViewId={spaceFromViewId} />
+              </Suspense>
+            ) : viewId && timelineMarker !== null ? (
               <MountWhenOpened open>
                 <TimelinePreviewCanvas
                   viewId={viewId}
@@ -462,15 +489,30 @@ export default function ProjectView() {
                         Open a diagram or create one to start modeling.
                       </p>
                     </div>
-                    <Button
-                      onClick={() => setIsCreateViewOpen(true)}
-                      size="lg"
-                      className="shadow-lg shadow-primary/20 hover:shadow-xl hover:shadow-primary/30 transition-all gap-2"
-                      data-testid="button-create-view-hero"
-                    >
-                      <Plus className="w-5 h-5" />
-                      New diagram
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {views && views.some((view) => view.viewType !== "pattern") && (
+                        <Button
+                          onClick={() => setLocation(`/project/${projectId}/3d`)}
+                          size="lg"
+                          variant="outline"
+                          className="gap-2"
+                          title="All diagrams of this project and of its metamodels, in 3D (an experiment)"
+                          data-testid="button-open-3d-hero"
+                        >
+                          <Rotate3d className="w-5 h-5" />
+                          3D view
+                        </Button>
+                      )}
+                      <Button
+                        onClick={() => setIsCreateViewOpen(true)}
+                        size="lg"
+                        className="shadow-lg shadow-primary/20 hover:shadow-xl hover:shadow-primary/30 transition-all gap-2"
+                        data-testid="button-create-view-hero"
+                      >
+                        <Plus className="w-5 h-5" />
+                        New diagram
+                      </Button>
+                    </div>
                   </div>
 
                   {views && views.length > 0 ? (
@@ -550,7 +592,7 @@ export default function ProjectView() {
               canvas), so the timeline stays out of the way until the tutorial is over; its steps
               are recorded all the same.
             */}
-            {currentView?.viewType !== "pattern" && !(tutorialCoach.active && tutorialCoach.place !== "elsewhere") && (
+            {!isSpaceView && currentView?.viewType !== "pattern" && !(tutorialCoach.active && tutorialCoach.place !== "elsewhere") && (
               <ModelingTimeline
                 projectId={projectId}
                 viewId={viewId}

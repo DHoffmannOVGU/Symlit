@@ -37,6 +37,8 @@ function Router() {
       <Route path="/projects" component={ProjectList} />
       <Route path="/project/:id" component={ProjectView} />
       <Route path="/project/:id/view/:viewId" component={ProjectView} />
+      {/* An experiment: the project's diagrams and its metamodels' diagrams in 3D. */}
+      <Route path="/project/:id/3d" component={ProjectView} />
       <Route component={NotFound} />
     </Switch>
   );
