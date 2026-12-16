@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 import type { ProjectType } from "@shared/schema";
 import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
+import { canHaveRange, rangeProblem, rangeText } from "@shared/attribute-range";
 
 export type NodeTableRow = {
   id: string;
@@ -183,11 +184,23 @@ function AttributeCell({
   }
   // A value the attribute cannot hold (an option that does not exist, an impossible date): shown as it is stored.
   const invalid = invalidAttributeValue(attribute);
+  // A Number's range, and whether its value lies outside it.
+  const range = canHaveRange(attribute.type) ? rangeText(attribute.range) : "";
+  const outOfRange = range ? rangeProblem(attribute) : null;
   return (
     <TableCell data-testid={`table-attribute-${attribute.name}`}>
       <div className="flex items-center gap-1">
         {field}
         {unit ? <span className="whitespace-nowrap text-xs text-muted-foreground">{unit}</span> : null}
+        {range ? (
+          <span
+            className={cn("whitespace-nowrap text-xs", outOfRange ? "text-amber-700" : "text-muted-foreground")}
+            title={outOfRange ? `"${attribute.name}": ${outOfRange}.` : `Range: ${rangeText(attribute.range, unit)}`}
+            data-testid={`table-range-${attribute.name}`}
+          >
+            {outOfRange ? "⚠ " : ""}({range})
+          </span>
+        ) : null}
         {invalid ? (
           <span
             className="whitespace-nowrap text-xs text-destructive"

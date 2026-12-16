@@ -12,6 +12,16 @@
   Hosting page. The project list shows the version, the licence (AGPL-3.0) and a
   "Source code" link (`SYMLIT_SOURCE_URL`). `server/auth-provider.ts` can still
   return a sign-in of one's own.
+- Attributes: a Number can carry a **range**, its lowest and highest value,
+  beside the value itself (a battery of 400 to 750 Wh). Set with the arrows
+  button beside the attribute, on a type as the default for new elements or
+  on an element; either bound may stay empty. Formulas and rules keep using
+  the value. The panel and the table show the range, and Validate (also the
+  API's) reports a value outside it or a range that runs backwards. Stored
+  as `range: { min, max }` on the attribute; older files read as before.
+  `lowest([x])` and `highest([x])` read the bounds in formulas and rules,
+  also of related elements in an aggregate, for a best or worst case; a
+  bound not set leaves the result not calculated yet.
 - Metamodels: a formula or unit changed on a type's calculated attribute now
   reaches the elements made from it. Saving the type updates every element
   whose formula (or unit) is still the type's previous one, in every model,
