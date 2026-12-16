@@ -12,6 +12,14 @@
   Hosting page. The project list shows the version, the licence (AGPL-3.0) and a
   "Source code" link (`SYMLIT_SOURCE_URL`). `server/auth-provider.ts` can still
   return a sign-in of one's own.
+- Metamodels: a formula or unit changed on a type's calculated attribute now
+  reaches the elements made from it. Saving the type updates every element
+  whose formula (or unit) is still the type's previous one, in every model,
+  and recalculates their values; the save message says how many. An element
+  whose formula differs was changed on purpose and keeps it: its editor says
+  it is calculated differently from its type and offers **Use the type's**.
+  An element without an attribute the new formula reads keeps its formula
+  until it has that attribute. (#280)
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text
@@ -229,6 +237,45 @@
   available under Apache-2.0.
 
 ### Fixed
+- Formulas: `ifempty(x, default)` no longer falls back when `x` reads a
+  related element's calculated value that cannot be calculated (an input
+  left empty further up a chain). A running balance such as
+  `ifempty(only([volume after] of incoming "followed by"), [start volume])`
+  used to restart at the start volume after a gap, and every later step got
+  a plausible but wrong value; now those steps stay empty and the element
+  panel says which value further up is missing. No related element, or an
+  entered input left empty, still gives the default. (#279)
+- Related Formulas: a relationship from an element to itself (an organ's
+  Sub and Super coupler on its own division, a step that repeats itself) was
+  left out of every aggregate without a message. It now counts like any
+  other; a formula that reads itself through it is reported as a loop. Two
+  relationships with the same ends and name but different values of their
+  own (octave shift -1 and +1) count as two, also in a `where`; the same
+  relationship drawn in two diagrams still counts once. (#270)
+- Units: `share(…)` gives a percentage, so a share attribute in % no longer
+  gets a warning that it "gives a time (min)". The route's total is now
+  checked like any sum: a limit `own [budget]` in hours against durations in
+  minutes, or durations in different units along the route, are named in
+  Validate and in the attribute editor. (#246)
+- Element panel: a Derived Formula that reads a Related Formula, such as
+  `if([capacity] > 0, round([load] / [capacity] * 100, 1), 0)` with
+  `capacity` summed over "performed by", shows the value the table shows. It
+  used to calculate the Related Formula without the element's relationships
+  (0) and showed the else branch (0 %). A Related Formula that has no value
+  yet now leaves such a formula not calculated rather than choosing a
+  branch. (#247)
+- Validate (also the API's) reports a model rule that reads an attribute no
+  element of its type has, such as a misspelt `[reliabilty] < [threshold]`,
+  with the closest name ("did you mean [reliability]?"). Such a rule never
+  held, so a requirement it guards passed silently. What `where` and `has`
+  read of related elements is looked for on every element and relationship
+  of the model. (#215)
+- Formulas: an `if()` whose condition compares a number attribute holding a
+  text (such as "8 °C") is no longer decided as false, which took the else
+  branch and calculated everything after it from the wrong value. It is now
+  not calculated, and Validate names it among the values the text leaves
+  empty. The same goes for `own [attribute]` and a `where` in a Related
+  Formula. (#133)
 - An empty value no longer reads as 0 when a rule compares by size: `<`, `>`,
   `<=` and `>=` do not hold for it. `any of "must meet" has [max power limit]
   < own [max power]` held for every requirement without a power limit and

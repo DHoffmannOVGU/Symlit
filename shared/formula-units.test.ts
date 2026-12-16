@@ -168,3 +168,31 @@ test("comparisons with own [attribute] compare units", () => {
   ];
   assert.match(problemsOf(attributes, "check").problems[0], /compares kg and t without converting \(1 kg = 0.001 t\)/);
 });
+
+test("share() gives a percentage and checks its route total against the limit (#246)", () => {
+  const step = (id: string, minutes: string) => element(id, [number("duration", minutes, "min")]);
+  const graph = {
+    elements: [step("Screen", "10"), step("Load", "15")],
+    relationships: [
+      { id: "r1", source: "E", target: "Screen", name: "then" },
+      { id: "r2", source: "Screen", target: "Load", name: "then" },
+    ],
+  };
+  const route = (limit: string, unit = "%") => [
+    number("duration", "5", "min"),
+    number("budget min", "45", "min"),
+    number("budget h", "0.75", "h"),
+    related("on time", `share(sum([duration]) <= ${limit} along "then")`, unit),
+  ];
+  // In %: a percentage, no warning (it used to give the durations' minutes).
+  assert.deepEqual(problemsOf(route("own [budget min]"), "on time", graph), { unit: "%", problems: [] });
+  assert.deepEqual(problemsOf(route("45"), "on time", graph).problems, []);
+  // A budget in hours against durations in minutes is named.
+  const hours = problemsOf(route("own [budget h]"), "on time", graph).problems;
+  assert.equal(hours.length, 1);
+  assert.match(hours[0], /compares a route's total in min and h without converting/);
+  // Durations in different units along the route are named too.
+  graph.elements.push(element("Fly", [number("duration", "2", "h")]));
+  graph.relationships.push({ id: "r3", source: "Load", target: "Fly", name: "then" });
+  assert.match(problemsOf(route("45"), "on time", graph).problems.join(" "), /over values in min .* and h/);
+});

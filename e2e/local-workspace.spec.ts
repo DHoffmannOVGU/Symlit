@@ -114,6 +114,44 @@ test("restores the size an element was resized to", async ({ page, request }) =>
   await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
 });
 
+test("resizing an element by its handle is an unsaved change and is saved", async ({ page, request }) => {
+  const project = await (
+    await request.post("/api/projects", { data: { name: "Resize", projectType: "instance" } })
+  ).json();
+  const view = await (
+    await request.post(`/api/projects/${project.id}/views`, { data: { name: "Resized" } })
+  ).json();
+  const id = `resize-${project.id}`;
+  await request.post(`/api/views/${view.id}/sync`, {
+    data: { nodes: [{ id, type: "part", position: { x: 0, y: 0 }, data: { label: "Box", type: "Object" } }], edges: [] },
+  });
+
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  const node = page.locator(`.react-flow__node[data-id="${id}"]`);
+  const save = page.getByTestId("button-save-diagram-header");
+  await expect(save).toBeDisabled();
+  await node.click();
+  const before = (await node.boundingBox())!;
+  const handle = (await page.locator(".react-flow__resize-control.bottom.right.handle").first().boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 150, handle.y + 100, { steps: 10 });
+  await page.mouse.up();
+  const after = (await node.boundingBox())!;
+  expect(after.width).toBeGreaterThan(before.width + 50);
+
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+  const flow = await (await request.get(`/api/views/${view.id}/flow`)).json();
+  const stored = flow.nodes[0].data._nodeStyle as { width: number; height: number };
+  expect(stored.width).toBeGreaterThan(before.width + 50);
+
+  await page.reload();
+  await expect(node).toHaveCSS("width", `${stored.width}px`);
+  await expect(save).toBeDisabled();
+});
+
 test("auto layout spreads out overlapping elements and can be undone", async ({ page, request }) => {
   const project = await (
     await request.post("/api/projects", { data: { name: "Layout", projectType: "instance" } })
