@@ -2,11 +2,7 @@ import { duplicateValueIssues } from "@shared/unique-values";
 import { storage } from "../storage";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
-import {
-  buildParentMap,
-  buildParentMapFromNodes,
-  mergeParentMaps,
-} from "@shared/metamodel-inheritance";
+import { typeParentMap } from "@shared/metamodel-inheritance";
 import {
   formulaLoopIssues,
   formulaUnitIssues,
@@ -337,17 +333,7 @@ export async function validateView(
 
   const { typeNodes, relationEdges, typeParents, modelRules } =
     modelOf === project ? await context.metamodel() : await resolveMetamodel(modelOf);
-  const parentMap = mergeParentMaps(
-    buildParentMap(
-      relationEdges.map((e) => ({
-        edgeType: e.edgeType || "association",
-        sourceTypeId: e.sourceTypeId || "",
-        targetTypeId: e.targetTypeId || "",
-        label: e.label,
-      })),
-    ),
-    buildParentMapFromNodes(typeParents),
-  );
+  const parentMap = typeParentMap(relationEdges, typeParents);
   const nonGeneralizationEdges = relationEdges.filter((e) => !isTypeLevelRelationType(e.edgeType));
 
   const issues: ValidationIssue[] = [];

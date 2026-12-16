@@ -34,7 +34,7 @@ import {
   namedSelectors,
   type ScopedReference,
 } from "./formula";
-import { buildParentMap, getTypeAncestors } from "./metamodel-inheritance";
+import { getTypeAncestors, typeParentMap } from "./metamodel-inheritance";
 import { isTypeLevelRelationType } from "./metamodel-setup";
 
 export interface GraphAttribute {
@@ -1870,7 +1870,7 @@ export function metamodelRelationsOf(
     }));
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
-    parentMap: buildParentMap(relations),
+    parentMap: typeParentMap(relations),
     sameAs: sameAsPairsOf(relations),
     // In a metamodel its elements are the types.
     typeNames: new Map(graph.elements.map((element) => [element.id, element.name])),
