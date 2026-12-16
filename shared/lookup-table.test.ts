@@ -155,3 +155,37 @@ test("an FMEA line looks its priority up from the ratings of related elements", 
   line.attributes[4].formula = 'lookup([priority table], max([severity] of "causes"), [occurrence], [detection])';
   assert.equal(new RelatedCalculator(graph).value("line", "priority"), "M");
 });
+
+test("a table held by a related element is read through only(…), also two steps away", () => {
+  const FUEL_INDEX = "fuel mass ; index\n10000 ; -3\n10500 ; -3\n13500 ; -3\n14000 ; -4";
+  const graph: RelatedGraph = {
+    elements: [
+      { id: "type", name: "A320neo", type: "Aircraft type", attributes: [attribute("fuel index table", "table", FUEL_INDEX)] },
+      {
+        id: "aircraft",
+        name: "D-AXXA",
+        type: "Aircraft",
+        attributes: [attribute("fuel index table", "related", "", 'only([fuel index table] of "is of type")')],
+      },
+      {
+        id: "flight",
+        name: "XA 9001",
+        type: "Flight",
+        attributes: [
+          attribute("landing fuel", "number", "13960"),
+          // The aircraft passes its type's table on; the flight reads it where it uses it.
+          attribute("fuel index", "related", "", 'interpolate(only([fuel index table] of "operated with"), [landing fuel])'),
+        ],
+      },
+    ],
+    relationships: [
+      { id: "r1", source: "aircraft", target: "type", name: "is of type" },
+      { id: "r2", source: "flight", target: "aircraft", name: "operated with" },
+    ],
+  };
+  assert.ok(Math.abs(Number(new RelatedCalculator(graph).value("flight", "fuel index")) + 3.92) < 1e-9);
+  // Any other aggregate is not a table.
+  graph.elements[2].attributes[1].formula = 'interpolate(sum([fuel index table] of "operated with"), [landing fuel])';
+  const explained = new RelatedCalculator(graph).explain("flight", "fuel index");
+  assert.match(JSON.stringify(explained), /or only\(\[table\] of \\"relationship\\"\)/);
+});

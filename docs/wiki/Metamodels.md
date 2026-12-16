@@ -126,8 +126,11 @@ starts with, and an element can change its own copy (one heating curve per netwo
 - `interpolate([table], x, y)` reads three columns, a grid over `x` and `y` with the values in
   the third, and interpolates in both: `interpolate([COP map], [source temperature], [sink
   temperature])`.
-- The first value of both is a Table attribute of the same element; the others are calculated
-  like any value. Both work in a Derived and in a Related Formula, so the keys can come from
+- The first value of both is a Table attribute of the same element, or the table a related
+  element holds, read with `only`: `interpolate(only([fuel index table] of "is of type"), [fuel])`
+  in a Related Formula, so a table kept once on an aircraft type serves every aircraft of it. For
+  a table two steps away, the element in between passes it on with a Related Formula
+  `only([fuel index table] of "is of type")`. The other values are calculated like any value. Both work in a Derived and in a Related Formula, so the keys can come from
   related elements: `lookup([AP table], max([severity] of "causes"), [occurrence], [detection])`.
 
 ## Calculated over related elements
