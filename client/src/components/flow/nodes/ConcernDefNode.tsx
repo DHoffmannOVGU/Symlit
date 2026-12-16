@@ -1,12 +1,11 @@
 import React, { memo } from "react";
 import { type NodeProps } from "@xyflow/react";
 import BasePartNode, { type BasePartNodeConfig } from "./BasePartNode";
-
-export const CONCERNDEF_DEFAULT_ACCENT_COLOR = "#a855f7";
+import { ELEMENT_KIND_COLORS } from "./element-kinds";
 
 const config: BasePartNodeConfig = {
   defaultTypeLabel: "Concern",
-  defaultAccentColor: CONCERNDEF_DEFAULT_ACCENT_COLOR,
+  defaultAccentColor: ELEMENT_KIND_COLORS.concerndef,
   defaultIconBg: "rgba(168, 85, 247, 0.1)",
   hoverBorderClass: "group-hover:!border-purple-500",
   containerClassName: `

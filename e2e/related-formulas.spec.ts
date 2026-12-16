@@ -412,3 +412,34 @@ test("renaming a relationship: in the metamodel the formula follows it, in the m
   await expect(machineCell("parts")).toContainText("3");
   await expect(machineCell("parts mass")).toContainText("9");
 });
+
+test("in the element panel, if() on a Related Formula takes its calculated value, not 0 (#247)", async ({ page, request }) => {
+  const formula = (name: string, type: string, text: string) => ({ id: name, name, type, value: "", unit: "", formula: text });
+  const machine = part(
+    "Machine",
+    [
+      attribute("mass", "2"),
+      formula("total mass", "related", '[mass] + sum([mass] of "consists of")'),
+      formula("check", "derived", "if([total mass] > 5, [total mass] * 10, 0)"),
+    ],
+    0,
+  );
+  const created = await createProjectWithViews(request, {
+    name: "Espresso machine with a check",
+    projectType: "instance",
+    views: [
+      {
+        name: "Structure",
+        nodes: [machine, part("Boiler", [attribute("mass", "3")], 250), part("Pump", [attribute("mass", "1.5")], 500)],
+        edges: [consistsOf("e1", "Machine", "Boiler"), consistsOf("e2", "Machine", "Pump")],
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await openElement(page, "Machine");
+  const panel = page.getByTestId("node-attribute-panel");
+  await expect(panel.getByTestId("attribute-summary-1")).toContainText("6.5");
+  // Before #247 the panel calculated the Related Formula without the relationships (0) and showed the else branch.
+  await expect(panel.getByTestId("attribute-summary-2")).toContainText("65");
+});

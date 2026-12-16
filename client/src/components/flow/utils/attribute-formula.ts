@@ -1,5 +1,12 @@
 import { parseMultiselectValue } from "@shared/attribute-values";
-import { RelatedCalculator, storedFormulaValue, type GraphAttribute, type GraphElement } from "@shared/related-formula";
+import { rangeBound } from "@shared/attribute-range";
+import {
+  RelatedCalculator,
+  resolveAttributeReference,
+  storedFormulaValue,
+  type GraphAttribute,
+  type GraphElement,
+} from "@shared/related-formula";
 import {
   evaluateFormula,
   formatFormulaValue,
@@ -44,89 +51,17 @@ const getStoredReferenceValue = (attributeId: string) =>
 export const formatStoredAttributeReference = (attributeId: string) =>
   `[${getStoredReferenceValue(attributeId)}]`;
 
-export const remapStoredFormulaReferences = (
-  formula: string,
-  attributeIdMap: Map<string, string>,
-) =>
-  formula.replace(/\[(attr:[^\]]+)\]/g, (match, rawReference) => {
-    if (!isStoredAttributeReference(rawReference)) {
-      return match;
-    }
-
-    const sourceAttributeId = rawReference.slice(ATTRIBUTE_REFERENCE_PREFIX.length);
-    const nextAttributeId = attributeIdMap.get(sourceAttributeId);
-    return nextAttributeId ? formatStoredAttributeReference(nextAttributeId) : match;
-  });
-
-const buildAttributeNameIndex = (
-  attributes: NodeAttribute[],
-  currentAttributeId?: string,
-) => {
-  const attributesByName = new Map<string, NodeAttribute>();
-  const duplicateNames = new Set<string>();
-
-  attributes
-    .filter((candidate) => candidate.id !== currentAttributeId)
-    .forEach((candidate) => {
-      const key = candidate.name.trim().toLowerCase();
-      if (!key) return;
-      if (attributesByName.has(key)) {
-        duplicateNames.add(key);
-        return;
-      }
-      attributesByName.set(key, candidate);
-    });
-
-  return {
-    attributesByName,
-    duplicateNames,
-  };
-};
-
+/**
+ * The attribute a Derived Formula's reference names, by stored id or by name,
+ * as every formula resolves it (resolveAttributeReference), and the name to show.
+ */
 const resolveReference = (
   rawValue: string,
   attributes: NodeAttribute[],
   currentAttributeId?: string,
 ): ResolvedReference => {
-  const trimmed = rawValue.trim();
-  const attributesById = new Map(
-    attributes
-      .filter((candidate) => candidate.id !== currentAttributeId)
-      .map((candidate) => [candidate.id, candidate] as const),
-  );
-
-  if (isStoredAttributeReference(trimmed)) {
-    const attributeId = trimmed.slice(ATTRIBUTE_REFERENCE_PREFIX.length);
-    const attribute = attributesById.get(attributeId);
-    if (!attribute) {
-      throw new Error("Referenced attribute no longer exists.");
-    }
-
-    return {
-      attribute,
-      displayName: attribute.name || "Untitled",
-    };
-  }
-
-  const { attributesByName, duplicateNames } = buildAttributeNameIndex(
-    attributes,
-    currentAttributeId,
-  );
-  const referenceKey = trimmed.toLowerCase();
-
-  if (duplicateNames.has(referenceKey)) {
-    throw new Error(`Attribute reference "${trimmed}" is ambiguous.`);
-  }
-
-  const attribute = attributesByName.get(referenceKey);
-  if (!attribute) {
-    throw new Error(`Unknown attribute "${trimmed}".`);
-  }
-
-  return {
-    attribute,
-    displayName: attribute.name || "Untitled",
-  };
+  const attribute = resolveAttributeReference(rawValue, attributes, currentAttributeId);
+  return { attribute, displayName: attribute.name || "Untitled" };
 };
 
 export const getStoredFormulaFromDisplay = (
@@ -263,11 +198,29 @@ export const evaluateDerivedAttribute = (
 };
 
 /**
+ * A Related Formula as a Derived Formula sees it: the value it was calculated
+ * to (empty when it is not known here). The element alone has none of its
+ * relationships, so calculating it again here would sum nothing and give 0,
+ * and `if([capacity] > 0, …)` would take its else branch (#247).
+ */
+const withRelatedAsValue = (attribute: NodeAttribute): NodeAttribute => {
+  if (attribute.type !== "related") return attribute;
+  const value = String(attribute.value ?? "").trim();
+  const numeric = value === "" || Number.isFinite(Number(value));
+  return { ...attribute, type: numeric ? "number" : "string", formula: undefined, value };
+};
+
+/**
  * What `if(…)` and `count([attribute])` read: the element's own attributes,
  * compared as a Related Formula's `where` compares them (#148).
  */
 const ownElement = (attributes: NodeAttribute[], resolved: Map<string, ResolvedReference>): FormulaElement => {
-  const self: GraphElement = { id: "self", name: "", type: "", attributes: attributes as unknown as GraphAttribute[] };
+  const self: GraphElement = {
+    id: "self",
+    name: "",
+    type: "",
+    attributes: attributes.map(withRelatedAsValue) as unknown as GraphAttribute[],
+  };
   let calculator: RelatedCalculator | null = null;
   return {
     meets: (condition) => (calculator ??= new RelatedCalculator({ elements: [self], relationships: [] })).meets(self, condition, true, self),
@@ -277,6 +230,10 @@ const ownElement = (attributes: NodeAttribute[], resolved: Map<string, ResolvedR
         throw new Error(`count([${displayName}]) counts the options chosen in a multiselect attribute; "${displayName}" is not one.`);
       }
       return parseMultiselectValue(attribute.value).length;
+    },
+    bound: (name, which) => {
+      const { attribute, displayName } = resolved.get(name)!;
+      return rangeBound(attribute, which, displayName);
     },
   };
 };

@@ -25,7 +25,7 @@ const FORMULAS: string[] = [
   )
     .map((fn) => `${fn.signature}, ${fn.description}`)
     .join("; ")}. They work on the attributes of the same element, not across elements.`,
-  'if(condition, a, b) gives a when the element meets the condition, else b. The condition is written as after where: if([shape] = "ring", 1, 2). That is how a list, yes/no or multiselect value enters a calculation; count([zones]) counts the options chosen in a multiselect. Its values can also be texts, which the formula then gives: if([hardness] < 8.4, "soft", "hard").',
+  'if(condition, a, b) gives a when the element meets the condition, else b. The condition is written as after where: if([shape] = "ring", 1, 2). That is how a list, yes/no or multiselect value enters a calculation; count([zones]) counts the options chosen in a multiselect. lowest([consumption]) and highest([consumption]) read the bounds of a Number’s range, for a best or worst case. Its values can also be texts, which the formula then gives: if([hardness] < 8.4, "soft", "hard").',
   "A date counts in days: [end] - [start] is a duration. A date plus or minus days is a date, shown and stored as one: [brew date] + [lead time] / 24.",
   "A formula can use another calculated attribute, so a calculation can be built up in steps. It cannot use itself, directly or in a circle.",
   "When an attribute it uses has no value yet, or it would divide by zero, the result is not calculated yet: it stays empty, and nothing is blocked.",
@@ -35,7 +35,7 @@ const FORMULAS: string[] = [
   'An attribute of the type Related Formula is calculated over the elements this one is related to: count, sum, avg, min, max, list (the different values, also texts) or only (the one value they share), followed by the relationship, for example sum([mass] of "consists of"), count(of incoming "feeds"), list([country] of "made by") or count(of all). A where keeps some of them: where [status] = "released" and [mass] > 1, or type = "Pump", name contains "valve", [notes] is set.',
   "Like a Derived Formula, a Related Formula follows renamed attributes and relationships. Inside an aggregate this holds for attributes the related elements share because they got them from one type, and for relationships of the metamodel; anything else is matched by name, and the editor says so.",
   "A Related Formula looks one step along the relationships, in all diagrams of the project; each related element counts once. For a total over several levels, let it read the related elements' own Related Formula: [mass] + sum([total mass] of \"consists of\").",
-  "Over no related elements, count and sum give 0 and avg, min and max are not calculated yet. Related elements without the attribute do not take part; one whose value is still empty makes the result not calculated yet. ifempty(x, default) gives a default instead: ifempty(max([end] of incoming \"followed by\"), 0).",
+  "Over no related elements, count and sum give 0 and avg, min and max are not calculated yet. Related elements without the attribute do not take part; one whose value is still empty makes the result not calculated yet. ifempty(x, default) gives a default instead: ifempty(max([end] of incoming \"followed by\"), 0). It does not when a related element's calculated value cannot be calculated, so a chain stays empty after a gap.",
   "Model rules can test a calculated value like any other, for example margin is less than 0.",
 ];
 
