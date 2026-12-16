@@ -860,8 +860,14 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
       if (args.length < fn.minArgs || args.length > fn.maxArgs) {
         throw new Error(`${token.value} takes ${fn.signature}.`);
       }
-      if (isTableFunction(fnName) && args[0]?.kind !== "reference") {
-        throw new Error(`${fnName}'s first value is a Table attribute in square brackets: ${fn.signature}.`);
+      // The table is this element's own, or the one a related element holds:
+      // interpolate(only([fuel index table] of "is of type"), [fuel]).
+      const table = args[0];
+      const isRelatedTable = table?.kind === "aggregate" && table.fn === "only";
+      if (isTableFunction(fnName) && table?.kind !== "reference" && !isRelatedTable) {
+        throw new Error(
+          `${fnName}'s first value is a Table attribute in square brackets, or only([table] of "relationship") for a related element's: ${fn.signature}.`,
+        );
       }
       return { kind: "call", name: fnName, args };
     }
@@ -1102,7 +1108,8 @@ export function evaluateFormula(
  */
 function applyTableFunction(node: Extract<FormulaNode, { kind: "call" }>, [table, ...given]: FormulaValue[]): FormulaValue {
   const first = node.args[0];
-  const name = first?.kind === "reference" ? `[${first.name}]` : "the table";
+  const tableReference = first?.kind === "aggregate" ? first.value : first;
+  const name = tableReference?.kind === "reference" ? `[${tableReference.name}]` : "the table";
   if (typeof table !== "string" || dateText(table) !== null) {
     throw new Error(`${node.name}: ${name} is not a Table attribute. Its first value is a table, as in ${functionNamed(node.name)!.signature}.`);
   }
