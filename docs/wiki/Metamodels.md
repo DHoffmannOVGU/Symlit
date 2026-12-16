@@ -171,6 +171,9 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   aggregate reaches, including a type related to itself ("Part consists of Part").
 - The editor shows which related elements it used and how many a `where` left out, and offers this
   element's relationships to insert. A Derived Formula can use a Related Formula of its element.
+- A relationship from an element to itself counts like any other (a coupler from a division to itself).
+  A related element counts once, but each relationship to it with values of its own counts on its own:
+  two couplers from I Choir to itself, octave shift -1 and +1, are two.
 - A loop (a rework path that leads back, so that a total reads itself) has no value: the attribute stays
   empty, and its editor and Validate name the loop.
 
