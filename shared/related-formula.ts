@@ -7,6 +7,7 @@
  * Everything here works on a plain graph of elements and relationships, so
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
+import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
 import { metaRelationIdOf } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
@@ -45,6 +46,8 @@ export interface GraphAttribute {
   formula?: string;
   /** The unit its values are in, as entered ("kWh"); see shared/unit-algebra.ts. */
   unit?: string;
+  /** On a Number: its lowest and highest value, read by lowest() and highest() (shared/attribute-range.ts). */
+  range?: unknown;
 }
 
 export interface GraphElement {
@@ -1319,6 +1322,13 @@ export class RelatedCalculator {
           throw new Error(`count([${attribute.name}]) counts the options chosen in a multiselect attribute; "${attribute.name}" is not one.`);
         }
         return parseMultiselectValue(attribute.value).length;
+      },
+      bound: (name, which) => {
+        const attribute =
+          subject === self
+            ? resolveAttributeReference(name, subject.attributes, currentAttributeId)
+            : resolveRelatedAttribute(name, subject as RelatedElement).attribute;
+        return rangeBound(attribute, which);
       },
     };
   }

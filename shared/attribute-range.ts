@@ -6,6 +6,7 @@
  * outside its range. Bounds are stored as entered, like values: strings.
  */
 import type { ValidationIssue } from "./model-validation";
+import { FormulaPendingError, type RangeBound } from "./formula";
 
 export interface AttributeRange {
   min?: string;
@@ -99,4 +100,22 @@ export function outOfRangeIssues(
     }
   }
   return issues;
+}
+
+/**
+ * What `lowest([x])` and `highest([x])` give: the bound of the attribute's
+ * range, as a number. Only an entered Number has a range; a bound that is
+ * not set makes the formula not calculated yet, so ifempty can fall back.
+ */
+export function rangeBound(
+  attribute: { name?: string; type?: string; range?: unknown },
+  which: RangeBound,
+  displayName = attribute.name ?? "",
+): number {
+  if (!canHaveRange(attribute.type)) {
+    throw new Error(`${which}([${displayName}]) reads the range of a Number attribute; "${displayName}" is not one.`);
+  }
+  const bound = cleanRange(attribute.range)?.[which === "lowest" ? "min" : "max"];
+  if (bound === undefined) throw new FormulaPendingError(`"${displayName}" has no ${which} value in its range yet.`);
+  return Number(bound);
 }

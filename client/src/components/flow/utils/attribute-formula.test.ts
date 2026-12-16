@@ -260,3 +260,10 @@ test("if() on a Related Formula reads its calculated value, and waits while it h
   assert.throws(() => calc(formula, step("")), (error) => isFormulaPending(error));
   assert.throws(() => calc("[load] / [capacity]", step("")), (error) => isFormulaPending(error));
 });
+
+test("lowest() and highest() read the range of a Number in the element panel", () => {
+  const consumption: NodeAttribute = { ...number("c", "consumption", "12"), range: { min: "8", max: "20" } };
+  assert.equal(calc("round(900 / highest([consumption]))", [consumption]), 45);
+  assert.equal(calc("900 / lowest([consumption])", [consumption]), 112.5);
+  assert.throws(() => calc("lowest([consumption])", [number("c", "consumption", "12")]), (error: unknown) => isFormulaPending(error));
+});

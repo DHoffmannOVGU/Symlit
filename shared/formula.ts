@@ -96,6 +96,12 @@ export function numberOf(value: FormulaValue): number {
   return dated instanceof FormulaDate ? dated.days : dated;
 }
 
+/** Which end of a Number's range `lowest(…)` and `highest(…)` read. */
+export type RangeBound = "lowest" | "highest";
+
+const BOUND_SIGNATURE = (which: string) =>
+  `${which}([attribute]) reads the ${which} value of a Number's range: write one attribute in square brackets, such as ${which}([consumption]).`;
+
 export type FormulaNode =
   | { kind: "number"; value: number }
   /** `"soft"`: a text a formula gives, only where it is the result: if(…)'s values, ifempty's (#168). */
@@ -113,6 +119,8 @@ export type FormulaNode =
   | { kind: "if"; condition: ConditionNode; then: FormulaNode; otherwise: FormulaNode }
   /** `count([zones])`: how many options of a multiselect attribute are chosen (#148). */
   | { kind: "chosen"; name: string; start?: number; end?: number }
+  /** `lowest([consumption])`, `highest(…)`: a bound of a Number's range (shared/attribute-range.ts). */
+  | { kind: "bound"; which: RangeBound; name: string; start?: number; end?: number }
   | AggregateNode;
 
 /** The functions that also aggregate over related elements. */
@@ -791,6 +799,14 @@ export function formulaReader(tokens: FormulaToken[], options: ParseOptions = {}
         position += 3;
         return { kind: "chosen", name: reference.value, start: reference.start, end: reference.end };
       }
+      // lowest([consumption]), highest([consumption]): a bound of a Number's range.
+      if ((lower === "lowest" || lower === "highest") && isSymbol(peek(), "(")) {
+        const reference = peek(1);
+        if (reference?.type !== "reference" || !isSymbol(peek(2), ")")) throw new Error(BOUND_SIGNATURE(lower));
+        const { value, start, end } = reference as { value: string; start: number; end: number };
+        position += 3;
+        return { kind: "bound", which: lower, name: value, start, end };
+      }
       // pi and today need no parentheses (#175).
       if ((lower === "pi" || lower === "today") && !isSymbol(peek(), "(")) return { kind: "call", name: lower, args: [] };
       if (lower === "share") {
@@ -979,6 +995,7 @@ export function formulaReferenceNames(node: FormulaNode): string[] {
     case "call":
       return node.args.flatMap(formulaReferenceNames);
     case "chosen":
+    case "bound":
       return [node.name];
     case "if":
       return [...conditionReferenceNames(node.condition), ...formulaReferenceNames(node.then), ...formulaReferenceNames(node.otherwise)];
@@ -1067,6 +1084,9 @@ export function evaluateFormula(
       case "chosen":
         if (!element) throw new Error("count([attribute]) cannot be calculated here.");
         return element.chosen(current.name);
+      case "bound":
+        if (!element?.bound) throw new Error(`${current.which}([attribute]) cannot be calculated here.`);
+        return element.bound(current.name, current.which);
     }
   };
   return evaluate(node);
@@ -1138,6 +1158,11 @@ export interface FormulaElement {
   meets(condition: ConditionNode): boolean;
   /** How many options of a multiselect attribute are chosen. */
   chosen(name: string): number;
+  /**
+   * The lowest or highest value of a Number attribute's range; throws
+   * FormulaPendingError when the range has no such bound.
+   */
+  bound?(name: string, which: RangeBound): number;
 }
 
 /** A reference in a formula's text, and whose attribute it names. */
@@ -1170,6 +1195,7 @@ export function scopedReferences(node: FormulaNode): ScopedReference[] {
         current.args.forEach((arg) => visit(arg, aggregate));
         return;
       case "chosen":
+      case "bound":
         if (current.start !== undefined && current.end !== undefined) {
           found.push({ name: current.name, start: current.start, end: current.end, aggregate });
         }
@@ -1335,6 +1361,8 @@ export function printFormula(node: FormulaNode): string {
         return `${current.name}(${current.args.map((arg) => print(arg)).join(", ")})`;
       case "chosen":
         return `count([${current.name}])`;
+      case "bound":
+        return `${current.which}([${current.name}])`;
       case "if":
         return `if(${printCondition(current.condition)}, ${print(current.then)}, ${print(current.otherwise)})`;
       case "aggregate": {

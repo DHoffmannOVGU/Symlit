@@ -56,3 +56,49 @@ test("Validate lists one issue per attribute out of its range", () => {
   ]);
   assert.deepEqual(issues, [{ type: "node", id: "pack", message: '"capacity": 800 Wh is above its range 400 – 750 Wh.' }]);
 });
+
+test("lowest() and highest() parse, print and read a Number's range; a missing bound waits, like an empty value", async () => {
+  const { parseFormula, printFormula, formulaReferenceNames, isFormulaPending } = await import("./formula");
+  const { RelatedCalculator } = await import("./related-formula");
+  const parsed = parseFormula("round([battery capacity] * lowest([usable share]) / highest( [consumption] ))");
+  assert.equal(printFormula(parsed), "round([battery capacity] * lowest([usable share]) / highest([consumption]))");
+  assert.deepEqual(formulaReferenceNames(parsed), ["battery capacity", "usable share", "consumption"]);
+  assert.throws(() => parseFormula("highest(2)"), /highest\(\[attribute\]\) reads the highest value of a Number's range/);
+  assert.throws(() => parseFormula("lowest([a], [b])"), /lowest\(\[attribute\]\)/);
+
+  const ranged = (name: string, value: string, range?: { min?: string; max?: string }) => ({ id: name, name, type: "number", value, ...(range ? { range } : {}) });
+  const graph = {
+    elements: [
+      {
+        id: "bike",
+        name: "Courier",
+        type: "Cargo bike",
+        attributes: [
+          ranged("consumption", "14", { min: "8", max: "20" }),
+          ranged("usable share", "0.9", { min: "0.85", max: "0.95" }),
+          ranged("payload", "100", { max: "100" }),
+          { id: "worst", name: "worst range", type: "derived", value: "", formula: "round(1600 * lowest([usable share]) / highest([consumption]))" },
+          { id: "best", name: "best range", type: "derived", value: "", formula: "round(1600 * highest([usable share]) / lowest([consumption]))" },
+          { id: "heaviest", name: "heaviest", type: "related", value: "", formula: 'highest([payload]) + sum(highest([mass]) of "consists of")' },
+          { id: "lightest payload", name: "lightest payload", type: "derived", value: "", formula: "lowest([payload])" },
+          { id: "fallback", name: "fallback", type: "derived", value: "", formula: "ifempty(lowest([payload]), 0)" },
+          { id: "wrong", name: "wrong", type: "derived", value: "", formula: "highest([worst range])" },
+        ],
+      },
+      { id: "pack", name: "Pack", type: "Battery", attributes: [ranged("mass", "3.9", { min: "2.1", max: "4.3" })] },
+      { id: "frame", name: "Frame", type: "Frame", attributes: [ranged("mass", "15", { min: "9", max: "16" })] },
+    ],
+    relationships: [
+      { source: "bike", target: "pack", name: "consists of" },
+      { source: "bike", target: "frame", name: "consists of" },
+    ],
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.value("bike", "worst"), 68);
+  assert.equal(calculator.value("bike", "best"), 190);
+  // In an aggregate, the bound is the related element's.
+  assert.equal(calculator.value("bike", "heaviest"), 120.3);
+  assert.throws(() => calculator.value("bike", "lightest payload"), (error: unknown) => isFormulaPending(error) && /"payload" has no lowest value in its range yet/.test(String(error)));
+  assert.equal(calculator.value("bike", "fallback"), 0);
+  assert.throws(() => calculator.value("bike", "wrong"), /reads the range of a Number attribute; "worst range" is not one/);
+});

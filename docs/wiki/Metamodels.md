@@ -30,6 +30,7 @@ Double-click a type to edit it:
   take (a battery of 400 to 750 Wh, a tolerance), on a type as the default for new elements or on
   an element. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
+  `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
@@ -72,6 +73,11 @@ element:
   calculated. The condition compares as `where` does: an empty number compared by size (`<`, `>`)
   makes the result *not calculated yet*.
 - `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
+- `lowest([consumption])` and `highest([consumption])`: the lowest and highest value of a Number's
+  **range**, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
+  aggregate they read the related element's range: `sum(highest([mass]) of "consists of")`. A bound
+  that is not set leaves the result *not calculated yet* (`ifempty(lowest([payload]), 0)` falls
+  back); on an attribute that is not a Number they are a mistake.
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
   A date plus or minus days is a date: `[brew date] + [lead time] / 24` gives `2027-01-03T12:00`,
