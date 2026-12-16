@@ -229,6 +229,13 @@
   sidebar's pattern list at once; before, only after a reload.
 - Canvas toolbar: **Align** is available only with two or more elements
   selected, as its label says; with one it did nothing.
+- Related Formulas: a relationship from an element to itself (an organ's
+  Sub and Super coupler on its own division, a step that repeats itself) was
+  left out of every aggregate without a message. It now counts like any
+  other; a formula that reads itself through it is reported as a loop. Two
+  relationships with the same ends and name but different values of their
+  own (octave shift -1 and +1) count as two, also in a `where`; the same
+  relationship drawn in two diagrams still counts once. (#270)
 - Units: `share(…)` gives a percentage, so a share attribute in % no longer
   gets a warning that it "gives a time (min)". The route's total is now
   checked like any sum: a limit `own [budget]` in hours against durations in
