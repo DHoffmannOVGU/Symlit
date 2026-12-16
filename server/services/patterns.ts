@@ -16,7 +16,7 @@ import { db } from "../db";
 import { edges, nodes, nodeViews, views } from "@shared/schema";
 import { storage } from "../storage";
 import { METAMODEL_NODE_TYPES, resolveMetamodel } from "./model-validation";
-import { buildParentMap, buildParentMapFromNodes, mergeParentMaps } from "@shared/metamodel-inheritance";
+import { typeParentMap } from "@shared/metamodel-inheritance";
 import {
   companionsOf,
   fillEmptyValues,
@@ -176,16 +176,7 @@ async function typesOf(project: Project) {
           referencedMetamodels: [project.id],
         })
       : await resolveMetamodel(project);
-  const parentMap = mergeParentMaps(
-    buildParentMap(
-      resolved.relationEdges.map((edge) => ({
-        edgeType: edge.edgeType || "association",
-        sourceTypeId: edge.sourceTypeId || "",
-        targetTypeId: edge.targetTypeId || "",
-      })),
-    ),
-    buildParentMapFromNodes(resolved.typeParents),
-  );
+  const parentMap = typeParentMap(resolved.relationEdges, resolved.typeParents);
   return { known: new Set(resolved.typeNodes.map((type) => type.id)), parentMap };
 }
 

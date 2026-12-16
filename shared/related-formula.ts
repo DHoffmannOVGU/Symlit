@@ -17,6 +17,7 @@ import {
   evaluateFormula,
   formatFormulaValue,
   FormulaDate,
+  FormulaGapError,
   FormulaPendingError,
   type FormulaValue,
   type FormulaElement,
@@ -33,7 +34,7 @@ import {
   namedSelectors,
   type ScopedReference,
 } from "./formula";
-import { buildParentMap, getTypeAncestors } from "./metamodel-inheritance";
+import { getTypeAncestors, typeParentMap } from "./metamodel-inheritance";
 import { isTypeLevelRelationType } from "./metamodel-setup";
 
 export interface GraphAttribute {
@@ -603,11 +604,13 @@ export class RelatedCalculator {
     this.typeParents = graph.typeParents;
     this.typeNames = graph.typeNames;
     for (const element of graph.elements) this.elements.set(element.id, element);
-    // The same relationship drawn in several diagrams counts once.
+    // The same relationship drawn in several diagrams counts once: same ends,
+    // same name and same values. A relationship from an element to itself
+    // counts like any other (a coupler, a step that repeats itself, #270).
     const seen = new Set<string>();
     for (const relationship of graph.relationships) {
-      const key = `${relationship.source}\u0000${relationship.target}\u0000${relationship.name.trim().toLowerCase()}`;
-      if (seen.has(key) || relationship.source === relationship.target) continue;
+      const key = [relationship.source, relationship.target, relationship.name.trim().toLowerCase(), valuesSignature(relationship)].join("\u0000");
+      if (seen.has(key)) continue;
       seen.add(key);
       const out = this.outgoing.get(relationship.source) ?? [];
       out.push(relationship);
@@ -624,19 +627,22 @@ export class RelatedCalculator {
    */
   related(elementId: string, selector: RelatedSelector): RelatedElement[] {
     const matches = (relationship: GraphRelationship) => selectorMatches(relationship, selector.relationship);
-    const reached = new Map<string, GraphRelationship>();
+    // An element counts once, except that each relationship with values of
+    // its own counts on its own: two couplers from a division to itself, one
+    // an octave down and one up, are two (#270).
+    const reached = new Map<unknown, [string, GraphRelationship]>();
+    const reach = (id: string, relationship: GraphRelationship) => {
+      const key = relationship.attributes?.length ? relationship : id;
+      if (!reached.has(key)) reached.set(key, [id, relationship]);
+    };
     if (selector.direction !== "incoming") {
-      for (const relationship of this.outgoing.get(elementId) ?? []) {
-        if (matches(relationship) && !reached.has(relationship.target)) reached.set(relationship.target, relationship);
-      }
+      for (const relationship of this.outgoing.get(elementId) ?? []) if (matches(relationship)) reach(relationship.target, relationship);
     }
     if (selector.direction !== "outgoing") {
-      for (const relationship of this.incoming.get(elementId) ?? []) {
-        if (matches(relationship) && !reached.has(relationship.source)) reached.set(relationship.source, relationship);
-      }
+      for (const relationship of this.incoming.get(elementId) ?? []) if (matches(relationship)) reach(relationship.source, relationship);
     }
     const result: RelatedElement[] = [];
-    for (const [id, relationship] of Array.from(reached.entries())) {
+    for (const [id, relationship] of Array.from(reached.values())) {
       const element = this.elements.get(id);
       if (!element) continue;
       result.push(relationship.attributes?.length ? { ...element, via: this.linkElement(relationship) } : element);
@@ -1254,6 +1260,8 @@ export class RelatedCalculator {
       return { value: matching.length, explanation };
     }
     const values: FormulaValue[] = [];
+    // The first related value that could not be calculated, which list and only left out.
+    let gap: FormulaGapError | null = null;
     for (const candidate of matching) {
       const texts = node.fn === "list" || node.fn === "only";
       // A related element without the attribute added up (nor its relationship) does not take part.
@@ -1289,7 +1297,16 @@ export class RelatedCalculator {
               if (raw === "") throw emptyInput(owner, attribute);
               return raw;
             }
-            return this.attributeValue(owner, attribute);
+            if (!isCalculatedAttribute(attribute)) return this.attributeValue(owner, attribute);
+            try {
+              return this.attributeValue(owner, attribute);
+            } catch (error) {
+              // A related value that cannot be calculated is a gap, not "nothing to take" (#279).
+              if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
+              throw new FormulaGapError(
+                `"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`,
+              );
+            }
           },
           undefined,
           this.formulaElement(candidate, element),
@@ -1297,6 +1314,7 @@ export class RelatedCalculator {
       } catch (error) {
         // list and only leave out related elements without a value, as min and max leave none to take.
         if (texts && isFormulaPending(error)) {
+          if (error instanceof FormulaGapError) gap ??= error;
           explanation.without += 1;
           continue;
         }
@@ -1311,6 +1329,7 @@ export class RelatedCalculator {
       this.probe.waits.push(`${owner} (${related.length === 0 ? "no related elements to take it from" : "none of its related elements has a value"})`);
       return { value: 0, explanation };
     }
+    if (values.length === 0 && gap) throw gap;
     if (values.length === 0) {
       throw new FormulaPendingError(
         related.length === 0 ? "There are no related elements yet." : "None of the related elements has a value to take.",
@@ -1514,6 +1533,14 @@ export function graphRelationshipOf(edge: {
     ...(typeof data.relationId === "string" && data.relationId ? { relationId: data.relationId } : {}),
     ...(Array.isArray(data.attributes) && data.attributes.length ? { attributes: data.attributes as GraphAttribute[] } : {}),
   };
+}
+
+/** A relationship's own values, to tell two relationships with the same ends and name apart. */
+function valuesSignature(relationship: GraphRelationship): string {
+  return (relationship.attributes ?? [])
+    .map((attribute) => `${attribute.name.trim().toLowerCase()}=${typeof attribute.value === "object" && attribute.value !== null ? JSON.stringify(attribute.value) : String(attribute.value ?? "")}`)
+    .sort()
+    .join("\u0001");
 }
 
 /** A relationship's name: its label. */
@@ -1902,7 +1929,7 @@ export function metamodelRelationsOf(
     }));
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
-    parentMap: buildParentMap(relations),
+    parentMap: typeParentMap(relations),
     sameAs: sameAsPairsOf(relations),
     // In a metamodel its elements are the types.
     typeNames: new Map(graph.elements.map((element) => [element.id, element.name])),

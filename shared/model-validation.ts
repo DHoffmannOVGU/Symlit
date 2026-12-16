@@ -439,6 +439,48 @@ function checkMultiplicities(
  * the loop; what depends on it is one more issue listing those values (#132),
  * rather than one issue per value each repeating the loop.
  */
+/** One problem of one element's calculated attribute, as the formula checks find it. */
+interface FormulaProblem {
+  attribute: string;
+  formula: string;
+  problem: string;
+  elementId: string;
+  elementName?: string;
+}
+
+/**
+ * The formula checks' issues, one per attribute name, formula and problem
+ * (#132): a type's formula is copied to each element, and one line per
+ * element would repeat it. The issue stands on the first element and marks
+ * them all; `message` gets where it is ("of Pump 1", or "of 7 elements (Pump
+ * 1, … and 2 more)").
+ */
+function groupedFormulaIssues(
+  problems: Iterable<FormulaProblem>,
+  message: (group: { attribute: string; formula: string; problem: string; where: string }) => string,
+): ValidationIssue[] {
+  const groups = new Map<string, { attribute: string; formula: string; problem: string; ids: string[]; names: string[] }>();
+  for (const found of Array.from(problems)) {
+    const key = `${found.attribute.trim().toLowerCase()}\u0000${found.formula}\u0000${found.problem}`;
+    const group = groups.get(key) ?? { attribute: found.attribute, formula: found.formula, problem: found.problem, ids: [], names: [] };
+    group.ids.push(found.elementId);
+    group.names.push(found.elementName?.trim() || "an element");
+    groups.set(key, group);
+  }
+  const LISTED = 5;
+  return Array.from(groups.values()).map((group) => {
+    const count = group.ids.length;
+    const listed = group.names.slice(0, LISTED).join(", ") + (count > LISTED ? ` and ${count - LISTED} more` : "");
+    const where = count === 1 ? `of ${listed}` : `of ${count} elements (${listed})`;
+    return {
+      type: "node" as const,
+      id: group.ids[0],
+      message: message({ ...group, where }),
+      ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
+    };
+  });
+}
+
 /** An element or type as invalidFormulaIssues reads it. */
 export interface FormulaHolder {
   id: string;
@@ -455,7 +497,7 @@ export interface FormulaHolder {
  * An empty formula is not reported: it is an attribute still being written.
  */
 export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): ValidationIssue[] {
-  const groups = new Map<string, { attribute: string; formula: string; error: string; ids: string[]; names: string[] }>();
+  const problems: FormulaProblem[] = [];
   for (const holder of Array.from(holders)) {
     const attributes = (holder.attributes ?? []).filter(
       (attribute): attribute is { id: string; name: string; type?: string; formula?: string } =>
@@ -473,25 +515,14 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
         error = (caught instanceof Error ? caught.message : String(caught)).trim() || "The formula cannot be read.";
       }
       if (!error) continue;
-      const key = `${attribute.name.trim().toLowerCase()}\u0000${formula}\u0000${error}`;
-      const group = groups.get(key) ?? { attribute: attribute.name, formula, error, ids: [], names: [] };
-      group.ids.push(holder.id);
-      group.names.push(holder.name?.trim() || "an element");
-      groups.set(key, group);
+      problems.push({ attribute: attribute.name, formula, problem: error, elementId: holder.id, elementName: holder.name });
     }
   }
-  const LISTED = 5;
-  return Array.from(groups.values()).map((group) => {
-    const count = group.ids.length;
-    const listed = group.names.slice(0, LISTED).join(", ") + (count > LISTED ? ` and ${count - LISTED} more` : "");
-    const where = count === 1 ? `of ${listed}` : `of ${count} elements (${listed})`;
-    return {
-      type: "node" as const,
-      id: group.ids[0],
-      message: `"${group.attribute}" ${where} has an invalid formula and stays empty, with every value and rule that reads it: ${group.error.replace(/\.$/, "")}. Formula: ${group.formula}`,
-      ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
-    };
-  });
+  return groupedFormulaIssues(
+    problems,
+    (group) =>
+      `"${group.attribute}" ${group.where} has an invalid formula and stays empty, with every value and rule that reads it: ${group.problem.replace(/\.$/, "")}. Formula: ${group.formula}`,
+  );
 }
 
 /** What a model's metamodels know beyond the graph: relationship names and type attribute names (#179). */
@@ -528,7 +559,7 @@ export function unmatchedAggregateIssues(
   const hasAttribute = (attributes: Array<{ name: string }> | undefined, name: string) =>
     (attributes ?? []).some((attribute) => lower(attribute.name) === name);
 
-  const groups = new Map<string, { attribute: string; formula: string; problem: string; ids: string[]; names: string[] }>();
+  const found: FormulaProblem[] = [];
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     if (!element) continue;
@@ -574,26 +605,14 @@ export function unmatchedAggregateIssues(
         }
       }
       for (const problem of Array.from(new Set(problems))) {
-        const key = `${lower(attribute.name)}\u0000${formula}\u0000${problem}`;
-        const group = groups.get(key) ?? { attribute: attribute.name, formula, problem, ids: [], names: [] };
-        group.ids.push(id);
-        group.names.push(element.name?.trim() || "an element");
-        groups.set(key, group);
+        found.push({ attribute: attribute.name, formula, problem, elementId: id, elementName: element.name });
       }
     }
   }
-  const LISTED = 5;
-  return Array.from(groups.values()).map((group) => {
-    const count = group.ids.length;
-    const listed = group.names.slice(0, LISTED).join(", ") + (count > LISTED ? ` and ${count - LISTED} more` : "");
-    const where = count === 1 ? `of ${listed}` : `of ${count} elements (${listed})`;
-    return {
-      type: "node" as const,
-      id: group.ids[0],
-      message: `"${group.attribute}" ${where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
-      ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
-    };
-  });
+  return groupedFormulaIssues(
+    found,
+    (group) => `"${group.attribute}" ${group.where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
+  );
 }
 
 /**
@@ -605,36 +624,20 @@ export function unmatchedAggregateIssues(
  */
 export function formulaUnitIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
   const units = new FormulaUnits(calculator);
-  const groups = new Map<string, { attribute: string; formula: string; problem: string; ids: string[]; names: string[] }>();
+  const problems: FormulaProblem[] = [];
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     if (!element) continue;
     for (const attribute of element.attributes) {
       if (!isCalculatedAttribute(attribute) || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
-      const { result, problems } = units.calculated(element, attribute);
-      const problem = resultUnitProblem(result, parseUnit(attribute.unit));
-      for (const found of problem ? [...problems, problem] : problems) {
-        const formula = attribute.formula.trim();
-        const key = `${attribute.name.trim().toLowerCase()}\u0000${formula}\u0000${found}`;
-        const group = groups.get(key) ?? { attribute: attribute.name, formula, problem: found, ids: [], names: [] };
-        group.ids.push(id);
-        group.names.push(element.name?.trim() || "an element");
-        groups.set(key, group);
+      const calculated = units.calculated(element, attribute);
+      const problem = resultUnitProblem(calculated.result, parseUnit(attribute.unit));
+      for (const found of problem ? [...calculated.problems, problem] : calculated.problems) {
+        problems.push({ attribute: attribute.name, formula: attribute.formula.trim(), problem: found, elementId: id, elementName: element.name });
       }
     }
   }
-  const LISTED = 5;
-  return Array.from(groups.values()).map((group) => {
-    const count = group.ids.length;
-    const listed = group.names.slice(0, LISTED).join(", ") + (count > LISTED ? ` and ${count - LISTED} more` : "");
-    const where = count === 1 ? `of ${listed}` : `of ${count} elements (${listed})`;
-    return {
-      type: "node" as const,
-      id: group.ids[0],
-      message: `Units: "${group.attribute}" ${where} may be off: ${group.problem}. Formula: ${group.formula}`,
-      ...(count > 1 ? { relatedNodeIds: group.ids } : {}),
-    };
-  });
+  return groupedFormulaIssues(problems, (group) => `Units: "${group.attribute}" ${group.where} may be off: ${group.problem}. Formula: ${group.formula}`);
 }
 
 /**

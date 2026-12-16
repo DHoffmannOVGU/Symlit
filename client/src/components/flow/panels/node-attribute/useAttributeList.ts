@@ -101,11 +101,16 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
       return { calculatedUnit: unit, unitProblems: problems };
     };
     attributes.forEach((attr) => {
-      if (attr.type === "related") {
-        const state = relatedState?.(attr, attributes);
-        if (state) next.set(attr.id, state);
-        return;
-      }
+      if (attr.type !== "related") return;
+      const state = relatedState?.(attr, attributes);
+      if (state) next.set(attr.id, state);
+    });
+    // A Derived Formula reads a Related Formula's value as calculated over the model,
+    // as the table does, not the stored one, which is empty (#247).
+    const calculated = attributes.map((attr) =>
+      attr.type === "related" ? { ...attr, value: next.get(attr.id)?.value ?? "" } : attr,
+    );
+    attributes.forEach((attr) => {
       if (attr.type !== "derived") return;
       try {
         const formula = getStoredFormulaFromDisplay(
@@ -113,7 +118,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
           attributes,
           attr.id,
         );
-        const result = evaluateDerivedAttribute({ ...attr, formula }, attributes);
+        const result = evaluateDerivedAttribute({ ...attr, formula }, calculated);
         next.set(attr.id, { value: formatDerivedValue(result.value), references: result.references, ...unitsOf(attr.id, formula) });
       } catch (error) {
         // Not calculable yet (an input is empty) is a normal state, not a mistake.
