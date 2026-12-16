@@ -2513,3 +2513,79 @@ describe("Magic layout", () => {
     assert.deepEqual(res.json.nodes, []);
   });
 });
+
+describe("a type's changed formula reaches its elements (#280)", () => {
+  test("elements with the type's previous formula and unit take the new ones and are recalculated; own formulas stay", async () => {
+    const metamodel = await createProject({ name: "Plant types", projectType: "metamodel" });
+    const typesView = await createView(metamodel.id, "Types");
+    const typeNodeId = `pt${metamodel.id}-hour`;
+    const OLD = "[volume] / [capacity] * 100";
+    const NEW = "round([volume] / [capacity] * 100, 0)";
+    const typeAttributes = (formula: string, unit: string) => [
+      { id: `pt${metamodel.id}-volume`, name: "volume", type: "number", value: "", unit: "m³" },
+      { id: `pt${metamodel.id}-capacity`, name: "capacity", type: "number", value: "", unit: "m³" },
+      { id: `pt${metamodel.id}-fill`, name: "fill", type: "derived", formula, value: "", unit },
+    ];
+    const typesFlow = (formula: string, unit: string) => ({
+      nodes: [
+        {
+          id: typeNodeId,
+          type: "partdef",
+          position: { x: 0, y: 0 },
+          data: { label: "Operating hour", type: "Object", attributes: typeAttributes(formula, unit) },
+        },
+      ],
+      edges: [],
+    });
+    assert.equal((await request("POST", `/api/views/${typesView.id}/sync`, typesFlow(OLD, "%"))).status, 200);
+
+    const model = await createProject({ name: "Operating day", projectType: "instance" });
+    await request("PATCH", `/api/projects/${model.id}`, { referencedMetamodels: [metamodel.id] });
+    const view = await createView(model.id, "Day");
+    const typeId = `mm:${metamodel.id}:${typeNodeId}`;
+    const hour = (id: string, volume: string, formula: string) => ({
+      id: `od${model.id}-${id}`,
+      type: "part",
+      position: { x: 0, y: 0 },
+      data: {
+        label: id,
+        type: "Operating hour",
+        typeId,
+        attributes: typeAttributes(formula, "%").map((attribute) => ({
+          ...attribute,
+          value: attribute.name === "volume" ? volume : attribute.name === "capacity" ? "3" : attribute.value,
+          inheritedFrom: { nodeId: typeId, attrId: attribute.id },
+        })),
+      },
+    });
+    const saved = await request("POST", `/api/views/${view.id}/sync`, {
+      nodes: [hour("01:00", "1", OLD), hour("02:00", "2", OLD), hour("own", "2", "[volume] * 10")],
+      edges: [],
+    });
+    assert.equal(saved.status, 200, saved.text);
+
+    const changed = await request("POST", `/api/views/${typesView.id}/sync`, typesFlow(NEW, "percent"));
+    assert.equal(changed.status, 200, changed.text);
+    assert.equal(changed.json.followedTypeChanges, 3, "every element took the new unit; two also the formula");
+
+    const fillOf = async (id: string) => {
+      const flow = (await request("GET", `/api/views/${view.id}/flow`)).json;
+      const node = flow.nodes.find((candidate: { id: string }) => candidate.id === `od${model.id}-${id}`);
+      return node.data.attributes.find((attribute: { name: string }) => attribute.name === "fill");
+    };
+    assert.deepEqual(
+      [await fillOf("01:00"), await fillOf("02:00")].map(({ formula, unit, value }) => ({ formula, unit, value })),
+      [
+        { formula: NEW, unit: "percent", value: "33" },
+        { formula: NEW, unit: "percent", value: "67" },
+      ],
+    );
+    const own = await fillOf("own");
+    assert.equal(own.formula, "[volume] * 10", "changed on purpose: kept");
+    assert.equal(own.value, "20");
+
+    // Saving the types again without a change touches nothing.
+    const again = await request("POST", `/api/views/${typesView.id}/sync`, typesFlow(NEW, "percent"));
+    assert.equal(again.json.followedTypeChanges, 0);
+  });
+});

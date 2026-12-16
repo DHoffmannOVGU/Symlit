@@ -24,7 +24,8 @@ export type { NodeAttribute, NodeData };
 import { normalizeAttribute } from "./node-attribute/formula-utils";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
-import { missingTypeAttributes } from "@/lib/type-attributes";
+import { formulasOwnToElement, missingTypeAttributes } from "@/lib/type-attributes";
+import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialog";
 import { NodeStyleTab } from "./node-attribute/NodeStyleTab";
 import { isNeedKindLabel } from "@shared/metamodel-setup";
@@ -396,6 +397,24 @@ export function NodeAttributePanel({
 
   const addMissingFromType = () => updateAttributes((prev) => [...prev, ...missingFromType]);
 
+  /** Calculated attributes whose formula differs from the type's: changed on purpose here (#280). */
+  const ownFormulas = useMemo(() => {
+    if (node?.type !== "part" || !nodeTypeId) return [];
+    return formulasOwnToElement(attributes, nodeTypeId, availablePartDefNodes, typeParentMap);
+  }, [attributes, availablePartDefNodes, node?.type, nodeTypeId, typeParentMap]);
+
+  const applyTypeFormula = (attributeId: string) => {
+    const own = ownFormulas.find((entry) => entry.attribute.id === attributeId);
+    if (!own) return;
+    updateAttributes((prev) =>
+      recalculateDerivedAttributes(
+        prev.map((attr) =>
+          attr.id === attributeId ? { ...attr, formula: own.typeAttribute.formula, unit: own.typeAttribute.unit } : attr,
+        ),
+      ),
+    );
+  };
+
   const hasDerivedFormulaErrors = attributeList.hasFormulaErrors;
   const hasDuplicateAttributeNames = attributeList.hasDuplicateNames;
 
@@ -711,7 +730,30 @@ export function NodeAttributePanel({
                 ) : null
               }
               notice={
-                missingFromType.length > 0 ? (
+                missingFromType.length > 0 || ownFormulas.length > 0 ? (
+                  <div className="space-y-2">
+                    {ownFormulas.map(({ attribute }) => (
+                      <div
+                        key={attribute.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
+                        data-testid={`attribute-own-formula-${attribute.id}`}
+                      >
+                        <span>
+                          <strong>{attribute.name}</strong> is calculated with a formula other than {nodeTypeLabel}&apos;s, so a change to
+                          the type&apos;s formula does not reach it.
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => applyTypeFormula(attribute.id)}
+                          data-testid={`button-use-type-formula-${attribute.id}`}
+                        >
+                          Use the type's
+                        </Button>
+                      </div>
+                    ))}
+                    {missingFromType.length > 0 ? (
                   <div
                     className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
                     data-testid="attributes-missing-from-type"
@@ -723,6 +765,8 @@ export function NodeAttributePanel({
                     <Button type="button" size="sm" variant="outline" onClick={addMissingFromType} data-testid="button-add-missing-attributes">
                       Add
                     </Button>
+                  </div>
+                    ) : null}
                   </div>
                 ) : null
               }

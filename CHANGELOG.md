@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Added
+- Metamodels: a formula or unit changed on a type's calculated attribute now
+  reaches the elements made from it. Saving the type updates every element
+  whose formula (or unit) is still the type's previous one, in every model,
+  and recalculates their values; the save message says how many. An element
+  whose formula differs was changed on purpose and keeps it: its editor says
+  it is calculated differently from its type and offers **Use the type's**.
+  An element without an attribute the new formula reads keeps its formula
+  until it has that attribute. (#280)
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text

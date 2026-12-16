@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { refreshFollowedProjects } from "../services/type-formula-follow";
 import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
@@ -64,10 +65,12 @@ export function registerFlowRoutes(app: Express) {
         const stored = await storage.getFlow(viewId);
         if (renamedRelationships(stored.edges, input.edges).size > 0) await recordRelationshipLinks();
       }
-      const { revision, relabeled } = await storage.syncFlow(viewId, input.nodes, input.edges, {
+      const { revision, relabeled, followed } = await storage.syncFlow(viewId, input.nodes, input.edges, {
         baseRevision: input.baseRevision,
       });
-      res.json({ success: true, revision, relabeled });
+      // Elements that took over a type's changed formula or unit get their values recalculated (#280).
+      const followedTypeChanges = followed.size > 0 ? await refreshFollowedProjects(followed) : 0;
+      res.json({ success: true, revision, relabeled, followedTypeChanges });
     } catch (err) {
       sendError(res, err, "The diagram could not be saved. Nothing was changed.");
     }
