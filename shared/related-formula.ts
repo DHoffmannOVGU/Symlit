@@ -509,6 +509,24 @@ export class EmptyInputError extends FormulaPendingError {
   }
 }
 
+/**
+ * A related value left empty by an input with no value (#214 with #279): a
+ * gap, so ifempty does not fall back on it, that still names the input.
+ */
+export class EmptyInputGapError extends FormulaGapError {
+  constructor(
+    message: string,
+    readonly input: EmptyInput,
+  ) {
+    super(message);
+    this.name = "EmptyInputGapError";
+  }
+}
+
+/** The input with no value that an error waits for, if it waits for one. */
+const waitsForEmptyInput = (error: unknown): EmptyInput | undefined =>
+  error instanceof EmptyInputError || error instanceof EmptyInputGapError ? error.input : undefined;
+
 /** The error for an attribute of an element that has no value. */
 const emptyInput = (owner: GraphElement, attribute: GraphAttribute, unnamed = "an element") =>
   new EmptyInputError({
@@ -748,14 +766,15 @@ export class RelatedCalculator {
     // The other waiting values that an empty input keeps empty: named, with that input (#214).
     const looped = new Set(inLoops.map((problem) => this.key(problem.elementId, problem.attributeId)));
     for (const { elementId, attribute, error } of waiting) {
-      if (!(error instanceof EmptyInputError) || looped.has(this.key(elementId, attribute.id))) continue;
+      const input = waitsForEmptyInput(error);
+      if (!input || looped.has(this.key(elementId, attribute.id))) continue;
       problems.push({
         elementId,
         attributeId: attribute.id,
         attributeName: attribute.name,
         inLoop: false,
-        message: `"${attribute.name}" is not calculated yet: it waits for ${error.input.label}, which has no value. An empty value is not taken as 0.`,
-        waitsForInput: error.input,
+        message: `"${attribute.name}" is not calculated yet: it waits for ${input.label}, which has no value. An empty value is not taken as 0.`,
+        waitsForInput: input,
       });
     }
     return problems;
@@ -1303,9 +1322,9 @@ export class RelatedCalculator {
             } catch (error) {
               // A related value that cannot be calculated is a gap, not "nothing to take" (#279).
               if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
-              throw new FormulaGapError(
-                `"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`,
-              );
+              const message = `"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`;
+              if (error instanceof EmptyInputError) throw new EmptyInputGapError(message, error.input);
+              throw new FormulaGapError(message);
             }
           },
           undefined,

@@ -550,8 +550,9 @@ test("a roll-up left empty by a part without a value says which, and Validate li
   // Empty is not 0: the stack has no total mass, and says what it waits for.
   const stack = calculator.explain("Stack", "total mass");
   assert.equal(stack.value, null);
-  assert.deepEqual(stack.problem, { message: '"mass" of Instrument unit has no value yet.', pending: true });
-  assert.equal(calculator.pendingReason("Stack", "total mass"), '"mass" of Instrument unit has no value yet.');
+  const reason = '"total mass" of Instrument unit cannot be calculated: "mass" of Instrument unit has no value yet.';
+  assert.deepEqual(stack.problem, { message: reason, pending: true });
+  assert.equal(calculator.pendingReason("Stack", "total mass"), reason);
   assert.equal(calculator.pendingReason("Stage", "total mass"), null, "the stage has its value");
   assert.equal(calculator.value("Stage", "total mass"), 15);
 
