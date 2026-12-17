@@ -5,8 +5,7 @@ import { useTutorialCoachOnProjectList } from "@/components/tutorial/useTutorial
 import { WorkspaceUnavailable } from "@/components/WorkspaceUnavailable";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { motion } from "framer-motion";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDateAndTime, formatTimeAgo } from "@/lib/dates";
 import {
   Activity,
   ArrowDownRight,
@@ -131,7 +130,7 @@ function RecentProjectCard({
             </Badge>
             <span className="truncate text-xs text-muted-foreground">
               {openedAt > 0
-                ? formatDistanceToNow(new Date(openedAt), { addSuffix: true })
+                ? formatTimeAgo(openedAt)
                 : "Recently opened"}
             </span>
           </div>
@@ -314,9 +313,9 @@ function ProjectCard({
         )}
       </CardHeader>
       <CardFooter className="mt-auto flex items-center justify-between gap-2 border-t bg-slate-50/50 pt-4 text-sm text-muted-foreground dark:bg-slate-900/50">
-        <span title={changedAt ? format(new Date(changedAt), "PPp") : undefined}>
+        <span title={changedAt ? formatDateAndTime(changedAt) : undefined}>
           {changedAt
-            ? `Edited ${formatDistanceToNow(new Date(changedAt), { addSuffix: true })}`
+            ? `Edited ${formatTimeAgo(changedAt)}`
             : "Unknown date"}
         </span>
         <ArrowDownRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -430,11 +429,10 @@ function ProjectGrid({
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
       {projects.map((project, index) => (
-        <motion.div
+        <div
           key={project.id}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: index * 0.05 }}
+          className="duration-300 animate-in fade-in-0 slide-in-from-bottom-5 fill-mode-both"
+          style={{ animationDelay: `${index * 50}ms` }}
         >
           <ProjectCard
             project={project}
@@ -444,7 +442,7 @@ function ProjectGrid({
             onNewModel={onNewModel}
             allProjects={allProjects}
           />
-        </motion.div>
+        </div>
       ))}
     </div>
   );

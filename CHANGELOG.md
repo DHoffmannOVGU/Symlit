@@ -247,6 +247,11 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- Fewer dependencies: `framer-motion`, `react-hook-form`, `@hookform/resolvers`,
+  `date-fns`, `drizzle-zod`, `@tailwindcss/vite` and `@tailwindcss/typography`
+  are gone (70 packages in the lockfile, among them an unused native SQLite
+  driver). The start page loads about 110 kB less JavaScript. Times such as
+  "Edited 2 hours ago" no longer say "about".
 - Exporting a model includes its metamodels by default, in the export dialog
   and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain

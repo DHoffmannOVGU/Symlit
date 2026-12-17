@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { format } from "date-fns";
+import { formatDayAndTime } from "@/lib/dates";
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -79,7 +79,7 @@ const readCollapsed = () => {
   }
 };
 
-const when = (iso: string) => format(new Date(iso), "d MMM yyyy, HH:mm");
+const when = (iso: string) => formatDayAndTime(iso);
 
 export interface ModelingTimelineProps {
   projectId: number;
