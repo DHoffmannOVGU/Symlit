@@ -12,7 +12,7 @@ import { remapRuleIds } from "@shared/rule-text";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { missingTypeAttributeCopies } from "@shared/type-attributes";
 import { db } from "../db";
-import { chunks } from "./flow-mutations";
+import { chunks } from "./chunks";
 
 /*
  * Imports a Symlit project file (docs/decisions/project-templates.md):

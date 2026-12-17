@@ -26,6 +26,7 @@ import {
 import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
 import { changedCalculatedAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
 import { canonical } from "./timeline-engine";
+import { chunks } from "./chunks";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
 /**
@@ -379,14 +380,6 @@ async function followTypeChanges(
   }
   return followed;
 }
-
-/** Rows per insert: PostgreSQL takes at most 65535 parameters per statement. */
-const INSERT_CHUNK = 1000;
-export const chunks = <T>(rows: T[]): T[][] => {
-  const result: T[][] = [];
-  for (let index = 0; index < rows.length; index += INSERT_CHUNK) result.push(rows.slice(index, index + INSERT_CHUNK));
-  return result;
-};
 
 export async function syncFlow(
   viewId: number,
