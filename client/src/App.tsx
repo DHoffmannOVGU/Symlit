@@ -13,6 +13,8 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 const ProjectList = lazy(() => import("@/pages/ProjectList"));
 const ProjectView = lazy(() => import("@/pages/ProjectView"));
 const SharedProject = lazy(() => import("@/pages/SharedProject"));
+// An experiment: sliders on the numbers a model's rules rest on, variants side by side.
+const VariantsDeskPage = lazy(() => import("@/pages/VariantsDeskPage"));
 
 function PageLoading() {
   return (
@@ -38,6 +40,7 @@ function Router() {
       <Route path="/projects" component={ProjectList} />
       <Route path="/project/:id" component={ProjectView} />
       <Route path="/project/:id/view/:viewId" component={ProjectView} />
+      <Route path="/project/:id/variants" component={VariantsDeskPage} />
       {/* A public share link (hosted edition); needs no workspace to look at. */}
       <Route path="/s/:token" component={SharedProject} />
       <Route component={NotFound} />
