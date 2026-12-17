@@ -42,7 +42,6 @@ export function useEdgeRelationConfirmation() {
             ...existingData,
             ...getEdgeSemanticDefaults(relation.edgeType),
             edgeType: relation.edgeType,
-            flowType: relation.flowType,
             label: relation.label,
             // Which metamodel relationship it is: a Related Formula follows it by this, even after a rename.
             relationId: metaRelationIdOf(relation.id),

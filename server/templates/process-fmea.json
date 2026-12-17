@@ -1,0 +1,2500 @@
+{
+  "template": {
+    "id": "process-fmea",
+    "name": "Process FMEA",
+    "description": "A Process FMEA metamodel (process step, failure mode, effect, cause, control, action) that calculates severity, detection and the RPN, with its FMEA sheet for Excel, and a cover assembly analysed with it.",
+    "listed": true
+  },
+  "export": {
+    "version": 1,
+    "kind": "instance-model"
+  },
+  "project": {
+    "id": 2,
+    "name": "Cover assembly · Process FMEA",
+    "description": "Process FMEA of a cover assembly: placing the gasket, screwing the cover, leak test. Open Sheets for the FMEA form.",
+    "projectType": "instance",
+    "referencedMetamodels": [
+      1
+    ],
+    "metamodelSetup": null
+  },
+  "views": [
+    {
+      "id": 10,
+      "projectId": 2,
+      "name": "10 Place gasket",
+      "description": "The gasket is placed into the groove of the housing by hand.",
+      "viewType": "view",
+      "modelRules": [
+        {
+          "id": "rule_fmea_high_rpn",
+          "name": "High RPN",
+          "enabled": true,
+          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+          "expression": "[RPN] >= 100",
+          "outcome": {
+            "kind": "tag",
+            "label": "High RPN",
+            "color": "#dc2626"
+          }
+        },
+        {
+          "id": "rule_fmea_action_needed",
+          "name": "A high RPN needs an action",
+          "enabled": true,
+          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+          "expression": "[RPN] >= 100 and none of \"mitigated by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "The RPN is 100 or more and no action is planned."
+          }
+        },
+        {
+          "id": "rule_fmea_cause_missing",
+          "name": "Every failure mode has a cause",
+          "enabled": true,
+          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+          "expression": "none of \"caused by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No cause has been analysed yet."
+          }
+        },
+        {
+          "id": "rule_fmea_effect_missing",
+          "name": "Every failure mode has an effect",
+          "enabled": true,
+          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+          "expression": "none of \"leads to\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No effect is named, so there is no severity."
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "id": "node_b77dc99b-bba9-6adc-3ac6-5f4ef0a6f5eb",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Activity",
+            "type": "Process step",
+            "color": "#d97706",
+            "label": "10 Place gasket",
+            "typeId": "mm:1:node_b6d55558-3e55-43ab-d584-1007fb9345e5",
+            "description": "The gasket is placed into the groove of the housing by hand.",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 0,
+            "y": 425
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_53a3a762-b260-c660-036f-12cb8d8a30be",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Shield",
+            "type": "Failure mode",
+            "color": "#dc2626",
+            "label": "Gasket missing",
+            "typeId": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of its worst effect",
+                "formula": "max([severity] of \"leads to\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 360,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_db1d336d-4bf3-f1a7-61e2-2a2852e86247",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Effect",
+            "color": "#7c3aed",
+            "label": "Housing leaks",
+            "typeId": "mm:1:node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "number",
+                "unit": "",
+                "value": "8",
+                "description": "How serious the effect is, from 1 (no effect) to 10 (hazardous)"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_9e47a2b0-82e0-f91e-12c7-dcd981c458cd",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Gasket not picked from feeder",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "3",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_9eeeb646-ebe1-c261-2e53-2ed3b72042ec",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Gauge",
+            "type": "Control",
+            "color": "#16a34a",
+            "label": "Camera presence check",
+            "typeId": "mm:1:node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "number",
+                "unit": "",
+                "value": "2",
+                "description": "How likely the control misses it, from 1 (certain to detect) to 10 (cannot detect)"
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_2f1daca0-384c-aedf-3e19-34fa6f738287",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Feeder empty",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "2",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_09c26f41-3557-4711-0f91-a6db4b808820",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Gauge",
+            "type": "Control",
+            "color": "#16a34a",
+            "label": "Feeder level sensor",
+            "typeId": "mm:1:node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "number",
+                "unit": "",
+                "value": "3",
+                "description": "How likely the control misses it, from 1 (certain to detect) to 10 (cannot detect)"
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_85aee437-795a-25da-638a-fa349b9b9535",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Shield",
+            "type": "Failure mode",
+            "color": "#dc2626",
+            "label": "Gasket twisted",
+            "typeId": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of its worst effect",
+                "formula": "max([severity] of \"leads to\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 360,
+            "y": 510
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_0709e51e-0df6-1477-06b7-57d151edf6bc",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Effect",
+            "color": "#7c3aed",
+            "label": "Rework after leak test",
+            "typeId": "mm:1:node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "number",
+                "unit": "",
+                "value": "4",
+                "description": "How serious the effect is, from 1 (no effect) to 10 (hazardous)"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 510
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_b4a018d3-52a4-e41f-54e1-43ec9d98f94e",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Placed by hand without a fixture",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "5",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 680
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_316c4503-69b4-bbc3-72da-9c201af46bb9",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Gauge",
+            "type": "Control",
+            "color": "#16a34a",
+            "label": "Leak test in step 30",
+            "typeId": "mm:1:node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "number",
+                "unit": "",
+                "value": "4",
+                "description": "How likely the control misses it, from 1 (certain to detect) to 10 (cannot detect)"
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 680
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_bd8691d5-5021-efd2-e622-e530c3fdb305",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "Recommended action",
+            "color": "#2563eb",
+            "label": "Introduce a placement fixture",
+            "typeId": "mm:1:node_dea8b865-1515-423c-39ef-7d4d8d17856b",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-responsible",
+                "name": "responsible",
+                "type": "text",
+                "unit": "",
+                "value": "Process engineering",
+                "description": "Who carries the action out"
+              },
+              {
+                "id": "attr-due",
+                "name": "due",
+                "type": "date",
+                "unit": "",
+                "value": "2027-02-26",
+                "description": "When it is to be done"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "list",
+                "unit": "",
+                "value": "in progress",
+                "description": "How far it is",
+                "options": [
+                  "open",
+                  "in progress",
+                  "done"
+                ]
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 850
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_833e24ee-f6c0-994a-466b-4e06aced4950",
+          "source": "node_b77dc99b-bba9-6adc-3ac6-5f4ef0a6f5eb",
+          "target": "node_53a3a762-b260-c660-036f-12cb8d8a30be",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail as",
+            "relationId": "mm:1:edge_d2f5a4ee-24ed-70a7-df62-a7aa3c1b7fc6"
+          }
+        },
+        {
+          "id": "edge_d6bbfd01-9a4e-13e5-85fe-6e26ab6037f4",
+          "source": "node_53a3a762-b260-c660-036f-12cb8d8a30be",
+          "target": "node_db1d336d-4bf3-f1a7-61e2-2a2852e86247",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "leads to",
+            "relationId": "mm:1:edge_a049049b-3c46-d525-a65f-18dd03806b77"
+          }
+        },
+        {
+          "id": "edge_215d1179-b889-88ae-d5a8-2f5ba66b35c5",
+          "source": "node_53a3a762-b260-c660-036f-12cb8d8a30be",
+          "target": "node_9e47a2b0-82e0-f91e-12c7-dcd981c458cd",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_d7be81ab-e274-0163-b0c2-530aa8a6c4b2",
+          "source": "node_9e47a2b0-82e0-f91e-12c7-dcd981c458cd",
+          "target": "node_9eeeb646-ebe1-c261-2e53-2ed3b72042ec",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_1e05b5f8-4910-65c5-d197-251e19af27d5",
+          "source": "node_53a3a762-b260-c660-036f-12cb8d8a30be",
+          "target": "node_2f1daca0-384c-aedf-3e19-34fa6f738287",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_26c92980-a84b-4d08-8f6f-d6528d551325",
+          "source": "node_2f1daca0-384c-aedf-3e19-34fa6f738287",
+          "target": "node_09c26f41-3557-4711-0f91-a6db4b808820",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_4a9c7ea4-7a6a-f07b-385a-ac44cb1be91f",
+          "source": "node_b77dc99b-bba9-6adc-3ac6-5f4ef0a6f5eb",
+          "target": "node_85aee437-795a-25da-638a-fa349b9b9535",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail as",
+            "relationId": "mm:1:edge_d2f5a4ee-24ed-70a7-df62-a7aa3c1b7fc6"
+          }
+        },
+        {
+          "id": "edge_9499e50c-a6bc-cd4a-eadc-016c9c278123",
+          "source": "node_85aee437-795a-25da-638a-fa349b9b9535",
+          "target": "node_db1d336d-4bf3-f1a7-61e2-2a2852e86247",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "leads to",
+            "relationId": "mm:1:edge_a049049b-3c46-d525-a65f-18dd03806b77"
+          }
+        },
+        {
+          "id": "edge_3238b410-4751-add0-5519-ece89fd9e8c1",
+          "source": "node_85aee437-795a-25da-638a-fa349b9b9535",
+          "target": "node_0709e51e-0df6-1477-06b7-57d151edf6bc",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "leads to",
+            "relationId": "mm:1:edge_a049049b-3c46-d525-a65f-18dd03806b77"
+          }
+        },
+        {
+          "id": "edge_f68d0cbe-0854-e407-0f20-a5e30a00b3b6",
+          "source": "node_85aee437-795a-25da-638a-fa349b9b9535",
+          "target": "node_b4a018d3-52a4-e41f-54e1-43ec9d98f94e",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_610b55ed-fac1-7445-a26b-278465885559",
+          "source": "node_b4a018d3-52a4-e41f-54e1-43ec9d98f94e",
+          "target": "node_316c4503-69b4-bbc3-72da-9c201af46bb9",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_32b9a7bb-0d0c-e7b2-72c7-a462d4fa2b7b",
+          "source": "node_b4a018d3-52a4-e41f-54e1-43ec9d98f94e",
+          "target": "node_bd8691d5-5021-efd2-e622-e530c3fdb305",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "mitigated by",
+            "relationId": "mm:1:edge_51f2fa23-24a1-3068-14e2-fef8bd4a50b0"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "projectId": 2,
+      "name": "20 Screw cover",
+      "description": "Four screws fasten the cover, tightened by a controlled spindle.",
+      "viewType": "view",
+      "modelRules": [
+        {
+          "id": "rule_fmea_high_rpn",
+          "name": "High RPN",
+          "enabled": true,
+          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+          "expression": "[RPN] >= 100",
+          "outcome": {
+            "kind": "tag",
+            "label": "High RPN",
+            "color": "#dc2626"
+          }
+        },
+        {
+          "id": "rule_fmea_action_needed",
+          "name": "A high RPN needs an action",
+          "enabled": true,
+          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+          "expression": "[RPN] >= 100 and none of \"mitigated by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "The RPN is 100 or more and no action is planned."
+          }
+        },
+        {
+          "id": "rule_fmea_cause_missing",
+          "name": "Every failure mode has a cause",
+          "enabled": true,
+          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+          "expression": "none of \"caused by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No cause has been analysed yet."
+          }
+        },
+        {
+          "id": "rule_fmea_effect_missing",
+          "name": "Every failure mode has an effect",
+          "enabled": true,
+          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+          "expression": "none of \"leads to\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No effect is named, so there is no severity."
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "id": "node_3381acc1-9657-b969-3b56-3d23659e3252",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Activity",
+            "type": "Process step",
+            "color": "#d97706",
+            "label": "20 Screw cover",
+            "typeId": "mm:1:node_b6d55558-3e55-43ab-d584-1007fb9345e5",
+            "description": "Four screws fasten the cover, tightened by a controlled spindle.",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 0,
+            "y": 595
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_145b48c0-be96-6e55-308c-7c4f8a729b6d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Shield",
+            "type": "Failure mode",
+            "color": "#dc2626",
+            "label": "Torque too low",
+            "typeId": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of its worst effect",
+                "formula": "max([severity] of \"leads to\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 360,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_42bd0667-34c4-f73d-acb1-4326b3adc50d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Effect",
+            "color": "#7c3aed",
+            "label": "Cover loosens in the field",
+            "typeId": "mm:1:node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "number",
+                "unit": "",
+                "value": "9",
+                "description": "How serious the effect is, from 1 (no effect) to 10 (hazardous)"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_288b328b-3277-4ad7-edc3-91e729ba2948",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Worn bit",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "4",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_5660e89d-df8e-b53b-92f6-49becd7a9a28",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Gauge",
+            "type": "Control",
+            "color": "#16a34a",
+            "label": "Torque monitoring",
+            "typeId": "mm:1:node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "number",
+                "unit": "",
+                "value": "3",
+                "description": "How likely the control misses it, from 1 (certain to detect) to 10 (cannot detect)"
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_fdb2dda6-61c3-5ad7-01c9-245886fdff62",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Wrong screwing program",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "2",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_bb877a86-c10a-0a67-015a-a3654f425167",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Gauge",
+            "type": "Control",
+            "color": "#16a34a",
+            "label": "Program interlock by variant code",
+            "typeId": "mm:1:node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "number",
+                "unit": "",
+                "value": "2",
+                "description": "How likely the control misses it, from 1 (certain to detect) to 10 (cannot detect)"
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_595cff5d-8808-cde8-ff09-f2c0d93bc70d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Shield",
+            "type": "Failure mode",
+            "color": "#dc2626",
+            "label": "Screw missing",
+            "typeId": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of its worst effect",
+                "formula": "max([severity] of \"leads to\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 360,
+            "y": 510
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_db1d336d-4bf3-f1a7-61e2-2a2852e86247",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Effect",
+            "color": "#7c3aed",
+            "label": "Housing leaks",
+            "typeId": "mm:1:node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "number",
+                "unit": "",
+                "value": "8",
+                "description": "How serious the effect is, from 1 (no effect) to 10 (hazardous)"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 510
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_3e66166f-f942-7036-90c5-95a6df08cdc0",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Screw feeder jammed",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "3",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 680
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_08d60865-12d9-07f0-615e-f71f8233ab5c",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Gauge",
+            "type": "Control",
+            "color": "#16a34a",
+            "label": "Screw count by the spindle",
+            "typeId": "mm:1:node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "number",
+                "unit": "",
+                "value": "2",
+                "description": "How likely the control misses it, from 1 (certain to detect) to 10 (cannot detect)"
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 680
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_df35e35f-301a-7514-647d-4ad8ee7a2f0a",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Shield",
+            "type": "Failure mode",
+            "color": "#dc2626",
+            "label": "Thread stripped",
+            "typeId": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of its worst effect",
+                "formula": "max([severity] of \"leads to\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 360,
+            "y": 850
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_6f2e269a-f660-6fb2-44ae-f0cb46795e57",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Effect",
+            "color": "#7c3aed",
+            "label": "Housing scrapped",
+            "typeId": "mm:1:node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "number",
+                "unit": "",
+                "value": "6",
+                "description": "How serious the effect is, from 1 (no effect) to 10 (hazardous)"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 850
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_5f48e147-c3be-8c1c-4f43-33c1b1c3899b",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Screw starts cross-threaded",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "4",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 1020
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_ccc7e992-7d44-96a1-3e33-aaa0911ba7ac",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "Recommended action",
+            "color": "#2563eb",
+            "label": "Monitor the angle at thread start",
+            "typeId": "mm:1:node_dea8b865-1515-423c-39ef-7d4d8d17856b",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-responsible",
+                "name": "responsible",
+                "type": "text",
+                "unit": "",
+                "value": "Process engineering",
+                "description": "Who carries the action out"
+              },
+              {
+                "id": "attr-due",
+                "name": "due",
+                "type": "date",
+                "unit": "",
+                "value": "2027-03-31",
+                "description": "When it is to be done"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "list",
+                "unit": "",
+                "value": "open",
+                "description": "How far it is",
+                "options": [
+                  "open",
+                  "in progress",
+                  "done"
+                ]
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 1020
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_f4f8e145-1264-dd51-f182-8104fd9d19cb",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "Recommended action",
+            "color": "#2563eb",
+            "label": "Add a lead-in chamfer to the screw boss",
+            "typeId": "mm:1:node_dea8b865-1515-423c-39ef-7d4d8d17856b",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-responsible",
+                "name": "responsible",
+                "type": "text",
+                "unit": "",
+                "value": "Design",
+                "description": "Who carries the action out"
+              },
+              {
+                "id": "attr-due",
+                "name": "due",
+                "type": "date",
+                "unit": "",
+                "value": "2027-06-30",
+                "description": "When it is to be done"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "list",
+                "unit": "",
+                "value": "open",
+                "description": "How far it is",
+                "options": [
+                  "open",
+                  "in progress",
+                  "done"
+                ]
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 1190
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_6fa49833-5242-40e6-9c8b-dca11bff63cf",
+          "source": "node_3381acc1-9657-b969-3b56-3d23659e3252",
+          "target": "node_145b48c0-be96-6e55-308c-7c4f8a729b6d",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail as",
+            "relationId": "mm:1:edge_d2f5a4ee-24ed-70a7-df62-a7aa3c1b7fc6"
+          }
+        },
+        {
+          "id": "edge_00b861d5-03f6-3e67-66d7-35e6b5710430",
+          "source": "node_145b48c0-be96-6e55-308c-7c4f8a729b6d",
+          "target": "node_42bd0667-34c4-f73d-acb1-4326b3adc50d",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "leads to",
+            "relationId": "mm:1:edge_a049049b-3c46-d525-a65f-18dd03806b77"
+          }
+        },
+        {
+          "id": "edge_bf785bc1-a08a-f862-881a-d2fff1aeb633",
+          "source": "node_145b48c0-be96-6e55-308c-7c4f8a729b6d",
+          "target": "node_288b328b-3277-4ad7-edc3-91e729ba2948",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_d198dc6a-ffe1-a20d-b83b-bf1d6c03604f",
+          "source": "node_288b328b-3277-4ad7-edc3-91e729ba2948",
+          "target": "node_5660e89d-df8e-b53b-92f6-49becd7a9a28",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_db10e876-396b-5aaf-ee6b-f437bb4f6a01",
+          "source": "node_145b48c0-be96-6e55-308c-7c4f8a729b6d",
+          "target": "node_fdb2dda6-61c3-5ad7-01c9-245886fdff62",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_8fdd54a7-c64f-56a0-9dbd-c4b33c912667",
+          "source": "node_fdb2dda6-61c3-5ad7-01c9-245886fdff62",
+          "target": "node_5660e89d-df8e-b53b-92f6-49becd7a9a28",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_9cac69b6-0d3c-656e-2d93-ffbbcbbb6adc",
+          "source": "node_fdb2dda6-61c3-5ad7-01c9-245886fdff62",
+          "target": "node_bb877a86-c10a-0a67-015a-a3654f425167",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_df068389-8bc2-ddcc-060c-e22815866f2f",
+          "source": "node_3381acc1-9657-b969-3b56-3d23659e3252",
+          "target": "node_595cff5d-8808-cde8-ff09-f2c0d93bc70d",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail as",
+            "relationId": "mm:1:edge_d2f5a4ee-24ed-70a7-df62-a7aa3c1b7fc6"
+          }
+        },
+        {
+          "id": "edge_15623ab9-a6ee-6e83-ca74-f2cbcc6148ae",
+          "source": "node_595cff5d-8808-cde8-ff09-f2c0d93bc70d",
+          "target": "node_db1d336d-4bf3-f1a7-61e2-2a2852e86247",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "leads to",
+            "relationId": "mm:1:edge_a049049b-3c46-d525-a65f-18dd03806b77"
+          }
+        },
+        {
+          "id": "edge_9c38dfff-863a-d76d-3e47-bfe6248eedb7",
+          "source": "node_595cff5d-8808-cde8-ff09-f2c0d93bc70d",
+          "target": "node_3e66166f-f942-7036-90c5-95a6df08cdc0",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_2a503163-0cda-0f94-9045-9d4bd7bf5ed3",
+          "source": "node_3e66166f-f942-7036-90c5-95a6df08cdc0",
+          "target": "node_08d60865-12d9-07f0-615e-f71f8233ab5c",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_f702951c-8cc8-382b-2868-dfa57b71389a",
+          "source": "node_3381acc1-9657-b969-3b56-3d23659e3252",
+          "target": "node_df35e35f-301a-7514-647d-4ad8ee7a2f0a",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail as",
+            "relationId": "mm:1:edge_d2f5a4ee-24ed-70a7-df62-a7aa3c1b7fc6"
+          }
+        },
+        {
+          "id": "edge_180dfc27-54d6-0444-8142-bc8b03ce8e68",
+          "source": "node_df35e35f-301a-7514-647d-4ad8ee7a2f0a",
+          "target": "node_6f2e269a-f660-6fb2-44ae-f0cb46795e57",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "leads to",
+            "relationId": "mm:1:edge_a049049b-3c46-d525-a65f-18dd03806b77"
+          }
+        },
+        {
+          "id": "edge_a20ea46d-ffea-3665-3961-7adce8c7912a",
+          "source": "node_df35e35f-301a-7514-647d-4ad8ee7a2f0a",
+          "target": "node_5f48e147-c3be-8c1c-4f43-33c1b1c3899b",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_3077cbed-7814-c8be-8892-35d479ffbdb4",
+          "source": "node_5f48e147-c3be-8c1c-4f43-33c1b1c3899b",
+          "target": "node_ccc7e992-7d44-96a1-3e33-aaa0911ba7ac",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "mitigated by",
+            "relationId": "mm:1:edge_51f2fa23-24a1-3068-14e2-fef8bd4a50b0"
+          }
+        },
+        {
+          "id": "edge_2f3ac854-8132-6a28-2758-334b1eadc57d",
+          "source": "node_5f48e147-c3be-8c1c-4f43-33c1b1c3899b",
+          "target": "node_f4f8e145-1264-dd51-f182-8104fd9d19cb",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "mitigated by",
+            "relationId": "mm:1:edge_51f2fa23-24a1-3068-14e2-fef8bd4a50b0"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "projectId": 2,
+      "name": "30 Leak test",
+      "description": "Every unit is pressurised and the pressure drop is measured.",
+      "viewType": "view",
+      "modelRules": [
+        {
+          "id": "rule_fmea_high_rpn",
+          "name": "High RPN",
+          "enabled": true,
+          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+          "expression": "[RPN] >= 100",
+          "outcome": {
+            "kind": "tag",
+            "label": "High RPN",
+            "color": "#dc2626"
+          }
+        },
+        {
+          "id": "rule_fmea_action_needed",
+          "name": "A high RPN needs an action",
+          "enabled": true,
+          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+          "expression": "[RPN] >= 100 and none of \"mitigated by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "The RPN is 100 or more and no action is planned."
+          }
+        },
+        {
+          "id": "rule_fmea_cause_missing",
+          "name": "Every failure mode has a cause",
+          "enabled": true,
+          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+          "expression": "none of \"caused by\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No cause has been analysed yet."
+          }
+        },
+        {
+          "id": "rule_fmea_effect_missing",
+          "name": "Every failure mode has an effect",
+          "enabled": true,
+          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+          "expression": "none of \"leads to\"",
+          "outcome": {
+            "kind": "issue",
+            "severity": "warning",
+            "message": "No effect is named, so there is no severity."
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "id": "node_5c2ab6e4-4660-4014-6000-ef3100585cde",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Activity",
+            "type": "Process step",
+            "color": "#d97706",
+            "label": "30 Leak test",
+            "typeId": "mm:1:node_b6d55558-3e55-43ab-d584-1007fb9345e5",
+            "description": "Every unit is pressurised and the pressure drop is measured.",
+            "inheritStyle": true,
+            "attributes": []
+          },
+          "position": {
+            "x": 0,
+            "y": 255
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_3b53426b-206a-66a1-741d-001ef78e634d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Shield",
+            "type": "Failure mode",
+            "color": "#dc2626",
+            "label": "Leaking unit passes",
+            "typeId": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of its worst effect",
+                "formula": "max([severity] of \"leads to\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 360,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_a2da7a8b-051d-5d51-a076-bf78d34f9a28",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Effect",
+            "color": "#7c3aed",
+            "label": "Leaking unit reaches the customer",
+            "typeId": "mm:1:node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "number",
+                "unit": "",
+                "value": "10",
+                "description": "How serious the effect is, from 1 (no effect) to 10 (hazardous)"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 0
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_9ad1362e-05b8-ee8c-4eb9-f35b1415ecf6",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Test pressure drifts low",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "2",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_00581af5-8fab-ee44-d03a-89e83d965126",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Gauge",
+            "type": "Control",
+            "color": "#16a34a",
+            "label": "Daily check with a master part",
+            "typeId": "mm:1:node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "number",
+                "unit": "",
+                "value": "5",
+                "description": "How likely the control misses it, from 1 (certain to detect) to 10 (cannot detect)"
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 170
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_badf8611-9013-5358-d475-224cc73da70d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Cause",
+            "color": "#0891b2",
+            "label": "Seal of the test fixture worn",
+            "typeId": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurrence",
+                "name": "occurrence",
+                "type": "number",
+                "unit": "",
+                "value": "3",
+                "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+              },
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of the failure mode it causes",
+                "formula": "max([severity] of incoming \"caused by\")"
+              },
+              {
+                "id": "attr-controls",
+                "name": "controls",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many controls detect it",
+                "formula": "count(of \"detected by\")"
+              },
+              {
+                "id": "attr-detection",
+                "name": "detection",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The best of its controls; 10 while nothing detects it",
+                "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+              },
+              {
+                "id": "attr-rpn",
+                "name": "RPN",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Risk priority number: severity × occurrence × detection",
+                "formula": "[severity] * [occurrence] * [detection]"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_d373bf60-278d-8b56-1c81-c18d92801de6",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "Recommended action",
+            "color": "#2563eb",
+            "label": "Replace the fixture seal every 5000 cycles",
+            "typeId": "mm:1:node_dea8b865-1515-423c-39ef-7d4d8d17856b",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-responsible",
+                "name": "responsible",
+                "type": "text",
+                "unit": "",
+                "value": "Maintenance",
+                "description": "Who carries the action out"
+              },
+              {
+                "id": "attr-due",
+                "name": "due",
+                "type": "date",
+                "unit": "",
+                "value": "2027-01-29",
+                "description": "When it is to be done"
+              },
+              {
+                "id": "attr-status",
+                "name": "status",
+                "type": "list",
+                "unit": "",
+                "value": "done",
+                "description": "How far it is",
+                "options": [
+                  "open",
+                  "in progress",
+                  "done"
+                ]
+              }
+            ]
+          },
+          "position": {
+            "x": 1080,
+            "y": 340
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_263be616-e1d2-2eb8-afb0-f1452b41637e",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Shield",
+            "type": "Failure mode",
+            "color": "#dc2626",
+            "label": "Good unit rejected",
+            "typeId": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The severity of its worst effect",
+                "formula": "max([severity] of \"leads to\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 360,
+            "y": 510
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_55070e52-56ea-5312-6e4b-0a8eb070799b",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Radio",
+            "type": "Effect",
+            "color": "#7c3aed",
+            "label": "Unnecessary rework",
+            "typeId": "mm:1:node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-severity",
+                "name": "severity",
+                "type": "number",
+                "unit": "",
+                "value": "3",
+                "description": "How serious the effect is, from 1 (no effect) to 10 (hazardous)"
+              }
+            ]
+          },
+          "position": {
+            "x": 720,
+            "y": 510
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_e0ccb97a-5986-9bb4-7880-6d0daef50dc9",
+          "source": "node_5c2ab6e4-4660-4014-6000-ef3100585cde",
+          "target": "node_3b53426b-206a-66a1-741d-001ef78e634d",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail as",
+            "relationId": "mm:1:edge_d2f5a4ee-24ed-70a7-df62-a7aa3c1b7fc6"
+          }
+        },
+        {
+          "id": "edge_611a0f37-90d4-6926-1669-01bc44ff85e1",
+          "source": "node_3b53426b-206a-66a1-741d-001ef78e634d",
+          "target": "node_a2da7a8b-051d-5d51-a076-bf78d34f9a28",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "leads to",
+            "relationId": "mm:1:edge_a049049b-3c46-d525-a65f-18dd03806b77"
+          }
+        },
+        {
+          "id": "edge_605d5269-4629-2baa-f140-799a5477733b",
+          "source": "node_3b53426b-206a-66a1-741d-001ef78e634d",
+          "target": "node_9ad1362e-05b8-ee8c-4eb9-f35b1415ecf6",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_23a2a905-00be-1103-ec19-51ce19838e1a",
+          "source": "node_9ad1362e-05b8-ee8c-4eb9-f35b1415ecf6",
+          "target": "node_00581af5-8fab-ee44-d03a-89e83d965126",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_f0fb26f5-3b1a-579d-0ca5-ec65fd2804ef",
+          "source": "node_3b53426b-206a-66a1-741d-001ef78e634d",
+          "target": "node_badf8611-9013-5358-d475-224cc73da70d",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "caused by",
+            "relationId": "mm:1:edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be"
+          }
+        },
+        {
+          "id": "edge_3718ffd1-13d4-8d02-bff4-7e5a64f26b4c",
+          "source": "node_badf8611-9013-5358-d475-224cc73da70d",
+          "target": "node_00581af5-8fab-ee44-d03a-89e83d965126",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "detected by",
+            "relationId": "mm:1:edge_f26481f1-6f6b-e434-27d2-2a5419e0a898"
+          }
+        },
+        {
+          "id": "edge_ba7c3a5f-51d7-2e25-cfe0-6ec93822af50",
+          "source": "node_badf8611-9013-5358-d475-224cc73da70d",
+          "target": "node_d373bf60-278d-8b56-1c81-c18d92801de6",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "mitigated by",
+            "relationId": "mm:1:edge_51f2fa23-24a1-3068-14e2-fef8bd4a50b0"
+          }
+        },
+        {
+          "id": "edge_182548e6-f4ce-21b9-cb5f-22227ae9dc74",
+          "source": "node_5c2ab6e4-4660-4014-6000-ef3100585cde",
+          "target": "node_263be616-e1d2-2eb8-afb0-f1452b41637e",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail as",
+            "relationId": "mm:1:edge_d2f5a4ee-24ed-70a7-df62-a7aa3c1b7fc6"
+          }
+        },
+        {
+          "id": "edge_e1dae4dc-0438-7134-0ab0-966a6f0861e8",
+          "source": "node_263be616-e1d2-2eb8-afb0-f1452b41637e",
+          "target": "node_55070e52-56ea-5312-6e4b-0a8eb070799b",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "leads to",
+            "relationId": "mm:1:edge_a049049b-3c46-d525-a65f-18dd03806b77"
+          }
+        }
+      ]
+    }
+  ],
+  "patterns": [],
+  "referencedMetamodels": [
+    {
+      "project": {
+        "id": 1,
+        "name": "Process FMEA types",
+        "description": "Metamodel for a Process FMEA: what can fail in a process step, what it leads to, why it happens, what detects it and what is done about it. Severity, detection and the RPN are calculated.",
+        "projectType": "metamodel",
+        "referencedMetamodels": [],
+        "metamodelSetup": null,
+        "sheets": [
+          {
+            "id": "processfmea",
+            "name": "Process FMEA",
+            "description": "One row per cause and action; severity comes from the worst effect, detection from the best control.",
+            "levels": [
+              {
+                "type": "Process step",
+                "columns": [
+                  {
+                    "header": "Process step",
+                    "value": "name"
+                  }
+                ]
+              },
+              {
+                "type": "Failure mode",
+                "relationship": "can fail as",
+                "direction": "outgoing",
+                "columns": [
+                  {
+                    "header": "Failure mode",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Effects",
+                    "value": "list([name] of \"leads to\")"
+                  },
+                  {
+                    "header": "S",
+                    "value": "[severity]"
+                  }
+                ]
+              },
+              {
+                "type": "Cause",
+                "relationship": "caused by",
+                "direction": "outgoing",
+                "columns": [
+                  {
+                    "header": "Cause",
+                    "value": "name"
+                  },
+                  {
+                    "header": "O",
+                    "value": "[occurrence]"
+                  },
+                  {
+                    "header": "Controls",
+                    "value": "list([name] of \"detected by\")"
+                  },
+                  {
+                    "header": "D",
+                    "value": "[detection]"
+                  },
+                  {
+                    "header": "RPN",
+                    "value": "[RPN]"
+                  }
+                ]
+              },
+              {
+                "type": "Recommended action",
+                "relationship": "mitigated by",
+                "direction": "outgoing",
+                "columns": [
+                  {
+                    "header": "Action",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Responsible",
+                    "value": "[responsible]"
+                  },
+                  {
+                    "header": "Due",
+                    "value": "[due]"
+                  },
+                  {
+                    "header": "Status",
+                    "value": "[status]"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "views": [
+        {
+          "id": 1,
+          "projectId": 1,
+          "name": "Types",
+          "description": "The types of a Process FMEA and how they relate.",
+          "viewType": "view",
+          "modelRules": [],
+          "nodes": [
+            {
+              "id": "node_b6d55558-3e55-43ab-d584-1007fb9345e5",
+              "projectId": 1,
+              "type": "actiondef",
+              "data": {
+                "icon": "Activity",
+                "type": "Behavior",
+                "color": "#d97706",
+                "label": "Process step",
+                "description": "A step of the process that is analysed."
+              },
+              "position": {
+                "x": 0,
+                "y": 160
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+              "projectId": 1,
+              "type": "concerndef",
+              "data": {
+                "icon": "Shield",
+                "type": "Concern",
+                "color": "#dc2626",
+                "label": "Failure mode",
+                "description": "A way in which a process step can fail to do what it should.",
+                "attributes": [
+                  {
+                    "id": "attr-severity",
+                    "name": "severity",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "The severity of its worst effect",
+                    "formula": "max([severity] of \"leads to\")"
+                  }
+                ]
+              },
+              "position": {
+                "x": 380,
+                "y": 160
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "Radio",
+                "type": "Event",
+                "color": "#7c3aed",
+                "label": "Effect",
+                "description": "What the failure means for the next step, the product or the customer.",
+                "attributes": [
+                  {
+                    "id": "attr-severity",
+                    "name": "severity",
+                    "type": "number",
+                    "unit": "",
+                    "value": "",
+                    "description": "How serious the effect is, from 1 (no effect) to 10 (hazardous)"
+                  }
+                ]
+              },
+              "position": {
+                "x": 380,
+                "y": -80
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "Radio",
+                "type": "Event",
+                "color": "#0891b2",
+                "label": "Cause",
+                "description": "Why the failure mode occurs. A cause belongs to one failure mode.",
+                "attributes": [
+                  {
+                    "id": "attr-occurrence",
+                    "name": "occurrence",
+                    "type": "number",
+                    "unit": "",
+                    "value": "",
+                    "description": "How often the cause occurs, from 1 (almost never) to 10 (almost always)"
+                  },
+                  {
+                    "id": "attr-severity",
+                    "name": "severity",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "The severity of the failure mode it causes",
+                    "formula": "max([severity] of incoming \"caused by\")"
+                  },
+                  {
+                    "id": "attr-controls",
+                    "name": "controls",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many controls detect it",
+                    "formula": "count(of \"detected by\")"
+                  },
+                  {
+                    "id": "attr-detection",
+                    "name": "detection",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "The best of its controls; 10 while nothing detects it",
+                    "formula": "if([controls] = 0, 10, min([detection] of \"detected by\"))"
+                  },
+                  {
+                    "id": "attr-rpn",
+                    "name": "RPN",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "Risk priority number: severity × occurrence × detection",
+                    "formula": "[severity] * [occurrence] * [detection]"
+                  }
+                ]
+              },
+              "position": {
+                "x": 760,
+                "y": 160
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+              "projectId": 1,
+              "type": "measuredef",
+              "data": {
+                "icon": "Gauge",
+                "type": "Measure",
+                "color": "#16a34a",
+                "label": "Control",
+                "description": "What detects the cause or the failure before the part moves on.",
+                "attributes": [
+                  {
+                    "id": "attr-detection",
+                    "name": "detection",
+                    "type": "number",
+                    "unit": "",
+                    "value": "",
+                    "description": "How likely the control misses it, from 1 (certain to detect) to 10 (cannot detect)"
+                  }
+                ]
+              },
+              "position": {
+                "x": 1140,
+                "y": 40
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_dea8b865-1515-423c-39ef-7d4d8d17856b",
+              "projectId": 1,
+              "type": "requirementdef",
+              "data": {
+                "icon": "ClipboardCheck",
+                "type": "Need",
+                "color": "#2563eb",
+                "label": "Recommended action",
+                "description": "What is to be done to lower the risk.",
+                "attributes": [
+                  {
+                    "id": "attr-responsible",
+                    "name": "responsible",
+                    "type": "text",
+                    "unit": "",
+                    "value": "",
+                    "description": "Who carries the action out"
+                  },
+                  {
+                    "id": "attr-due",
+                    "name": "due",
+                    "type": "date",
+                    "unit": "",
+                    "value": "",
+                    "description": "When it is to be done"
+                  },
+                  {
+                    "id": "attr-status",
+                    "name": "status",
+                    "type": "list",
+                    "unit": "",
+                    "value": "open",
+                    "description": "How far it is",
+                    "options": [
+                      "open",
+                      "in progress",
+                      "done"
+                    ]
+                  }
+                ]
+              },
+              "position": {
+                "x": 1140,
+                "y": 280
+              },
+              "parentId": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "edge_d2f5a4ee-24ed-70a7-df62-a7aa3c1b7fc6",
+              "source": "node_b6d55558-3e55-43ab-d584-1007fb9345e5",
+              "target": "node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "can fail as"
+              }
+            },
+            {
+              "id": "edge_a049049b-3c46-d525-a65f-18dd03806b77",
+              "source": "node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+              "target": "node_2bee3af0-b347-c7d6-a90f-8c666d7e3f65",
+              "edgeType": "association",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "association",
+                "label": "leads to"
+              }
+            },
+            {
+              "id": "edge_2e3295b9-a0cc-41d3-85bf-5eefb09da1be",
+              "source": "node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+              "target": "node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "caused by"
+              }
+            },
+            {
+              "id": "edge_f26481f1-6f6b-e434-27d2-2a5419e0a898",
+              "source": "node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+              "target": "node_55ff5392-a0f3-ecee-0b10-0a4cbb3e0b37",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "detected by"
+              }
+            },
+            {
+              "id": "edge_51f2fa23-24a1-3068-14e2-fef8bd4a50b0",
+              "source": "node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+              "target": "node_dea8b865-1515-423c-39ef-7d4d8d17856b",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "mitigated by"
+              }
+            }
+          ]
+        }
+      ],
+      "patterns": []
+    }
+  ]
+}

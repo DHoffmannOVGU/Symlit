@@ -60,10 +60,21 @@ test("a model comes back from its XMI export unchanged", () => {
   assert.equal(strip(modelToXmi(main, referenced)), strip(first));
 });
 
-for (const template of templateBundles) {
+/** The metamodels a template exports as Ecore: itself and what it builds on, or the ones its model uses. */
+const metamodelsOf = (template: (typeof templateBundles)[number]) =>
+  template.main.project.projectType === "metamodel" ? [template.main, ...template.referenced] : template.referenced;
+
+test("every template but the plain system context has a metamodel to round-trip", () => {
+  assert.ok(templateBundles.length >= 8, `only ${templateBundles.length} templates were found`);
+  assert.deepEqual(
+    templateBundles.filter((template) => metamodelsOf(template).length === 0).map((template) => template.name),
+    ["system-context.json"],
+  );
+});
+
+for (const template of templateBundles.filter((entry) => metamodelsOf(entry).length > 0)) {
   test(`template ${template.name}: Ecore and XMI round trip`, () => {
-    const [metamodelSource, ...rest] = template.main.project.projectType === "metamodel" ? [template.main, ...template.referenced] : template.referenced;
-    if (!metamodelSource) return;
+    const [metamodelSource, ...rest] = metamodelsOf(template);
     const ecore = metamodelToEcore(metamodelSource, rest);
     const back = sources(ecoreToProjectFile(ecore).file);
     assert.equal(metamodelToEcore(back.main, back.referenced), ecore);

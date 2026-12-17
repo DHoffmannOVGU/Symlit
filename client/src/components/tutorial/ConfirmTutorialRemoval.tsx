@@ -26,7 +26,7 @@ export function RemovedProjectsList({ projects }: { projects: RemovedProject[] }
       {projects.map((project, index) => (
         <li key={`${project.name}-${index}`}>
           {project.name}
-          {project.yours && <span className="font-medium text-amber-700 dark:text-amber-300"> (made by you)</span>}
+          {project.yours && <span className="font-medium text-amber-700"> (made by you)</span>}
         </li>
       ))}
     </ul>

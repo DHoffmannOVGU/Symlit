@@ -3,6 +3,74 @@
 ## Unreleased
 
 ### Added
+- **Metamodel library**: verified metamodels every user can copy and own,
+  under **Library** on the project list and from the New project dialog:
+  PPR (product, process, resource), Requirements and Process FMEA. Each
+  lists its types, relationships and rules; a copy is an ordinary metamodel
+  of the user's (with its rules, and optionally an example model built on
+  it) that records the library entry as its template and is never changed
+  by later versions. API: `GET /api/metamodel-library`,
+  `POST /api/metamodel-library/:libraryId/copies`. The entries are written by
+  `script/library/build.ts`; `server/metamodel-library.test.ts` validates
+  each with its example and checks its calculations.
+- **Sheets:** a metamodel (or a model) can define tables such as an FMEA
+  form. A sheet has a spine of types joined by relationships (Process step,
+  Failure mode, Cause, Action) with one row per end of it and the levels
+  above merged; what lies beside the spine (effects, controls) is a column
+  written as a formula (`list([name] of "leads to")`), and a column can read the relationship
+  that leads to its element. A level can be ordered by a value. **Sheets** in the
+  sidebar shows them filled in over all diagrams of the model, lets the
+  definition be edited beside the table, and downloads the table as Excel
+  (`.xlsx`, written by Symlit's own small writer, `server/services/xlsx.ts`,
+  without a spreadsheet library). Stored in `projects.sheets`; project files, duplicates and
+  backups carry them. API: `GET /api/projects/:id/sheets`,
+  `…/sheets/:sheetId`, `…/sheets/:sheetId/xlsx`, `POST …/sheets/preview`.
+- Template **Requirements fulfilment**: needs, system requirements, system
+  elements and verifications, with each requirement's status calculated, and
+  two sheets (fulfilment by need, allocation by element) for a cargo e-bike.
+- Template **Process FMEA**: a metamodel that calculates severity, detection
+  and the RPN, with rules for a high RPN without an action, its FMEA sheet,
+  and a cover assembly analysed with it.
+- Hosted edition (`SYMLIT_AUTH`): `browser` gives every browser its own workspace
+  on the server with no login (a signed cookie, 30 days after the last visit,
+  renewed on use); `oidc` signs people in through OpenID Connect (Auth0,
+  Keycloak, Google, a university's SSO), `replit` through Replit's sign-in, with
+  `SYMLIT_ALLOWED_EMAILS` to limit who may. Each person sees only their own
+  projects. A `.replit` file deploys Symlit on Replit Autoscale; see the new
+  Hosting page. The project list shows the version, the licence (AGPL-3.0) and a
+  "Source code" link (`SYMLIT_SOURCE_URL`). `server/auth-provider.ts` can still
+  return a sign-in of one's own.
+- Public share links (hosted edition): **Public link** in a project's settings
+  gives a link `/s/…` that anyone can open without a workspace. It shows the
+  project's name, description, metamodels and diagrams, and **Open a copy**
+  copies it (with its metamodels and patterns) into the visitor's own
+  workspace, made on the way when the browser has none. Nothing can be changed
+  through a link; turning it off ends it. Exported files no longer carry the
+  link. Stored as `share_token` on the project (migration 0012).
+- Share links show the diagrams live: a click on a diagram on the link's page
+  opens it view-only, drawn as in the editor (types, styles and symbols of its
+  metamodels), with each element's values on click and a Table of all of them,
+  calculated values included. It follows the owner's changes (every 30 s).
+  Through the link the server serves only the shared project and the
+  metamodels it builds on, and only what the view reads.
+- Attributes: a Number can carry a **range**, its lowest and highest value,
+  beside the value itself (a battery of 400 to 750 Wh). Set with the arrows
+  button beside the attribute, on a type as the default for new elements or
+  on an element; either bound may stay empty. Formulas and rules keep using
+  the value. The panel and the table show the range, and Validate (also the
+  API's) reports a value outside it or a range that runs backwards. Stored
+  as `range: { min, max }` on the attribute; older files read as before.
+  `lowest([x])` and `highest([x])` read the bounds in formulas and rules,
+  also of related elements in an aggregate, for a best or worst case; a
+  bound not set leaves the result not calculated yet.
+- Metamodels: a formula or unit changed on a type's calculated attribute now
+  reaches the elements made from it. Saving the type updates every element
+  whose formula (or unit) is still the type's previous one, in every model,
+  and recalculates their values; the save message says how many. An element
+  whose formula differs was changed on purpose and keeps it: its editor says
+  it is calculated differently from its type and offers **Use the type's**.
+  An element without an attribute the new formula reads keeps its formula
+  until it has that attribute. (#280)
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text
@@ -211,15 +279,38 @@
   structure and leaves playing it out to a simulation tool; processes are
   ordinary diagrams, with Related Formulas such as `share` over their steps.
   A project file that still carries the setting imports as before, without
-  it. A relationship's flow type stays.
+  it.
+- A relationship's flow type (Object, Behavior or Information flow), the
+  switch for associations in the relationship panel: since flow mode it
+  was stored but drawn and checked nowhere. Saving or importing drops it
+  (older project files import as before), and the relationships CSV no
+  longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- Fewer dependencies: `framer-motion`, `react-hook-form`, `@hookform/resolvers`,
+  `date-fns`, `drizzle-zod`, `@tailwindcss/vite` and `@tailwindcss/typography`
+  are gone (70 packages in the lockfile, among them an unused native SQLite
+  driver). The start page loads about 110 kB less JavaScript. Times such as
+  "Edited 2 hours ago" no longer say "about".
+- Starting out: **New project** is one small dialog (Metamodel, Model or From
+  a template, then the name) instead of two steps with a purpose to pick. A
+  new metamodel offers every kind and relationship type; narrowing them, with
+  presets, is folded away and also under Edit. While there is nothing to
+  continue, the project list leads with the first tutorial beside the ways to
+  start a project; the other tutorials are compact, and follow the projects
+  once there are some. Search, sorting and Back up all appear with the first
+  project. An empty diagram says how to begin. Project cards and the filter
+  say **Model** where they said Instance.
 - Exporting a model includes its metamodels by default, in the export dialog
   and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
 ### Fixed
+- Patterns: renaming a pattern in its settings shows the new name in the
+  sidebar's pattern list at once; before, only after a reload.
+- Canvas toolbar: **Align** is available only with two or more elements
+  selected, as its label says; with one it did nothing.
 - Formulas: `ifempty(x, default)` no longer falls back when `x` reads a
   related element's calculated value that cannot be calculated (an input
   left empty further up a chain). A running balance such as

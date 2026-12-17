@@ -1,6 +1,7 @@
 import { getNodeIcon } from "@/lib/node-icons";
 import { Switch } from "@/components/ui/switch";
 import type { ProjectType } from "@shared/schema";
+import { elementInk, elementTint } from "@/lib/element-colors";
 
 type PartTypeOption = {
   id: string;
@@ -72,10 +73,8 @@ export function EdgeCreateMenu({
               partTypeOptions.map((option) => {
                 const IconComponent =
                   getNodeIcon(option.icon);
-                const iconColor = option.color || "hsl(var(--foreground))";
-                const iconBg = option.color
-                  ? `${option.color}20`
-                  : "hsl(var(--muted))";
+                const iconColor = option.color ? elementInk(option.color) : "hsl(var(--foreground))";
+                const iconBg = option.color ? elementTint(option.color) : "hsl(var(--muted))";
                 return (
                   <button
                     key={option.id}

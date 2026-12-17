@@ -35,7 +35,6 @@ import {
   CustomEdgeData,
   getEdgeSemanticDefaults,
 } from "../edges/CustomEdges";
-import { inferFlowTypeFromNodes, type FlowType } from "../utils/flow-type";
 import { PresenceInput } from "./NodeAttributePanel";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -102,7 +101,6 @@ export function EdgeAttributePanel({
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const [edgeType, setEdgeType] =
     useState<CustomEdgeData["edgeType"]>("association");
-  const [flowType, setFlowType] = useState<FlowType>("partflow");
   const [label, setLabel] = useState("");
   const [multiplicity, setMultiplicity] = useState("");
   /** Role names of the two ends (what the end is called seen from the other side). */
@@ -126,15 +124,11 @@ export function EdgeAttributePanel({
   useEffect(() => {
     if (edge) {
       const data = edge.data as CustomEdgeData | undefined;
-      const sourceNode = nodes.find((node) => node.id === edge.source);
-      const targetNode = nodes.find((node) => node.id === edge.target);
-      const inferredFlowType = inferFlowTypeFromNodes(sourceNode, targetNode);
       const resolvedEdgeType =
         (edge.type as CustomEdgeData["edgeType"] | undefined) ||
         data?.edgeType ||
         "association";
       setEdgeType(resolvedEdgeType);
-      setFlowType((data?.flowType as FlowType | undefined) || inferredFlowType);
       setLabel(data?.label || "");
       setMultiplicity(data?.multiplicity || "");
       setSourceRole(typeof data?.sourceRole === "string" ? data.sourceRole : "");
@@ -170,7 +164,6 @@ export function EdgeAttributePanel({
 
     const data: CustomEdgeData = {
       edgeType,
-      flowType: edgeType === "association" ? flowType : undefined,
       label: label.trim() || undefined,
       multiplicity: multiplicity.trim() || undefined,
       sourceRole: sourceRole.trim() || undefined,
@@ -377,85 +370,6 @@ export function EdgeAttributePanel({
               />
             )}
 
-            {edgeType === "association" && (
-              <div className="space-y-2">
-                <Label>Flow Type</Label>
-                <ToggleGroup
-                  type="single"
-                  value={flowType}
-                  onValueChange={(value) => {
-                    if (
-                      value === "partflow" ||
-                      value === "actionflow" ||
-                      value === "informationflow"
-                    ) {
-                      setFlowType(value);
-                    }
-                  }}
-                  className="grid w-full grid-cols-3 rounded-lg bg-muted/50 p-1"
-                  data-testid="toggle-edge-flow-type"
-                >
-                  <ToggleGroupItem
-                    value="partflow"
-                    aria-label="Object Flow"
-                    className={cn(
-                      "h-auto gap-2 px-3 py-2 text-sm font-medium rounded-md border border-transparent bg-transparent text-muted-foreground",
-                      flowType === "partflow" &&
-                        "border-border bg-background text-foreground shadow-sm hover:bg-background",
-                    )}
-                  >
-                    <Boxes
-                      className={cn(
-                        "h-4 w-4",
-                        flowType === "partflow" ? "text-slate-600" : "text-muted-foreground",
-                      )}
-                    />
-                    <span>Object</span>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="actionflow"
-                    aria-label="Behavior Flow"
-                    className={cn(
-                      "h-auto gap-2 px-3 py-2 text-sm font-medium rounded-md border border-transparent bg-transparent text-muted-foreground",
-                      flowType === "actionflow" &&
-                        "border-border bg-background text-foreground shadow-sm hover:bg-background",
-                    )}
-                  >
-                    <Sparkles
-                      className={cn(
-                        "h-4 w-4",
-                        flowType === "actionflow" ? "text-emerald-600" : "text-muted-foreground",
-                      )}
-                    />
-                    <span>Behavior</span>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="informationflow"
-                    aria-label="Information Flow"
-                    className={cn(
-                      "h-auto gap-2 px-3 py-2 text-sm font-medium rounded-md border border-transparent bg-transparent text-muted-foreground",
-                      flowType === "informationflow" &&
-                        "border-border bg-background text-foreground shadow-sm hover:bg-background",
-                    )}
-                  >
-                    <Link2
-                      className={cn(
-                        "h-4 w-4",
-                        flowType === "informationflow" ? "text-violet-600" : "text-muted-foreground",
-                      )}
-                    />
-                    <span>Info</span>
-                  </ToggleGroupItem>
-                </ToggleGroup>
-                <p className="text-xs text-muted-foreground">
-                  {flowType === "actionflow"
-                    ? "Control flow between behaviors"
-                    : flowType === "informationflow"
-                    ? "Information transfer between elements"
-                    : "Object flow involving behaviors and objects"}
-                </p>
-              </div>
-            )}
 
             {edgeType !== "equivalence" && (
               <AttributeListSection

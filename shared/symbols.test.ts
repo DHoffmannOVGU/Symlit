@@ -27,7 +27,7 @@ test("SVG and PNG symbols are accepted; anything else is refused with a reason",
   const refused = (symbol: unknown) => {
     const result = projectSymbolsSchema.safeParse([symbol]);
     assert.equal(result.success, false);
-    return result.success ? "" : result.error.errors[0].message;
+    return result.success ? "" : result.error.issues[0].message;
   };
   assert.match(refused({ ...tank, data: "<html></html>" }), /not an SVG/);
   assert.match(refused({ ...tank, data: svg + " ".repeat(MAX_SVG_LENGTH) }), /at most 20 kB/);

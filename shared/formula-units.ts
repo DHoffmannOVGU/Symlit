@@ -114,6 +114,9 @@ export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (messag
       return sources.reference(node.name);
     case "chosen":
       return plain();
+    case "bound":
+      // A bound is in the attribute's own unit.
+      return sources.reference(node.name);
     case "negate":
       return infer(node.operand);
     case "binary": {

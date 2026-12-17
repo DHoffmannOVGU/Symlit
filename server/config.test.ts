@@ -65,3 +65,57 @@ test("migrations are found next to the entry point when not in the working direc
     await rm(root, { recursive: true, force: true });
   }
 });
+
+const secret = "z".repeat(32);
+
+test("SYMLIT_AUTH=browser: an account per browser, no demo, a secret is required", () => {
+  const config = loadConfig({ SYMLIT_AUTH: "browser", SYMLIT_SESSION_SECRET: secret, SYMLIT_SEED_DEMO: "true" });
+  assert.deepEqual(config.auth, { mode: "browser", sessionSecret: secret, newWorkspacesPerHour: 20 });
+  assert.equal(config.seedDemo, false, "a demo seeded at startup would belong to nobody");
+  assert.throws(() => loadConfig({ SYMLIT_AUTH: "browser", SYMLIT_SESSION_SECRET: "short" }), /SYMLIT_SESSION_SECRET/);
+});
+
+test("the hosted edition needs PostgreSQL in production", () => {
+  assert.throws(
+    () => loadConfig({ NODE_ENV: "production", SYMLIT_AUTH: "browser", SYMLIT_SESSION_SECRET: secret }),
+    /DATABASE_URL/,
+  );
+  const config = loadConfig({
+    NODE_ENV: "production",
+    SYMLIT_AUTH: "browser",
+    SYMLIT_SESSION_SECRET: secret,
+    DATABASE_URL: "postgres://u:p@db:5432/symlit",
+  });
+  assert.equal(config.database.driver, "postgres");
+});
+
+test("Replit's domains are allowed hosts; SYMLIT_AUTH=replit takes its settings from Replit", () => {
+  const config = loadConfig({
+    SYMLIT_AUTH: "replit",
+    SYMLIT_SESSION_SECRET: secret,
+    REPL_ID: "repl-123",
+    REPLIT_DOMAINS: "symlit.replit.app,symlit.example.org",
+    REPLIT_DEV_DOMAIN: "abc.picard.replit.dev",
+  });
+  assert.deepEqual(config.allowedHosts, ["symlit.replit.app", "symlit.example.org", "abc.picard.replit.dev"]);
+  assert.equal(config.auth?.mode, "replit");
+  if (config.auth?.mode !== "replit") return;
+  assert.equal(config.auth.issuer, "https://replit.com/oidc");
+  assert.equal(config.auth.clientId, "repl-123");
+  assert.equal(config.auth.publicUrl, "https://symlit.replit.app");
+});
+
+test("SYMLIT_AUTH=oidc names every missing setting", () => {
+  assert.throws(
+    () => loadConfig({ SYMLIT_AUTH: "oidc" }),
+    (error: Error) =>
+      ["SYMLIT_OIDC_ISSUER", "SYMLIT_OIDC_CLIENT_ID", "SYMLIT_PUBLIC_URL", "SYMLIT_SESSION_SECRET"].every((name) =>
+        error.message.includes(name),
+      ),
+  );
+});
+
+test("the source code link defaults to the public repository", () => {
+  assert.equal(loadConfig({}).sourceUrl, "https://github.com/DHoffmannOVGU/Symlit");
+  assert.equal(loadConfig({ SYMLIT_SOURCE_URL: "https://git.example.org/symlit" }).sourceUrl, "https://git.example.org/symlit");
+});

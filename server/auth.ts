@@ -1,4 +1,5 @@
-import type { NextFunction, Request, RequestHandler, Response } from "express";
+import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
+import type { Server } from "node:http";
 import { isDatabaseId } from "./http-guards";
 import { storage } from "./storage";
 import type { WorkspaceRole } from "@shared/authorization";
@@ -11,7 +12,9 @@ declare global {
     interface Request {
       workspaceUser?: User;
       workspaceRole?: WorkspaceRole;
-      authKind?: "local";
+      authKind?: string;
+      /** Read through a public share link: GET only, see SHARE_VIEW_ROUTES. */
+      shareView?: boolean;
     }
   }
 }
@@ -19,10 +22,39 @@ declare global {
 export const LOCAL_USERNAME = "local";
 
 /**
+ * How requests are tied to a user. The local edition uses `createLocalAuth`;
+ * a hosted deployment supplies its own provider through `server/auth-provider.ts`
+ * and leaves the rest of the server untouched.
+ */
+export interface AuthProvider {
+  /** Reported to the client as `authKind`, e.g. "local" or "replit". */
+  kind: string;
+  /**
+   * Mounts whatever sign-in needs (session middleware, login and callback
+   * routes, a redirect for signed-out page loads). Runs before the API and
+   * before the client is served.
+   */
+  setup?: (app: Express, httpServer: Server) => void | Promise<void>;
+  /**
+   * Sets `req.workspaceUser` and `req.workspaceRole` for signed-in requests.
+   * Leaving them unset makes the API answer 401.
+   */
+  attachUser: RequestHandler;
+  /** Owner of the demo project seeded at startup; omit to skip that seeding. */
+  resolveSeedOwner?: () => Promise<User>;
+  /** Where the client sends a signed-out browser. */
+  signInUrl?: string;
+  /** Shown as a sign-out link when set. */
+  signOutUrl?: string;
+}
+
+/**
  * The local edition is single-user: every request acts as one implicit local
  * owner. The user row is created on first use and cached for the process.
  */
-export function createLocalAuth(displayName: string) {
+export function createLocalAuth(displayName: string): AuthProvider & {
+  resolveLocalUser: () => Promise<User>;
+} {
   let cached: User | undefined;
 
   const resolveLocalUser = async (): Promise<User> => {
@@ -46,7 +78,12 @@ export function createLocalAuth(displayName: string) {
     }
   };
 
-  return { resolveLocalUser, attachLocalUser };
+  return {
+    kind: "local",
+    attachUser: attachLocalUser,
+    resolveSeedOwner: resolveLocalUser,
+    resolveLocalUser,
+  };
 }
 
 /** Owners administer their own projects; nobody else has access. */
@@ -85,30 +122,87 @@ function pathParts(req: Request) {
  * node id) and checks that the current user owns it. Resource ownership is
  * checked here instead of trusting ids supplied by the browser.
  */
-export function authorizeWorkspaceApi(): RequestHandler {
+/** The project a request targets: directly, or through a view or node id. */
+async function targetProjectId(
+  parts: string[],
+): Promise<{ projectId?: number; notFound?: string }> {
+  if (parts[1] === "projects" && parts[2] && isDatabaseId(parts[2])) {
+    return { projectId: Number(parts[2]) };
+  }
+  if (parts[1] === "views" && parts[2]) {
+    if (!isDatabaseId(parts[2])) return { notFound: "View not found" };
+    const view = await storage.getView(Number(parts[2]));
+    return view ? { projectId: view.projectId } : { notFound: "View not found" };
+  }
+  if (parts[1] === "nodes" && parts[2]) {
+    const node = await storage.getNodeById(String(parts[2]));
+    return node ? { projectId: node.projectId } : { notFound: "Node not found" };
+  }
+  return {};
+}
+
+/**
+ * What the live view of a public share link reads (with the `X-Symlit-Share`
+ * header): the project, its diagrams and their content, for the shared project
+ * and the metamodels it builds on. Nothing else, and nothing that changes.
+ */
+const SHARE_VIEW_ROUTES = [
+  /^\/api\/projects\/\d+$/,
+  /^\/api\/projects\/\d+\/views$/,
+  /^\/api\/views\/\d+$/,
+  /^\/api\/views\/\d+\/flow$/,
+];
+
+/** The shared project and the metamodels it builds on (also further down), all of its owner. */
+export async function sharedProjectIds(token: string): Promise<{ project: Project; ids: Set<number> } | null> {
+  if (!/^[A-Za-z0-9_-]{22}$/.test(token)) return null;
+  const project = await storage.getProjectByShareToken(token);
+  if (!project) return null;
+  const ids = new Set<number>([project.id]);
+  const queue = [...((project.referencedMetamodels as number[] | null) ?? [])];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (ids.has(id)) continue;
+    const metamodel = await storage.getProject(id);
+    if (!metamodel || metamodel.userId !== project.userId) continue;
+    ids.add(id);
+    queue.push(...((metamodel.referencedMetamodels as number[] | null) ?? []));
+  }
+  return { project, ids };
+}
+
+export function authorizeWorkspaceApi(signInUrl?: string): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction) => {
     const parts = pathParts(req);
     if (parts[1] === "config" || (parts[1] === "auth" && parts[2] === "me")) {
       return next();
     }
+    // Public share links need no account; their routes only read a shared project.
+    if (parts[1] === "shares" && req.method === "GET") return next();
+    const shareToken = req.header("x-symlit-share");
+    const path = req.originalUrl.split("?")[0];
+    if (shareToken && req.method === "GET" && SHARE_VIEW_ROUTES.some((route) => route.test(path))) {
+      try {
+        const [shared, target] = await Promise.all([sharedProjectIds(shareToken), targetProjectId(parts)]);
+        if (!shared || target.projectId === undefined || !shared.ids.has(target.projectId)) {
+          return res.status(404).json({ message: "This link is not shared (anymore)." });
+        }
+        req.shareView = true;
+        req.workspaceRole = "viewer";
+        return next();
+      } catch (error) {
+        return next(error);
+      }
+    }
+
     if (!req.workspaceUser) {
-      return res.status(401).json({ message: "Authentication required" });
+      return res.status(401).json({ message: "Authentication required", signInUrl });
     }
 
     try {
-      let projectId: number | undefined;
-      if (parts[1] === "projects" && parts[2] && isDatabaseId(parts[2])) {
-        projectId = Number(parts[2]);
-      } else if (parts[1] === "views" && parts[2]) {
-        if (!isDatabaseId(parts[2])) return res.status(404).json({ message: "View not found" });
-        const view = await storage.getView(Number(parts[2]));
-        if (!view) return res.status(404).json({ message: "View not found" });
-        projectId = view.projectId;
-      } else if (parts[1] === "nodes" && parts[2]) {
-        const node = await storage.getNodeById(String(parts[2]));
-        if (!node) return res.status(404).json({ message: "Node not found" });
-        projectId = node.projectId;
-      }
+      const target = await targetProjectId(parts);
+      if (target.notFound) return res.status(404).json({ message: target.notFound });
+      const projectId = target.projectId;
 
       if (projectId !== undefined) {
         const project = await requireProjectAccess(req, res, projectId);

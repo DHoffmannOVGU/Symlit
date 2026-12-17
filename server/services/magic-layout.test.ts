@@ -223,6 +223,13 @@ test("a diagram without a flow still picks its direction", async () => {
   const edges = [edge("Ride", "Line"), edge("Line", "Station")];
   const result = await magicLayout(nodes, edges);
   assert.equal(result.flow, false);
+  assertClean(nodes, edges, result);
+  // Not the left-to-right of a flow: top to bottom reads best here, so that is kept.
+  assert.equal(result.direction, "DOWN");
+  // One active step is not a flow; two in a row are, and a flow runs to the right.
+  const flow = await magicLayout([node("Ride", { active: true }), node("Line", { active: true }), node("Station")], edges);
+  assert.equal(flow.flow, true);
+  assert.equal(flow.direction, "RIGHT");
 });
 
 test("a relationship from an element to itself is a loop beside it, with room for its label (#166)", async () => {

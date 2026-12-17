@@ -3,6 +3,8 @@ import { displayAttributeValue } from "@shared/attribute-values";
 import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "./MultiselectValue";
 import { AttributeMetadataButton } from "./AttributeMetadataButton";
+import { AttributeRangeButton } from "./AttributeRangeButton";
+import { canHaveRange, rangeProblem, rangeText, type AttributeRange } from "@shared/attribute-range";
 import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +28,8 @@ interface AttributeSummaryRowProps {
   onRemove: () => void;
   /** Sets the attribute's metadata (#54). */
   onMetadataChange: (metadata: AttributeMetadataEntry[]) => void;
+  /** Sets a Number attribute's range: its lowest and highest value. */
+  onRangeChange: (range: AttributeRange | undefined) => void;
 }
 
 const typeLabel = (type: NodeAttribute["type"]) =>
@@ -53,6 +57,7 @@ export function AttributeSummaryRow({
   onEdit,
   onRemove,
   onMetadataChange,
+  onRangeChange,
 }: AttributeSummaryRowProps) {
   const calculated = attr.type === "derived" || attr.type === "related";
   // A table is edited in the attribute editor, not in the row (#222).
@@ -61,6 +66,9 @@ export function AttributeSummaryRow({
   const unit = attr.type === "number" || calculated ? attr.unit.trim() || (calculated ? derived?.calculatedUnit ?? "" : "") : "";
   const options = sanitizeAttributeOptions(attr.options);
   const description = attr.description?.trim();
+  const ranged = canHaveRange(attr.type);
+  const range = ranged ? rangeText(attr.range, unit) : "";
+  const outOfRange = ranged ? rangeProblem(attr) : null;
 
   const valueField = () => {
     if (attr.type === "boolean") {
@@ -151,6 +159,16 @@ export function AttributeSummaryRow({
             {unit && formatValue(attr, derived) !== "–" ? ` ${unit}` : ""}
           </p>
         ) : null}
+        {range ? (
+          <p className="mt-1 text-xs text-muted-foreground" data-testid={`attribute-range-text-${index}`}>
+            Range: {range}
+          </p>
+        ) : null}
+        {outOfRange ? (
+          <p className="mt-1 text-xs text-amber-700" data-testid={`attribute-range-warning-${index}`}>
+            {outOfRange[0].toUpperCase() + outOfRange.slice(1)}.
+          </p>
+        ) : null}
         {calculated && derived?.unitProblems?.length ? (
           <p className="mt-1 text-xs text-amber-700" data-testid={`attribute-unit-warning-${index}`}>
             Units may be off: {derived.unitProblems.join("; ")}.
@@ -159,6 +177,9 @@ export function AttributeSummaryRow({
       </button>
       {inline ? <div className="shrink-0 pt-0.5">{valueField()}</div> : null}
       <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
+        {ranged ? (
+          <AttributeRangeButton attributeName={attr.name} range={attr.range} unit={unit} index={index} onChange={onRangeChange} />
+        ) : null}
         <AttributeMetadataButton attributeName={attr.name} metadata={attr.metadata} index={index} onChange={onMetadataChange} />
         <Button
           type="button"

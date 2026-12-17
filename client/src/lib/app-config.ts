@@ -3,6 +3,7 @@ import { api, type AppConfig } from "@shared/routes";
 const fallbackConfig: AppConfig = {
   edition: "local",
   version: "unknown",
+  sourceUrl: "https://github.com/DHoffmannOVGU/Symlit",
   features: { ai: false },
 };
 

@@ -32,7 +32,7 @@ import {
   CardFooter,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { format } from "date-fns";
+import { formatDate } from "@/lib/dates";
 import type { Project, ProjectType, View } from "@shared/schema";
 import type { MetamodelSetup } from "@shared/metamodel-setup";
 import {
@@ -273,6 +273,8 @@ export default function ProjectView() {
           templateId: null,
           metamodelSetup: null,
           symbols: [],
+          sheets: [],
+          shareToken: null,
           createdAt: null,
           updatedAt: null,
         }),
@@ -500,10 +502,7 @@ export default function ProjectView() {
                                 <span>
                                   Created{" "}
                                   {view.createdAt
-                                    ? format(
-                                        new Date(view.createdAt),
-                                        "MMM d, yyyy",
-                                      )
+                                    ? formatDate(view.createdAt)
                                     : "Recently"}
                                 </span>
                                 <ArrowRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition-opacity" />

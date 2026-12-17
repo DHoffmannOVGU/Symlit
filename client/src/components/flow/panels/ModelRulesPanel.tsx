@@ -40,6 +40,7 @@ import {
 } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useRuleAttributeChoices, useRuleRelationshipNames, useRuleTextContext } from "../rules/useRuleTextContext";
+import { operatorsFor, valueSuggestionsFor, type AttributeChoice } from "../rules/rule-row-choices";
 
 type Props = {
   open: boolean;
@@ -52,7 +53,6 @@ const NO_RULES: ModelRule[] = [];
 
 type TargetOptions = ReturnType<typeof getModelRuleTargetOptions> & { labelOf: (target: string) => string };
 type Draft = { text: string; error?: string };
-type AttributeChoice = { name: string; type: string; options: string[] };
 
 const createComparison = (): RuleBuilderComparison => ({
   kind: "comparison", source: "self", field: "attribute", attribute: "",
@@ -74,27 +74,6 @@ const needsValue = (operator: ConditionOperator) =>
 /** The condition a rule has as text: written as text, or (saved before rules had text) built from its lists. */
 const storedExpression = (rule: ModelRule) =>
   rule.expression ?? (rule.condition ? printRuleCondition(ruleFromModelCondition(rule.condition)) : "");
-
-const SET_OPERATORS: ConditionOperator[] = ["exists", "missing"];
-/** The comparisons that make sense for a kind of value; the current one is always offered. */
-const operatorsFor = (field: RuleBuilderComparison["field"], type: string | undefined): ConditionOperator[] => {
-  if (field === "type") return ["equals", "not-equals"];
-  if (field === "name" || field === "description") return ["equals", "not-equals", "contains", ...SET_OPERATORS];
-  switch (type) {
-    case "number":
-    case "derived":
-    case "related":
-      return ["equals", "not-equals", "less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal", ...SET_OPERATORS];
-    case "boolean":
-      return ["is-true", "is-false", ...SET_OPERATORS];
-    case "select":
-      return ["equals", "not-equals", ...SET_OPERATORS];
-    case "multiselect":
-      return ["equals", "not-equals", "contains", ...SET_OPERATORS];
-    default:
-      return Object.keys(MODEL_RULE_OPERATOR_LABELS) as ConditionOperator[];
-  }
-};
 
 function TargetSelect({ value, onChange, options, allLabel = "All object types" }: {
   value: string; onChange: (value: string) => void; options: TargetOptions; allLabel?: string;
@@ -186,7 +165,7 @@ function ConditionEditor({ condition, onChange, onDelete, targetOptions, attribu
   }
   const operators = Array.from(new Set([...operatorsFor(condition.field, chosen?.type), condition.operator]));
   const exists = condition.field === "exists";
-  const suggestions = chosen?.type === "select" || chosen?.type === "multiselect" ? chosen.options : chosen?.type === "boolean" ? ["yes", "no"] : [];
+  const suggestions = valueSuggestionsFor(chosen);
   const changeSource = (source: string) => {
     if (source === "self") {
       onChange({ kind: "comparison", source: "self", field: exists ? "attribute" : condition.field, attribute: exists ? "" : condition.attribute, operator: exists ? "equals" : condition.operator, value: exists ? "" : condition.value });
@@ -411,7 +390,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       const message = error instanceof Error ? error.message : "The view could not be updated.";
       toast({
         title: "Could not save model rules",
-        description: message === "Required"
+        description: message === "Required" || /, received undefined$/.test(message)
           ? "The API is still running the previous rule schema. Restart the development server and try again."
           : message,
         variant: "destructive",
@@ -442,7 +421,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   if (!open) return null;
 
   return (
-    <section className="absolute inset-x-0 bottom-0 z-30 flex flex-col border-t bg-background shadow-[0_-12px_30px_rgba(15,23,42,0.16)]" style={{ height: panelHeight }} data-testid="model-rules-panel">
+    <section className="absolute inset-x-0 bottom-0 z-30 flex flex-col border-t bg-background shadow-[0_-12px_30px_rgba(0,0,0,0.16)]" style={{ height: panelHeight }} data-testid="model-rules-panel">
       <div
         role="separator"
         aria-label="Resize model rules panel"

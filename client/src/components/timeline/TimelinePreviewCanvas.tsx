@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Background, BackgroundVariant, ConnectionMode, Controls, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { History, Loader2, TableProperties } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { earlierElements } from "./timeline-values";
 import { TimelineElementDetails, TimelineValuesTable } from "./TimelineValues";
 import "@xyflow/react/dist/style.css";
 import type { TimelineMarker } from "@shared/timeline";
+type TimelineFlow = ReturnType<typeof useTimelineFlow>["data"];
 import { AggregationMarkerDefs } from "@/components/flow/canvas/AggregationMarkerDefs";
 import type { DiagramCanvasProps } from "@/components/flow/canvas/DiagramCanvas";
 import { useCanvasDisplayGraph } from "@/components/flow/canvas/useCanvasDisplayGraph";
@@ -39,6 +40,59 @@ const DISPLAY_ONLY = {
 
 function PreviewInner({ projectId, viewId, marker, latestStepId, title }: TimelinePreviewCanvasProps) {
   const { data, isLoading, isError } = useTimelineFlow(projectId, viewId, marker, latestStepId);
+  return (
+    <DisplayOnlyDiagram
+      data={data}
+      isLoading={isLoading}
+      isError={isError}
+      testId="timeline-preview"
+      step={marker}
+      banner={
+        <>
+          <History className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">
+            <span className="font-semibold">Looking back.</span> {title} Click an element to read its values; nothing can be edited.
+          </span>
+        </>
+      }
+      loadingText="Loading the earlier state…"
+      errorText="This earlier state could not be loaded. Go back to now and try again."
+      missingText="This diagram did not exist at this point of the timeline."
+    />
+  );
+}
+
+export interface DisplayOnlyDiagramProps {
+  data: TimelineFlow | undefined;
+  isLoading: boolean;
+  isError: boolean;
+  banner: ReactNode;
+  testId: string;
+  step?: number;
+  loadingText: string;
+  errorText: string;
+  missingText: string;
+  /** Under an element's values. */
+  detailsNote?: string;
+}
+
+/**
+ * A diagram that can be looked at but not changed: an earlier state of the
+ * timeline, or a project shown through a public share link. It needs a
+ * DiagramStoreProvider and a DiagramModelProvider around it.
+ */
+export function DisplayOnlyDiagram({
+  data,
+  isLoading,
+  isError,
+  banner,
+  testId,
+  step,
+  loadingText,
+  errorText,
+  missingText,
+  detailsNote,
+}: DisplayOnlyDiagramProps) {
   const diagramStore = useDiagramStoreApi();
   const { fitView } = useReactFlow();
 
@@ -79,22 +133,19 @@ function PreviewInner({ projectId, viewId, marker, latestStepId, title }: Timeli
   );
 
   return (
-    <div className="relative h-full w-full bg-slate-100" data-testid="timeline-preview" data-step={marker}>
+    <div className="relative h-full w-full bg-slate-100" data-testid={testId} data-step={step}>
       <div
         className="pointer-events-none absolute left-1/2 top-3 z-10 flex max-w-[min(90%,44rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-violet-300 bg-violet-50 px-3 py-1 text-xs text-violet-900 shadow-sm"
         role="status"
-        data-testid="timeline-preview-banner"
+        data-testid={`${testId}-banner`}
       >
-        <History className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">
-          <span className="font-semibold">Looking back.</span> {title} Click an element to read its values; nothing can be edited.
-        </span>
+        {banner}
       </div>
       {data?.exists && elements.length > 0 && !showTable && (
         <Button
           variant="outline"
           size="sm"
-          className="absolute right-3 top-3 z-10 gap-1.5 bg-white"
+          className="absolute right-3 top-3 z-10 gap-1.5 bg-card"
           onClick={() => {
             setShowTable(true);
             setOpenId(null);
@@ -114,19 +165,19 @@ function PreviewInner({ projectId, viewId, marker, latestStepId, title }: Timeli
           onClose={() => setShowTable(false)}
         />
       )}
-      {opened && <TimelineElementDetails element={opened} onClose={() => setOpenId(null)} />}
+      {opened && <TimelineElementDetails element={opened} onClose={() => setOpenId(null)} note={detailsNote} />}
 
       {isLoading ? (
         <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading the earlier state…
+          <Loader2 className="h-4 w-4 animate-spin" /> {loadingText}
         </div>
       ) : isError || !data ? (
-        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground" data-testid="timeline-preview-error">
-          This earlier state could not be loaded. Go back to now and try again.
+        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground" data-testid={`${testId}-error`}>
+          {errorText}
         </div>
       ) : !data.exists ? (
-        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground" data-testid="timeline-preview-missing">
-          This diagram did not exist at this point of the timeline.
+        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground" data-testid={`${testId}-missing`}>
+          {missingText}
         </div>
       ) : (
         <ReactFlow
@@ -154,7 +205,7 @@ function PreviewInner({ projectId, viewId, marker, latestStepId, title }: Timeli
         >
           <AggregationMarkerDefs />
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} className="opacity-50" />
-          <Controls className="border-border bg-white shadow-lg" showInteractive={false} />
+          <Controls className="border-border bg-card shadow-lg" showInteractive={false} />
         </ReactFlow>
       )}
     </div>
