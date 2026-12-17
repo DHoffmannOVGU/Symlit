@@ -1,4 +1,3 @@
-import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations, sql } from "drizzle-orm";
 import { pgTable, text, integer, serial, jsonb, timestamp, primaryKey, index, type AnyPgColumn } from "drizzle-orm/pg-core";
@@ -182,17 +181,10 @@ export const edgeRelations = relations(edges, ({ one }) => ({
   }),
 }));
 
-// === BASE SCHEMAS ===
-
-export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
-export const insertNodeSchema = createInsertSchema(nodes).omit({ createdAt: true });
-export const insertNodeViewSchema = createInsertSchema(nodeViews).omit({ createdAt: true });
-export const insertEdgeSchema = createInsertSchema(edges).omit({ createdAt: true });
-
 // === EXPLICIT API CONTRACT TYPES ===
 
 export type User = typeof users.$inferSelect;
-export type InsertUser = z.infer<typeof insertUserSchema>;
+export type InsertUser = Omit<typeof users.$inferInsert, "id" | "createdAt">;
 
 export type Project = typeof projects.$inferSelect;
 export type InsertProject = z.infer<typeof insertProjectSchema>;
@@ -201,14 +193,14 @@ export type View = typeof views.$inferSelect;
 export type InsertView = z.infer<typeof insertViewSchema>;
 
 export type FlowNode = typeof nodes.$inferSelect;
-export type InsertFlowNode = z.infer<typeof insertNodeSchema>;
+export type InsertFlowNode = Omit<typeof nodes.$inferInsert, "createdAt">;
 export type FlowNodeWithPosition = FlowNode & { position: { x: number; y: number }; parentId?: string | null };
 export type InsertFlowNodeWithPosition = Omit<FlowNodeWithPosition, "createdAt">;
 export type NodeView = typeof nodeViews.$inferSelect;
-export type InsertNodeView = z.infer<typeof insertNodeViewSchema>;
+export type InsertNodeView = Omit<typeof nodeViews.$inferInsert, "createdAt">;
 
 export type FlowEdge = typeof edges.$inferSelect;
-export type InsertFlowEdge = z.infer<typeof insertEdgeSchema>;
+export type InsertFlowEdge = Omit<typeof edges.$inferInsert, "createdAt">;
 
 export type TimelineGroupRow = typeof timelineGroups.$inferSelect;
 export type TimelineStepRow = typeof timelineSteps.$inferSelect;
