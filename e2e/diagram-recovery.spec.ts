@@ -501,16 +501,11 @@ test("renders configured relationship semantics and preserves them after reload"
   await page.getByTestId("button-new-project").click();
   const setupDialog = page.getByRole("dialog");
   await setupDialog.getByTestId("select-template-blank-metamodel").click();
-  // The name comes first; kinds and relationship types are under "Customize".
+  // The name comes first; kinds and relationship types are folded away, and all are offered.
   await expect(setupDialog.getByTestId("input-project-name")).toBeFocused();
   await setupDialog.getByTestId("button-adjust-vocabulary").click();
   for (const relationType of ["composition", "dependency", "realization"]) {
-    const checkbox = setupDialog.getByTestId(
-      `checkbox-metamodel-relation-${relationType}`,
-    );
-    await expect(checkbox).toBeVisible();
-    await checkbox.click();
-    await expect(checkbox).toBeChecked();
+    await expect(setupDialog.getByTestId(`checkbox-metamodel-relation-${relationType}`)).toBeChecked();
   }
   await setupDialog
     .getByTestId("input-project-name")

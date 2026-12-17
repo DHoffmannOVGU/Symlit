@@ -466,6 +466,22 @@ function FlowInner({
             />
           )}
           <CanvasAlignmentGuides guides={alignmentGuides} />
+          {displayNodes.length === 0 && (
+            // An empty diagram says how to begin; it lets every click through.
+            <div
+              className="pointer-events-none absolute inset-0 z-[4] flex items-center justify-center p-6"
+              data-testid="empty-diagram-hint"
+            >
+              <div className="max-w-sm text-center">
+                <p className="text-sm font-medium text-foreground/80">This diagram is empty</p>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                  {projectType === "metamodel"
+                    ? "Click a kind under Add elements, such as Object, to define your first type. Then drag from one type to another to say how they may relate."
+                    : "Click a type under Add elements to place your first element. Then drag from one element to another to relate them."}
+                </p>
+              </div>
+            </div>
+          )}
           {/* The fit button keeps the tutorial coach clear like every other fit. */}
           <Controls className="bg-raised border-border shadow-lg" showFitView={false}>
             <ControlButton onClick={() => void fitView(canvasFitOptions(300, diagramStore.getState()))} title="Fit view" aria-label="Fit view">

@@ -7,6 +7,7 @@ test("create a project from a template", async ({ page }) => {
   await page.goto("/projects");
   await page.getByTestId("button-new-project").click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByTestId("select-start-template").click();
   await dialog.getByTestId("select-template-system-context").click();
   await expect(dialog.getByTestId("input-project-name")).toHaveValue("System Context");
   await dialog.getByTestId("input-project-name").fill("Context from template");
