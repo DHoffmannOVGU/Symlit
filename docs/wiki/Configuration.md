@@ -13,6 +13,7 @@ Everything is optional. Set variables in the environment or in a `.env` file (se
 | `SYMLIT_SEED_DEMO` | `true` | Create a demo project when the workspace is empty. |
 | `GEMINI_API_KEY` | – | Enables the [AI metamodel assistant](AI-Assistant). |
 | `GEMINI_MODEL` | built-in list | Gemini model, or a comma-separated fallback list. |
+| `SYMLIT_AUTH` | `local` | `browser`, `oidc` or `replit` host Symlit for many people; see [Hosting](Hosting) for these and their settings. |
 
 ## Database
 

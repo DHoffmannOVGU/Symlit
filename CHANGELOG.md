@@ -31,6 +31,15 @@
 - Template **Process FMEA**: a metamodel that calculates severity, detection
   and the RPN, with rules for a high RPN without an action, its FMEA sheet,
   and a cover assembly analysed with it.
+- Hosted edition (`SYMLIT_AUTH`): `browser` gives every browser its own workspace
+  on the server with no login (a signed cookie, 30 days after the last visit,
+  renewed on use); `oidc` signs people in through OpenID Connect (Auth0,
+  Keycloak, Google, a university's SSO), `replit` through Replit's sign-in, with
+  `SYMLIT_ALLOWED_EMAILS` to limit who may. Each person sees only their own
+  projects. A `.replit` file deploys Symlit on Replit Autoscale; see the new
+  Hosting page. The project list shows the version, the licence (AGPL-3.0) and a
+  "Source code" link (`SYMLIT_SOURCE_URL`). `server/auth-provider.ts` can still
+  return a sign-in of one's own.
 - Attributes: a Number can carry a **range**, its lowest and highest value,
   beside the value itself (a battery of 400 to 750 Wh). Set with the arrows
   button beside the attribute, on a type as the default for new elements or

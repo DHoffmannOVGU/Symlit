@@ -7,6 +7,7 @@ import { rm, readFile } from "fs/promises";
 const allowlist = [
   "drizzle-orm",
   "express",
+  "openid-client",
   "pg",
   "zod",
 ];

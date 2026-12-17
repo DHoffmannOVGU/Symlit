@@ -334,8 +334,11 @@ export const projectExportInputSchema = z.object({
 export type ProjectExportInput = z.infer<typeof projectExportInputSchema>;
 
 export const appConfigSchema = z.object({
-  edition: z.literal("local"),
+  /** "hosted": served to several people (an account per browser, or sign-in). */
+  edition: z.enum(["local", "hosted"]),
   version: z.string(),
+  /** Where this version's source code is offered (AGPL-3.0 section 13). */
+  sourceUrl: z.string().optional(),
   features: z.object({
     ai: z.boolean(),
   }),
@@ -415,7 +418,8 @@ export const api = {
         200: z.object({
           user: z.custom<typeof users.$inferSelect>(),
           role: z.string(),
-          authKind: z.literal("local"),
+          authKind: z.string(),
+          signOutUrl: z.string().optional(),
           capabilities: z.record(z.string(), z.boolean()),
         }),
       },
