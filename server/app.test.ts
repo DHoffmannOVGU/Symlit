@@ -2364,7 +2364,7 @@ describe("validating through the API (#51, #52)", () => {
   });
 
   test("Validate reports a formula that cannot be read, for a model and a metamodel (#162)", async () => {
-    const formula = 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering") / 100';
+    const formula = 'sum([grist mass] of incoming "includes step" of "has batch") / 100';
     const steps = (prefix: string) =>
       ["Mash-in", "Lautering", "Boil"].map((label, index) => ({
         id: `${prefix}${index}`,

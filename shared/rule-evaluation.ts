@@ -1,55 +1,33 @@
 /**
  * Whether a model rule's condition holds for an element. Rules look at the
  * whole project, as Related Formulas do: an element's relationships are
- * those of all diagrams (each once), and calculated attributes are
- * calculated with the same calculator.
+ * those of all diagrams (each once), and a rule's condition is calculated
+ * by the same calculator as a formula's (shared/related-formula.ts). What a
+ * rule adds is here: what it could not check, which related elements made
+ * it hold, and which attributes it reads that are nowhere.
  */
 import type { ModelRule } from "./contracts";
-import { FormulaDate, formulaReferenceNames, type ConditionNode } from "./formula";
+import { frameReferences, type Expr, type ReferenceExpr } from "./expression";
 import {
-  formatCalculatedValue,
   isCalculatedAttribute,
   resolveAttributeReference,
   resolveRelatedAttribute,
-  typeMatches,
   type GraphAttribute,
   type GraphElement,
   type RelatedElement,
   RelatedCalculator,
 } from "./related-formula";
-import { literalValue, parseRuleCondition, ruleFromModelCondition, type RuleCondition, type RuleOperand } from "./rule-text";
-import { compareValue, type ComparisonOperator } from "./value-comparison";
+import { parseRuleCondition, ruleFromModelCondition } from "./rule-text";
 
 /**
  * A rule's condition: its text, or (for a rule stored before rules had
  * text) its lists. Null: no condition, the rule applies to every element it
  * looks at. Throws when the text cannot be read.
  */
-export function ruleConditionOf(rule: Pick<ModelRule, "expression" | "condition">): RuleCondition | null {
+export function ruleConditionOf(rule: Pick<ModelRule, "expression" | "condition">): Expr | null {
   if (rule.expression !== undefined) return parseRuleCondition(rule.expression);
   return rule.condition ? ruleFromModelCondition(rule.condition) : null;
 }
-
-const MIRRORED: Partial<Record<ComparisonOperator, ComparisonOperator>> = {
-  "less-than": "greater-than",
-  "greater-than": "less-than",
-  "less-than-or-equal": "greater-than-or-equal",
-  "greater-than-or-equal": "less-than-or-equal",
-};
-
-/** A side of a comparison that is a value as entered, not a calculation. */
-type Plain =
-  | { kind: "literal"; value: string }
-  | { kind: "field"; field: "name" | "description" | "type" }
-  | { kind: "attribute"; name: string };
-
-const plainOf = (operand: RuleOperand): Plain | null => {
-  const literal = literalValue(operand);
-  if (literal !== null) return { kind: "literal", value: literal };
-  if (operand.kind === "field") return { kind: "field", field: operand.field };
-  if (operand.kind === "value" && operand.node.kind === "reference") return { kind: "attribute", name: operand.node.name };
-  return null;
-};
 
 const attributeOf = (element: GraphElement, name: string): GraphAttribute | null => {
   try {
@@ -59,119 +37,36 @@ const attributeOf = (element: GraphElement, name: string): GraphAttribute | null
   }
 };
 
-/** Compares numbers that come out of calculations. */
-function compareNumbers(left: number, operator: ComparisonOperator, right: number): boolean {
-  // Calculated values are compared as they are shown: 0.1 + 0.2 = 0.3.
-  const a = Number(formatCalculatedValue(left));
-  const b = Number(formatCalculatedValue(right));
-  switch (operator) {
-    case "equals":
-      return a === b;
-    case "not-equals":
-      return a !== b;
-    case "less-than":
-      return a < b;
-    case "less-than-or-equal":
-      return a <= b;
-    case "greater-than":
-      return a > b;
-    case "greater-than-or-equal":
-      return a >= b;
-    default:
-      return false;
+/**
+ * The attribute a reference names where a rule reads it: of the element the
+ * rule looks at, or (`related`: inside `where` or `has`) of a related
+ * element or the relationship that reaches it. Null when it is not there.
+ */
+function attributeRead(
+  reference: ReferenceExpr,
+  element: GraphElement,
+  related: RelatedElement | null,
+): { owner: GraphElement; attribute: GraphAttribute } | null {
+  if (!related || reference.scope === "own") {
+    const attribute = attributeOf(element, reference.name);
+    return attribute ? { owner: element, attribute } : null;
+  }
+  try {
+    return resolveRelatedAttribute(reference.name, related);
+  } catch {
+    return null;
   }
 }
 
-function holdsComparison(
-  condition: Extract<RuleCondition, { kind: "compare" }>,
-  element: GraphElement,
-  calculator: RelatedCalculator,
-): boolean {
-  const { operator } = condition;
-  const left = plainOf(condition.left);
-  const right = condition.right ? plainOf(condition.right) : null;
-  if (left && (right || !condition.right)) {
-    // As entered: compared the way model rules always have (text, numbers, yes/no, lists).
-    const flipped = left.kind === "literal" && right && right.kind !== "literal";
-    const [subject, other] = flipped ? [right!, left] : [left, right];
-    const effective = flipped ? (MIRRORED[operator] ?? operator) : operator;
-    const otherValue = (() => {
-      if (!other) return undefined;
-      if (other.kind === "literal") return other.value;
-      if (other.kind === "field") {
-        return other.field === "name" ? element.name : other.field === "description" ? (element.description ?? "") : element.type;
-      }
-      const attribute = attributeOf(element, other.name);
-      // A value that cannot be calculated compares with nothing.
-      if (!attribute || !calculator.hasValue(element, attribute)) return undefined;
-      return String(calculator.currentValue(element, attribute) ?? "");
-    })();
-    if (other && otherValue === undefined) return false;
-    if (subject.kind === "literal") return compareValue(subject.value, effective, otherValue);
-    if (subject.kind === "field") {
-      if (subject.field === "type") return typeMatches(element, effective, otherValue ?? "", calculator.typeParents, calculator.typeNames);
-      return compareValue(subject.field === "name" ? element.name : (element.description ?? ""), effective, otherValue);
-    }
-    const attribute = attributeOf(element, subject.name);
-    // Without the attribute, only "is not set" holds.
-    if (!attribute) return effective === "missing";
-    // A calculated value that cannot be calculated is not set, as when a calculation is
-    // compared: it never reads as 0 (a text in a number it builds on would flip rules).
-    if (!calculator.hasValue(element, attribute)) return effective === "missing";
-    return compareValue(calculator.currentValue(element, attribute), effective, otherValue, attribute.type);
-  }
-  // A calculation on at least one side: numbers, or a text in quotes.
-  const valueOf = (operand: RuleOperand): number | string => {
-    if (operand.kind === "value") {
-      // A calculated date compares as a date (#165).
-      const value = calculator.evaluateFor(element, operand.node);
-      return value instanceof FormulaDate ? formatCalculatedValue(value) : value;
-    }
-    const literal = literalValue(operand);
-    if (literal !== null) return literal;
-    const { field } = operand as Extract<RuleOperand, { kind: "field" }>;
-    return field === "name" ? element.name : field === "description" ? (element.description ?? "") : element.type;
-  };
-  let a: number | string;
-  try {
-    a = valueOf(condition.left);
-  } catch {
-    // Not calculable: "is not set" holds, nothing else does.
-    return operator === "missing";
-  }
-  if (!condition.right) return operator === "exists";
-  let b: number | string;
-  try {
-    b = valueOf(condition.right);
-  } catch {
-    return false;
-  }
-  if (typeof a === "number" && typeof b === "number") return compareNumbers(a, operator, b);
-  return compareValue(typeof a === "number" ? formatCalculatedValue(a) : a, operator, typeof b === "number" ? formatCalculatedValue(b) : b);
-}
+/** The references a comparison reads on the element it is about (not those inside its aggregates). */
+const comparedReferences = (node: Extract<Expr, { kind: "compare" }>): ReferenceExpr[] => [
+  ...frameReferences(node.left),
+  ...(node.right ? frameReferences(node.right) : []),
+];
 
 /** Whether a rule's condition holds for an element of the calculator's graph. */
-export function ruleHolds(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): boolean {
-  if (!condition) return true;
-  switch (condition.kind) {
-    case "and":
-      return ruleHolds(condition.left, element, calculator) && ruleHolds(condition.right, element, calculator);
-    case "or":
-      return ruleHolds(condition.left, element, calculator) || ruleHolds(condition.right, element, calculator);
-    case "not":
-      return !ruleHolds(condition.operand, element, calculator);
-    case "compare":
-      return holdsComparison(condition, element, calculator);
-    case "related": {
-      const candidates = calculator.related(element.id, condition.selector);
-      // `own [attribute]` in where or has is this element's value.
-      const kept = condition.where ? candidates.filter((candidate) => calculator.meets(candidate, condition.where!, false, element)) : candidates;
-      const matching = condition.has ? kept.filter((candidate) => calculator.meets(candidate, condition.has!, false, element)) : kept;
-      if (condition.quantifier === "none") return matching.length === 0;
-      if (condition.quantifier === "all") return kept.length > 0 && matching.length === kept.length;
-      return matching.length > 0;
-    }
-  }
+export function ruleHolds(condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): boolean {
+  return !condition || calculator.meets(element, condition);
 }
 
 /**
@@ -181,7 +76,7 @@ export function ruleHolds(condition: RuleCondition | null, element: GraphElement
  * hold for the element; Validate says it could not be checked. Values
  * entered empty are not listed: an empty value is a value a rule can test.
  */
-export function ruleBlockers(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): string[] {
+export function ruleBlockers(condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): string[] {
   return ruleBlockerDetails(condition, element, calculator).map(
     (blocker) => `"${blocker.attributeName}" of ${blocker.ownerName}${blocker.why ? ` (${blocker.why})` : ""}`,
   );
@@ -196,69 +91,55 @@ export type RuleBlocker = { ownerId: string; ownerName: string; attributeName: s
  * holds (#180): what the other side reads cannot change the result, so it
  * is not listed (`[spare price] is set and ...` for an element without one).
  */
-export function ruleBlockerDetails(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): RuleBlocker[] {
+export function ruleBlockerDetails(condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): RuleBlocker[] {
   const found = new Map<string, RuleBlocker>();
-  const check = (owner: GraphElement, attribute: GraphAttribute | null) => {
-    if (!attribute || !isCalculatedAttribute(attribute) || calculator.hasValue(owner, attribute)) return;
+  const check = (read: { owner: GraphElement; attribute: GraphAttribute } | null) => {
+    if (!read || !isCalculatedAttribute(read.attribute) || calculator.hasValue(read.owner, read.attribute)) return;
+    const { owner, attribute } = read;
     const key = `${owner.id}\u0000${attribute.id}`;
     if (found.has(key)) return;
     const why = calculator.explain(owner.id, attribute.id).problem?.message?.trim().replace(/\.$/, "") ?? "";
     found.set(key, { ownerId: owner.id, ownerName: owner.name || "an element", attributeName: attribute.name, why });
   };
-  const operand = (side: RuleOperand | null) => {
-    if (!side) return;
-    const plain = plainOf(side);
-    if (plain?.kind === "attribute") return check(element, attributeOf(element, plain.name));
-    if (side.kind === "value") {
-      for (const name of formulaReferenceNames(side.node)) check(element, attributeOf(element, name));
-    }
-  };
-  const where = (node: ConditionNode | null | undefined, candidate: RelatedElement) => {
-    if (!node) return;
-    if (node.kind !== "compare") {
-      where(node.left, candidate);
-      where(node.right, candidate);
-      return;
-    }
-    if (node.own) check(element, attributeOf(element, node.own.name));
-    if (node.field.kind !== "attribute") return;
-    try {
-      const { owner, attribute } = resolveRelatedAttribute(node.field.name, candidate);
-      check(owner, attribute);
-    } catch {
-      // Without the attribute, the comparison is about a missing value: nothing to calculate.
-    }
-  };
-  const walk = (node: RuleCondition | null) => {
+  /** `related`: the related element a `where` or `has` is about; null for the rule's own element. */
+  const walk = (node: Expr | null, related: RelatedElement | null) => {
     if (!node) return;
     switch (node.kind) {
       case "and":
       case "or": {
-        // A side that decides the result on its own leaves nothing to check.
-        const decides = (side: RuleCondition) =>
-          ruleHolds(side, element, calculator) === (node.kind === "or") &&
-          ruleBlockerDetails(side, element, calculator).length === 0;
-        if (decides(node.left) || decides(node.right)) return;
-        walk(node.left);
-        walk(node.right);
+        if (!related) {
+          // A side that decides the result on its own leaves nothing to check.
+          const decides = (side: Expr) =>
+            ruleHolds(side, element, calculator) === (node.kind === "or") && ruleBlockerDetails(side, element, calculator).length === 0;
+          if (decides(node.left) || decides(node.right)) return;
+        }
+        walk(node.left, related);
+        walk(node.right, related);
         return;
       }
       case "not":
-        walk(node.operand);
+        walk(node.operand, related);
         return;
       case "compare":
-        operand(node.left);
-        operand(node.right);
+        // Without the attribute, the comparison is about a missing value: nothing to calculate.
+        for (const reference of comparedReferences(node)) check(attributeRead(reference, element, related));
         return;
-      case "related":
-        for (const candidate of calculator.related(element.id, node.selector)) {
-          where(node.where, candidate);
-          where(node.has, candidate);
+      case "reference":
+        check(attributeRead(node, element, related));
+        return;
+      case "quantified": {
+        const [step] = node.path;
+        for (const candidate of calculator.related((related ?? element).id, step.selector)) {
+          walk(step.where, candidate);
+          walk(node.has, candidate);
         }
+        return;
+      }
+      default:
         return;
     }
   };
-  walk(condition);
+  walk(condition, null);
   return Array.from(found.values());
 }
 
@@ -273,32 +154,36 @@ export type RuleWitness = { id: string; name: string; values: string[] };
  * Galileo = 28`). `none of` and conditions under `not` name none: no related element
  * makes those hold. Call it only for an element the rule holds for.
  */
-export function ruleWitnesses(condition: RuleCondition | null, element: GraphElement, calculator: RelatedCalculator): RuleWitness[] {
+export function ruleWitnesses(condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): RuleWitness[] {
   const found = new Map<string, RuleWitness>();
   const shown = (owner: GraphElement, attribute: GraphAttribute) => {
     const value = calculator.currentValue(owner, attribute);
     return value === undefined || value === null || value === "" ? "no value" : String(value);
   };
-  const compared = (node: ConditionNode, candidate: RelatedElement, values: string[]) => {
-    if (node.kind !== "compare") {
-      compared(node.left, candidate, values);
-      compared(node.right, candidate, values);
-      return;
-    }
-    if (node.field.kind === "attribute") {
-      try {
-        const { owner, attribute } = resolveRelatedAttribute(node.field.name, candidate);
-        values.push(`${attribute.name} = ${shown(owner, attribute)}`);
-      } catch {
-        // Not an attribute of this element: nothing to show.
-      }
-    }
-    if (node.own) {
-      const own = attributeOf(element, node.own.name);
-      if (own) values.push(`${own.name} of ${element.name || "this element"} = ${shown(element, own)}`);
+  const compared = (node: Expr, candidate: RelatedElement, values: string[]) => {
+    switch (node.kind) {
+      case "and":
+      case "or":
+        compared(node.left, candidate, values);
+        compared(node.right, candidate, values);
+        return;
+      case "not":
+        compared(node.operand, candidate, values);
+        return;
+      case "compare":
+        for (const reference of comparedReferences(node)) {
+          // Not an attribute there: nothing to show.
+          const read = attributeRead(reference, element, candidate);
+          if (!read) continue;
+          const whose = reference.scope === "own" ? ` of ${element.name || "this element"}` : "";
+          values.push(`${read.attribute.name}${whose} = ${shown(read.owner, read.attribute)}`);
+        }
+        return;
+      default:
+        return;
     }
   };
-  const walk = (node: RuleCondition | null) => {
+  const walk = (node: Expr | null) => {
     if (!node || !ruleHolds(node, element, calculator)) return;
     switch (node.kind) {
       case "and":
@@ -306,15 +191,13 @@ export function ruleWitnesses(condition: RuleCondition | null, element: GraphEle
         walk(node.left);
         walk(node.right);
         return;
-      case "related": {
+      case "quantified": {
         if (node.quantifier === "none") return;
-        const candidates = calculator.related(element.id, node.selector);
-        const kept = node.where ? candidates.filter((candidate) => calculator.meets(candidate, node.where!, false, element)) : candidates;
-        const matching = node.has ? kept.filter((candidate) => calculator.meets(candidate, node.has!, false, element)) : kept;
-        for (const candidate of matching) {
+        const { has } = node;
+        for (const candidate of calculator.phraseElements(node, element).matching) {
           if (found.has(candidate.id)) continue;
           const values: string[] = [];
-          if (node.has) compared(node.has, candidate, values);
+          if (has) compared(has, candidate, values);
           found.set(candidate.id, { id: candidate.id, name: candidate.name || "an element", values: Array.from(new Set(values)) });
         }
         return;
@@ -370,7 +253,7 @@ function closestName(name: string, known: Iterable<string>): string | null {
  * and `[description]` are not attributes to look for. Nothing is reported while the rule looks at no element.
  */
 export function unknownRuleAttributes(
-  condition: RuleCondition | null,
+  condition: Expr | null,
   targets: GraphElement[],
   graph: { elements: GraphElement[]; relationships: Array<{ attributes?: GraphAttribute[] }> },
 ): UnknownRuleAttribute[] {
@@ -389,47 +272,40 @@ export function unknownRuleAttributes(
     return anywhere;
   };
   const found = new Map<string, UnknownRuleAttribute>();
-  const read = (name: string, related: boolean) => {
-    const key = attributeKey(name);
+  /** `related`: read of a related element (inside `where` or `has`), not of the element the rule looks at. */
+  const read = (reference: ReferenceExpr, inPhrase: boolean) => {
+    const related = inPhrase && reference.scope !== "own";
+    const key = attributeKey(reference.name);
     if (!key || key.startsWith(ATTRIBUTE_ID_PREFIX) || (related && FIELD_NAMES.has(key)) || found.has(key)) return;
     const known = related ? everywhere() : own;
     if (known.has(key)) return;
-    found.set(key, { name: name.trim(), related, suggestion: closestName(name, known.values()) });
+    found.set(key, { name: reference.name.trim(), related, suggestion: closestName(reference.name, known.values()) });
   };
-  const operand = (side: RuleOperand | null) => {
-    if (side?.kind !== "value") return;
-    for (const name of formulaReferenceNames(side.node)) read(name, false);
-  };
-  const where = (node: ConditionNode | null) => {
+  const walk = (node: Expr | null, inPhrase: boolean) => {
     if (!node) return;
-    if (node.kind !== "compare") {
-      where(node.left);
-      where(node.right);
-      return;
-    }
-    if (node.own) read(node.own.name, false);
-    if (node.field.kind === "attribute") read(node.field.name, true);
-  };
-  const walk = (node: RuleCondition) => {
     switch (node.kind) {
       case "and":
       case "or":
-        walk(node.left);
-        walk(node.right);
+        walk(node.left, inPhrase);
+        walk(node.right, inPhrase);
         return;
       case "not":
-        walk(node.operand);
+        walk(node.operand, inPhrase);
         return;
       case "compare":
-        operand(node.left);
-        operand(node.right);
+        for (const reference of comparedReferences(node)) read(reference, inPhrase);
         return;
-      case "related":
-        where(node.where);
-        where(node.has);
+      case "reference":
+        read(node, inPhrase);
+        return;
+      case "quantified":
+        walk(node.path[0].where, true);
+        walk(node.has, true);
+        return;
+      default:
         return;
     }
   };
-  walk(condition);
+  walk(condition, false);
   return Array.from(found.values());
 }

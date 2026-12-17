@@ -74,11 +74,14 @@ for Machine where count(of "consists of") < 2
 - Dates compare in time when both sides are ISO dates, as a date attribute stores them:
   `[commissioned] > "2022-01-01"`, `[end] >= [start]`. A time may follow (`2022-01-01T08:30`; UTC
   unless it says otherwise).
-- Both sides of a comparison can be values or calculations in the formula language, including
-  aggregates over related elements as in a Related Formula: `[mass] + sum([mass] of "consists of") > [max mass]`.
+- A rule's condition is written in the same language as a formula's `if(…)` and `where`. Both sides of
+  a comparison can be values or calculations, including aggregates over related elements as in a
+  Related Formula: `[mass] + sum([mass] of "consists of") > [max mass]`. A Yes/No attribute alone is a
+  condition: `[refrigerated] and [temperature] < 8`.
 - Related elements are checked with `any of`, `all of` or `none of`, then the relationship as in a
   Related Formula (`"consists of"`, `incoming "executes"`, `all`, `all outgoing`), `where` to keep some of
-  them, and `has` (or `have`) for what they must meet. `where` and `has` take one comparison; several go
+  them, and `has` (or `have`) for what they must meet. `where` and `has` take one comparison, which may
+  calculate (`has [capacity] * [count] < own [range] / 2`); several go
   in parentheses: `has ([capacity] < 100 and [mass] > 1)`. An `and` after them is about the element itself
   again. `all of` needs at least one related element.
 - In `where` and `has`, `own [attribute]` is the element's own value, to compare a related element's with:

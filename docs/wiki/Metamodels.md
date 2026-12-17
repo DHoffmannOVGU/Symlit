@@ -69,8 +69,10 @@ element:
 - other attributes in square brackets, by name: `[print time] * [machine rate]`. Typing `[`
   offers them. A formula can use another calculated attribute, but not itself.
 - `if(condition, a, b)`: `a` when the element meets the condition, else `b`. The condition is
-  written as after `where` and is about the element itself: `if([shape] = "ring", 1, 2)`,
-  `if([electrified] is true and [length] > 10, 1.2, 1)`. A List, Yes/No or Multiselect value is
+  written as after `where` and as in a model rule, and is about the element itself:
+  `if([shape] = "ring", 1, 2)`, `if([electrified] is true and [length] > 10, 1.2, 1)`,
+  `if([measured] >= [target] * 0.9, 1, 0)`, `if(not [refrigerated], 20, 4)`. A Yes/No attribute alone
+  is a condition. A List, Yes/No or Multiselect value is
   tested this way (`[zones] = "1"` holds when zone 1 is chosen). Only the value taken is
   calculated. The condition compares as `where` does: an empty number compared by size (`<`, `>`)
   makes the result *not calculated yet*.
@@ -134,13 +136,17 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   outgoing`, `of all incoming`). Names are matched in any case.
 - Inside the parentheses, attributes are those of the related element; outside, those of this
   one. What is added up can be calculated: `sum([mass] * [quantity] of "consists of")`.
-- `where` keeps some related elements: an attribute, `type` or `name` compared with a number, a
-  text in quotes or yes/no, with `=`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `is set` and `is not
-  set`, combined with `and`, `or` and parentheses. It compares as a model rule does.
-- `own [attribute]` in a `where` is this element's value, not the related element's:
-  `count(of "includes" where [voltage rating] < own [max voltage])`.
-- One step only. For a total over several levels, the related elements read their own Related
-  Formula, as in the last example.
+- `where` keeps some related elements. Its condition is written as in a model rule: an attribute,
+  `type`, `name` or a calculation compared with another value, a number, a text in quotes or yes/no,
+  with `=`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `is set` and `is not set`, combined with `and`,
+  `or`, `not` and parentheses.
+- `own [attribute]` is this element's value, not the related element's, on either side of a
+  comparison and in what is added up:
+  `count(of "includes" where [voltage rating] < own [max voltage])`,
+  `sum(if([level] < own [top level], 1, 0) of "stops at")`. `own name` is this element's name.
+- One relationship per aggregate. For a second step, write one aggregate inside the other; the inner
+  one is taken on each related element: `sum(count(of "contains") of "consists of")`. For a total
+  over several levels, the related elements read their own Related Formula, as in the last example.
 - A loop (a rework path back to an earlier step) has a value when what goes round is weighted below 1,
   for example `[time] + sum([share] * [total] of "next")` with a 5 % share back: it is repeated until it
   settles. A loop that never settles (everything goes round again, or a value just passed on) is
