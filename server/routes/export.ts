@@ -68,7 +68,7 @@ export function registerExportRoutes(app: Express) {
       });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message });
+        return res.status(400).json({ message: err.issues[0].message });
       }
       if (err instanceof EcoreImportError || err instanceof ProjectFileError) {
         return res.status(400).json({ message: err.message });
@@ -104,7 +104,7 @@ export function registerExportRoutes(app: Express) {
       res.status(200).send(file.body);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message });
+        return res.status(400).json({ message: err.issues[0].message });
       }
       if (err instanceof ProjectExportError) {
         return res.status(400).json({ message: err.message });

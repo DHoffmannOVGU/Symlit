@@ -20,7 +20,7 @@ const fileNodeSchema = z.object({
   projectId: z.number().int().optional(),
   type: z.string().min(1).optional(),
   position: z.object({ x: z.number().finite(), y: z.number().finite() }),
-  data: z.record(z.unknown()).nullable().optional(),
+  data: z.record(z.string(), z.unknown()).nullable().optional(),
   parentId: z.string().min(1).nullable().optional(),
 });
 
