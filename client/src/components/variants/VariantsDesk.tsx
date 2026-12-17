@@ -417,11 +417,11 @@ export function VariantsDesk({ projectId, projectName }: { projectId: number; pr
               <table className="w-full border-collapse text-sm">
                 <thead>
                   <tr className="border-b text-left align-bottom">
-                    <th className="w-[38%] min-w-[15rem] px-4 py-2 text-xs font-medium text-muted-foreground" />
+                    <th className="w-[34%] min-w-[15rem] px-4 py-2 text-xs font-medium text-muted-foreground" />
                     {columns.map((column, index) => {
                       const count = issueCount(stateOf(index));
                       return (
-                        <th key={column.id} className={cn("min-w-[9.5rem] px-3 py-2 font-medium", index === 1 && "bg-primary/5")} data-testid={`variants-column-${index}`}>
+                        <th key={column.id} className={cn("min-w-[11rem] px-3 py-2 font-medium", index > 1 && "min-w-[12.5rem]", index === 1 && "bg-primary/5")} data-testid={`variants-column-${index}`}>
                           {index < 2 ? (
                             <div className="h-7 leading-7">{column.name}</div>
                           ) : (
@@ -494,7 +494,7 @@ export function VariantsDesk({ projectId, projectName }: { projectId: number; pr
                       {columns.map((column, index) => {
                         const value = valueIn(number, column.values);
                         return (
-                          <td key={column.id} className={cn("px-3 py-1.5 tabular-nums", index === 1 && "bg-primary/5", value !== number.value ? "font-semibold" : "text-muted-foreground")}>
+                          <td key={column.id} className={cn("whitespace-nowrap px-3 py-1.5 tabular-nums", index === 1 && "bg-primary/5", value !== number.value ? "font-semibold" : "text-muted-foreground")}>
                             {withUnit(formatNumber(value), number.unit)}
                           </td>
                         );
@@ -520,7 +520,7 @@ export function VariantsDesk({ projectId, projectName }: { projectId: number; pr
                           const value = resultIn(stateOf(index), result.key);
                           const differs = index > 0 && value !== null && base !== null && Math.abs(value - base) > 1e-9 * (Math.abs(base) || 1);
                           return (
-                            <td key={column.id} className={cn("px-3 py-1.5 tabular-nums", index === 1 && "bg-primary/5", differs ? "font-semibold" : "text-muted-foreground")}>
+                            <td key={column.id} className={cn("whitespace-nowrap px-3 py-1.5 tabular-nums", index === 1 && "bg-primary/5", differs ? "font-semibold" : "text-muted-foreground")}>
                               {withUnit(formatNumber(value), result.unit)}
                               {differs && base !== 0 && (
                                 <span className="ml-1.5 text-xs font-normal text-muted-foreground">

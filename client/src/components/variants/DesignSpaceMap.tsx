@@ -3,6 +3,8 @@ import type { WhatIfCheck, WhatIfGrid, WhatIfNumber } from "@shared/what-if";
 import { contourSegments, formatNumber, withUnit, type Span } from "./desk-model";
 
 export const MAP_STEPS = 41;
+/** How many picture points a grid step has each way. */
+const FINE = 4;
 
 const WIDTH = 520;
 const HEIGHT = 400;
@@ -62,21 +64,45 @@ export function DesignSpaceMap({ x, y, showElement, xSpan, ySpan, grid, checks, 
     return counts;
   }, [grid, checks, issuesElsewhere]);
 
+  // The picture is finer than the grid: where a rule's sides are numbers, its distance to the
+  // limit is read between the samples, so that the fill ends where the rule's line runs.
   useEffect(() => {
     const context = canvas.current?.getContext("2d");
     if (!context) return;
-    context.clearRect(0, 0, MAP_STEPS, MAP_STEPS);
-    if (!issues) return;
-    for (let row = 0; row < MAP_STEPS; row++) {
-      for (let column = 0; column < MAP_STEPS; column++) {
-        const count = issues[row * MAP_STEPS + column];
-        context.fillStyle =
-          count === 0 ? "rgba(10, 172, 35, 0.13)" : `rgba(220, 60, 61, ${ISSUE_ALPHA[Math.min(count, ISSUE_ALPHA.length) - 1]})`;
+    const size = MAP_STEPS * FINE;
+    context.clearRect(0, 0, size, size);
+    if (!grid) return;
+    const rules = grid.checkIds.flatMap((id, index) => {
+      if (checks.get(id)?.outcome !== "issue") return [];
+      const margins = grid.margins[index];
+      return [{ holds: grid.holds[index], margins: margins.every((margin) => margin !== null) ? (margins as number[]) : null }];
+    });
+    const fills = ["rgba(10, 172, 35, 0.13)", ...ISSUE_ALPHA.map((alpha) => `rgba(220, 60, 61, ${alpha})`)];
+    for (let py = 0; py < size; py++) {
+      const v = Math.min(MAP_STEPS - 1, Math.max(0, (py + 0.5) / FINE - 0.5));
+      const row = Math.min(MAP_STEPS - 2, Math.floor(v));
+      const fv = v - row;
+      for (let pxl = 0; pxl < size; pxl++) {
+        const u = Math.min(MAP_STEPS - 1, Math.max(0, (pxl + 0.5) / FINE - 0.5));
+        const column = Math.min(MAP_STEPS - 2, Math.floor(u));
+        const fu = u - column;
+        let count = issuesElsewhere;
+        for (const rule of rules) {
+          if (rule.margins) {
+            const at = (c: number, r: number) => rule.margins![r * MAP_STEPS + c];
+            const margin =
+              at(column, row) * (1 - fu) * (1 - fv) + at(column + 1, row) * fu * (1 - fv) + at(column, row + 1) * (1 - fu) * fv + at(column + 1, row + 1) * fu * fv;
+            // On a sample itself, what the rule says there decides (a limit that is just met).
+            const nearest = rule.holds[Math.round(v) * MAP_STEPS + Math.round(u)] === "1";
+            if (margin < 0 || (margin === 0 && nearest)) count += 1;
+          } else if (rule.holds[Math.round(v) * MAP_STEPS + Math.round(u)] === "1") count += 1;
+        }
+        context.fillStyle = fills[Math.min(count, fills.length - 1)];
         // The canvas has y downwards; the lowest y is at the bottom.
-        context.fillRect(column, MAP_STEPS - 1 - row, 1, 1);
+        context.fillRect(pxl, size - 1 - py, 1, 1);
       }
     }
-  }, [issues]);
+  }, [grid, checks, issuesElsewhere]);
 
   const px = (value: number) => PLOT.left + ((value - xSpan.lo) / (xSpan.hi - xSpan.lo)) * PLOT_WIDTH;
   const py = (value: number) => PLOT.top + PLOT_HEIGHT - ((value - ySpan.lo) / (ySpan.hi - ySpan.lo)) * PLOT_HEIGHT;
@@ -131,8 +157,8 @@ export function DesignSpaceMap({ x, y, showElement, xSpan, ySpan, grid, checks, 
       <div className="relative" style={{ width: WIDTH, maxWidth: "100%" }}>
         <canvas
           ref={canvas}
-          width={MAP_STEPS}
-          height={MAP_STEPS}
+          width={MAP_STEPS * FINE}
+          height={MAP_STEPS * FINE}
           className="absolute rounded-sm"
           style={{
             left: `${(PLOT.left / WIDTH) * 100}%`,
