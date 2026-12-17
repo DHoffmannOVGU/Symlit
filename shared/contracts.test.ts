@@ -31,6 +31,7 @@ const projectColumns = insertable(projects, ["id", "createdAt", "updatedAt"], {
   referencedMetamodels: { nullable: false },
   metamodelSetup: { nullable: true },
   symbols: { nullable: false },
+  sheets: { nullable: false },
 });
 const viewColumns = insertable(views, ["id", "createdAt", "viewType"], { modelRules: { nullable: false } });
 

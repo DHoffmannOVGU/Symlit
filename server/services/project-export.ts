@@ -265,6 +265,8 @@ export async function buildProjectExport(
             projectType: exportData.project.projectType,
             // Elements refer to symbols by id, so they go wherever the elements go.
             ...(exportData.project.symbols.length > 0 ? { symbols: exportData.project.symbols } : {}),
+            // Sheets are part of what the project defines, like its rules.
+            ...(exportData.project.sheets.length > 0 ? { sheets: exportData.project.sheets } : {}),
           },
       views: serializeViews(selectedViews),
       ...(patterns ? { patterns } : {}),
