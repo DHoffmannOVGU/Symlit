@@ -252,6 +252,15 @@
   are gone (70 packages in the lockfile, among them an unused native SQLite
   driver). The start page loads about 110 kB less JavaScript. Times such as
   "Edited 2 hours ago" no longer say "about".
+- Starting out: **New project** is one small dialog (Metamodel, Model or From
+  a template, then the name) instead of two steps with a purpose to pick. A
+  new metamodel offers every kind and relationship type; narrowing them, with
+  presets, is folded away and also under Edit. While there is nothing to
+  continue, the project list leads with the first tutorial beside the ways to
+  start a project; the other tutorials are compact, and follow the projects
+  once there are some. Search, sorting and Back up all appear with the first
+  project. An empty diagram says how to begin. Project cards and the filter
+  say **Model** where they said Instance.
 - Exporting a model includes its metamodels by default, in the export dialog
   and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
