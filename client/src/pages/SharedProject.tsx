@@ -1,12 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { formatTimeAgo } from "@/lib/dates";
-import { Box, Copy, Layers, Link2 } from "lucide-react";
+import { Box, Copy, Eye, Layers, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getAppConfig } from "@/lib/app-config";
+import { setShareViewToken } from "@/lib/share-view";
 import { api, buildUrl, sharedProjectSummarySchema } from "@shared/routes";
+import type { ProjectType } from "@shared/schema";
+
+// The diagram renderers load only when a diagram is opened.
+const SharedDiagramView = lazy(() =>
+  import("@/components/shares/SharedDiagramView").then((module) => ({ default: module.SharedDiagramView })),
+);
 
 const COPY_PARAM = "copy";
 
@@ -22,6 +29,23 @@ export default function SharedProject() {
   const [copyError, setCopyError] = useState<string | null>(null);
   const autoCopied = useRef(false);
   const appConfig = getAppConfig();
+  const [openViewId, setOpenViewId] = useState<number | null>(null);
+
+  // Reads of the diagram renderers carry the link while this page is open.
+  useEffect(() => {
+    setShareViewToken(token);
+    return () => setShareViewToken(null);
+  }, [token]);
+
+  const live = useQuery({
+    queryKey: [api.shares.project.path, token],
+    retry: false,
+    queryFn: async () => {
+      const response = await fetch(buildUrl(api.shares.project.path, { token }), { credentials: "include" });
+      if (!response.ok) return null;
+      return api.shares.project.responses[200].parse(await response.json());
+    },
+  });
 
   const summary = useQuery({
     queryKey: [api.shares.get.path, token],
@@ -82,6 +106,7 @@ export default function SharedProject() {
   }, [summary.data, token]);
 
   const project = summary.data;
+  const openView = summary.data?.diagrams.find((diagram) => diagram.id === openViewId);
   return (
     <div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-10">
       <div className="mx-auto max-w-3xl space-y-6">
@@ -134,14 +159,30 @@ export default function SharedProject() {
                   <p className="text-sm text-muted-foreground">No diagrams yet.</p>
                 ) : (
                   <ul className="divide-y rounded-md border">
-                    {project.diagrams.map((diagram, index) => (
-                      <li key={`${diagram.name}-${index}`} className="flex justify-between gap-3 px-3 py-2 text-sm">
-                        <span>{diagram.name}</span>
-                        <span className="text-muted-foreground">
-                          {diagram.elements} elements · {diagram.relationships} relationships
-                        </span>
-                      </li>
-                    ))}
+                    {project.diagrams.map((diagram, index) => {
+                      const view = live.data ? diagram : undefined;
+                      return (
+                        <li key={`${diagram.name}-${index}`}>
+                          <button
+                            type="button"
+                            className={`flex w-full justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-muted/60 disabled:cursor-default disabled:hover:bg-transparent ${
+                              view && view.id === openViewId ? "bg-primary/5 font-medium" : ""
+                            }`}
+                            disabled={!view}
+                            onClick={() => view && setOpenViewId(view.id === openViewId ? null : view.id)}
+                            data-testid={`button-shared-diagram-${index}`}
+                          >
+                            <span className="flex items-center gap-2">
+                              {view ? <Eye className="h-4 w-4 text-muted-foreground" /> : null}
+                              {diagram.name}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {diagram.elements} elements · {diagram.relationships} relationships
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
@@ -163,6 +204,21 @@ export default function SharedProject() {
             </CardContent>
           </Card>
         )}
+        {project && live.data && openView ? (
+          <div className="h-[70vh] overflow-hidden rounded-xl border bg-white shadow-sm" data-testid="panel-shared-diagram">
+            <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+              <SharedDiagramView
+                key={openView.id}
+                token={token}
+                projectId={live.data.projectId}
+                projectType={live.data.projectType as ProjectType}
+                viewId={openView.id}
+                viewName={openView.name}
+                referencedMetamodels={live.data.referencedMetamodels}
+              />
+            </Suspense>
+          </div>
+        ) : null}
         <footer className="text-xs text-muted-foreground">
           Symlit {appConfig.version} · AGPL-3.0
           {appConfig.sourceUrl ? (

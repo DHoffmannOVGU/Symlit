@@ -47,6 +47,12 @@
   workspace, made on the way when the browser has none. Nothing can be changed
   through a link; turning it off ends it. Exported files no longer carry the
   link. Stored as `share_token` on the project (migration 0012).
+- Share links show the diagrams live: a click on a diagram on the link's page
+  opens it view-only, drawn as in the editor (types, styles and symbols of its
+  metamodels), with each element's values on click and a Table of all of them,
+  calculated values included. It follows the owner's changes (every 30 s).
+  Through the link the server serves only the shared project and the
+  metamodels it builds on, and only what the view reads.
 - Attributes: a Number can carry a **range**, its lowest and highest value,
   beside the value itself (a battery of 400 to 750 Wh). Set with the arrows
   button beside the attribute, on a type as the default for new elements or

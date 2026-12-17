@@ -3,7 +3,10 @@ import type { Express, Request, Response } from "express";
 import { api, projectExportInputSchema, type SharedProjectSummary } from "@shared/routes";
 import type { Project } from "@shared/schema";
 import { isHosted, type AppConfig } from "../config";
+import { sharedProjectIds } from "../auth";
 import { buildProjectExport } from "../services/project-export";
+import { currentFlowWithValues, isTimelineView } from "../services/timeline";
+import { isDatabaseId } from "../http-guards";
 import { storage } from "../storage";
 
 const SHARE_TOKEN = /^[A-Za-z0-9_-]{22}$/;
@@ -64,13 +67,40 @@ export function registerShareRoutes(app: Express, config: AppConfig) {
       projectType: project.projectType,
       updatedAt: project.updatedAt ? new Date(project.updatedAt).toISOString() : null,
       metamodels,
-      diagrams: data.views.map((view) => ({
+      diagrams: data.views.filter(isTimelineView).map((view) => ({
+        id: view.id,
         name: view.name,
         elements: view.nodes.length,
         relationships: view.edges.length,
       })),
     };
     res.json(summary);
+  });
+
+  app.get(api.shares.project.path, async (req, res) => {
+    const project = await sharedProject(req, res);
+    if (!project) return;
+    const shared = await sharedProjectIds(String(req.params.token));
+    const referencedMetamodels = [];
+    for (const id of (project.referencedMetamodels as number[] | null) ?? []) {
+      const metamodel = shared?.ids.has(id) ? await storage.getProject(id) : undefined;
+      if (metamodel) referencedMetamodels.push({ id: metamodel.id, name: metamodel.name });
+    }
+    const views = (await storage.getViews(project.id)).filter(isTimelineView);
+    res.json({
+      projectId: project.id,
+      projectType: project.projectType,
+      referencedMetamodels,
+      views: views.map((view) => ({ id: view.id, name: view.name })),
+    });
+  });
+
+  app.get(api.shares.flow.path, async (req, res) => {
+    const project = await sharedProject(req, res);
+    if (!project) return;
+    const view = isDatabaseId(String(req.params.viewId)) ? await storage.getView(Number(req.params.viewId)) : undefined;
+    if (!view || view.projectId !== project.id) return res.status(404).json({ message: "Diagram not found" });
+    res.json(await currentFlowWithValues(project.id, view.id));
   });
 
   app.get(api.shares.file.path, async (req, res) => {
