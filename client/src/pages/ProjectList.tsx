@@ -16,6 +16,7 @@ import {
   Download,
   Folder,
   Layers,
+  Library,
   Plus,
   PlusSquare,
   Search,
@@ -71,6 +72,7 @@ import {
 } from "@/lib/recent-projects";
 import type { Project, ProjectType } from "@shared/schema";
 import { ProjectCreateDialog } from "@/components/projects/ProjectCreateDialog";
+import { MetamodelLibraryDialog } from "@/components/projects/MetamodelLibraryDialog";
 import { useProjectCreation, type CreateProjectRequest, type CreatedProject } from "@/components/projects/useProjectCreation";
 import { ProjectEditDialog } from "@/components/projects/ProjectEditDialog";
 import { metamodelSetupDraftOf, type MetamodelSetupDraft } from "@/components/projects/MetamodelSetupFields";
@@ -502,6 +504,7 @@ export default function ProjectList() {
   const [editMetamodelSetup, setEditMetamodelSetup] = useState<MetamodelSetupDraft | null>(null);
   const [recentProjectEntries, setRecentProjectEntries] = useState<RecentProject[]>([]);
   // The create dialog: open, optionally on a given start (and metamodel).
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [createDialog, setCreateDialog] = useState<{ open: boolean; start?: string; basedOn?: number | null }>({
     open: false,
   });
@@ -782,6 +785,16 @@ export default function ProjectList() {
               <Download className="mr-2 h-4 w-4" />
               {isBackingUp ? "Backing up…" : "Back up all"}
             </Button>
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => setLibraryOpen(true)}
+              title="Verified metamodels (PPR, requirements, Process FMEA) to copy into your projects"
+              data-testid="button-open-library"
+            >
+              <Library className="mr-2 h-4 w-4" />
+              Library
+            </Button>
             <Button onClick={() => openCreateDialog()} className="w-full sm:w-auto" data-testid="button-new-project">
               <Plus className="mr-2 h-4 w-4" />
               New project
@@ -848,6 +861,26 @@ export default function ProjectList() {
         </Tabs>
       </div>
 
+      <MetamodelLibraryDialog
+        open={libraryOpen}
+        onOpenChange={setLibraryOpen}
+        onCopied={(result) => {
+          setLibraryOpen(false);
+          if (userId) rememberRecentProject(userId, result.firstViewProjectId);
+          toast({
+            title: "Metamodel copied",
+            description: result.example
+              ? `${result.project.name} is now one of your metamodels, with the example model ${result.example.name} built on it.`
+              : `${result.project.name} is now one of your metamodels.`,
+          });
+          setLocation(
+            result.firstViewId
+              ? `/project/${result.firstViewProjectId}/view/${result.firstViewId}`
+              : `/project/${result.firstViewProjectId}`,
+          );
+        }}
+        onError={(message) => toast({ title: "Could not copy the metamodel", description: message, variant: "destructive" })}
+      />
       <ProjectCreateDialog
         open={createDialog.open}
         onOpenChange={(open) => setCreateDialog((current) => ({ ...current, open }))}
@@ -857,6 +890,10 @@ export default function ProjectList() {
         initialBasedOn={createDialog.basedOn ?? null}
         isCreating={create.isPending}
         onCreate={(request) => void handleCreate(request)}
+        onOpenLibrary={() => {
+          setCreateDialog({ open: false });
+          setLibraryOpen(true);
+        }}
       />
       {tutorialCoach.active && tutorialCoach.progress && tutorialCoach.definition && (
         <TutorialCoach

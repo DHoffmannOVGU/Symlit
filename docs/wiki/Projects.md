@@ -21,6 +21,26 @@ Templates are example projects you can start from. A template can bring its meta
 the confirmation names the metamodels it will create. Templates use the same JSON format as
 the [export](Import-and-Export).
 
+## Metamodel library
+
+**Library** on the project list (also *Copy a verified metamodel* in the New project dialog)
+offers metamodels that come with Symlit, ready to use:
+
+| Metamodel | Types | Calculates |
+| --- | --- | --- |
+| PPR (product, process, resource) | product, process, resource, requirement | cost per part of each step, time per part of each resource |
+| Requirements | stakeholder, need, system requirement, system element, verification | where each requirement stands, how far each need is fulfilled |
+| Process FMEA | process step, failure mode, effect, cause, control, recommended action | severity, detection, RPN |
+
+Each shows its types, relationships and the rules it brings. **Copy to my projects** makes it
+one of your metamodels, named as you like, with its rules; tick *Also create the example model*
+to get a small model built on your copy as well. The copy is yours: change it as you need.
+Later versions of the library never change it. In a hosted Symlit every workspace copies the
+library metamodels for itself.
+
+*Verified* means Symlit's tests copy every library metamodel with its example on each build,
+validate both, and check its calculations against values worked out by hand.
+
 ## Duplicate
 
 Duplicating a project copies its elements, relationships and diagrams. A duplicated model

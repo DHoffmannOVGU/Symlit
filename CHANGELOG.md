@@ -3,6 +3,16 @@
 ## Unreleased
 
 ### Added
+- **Metamodel library**: verified metamodels every user can copy and own,
+  under **Library** on the project list and from the New project dialog:
+  PPR (product, process, resource), Requirements and Process FMEA. Each
+  lists its types, relationships and rules; a copy is an ordinary metamodel
+  of the user's (with its rules, and optionally an example model built on
+  it) that records the library entry as its template and is never changed
+  by later versions. API: `GET /api/metamodel-library`,
+  `POST /api/metamodel-library/:libraryId/copies`. The entries are written by
+  `script/library/build.ts`; `server/metamodel-library.test.ts` validates
+  each with its example and checks its calculations.
 - Attributes: a Number can carry a **range**, its lowest and highest value,
   beside the value itself (a battery of 400 to 750 Wh). Set with the arrows
   button beside the attribute, on a type as the default for new elements or

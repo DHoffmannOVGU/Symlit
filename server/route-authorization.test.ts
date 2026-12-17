@@ -25,6 +25,8 @@ const WORKSPACE_ROUTES = new Set([
   "POST /api/projects/import-ecore",
   "GET /api/project-templates",
   "POST /api/project-templates/:templateId/projects",
+  "GET /api/metamodel-library",
+  "POST /api/metamodel-library/:libraryId/copies",
   "POST /api/tutorial",
   "DELETE /api/tutorial",
   "POST /api/tutorial/:tutorial",
