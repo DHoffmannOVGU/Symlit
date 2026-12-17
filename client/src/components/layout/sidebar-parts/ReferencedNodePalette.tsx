@@ -9,6 +9,7 @@ import { SidebarGroup, SidebarGroupContent } from "@/components/ui/sidebar";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { currentKindLabel } from "@shared/metamodel-setup";
 import { BASE_INSTANCE_TYPE_ITEMS, type SidebarNodeTransfer } from "../sidebar/SidebarConstants";
+import { elementInk, elementTint } from "@/lib/element-colors";
 
 /**
  * Clicking a type (or pressing Enter/Space on it) places a new element of it
@@ -79,23 +80,23 @@ function PaletteRow({
         .filter(Boolean)
         .join("\n")}
       className={cn(
-        "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-white/40",
-        enabled ? "cursor-grab hover:bg-white/10 active:cursor-grabbing" : "cursor-not-allowed opacity-50",
+        "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-fg/40",
+        enabled ? "cursor-grab hover:bg-fg/10 active:cursor-grabbing" : "cursor-not-allowed opacity-50",
       )}
       data-testid={entry.testId}
     >
       <span
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-        style={{ backgroundColor: `${entry.color}25`, color: entry.color }}
+        style={{ backgroundColor: elementTint(entry.color), color: elementInk(entry.color) }}
       >
         <ElementIcon name={entry.iconName} className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-medium text-white">{entry.label}</span>
-          <span className="shrink-0 text-[10px] uppercase tracking-wide text-white/60">{entry.kind}</span>
+          <span className="truncate text-sm font-medium text-fg">{entry.label}</span>
+          <span className="shrink-0 text-[10px] uppercase tracking-wide text-fg/60">{entry.kind}</span>
         </span>
-        {entry.description ? <span className="block truncate text-xs text-white/60">{entry.description}</span> : null}
+        {entry.description ? <span className="block truncate text-xs text-fg/60">{entry.description}</span> : null}
       </span>
     </div>
   );
@@ -211,11 +212,11 @@ export function ReferencedNodePalette({
           type="button"
           onClick={() => toggle(key)}
           aria-expanded={open}
-          className="flex w-full items-center gap-1.5 rounded px-1 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-white/60 hover:text-white/80"
+          className="flex w-full items-center gap-1.5 rounded px-1 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-fg/60 hover:text-fg/80"
         >
           <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
           <span className="min-w-0 flex-1 truncate normal-case tracking-normal text-xs">{title}</span>
-          <span className="font-mono text-[10px] text-white/60">{search ? `${visible.length}/${entries.length}` : entries.length}</span>
+          <span className="font-mono text-[10px] text-fg/60">{search ? `${visible.length}/${entries.length}` : entries.length}</span>
         </button>
         {open ? (
           <div className="space-y-0.5">
@@ -239,14 +240,14 @@ export function ReferencedNodePalette({
       <SidebarGroupContent>
         <div className="space-y-3 px-1">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/60" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg/60" />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => event.key === "Escape" && setQuery("")}
               placeholder="Find a type…"
               aria-label="Find a type"
-              className="h-8 w-full rounded-md border border-white/10 bg-white/5 pl-8 pr-7 text-sm text-white placeholder:text-white/60 focus:border-white/30 focus:outline-none"
+              className="h-8 w-full rounded-md border border-fg/10 bg-fg/5 pl-8 pr-7 text-sm text-fg placeholder:text-fg/60 focus:border-fg/30 focus:outline-none"
               data-testid="input-palette-search"
             />
             {query ? (
@@ -254,14 +255,14 @@ export function ReferencedNodePalette({
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Clear search"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-white/60 hover:text-white"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-fg/60 hover:text-fg"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
           </div>
 
-          {!currentViewId ? <p className="px-1 text-xs text-white/60">Open a diagram to add elements.</p> : null}
+          {!currentViewId ? <p className="px-1 text-xs text-fg/60">Open a diagram to add elements.</p> : null}
 
           {groups.map(({ project, entries }) => {
             const key = String(project.id);
@@ -270,18 +271,18 @@ export function ReferencedNodePalette({
             const loading = queries.some((candidate) => candidate.isFetching) && entries.length === 0;
             const failed = queries.some((candidate) => candidate.isError);
             const status = unavailable ? (
-              <div className="rounded-md border border-amber-400/30 bg-amber-500/10 p-2.5 text-xs text-amber-100" role="alert">
+              <div className="rounded-md border border-amber-400/30 bg-amber-500/10 p-2.5 text-xs text-amber-700" role="alert">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">Metamodel unavailable</p>
-                    <p className="mt-1 text-amber-100/70">It cannot be loaded. Remove the reference to continue without it.</p>
+                    <p className="mt-1 text-amber-700/70">It cannot be loaded. Remove the reference to continue without it.</p>
                     {onRemoveReferencedMetamodel ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="mt-2 border-amber-300/40 bg-transparent text-amber-100 hover:bg-amber-300/10 hover:text-white"
+                        className="mt-2 border-amber-300/40 bg-transparent text-amber-700 hover:bg-amber-300/10 hover:text-fg"
                         onClick={() => onRemoveReferencedMetamodel(project.id)}
                         data-testid={`button-remove-unavailable-reference-${project.id}`}
                       >
@@ -298,7 +299,7 @@ export function ReferencedNodePalette({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="ml-1 h-auto px-0 text-xs text-red-100 underline hover:bg-transparent hover:text-white"
+                  className="ml-1 h-auto px-0 text-xs text-red-600 underline hover:bg-transparent hover:text-fg"
                   onClick={() => retryReferencedFlows(key, "all")}
                   data-testid="button-retry-referenced-classes"
                 >
@@ -306,9 +307,9 @@ export function ReferencedNodePalette({
                 </Button>
               </div>
             ) : loading ? (
-              <p className="px-2 text-xs text-white/60">Loading types…</p>
+              <p className="px-2 text-xs text-fg/60">Loading types…</p>
             ) : entries.length === 0 ? (
-              <p className="px-2 text-xs text-white/60">This metamodel has no types yet.</p>
+              <p className="px-2 text-xs text-fg/60">This metamodel has no types yet.</p>
             ) : null;
             return renderGroup(key, project.name, failed || unavailable ? [] : entries, status);
           })}
@@ -320,13 +321,13 @@ export function ReferencedNodePalette({
           )}
 
           {nothingFound ? (
-            <p className="px-2 text-xs text-white/60" data-testid="palette-nothing-found">
+            <p className="px-2 text-xs text-fg/60" data-testid="palette-nothing-found">
               No type matches “{query.trim()}”.
             </p>
           ) : null}
 
           {!hasMetamodels ? (
-            <p className="px-1 text-xs text-white/60">
+            <p className="px-1 text-xs text-fg/60">
               To use your own types, reference a metamodel with the selector at the top of the page.
             </p>
           ) : null}

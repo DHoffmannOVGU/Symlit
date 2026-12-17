@@ -396,7 +396,7 @@ function FlowInner({
   }
 
   return (
-    <div ref={canvasShellRef} className="h-full w-full bg-slate-50 relative group">
+    <div ref={canvasShellRef} className="h-full w-full bg-canvas relative group">
       <div
         className="absolute inset-x-0 top-0 min-h-0"
         style={{ bottom: modelRulesPanelVisible ? modelRulesPanelHeight : 0 }}
@@ -453,7 +453,7 @@ function FlowInner({
             if (event) userMovedViewport.current = true;
           }}
           fitViewOptions={fitViewOnMount ? canvasFitOptions(undefined, diagramStore.getState()) : undefined}
-          className={`bg-slate-50 dark:bg-slate-950${overview ? " flow-overview" : ""}${isConnecting ? " flow-connecting" : ""}${isConnectionValid === true ? " flow-connecting-valid" : ""}${isConnectionValid === false ? " flow-connecting-invalid" : ""}`}
+          className={`bg-canvas${overview ? " flow-overview" : ""}${isConnecting ? " flow-connecting" : ""}${isConnectionValid === true ? " flow-connecting-valid" : ""}${isConnectionValid === false ? " flow-connecting-invalid" : ""}`}
         >
           <AggregationMarkerDefs />
           {overview && <OverviewEdges skip={selectedEdgeIds} />}
@@ -461,13 +461,13 @@ function FlowInner({
             <Background
               variant={BackgroundVariant.Dots}
               gap={20}
-              size={1}
-              className="opacity-50"
+              size={1.2}
+              color="hsl(var(--canvas-grid))"
             />
           )}
           <CanvasAlignmentGuides guides={alignmentGuides} />
           {/* The fit button keeps the tutorial coach clear like every other fit. */}
-          <Controls className="bg-white dark:bg-slate-900 border-border shadow-lg" showFitView={false}>
+          <Controls className="bg-raised border-border shadow-lg" showFitView={false}>
             <ControlButton onClick={() => void fitView(canvasFitOptions(300, diagramStore.getState()))} title="Fit view" aria-label="Fit view">
               <Maximize className="h-3 w-3" />
             </ControlButton>

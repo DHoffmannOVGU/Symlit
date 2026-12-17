@@ -16,6 +16,7 @@ import {
   SidebarMenuSubButton,
 } from "@/components/ui/sidebar";
 import { type SidebarNodeInsertMode, type SidebarNodeTransfer } from "../sidebar/SidebarConstants";
+import { elementInk, elementTint } from "@/lib/element-colors";
 
 export type SidebarViewNodeListArgs = {
     view: View;
@@ -121,17 +122,17 @@ export function SidebarViewNodeList({
           className={cn(
             "transition-all duration-200 pr-14",
             isCurrentView
-              ? "bg-primary text-white hover:bg-primary/90"
-              : "text-white/70 hover:bg-white/5 hover:text-white hover:pl-3",
+              ? "bg-primary text-primary-foreground hover:bg-primary/90"
+              : "text-fg/70 hover:bg-fg/5 hover:text-fg hover:pl-3",
             isReadOnly && "cursor-default hover:pl-2",
           )}
         >
           {isReadOnly ? (
             <div className="flex items-center gap-3">
-              <Box className="w-4 h-4 shrink-0 text-white/60" />
+              <Box className="w-4 h-4 shrink-0 text-fg/60" />
               <span className="truncate font-medium">{view.name}</span>
               {showReadOnlyBadge && (
-                <span className="rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-white/60">
+                <span className="rounded-full border border-fg/10 bg-fg/5 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-fg/60">
                   Read only
                 </span>
               )}
@@ -146,7 +147,7 @@ export function SidebarViewNodeList({
             >
               <span
                 draggable
-                className="cursor-grab text-white/60 opacity-0 transition-opacity hover:text-white/70 group-hover/item:opacity-100 active:cursor-grabbing"
+                className="cursor-grab text-fg/60 opacity-0 transition-opacity hover:text-fg/70 group-hover/item:opacity-100 active:cursor-grabbing"
                 title="Drag to reorder"
                 aria-label={`Reorder ${view.name}`}
                 onClick={(event) => {
@@ -170,7 +171,7 @@ export function SidebarViewNodeList({
               <Box
                 className={cn(
                   "w-4 h-4 shrink-0",
-                  isCurrentView ? "text-white" : "text-white/60",
+                  isCurrentView ? "text-fg" : "text-fg/60",
                 )}
               />
               <span className="truncate font-medium">{view.name}</span>
@@ -180,8 +181,8 @@ export function SidebarViewNodeList({
         <SidebarMenuAction
           onClick={() => toggleExpanded(view.id)}
           className={cn(
-            "right-7 opacity-100 hover:bg-white/10 text-white/60 hover:text-white",
-            expandedViews.has(view.id) && "text-white",
+            "right-7 opacity-100 hover:bg-fg/10 text-fg/60 hover:text-fg",
+            expandedViews.has(view.id) && "text-fg",
           )}
           title={expandedViews.has(view.id) ? "Hide elements" : "Show elements"}
           data-testid={`button-toggle-view-elements-${view.id}`}
@@ -197,7 +198,7 @@ export function SidebarViewNodeList({
         {!isReadOnly && (
           <SidebarMenuAction
             onClick={() => setEditingView(view)}
-            className="opacity-0 group-hover/item:opacity-100 transition-opacity hover:bg-white/10 text-white/60 hover:text-white"
+            className="opacity-0 group-hover/item:opacity-100 transition-opacity hover:bg-fg/10 text-fg/60 hover:text-fg"
             title="Diagram settings"
             data-testid={`button-configure-view-${view.id}`}
           >
@@ -211,7 +212,7 @@ export function SidebarViewNodeList({
                 <SidebarMenuSubButton
                   asChild
                   size="sm"
-                  className="text-white/60"
+                  className="text-fg/60"
                 >
                   <span>{sourceLabel}</span>
                 </SidebarMenuSubButton>
@@ -222,7 +223,7 @@ export function SidebarViewNodeList({
                 <SidebarMenuSubButton
                   asChild
                   size="sm"
-                  className="text-white/60"
+                  className="text-fg/60"
                 >
                   <span>Loading elements…</span>
                 </SidebarMenuSubButton>
@@ -246,7 +247,7 @@ export function SidebarViewNodeList({
                   <SidebarMenuSubButton
                     asChild
                     size="sm"
-                    className="text-white/60"
+                    className="text-fg/60"
                   >
                     <span>No elements yet</span>
                   </SidebarMenuSubButton>
@@ -254,10 +255,8 @@ export function SidebarViewNodeList({
               )}
             {nodes.map((node) => {
               const meta = getNodeMeta(node);
-              const iconBg = meta.color
-                ? `${meta.color}25`
-                : "rgba(255,255,255,0.08)";
-              const iconColor = meta.color || "rgba(255,255,255,0.6)";
+              const iconBg = meta.color ? elementTint(meta.color) : "hsl(var(--muted))";
+              const iconColor = meta.color ? elementInk(meta.color) : "hsl(var(--muted-foreground))";
               const alreadyInCurrentView =
                 !isCurrentView && currentViewId
                   ? currentViewNodeIds.has(node.id)
@@ -289,11 +288,11 @@ export function SidebarViewNodeList({
                     asChild
                     size="sm"
                     className={cn(
-                      "text-white/70",
+                      "text-fg/70",
                       isSelected &&
-                        "bg-white/10 text-white border border-white/20",
+                        "bg-fg/10 text-fg border border-fg/20",
                       isReferencedSelection &&
-                        "border border-dashed border-white/20 bg-white/[0.04] text-white/80",
+                        "border border-dashed border-fg/20 bg-fg/[0.04] text-fg/80",
                     )}
                   >
                     <div
@@ -319,7 +318,7 @@ export function SidebarViewNodeList({
                           {meta.label}
                         </span>
                         {meta.typeLabel && (
-                          <span className="block text-[10px] uppercase tracking-wide text-white/60 truncate">
+                          <span className="block text-[10px] uppercase tracking-wide text-fg/60 truncate">
                             {meta.typeLabel}
                           </span>
                         )}
@@ -332,8 +331,8 @@ export function SidebarViewNodeList({
                           className={cn(
                             "h-6 w-6 opacity-0 group-hover/node:opacity-100 transition-opacity",
                             alreadyInCurrentView
-                              ? "text-white/20 cursor-not-allowed"
-                              : "text-white/60 hover:text-white hover:bg-white/10",
+                              ? "text-fg/20 cursor-not-allowed"
+                              : "text-fg/60 hover:text-fg hover:bg-fg/10",
                           )}
                           onClick={(event) => {
                             event.preventDefault();

@@ -476,7 +476,7 @@ export function Sidebar({
 
   return (
     <>
-      <ShadcnSidebar className="border-r border-sidebar-border bg-[#1e293b] text-white shadow-2xl z-20">
+      <ShadcnSidebar className="border-r border-sidebar-border bg-sidebar text-fg z-20">
         <SidebarProjectHeader
           handleLinkClick={handleLinkClick}
           projectName={projectName}
