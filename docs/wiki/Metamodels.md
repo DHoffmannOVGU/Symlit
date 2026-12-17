@@ -35,7 +35,8 @@ Double-click a type to edit it:
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
-  Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
+  Table (rows of values for a formula to look up, see below), Derived Formula and Related Formula
+  (both calculated, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
@@ -96,6 +97,8 @@ element:
   so does a gap further up: when a related element's calculated value cannot be calculated (an
   hour before with an input left empty), `x` stays empty and says why, so a running balance does
   not silently restart at the default.
+- `lookup([table], a, b, …)` and `interpolate([table], x)` read an attribute of the kind
+  **Table**, see *Lookup tables* below.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -114,6 +117,35 @@ element:
   over other elements.
 
 Model rules can test a calculated value like any other. The editor's **Help** lists the same.
+
+## Lookup tables
+
+An attribute of the kind **Table** holds rows of values that formulas look up: a priority over
+ranges of ratings (an FMEA's action priority over severity, occurrence and detection), a tariff
+by band, a heating curve given as points, a heat pump's COP over two temperatures. Its value is
+written as text, one row per line, the first line naming the columns; the cells are separated by
+`;` or `|`, or by tabs, so rows copied from a spreadsheet can be pasted. The editor shows the
+table as it is read. Like every attribute, the type's table is the default each new element
+starts with, and an element can change its own copy (one heating curve per network).
+
+- `lookup([table], a, b, …)` gives, from the **first** row whose first cells match `a`, `b`, …,
+  the cell of the next column, as a number when it is one and otherwise as a text. A cell
+  matches a number equal to it, a number in a range (`9..10`, `7-8`, `-30..-10`), a comparison
+  (`>= 7`, `< 3`), a text equal to it (case aside), and `*` or an empty cell matches anything.
+  A last row of `*` catches every case the rows above leave out; without one, a value no row
+  matches is reported as a mistake that names the values. For example
+  `lookup([AP table], [severity], [occurrence], [detection])` gives `H`, `M` or `L`, and a rule
+  can test `[action priority] = "H"`.
+- `interpolate([table], x)` reads the first column as points and the second as their values,
+  and gives the value at `x` on the straight lines between the points; beyond the first and
+  last point the value stays as it is there. `interpolate([heating curve], [outdoor
+  temperature])` with the rows `-12 ; 125`, `0 ; 100` and `15 ; 80` gives 112.5 at -6 °C.
+- `interpolate([table], x, y)` reads three columns, a grid over `x` and `y` with the values in
+  the third, and interpolates in both: `interpolate([COP map], [source temperature], [sink
+  temperature])`.
+- The first value of both is a Table attribute of the same element; the others are calculated
+  like any value. Both work in a Derived and in a Related Formula, so the keys can come from
+  related elements: `lookup([AP table], max([severity] of "causes"), [occurrence], [detection])`.
 
 ## Calculated over related elements
 
