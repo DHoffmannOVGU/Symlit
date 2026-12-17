@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Library } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -39,6 +39,8 @@ export interface ProjectCreateDialogProps {
   initialBasedOn?: number | null;
   isCreating: boolean;
   onCreate: (request: CreateProjectRequest) => void;
+  /** Opens the metamodel library instead (verified metamodels to copy). */
+  onOpenLibrary?: () => void;
 }
 
 /**
@@ -55,6 +57,7 @@ export function ProjectCreateDialog({
   initialBasedOn = null,
   isCreating,
   onCreate,
+  onOpenLibrary,
 }: ProjectCreateDialogProps) {
   const [startId, setStartId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -151,6 +154,22 @@ export function ProjectCreateDialog({
                 );
               })}
             </div>
+            {onOpenLibrary && (
+              <button
+                type="button"
+                onClick={onOpenLibrary}
+                className="mt-1 flex w-full items-center gap-2 rounded-xl border border-dashed border-border p-3 text-left text-sm transition-colors hover:border-primary/50 hover:bg-primary/5"
+                data-testid="button-open-library-from-create"
+              >
+                <Library className="h-4 w-4 shrink-0 text-primary" />
+                <span>
+                  <span className="font-medium">Copy a verified metamodel</span>
+                  <span className="block text-xs text-muted-foreground">
+                    PPR, requirements or Process FMEA from the metamodel library, to change as your own.
+                  </span>
+                </span>
+              </button>
+            )}
           </>
         ) : (
           <form onSubmit={submit} className="space-y-4">

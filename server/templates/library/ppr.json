@@ -1,0 +1,1034 @@
+{
+  "template": {
+    "id": "library-ppr",
+    "name": "PPR (product, process, resource)",
+    "description": "Production described as products, the processes that turn them into other products and the resources that execute them, traced to the requirements they satisfy. Calculates the cost per part of each step.",
+    "listed": false,
+    "library": {
+      "version": 1
+    }
+  },
+  "export": {
+    "version": 1,
+    "kind": "instance-model"
+  },
+  "project": {
+    "id": 2,
+    "name": "Shelf bracket · Production",
+    "description": "How a shelf bracket is produced from steel sheet: laser cutting, bending and powder coating, with the requirements the bracket has to meet.",
+    "projectType": "instance",
+    "referencedMetamodels": [
+      1
+    ],
+    "metamodelSetup": null
+  },
+  "views": [
+    {
+      "id": 10,
+      "projectId": 2,
+      "name": "Production",
+      "description": "From steel sheet to a coated bracket, with the machines that do it.",
+      "viewType": "view",
+      "modelRules": [],
+      "nodes": [
+        {
+          "id": "node_c5a2fbd4-809c-765f-b1cf-414669c317a8",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Package",
+            "type": "Product",
+            "color": "#2563eb",
+            "label": "Steel sheet",
+            "typeId": "mm:1:node_62e2d925-cb5a-9a43-3b4b-0b358c099704",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-material",
+                "name": "material",
+                "type": "text",
+                "unit": "",
+                "value": "S235, 2 mm",
+                "description": "What it is made of"
+              },
+              {
+                "id": "attr-mass",
+                "name": "mass",
+                "type": "number",
+                "unit": "kg",
+                "value": "0.5",
+                "description": "Mass of one part"
+              },
+              {
+                "id": "attr-made-by",
+                "name": "made by",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many processes produce it; raw material has none",
+                "formula": "count(of incoming \"produces\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 0,
+            "y": 200
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_9eb8345f-3473-1bcc-0146-f555771d6945",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Activity",
+            "type": "Process",
+            "color": "#d97706",
+            "label": "Laser cutting",
+            "typeId": "mm:1:node_a741e6f2-7553-1451-31c3-7d489667e224",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-cycle-time",
+                "name": "cycle time",
+                "type": "number",
+                "unit": "s",
+                "value": "40",
+                "description": "Time for one part"
+              },
+              {
+                "id": "attr-hourly-rate",
+                "name": "hourly rate",
+                "type": "related",
+                "unit": "EUR/h",
+                "value": "",
+                "description": "What an hour of the resources that execute it costs",
+                "formula": "sum([hourly rate] of incoming \"executes\")"
+              },
+              {
+                "id": "attr-cost-per-part",
+                "name": "cost per part",
+                "type": "related",
+                "unit": "EUR",
+                "value": "",
+                "description": "What one part costs in this step: cycle time × hourly rate",
+                "formula": "[cycle time] * [hourly rate] / 3600"
+              }
+            ]
+          },
+          "position": {
+            "x": 340,
+            "y": 200
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_ae3acad1-edff-2ca4-5db0-f3641f958cf1",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Package",
+            "type": "Product",
+            "color": "#2563eb",
+            "label": "Blank",
+            "typeId": "mm:1:node_62e2d925-cb5a-9a43-3b4b-0b358c099704",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-material",
+                "name": "material",
+                "type": "text",
+                "unit": "",
+                "value": "S235, 2 mm",
+                "description": "What it is made of"
+              },
+              {
+                "id": "attr-mass",
+                "name": "mass",
+                "type": "number",
+                "unit": "kg",
+                "value": "0.32",
+                "description": "Mass of one part"
+              },
+              {
+                "id": "attr-made-by",
+                "name": "made by",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many processes produce it; raw material has none",
+                "formula": "count(of incoming \"produces\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 680,
+            "y": 200
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_90a21358-d293-63ca-2b47-012b7658f5ca",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Activity",
+            "type": "Process",
+            "color": "#d97706",
+            "label": "Bending",
+            "typeId": "mm:1:node_a741e6f2-7553-1451-31c3-7d489667e224",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-cycle-time",
+                "name": "cycle time",
+                "type": "number",
+                "unit": "s",
+                "value": "25",
+                "description": "Time for one part"
+              },
+              {
+                "id": "attr-hourly-rate",
+                "name": "hourly rate",
+                "type": "related",
+                "unit": "EUR/h",
+                "value": "",
+                "description": "What an hour of the resources that execute it costs",
+                "formula": "sum([hourly rate] of incoming \"executes\")"
+              },
+              {
+                "id": "attr-cost-per-part",
+                "name": "cost per part",
+                "type": "related",
+                "unit": "EUR",
+                "value": "",
+                "description": "What one part costs in this step: cycle time × hourly rate",
+                "formula": "[cycle time] * [hourly rate] / 3600"
+              }
+            ]
+          },
+          "position": {
+            "x": 1020,
+            "y": 200
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_9a796409-99d1-8f5d-9977-e6d83747ab7b",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Package",
+            "type": "Product",
+            "color": "#2563eb",
+            "label": "Bent bracket",
+            "typeId": "mm:1:node_62e2d925-cb5a-9a43-3b4b-0b358c099704",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-material",
+                "name": "material",
+                "type": "text",
+                "unit": "",
+                "value": "S235, 2 mm",
+                "description": "What it is made of"
+              },
+              {
+                "id": "attr-mass",
+                "name": "mass",
+                "type": "number",
+                "unit": "kg",
+                "value": "0.32",
+                "description": "Mass of one part"
+              },
+              {
+                "id": "attr-made-by",
+                "name": "made by",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many processes produce it; raw material has none",
+                "formula": "count(of incoming \"produces\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1360,
+            "y": 200
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_dc53dda1-8802-bc85-7b70-fa05841b2944",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Activity",
+            "type": "Process",
+            "color": "#d97706",
+            "label": "Powder coating",
+            "typeId": "mm:1:node_a741e6f2-7553-1451-31c3-7d489667e224",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-cycle-time",
+                "name": "cycle time",
+                "type": "number",
+                "unit": "s",
+                "value": "30",
+                "description": "Time for one part"
+              },
+              {
+                "id": "attr-hourly-rate",
+                "name": "hourly rate",
+                "type": "related",
+                "unit": "EUR/h",
+                "value": "",
+                "description": "What an hour of the resources that execute it costs",
+                "formula": "sum([hourly rate] of incoming \"executes\")"
+              },
+              {
+                "id": "attr-cost-per-part",
+                "name": "cost per part",
+                "type": "related",
+                "unit": "EUR",
+                "value": "",
+                "description": "What one part costs in this step: cycle time × hourly rate",
+                "formula": "[cycle time] * [hourly rate] / 3600"
+              }
+            ]
+          },
+          "position": {
+            "x": 1700,
+            "y": 200
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_2faf9f3a-26af-abfb-c162-b47f22a3772f",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Package",
+            "type": "Product",
+            "color": "#2563eb",
+            "label": "Bracket",
+            "typeId": "mm:1:node_62e2d925-cb5a-9a43-3b4b-0b358c099704",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-material",
+                "name": "material",
+                "type": "text",
+                "unit": "",
+                "value": "S235, powder coated",
+                "description": "What it is made of"
+              },
+              {
+                "id": "attr-mass",
+                "name": "mass",
+                "type": "number",
+                "unit": "kg",
+                "value": "0.33",
+                "description": "Mass of one part"
+              },
+              {
+                "id": "attr-made-by",
+                "name": "made by",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many processes produce it; raw material has none",
+                "formula": "count(of incoming \"produces\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 2040,
+            "y": 200
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_8c708c1c-3b01-4077-78a1-8adb61a48e6d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Factory",
+            "type": "Resource",
+            "color": "#16a34a",
+            "label": "Laser cutter",
+            "typeId": "mm:1:node_ce296494-edee-f708-3528-163d0b19d961",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-hourly-rate",
+                "name": "hourly rate",
+                "type": "number",
+                "unit": "EUR/h",
+                "value": "90",
+                "description": "Cost of one hour of use"
+              },
+              {
+                "id": "attr-time-per-part",
+                "name": "time per part",
+                "type": "related",
+                "unit": "s",
+                "value": "",
+                "description": "How long it is busy with one part, over all processes it executes",
+                "formula": "sum([cycle time] of \"executes\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 340,
+            "y": 440
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_07e2eef1-7779-528f-fd59-1b5c64a438de",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Factory",
+            "type": "Resource",
+            "color": "#16a34a",
+            "label": "Press brake",
+            "typeId": "mm:1:node_ce296494-edee-f708-3528-163d0b19d961",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-hourly-rate",
+                "name": "hourly rate",
+                "type": "number",
+                "unit": "EUR/h",
+                "value": "60",
+                "description": "Cost of one hour of use"
+              },
+              {
+                "id": "attr-time-per-part",
+                "name": "time per part",
+                "type": "related",
+                "unit": "s",
+                "value": "",
+                "description": "How long it is busy with one part, over all processes it executes",
+                "formula": "sum([cycle time] of \"executes\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1020,
+            "y": 440
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_35d7d4e3-e04c-e493-742c-691613015e2e",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Factory",
+            "type": "Resource",
+            "color": "#16a34a",
+            "label": "Coating line",
+            "typeId": "mm:1:node_ce296494-edee-f708-3528-163d0b19d961",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-hourly-rate",
+                "name": "hourly rate",
+                "type": "number",
+                "unit": "EUR/h",
+                "value": "72",
+                "description": "Cost of one hour of use"
+              },
+              {
+                "id": "attr-time-per-part",
+                "name": "time per part",
+                "type": "related",
+                "unit": "s",
+                "value": "",
+                "description": "How long it is busy with one part, over all processes it executes",
+                "formula": "sum([cycle time] of \"executes\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1700,
+            "y": 440
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_349b7b17-7bec-f4bd-af94-100b4149edaa",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "Requirement",
+            "color": "#7c3aed",
+            "label": "Carries 5 kg",
+            "typeId": "mm:1:node_a760334c-a9fe-49f0-5aa0-2caf48697db8",
+            "description": "The bracket holds a shelf with a load of 5 kg.",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-criterion",
+                "name": "criterion",
+                "type": "text",
+                "unit": "",
+                "value": "No lasting deformation under a 5 kg static load",
+                "description": "How to tell that the requirement is met"
+              },
+              {
+                "id": "attr-source",
+                "name": "source",
+                "type": "text",
+                "unit": "",
+                "value": "Customer",
+                "description": "Who asks for it"
+              },
+              {
+                "id": "attr-satisfied-by",
+                "name": "satisfied by",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many products, processes or resources satisfy it",
+                "formula": "count(of incoming \"satisfies\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 2040,
+            "y": -80
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_5363e259-d57f-674a-e779-58faeab432a7",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "ClipboardCheck",
+            "type": "Requirement",
+            "color": "#7c3aed",
+            "label": "Corrosion protection",
+            "typeId": "mm:1:node_a760334c-a9fe-49f0-5aa0-2caf48697db8",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-criterion",
+                "name": "criterion",
+                "type": "text",
+                "unit": "",
+                "value": "No red rust after 240 h neutral salt spray (ISO 9227)",
+                "description": "How to tell that the requirement is met"
+              },
+              {
+                "id": "attr-source",
+                "name": "source",
+                "type": "text",
+                "unit": "",
+                "value": "Customer",
+                "description": "Who asks for it"
+              },
+              {
+                "id": "attr-satisfied-by",
+                "name": "satisfied by",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many products, processes or resources satisfy it",
+                "formula": "count(of incoming \"satisfies\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1700,
+            "y": -80
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_3314c79b-7761-7785-20e1-120d945544c8",
+          "source": "node_c5a2fbd4-809c-765f-b1cf-414669c317a8",
+          "target": "node_9eb8345f-3473-1bcc-0146-f555771d6945",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "goes into",
+            "relationId": "mm:1:edge_285a41f0-541e-8db0-6999-15ecf3873a98"
+          }
+        },
+        {
+          "id": "edge_be5ce3ec-6205-18d1-685d-51136a214484",
+          "source": "node_9eb8345f-3473-1bcc-0146-f555771d6945",
+          "target": "node_ae3acad1-edff-2ca4-5db0-f3641f958cf1",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "produces",
+            "relationId": "mm:1:edge_680b1128-3dd9-8a6e-6c21-59b8f694ca14"
+          }
+        },
+        {
+          "id": "edge_bce419ed-93a0-7e1a-c5dc-2a80663bf213",
+          "source": "node_ae3acad1-edff-2ca4-5db0-f3641f958cf1",
+          "target": "node_90a21358-d293-63ca-2b47-012b7658f5ca",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "goes into",
+            "relationId": "mm:1:edge_285a41f0-541e-8db0-6999-15ecf3873a98"
+          }
+        },
+        {
+          "id": "edge_a00b9050-aef1-35b1-b765-37b832db376a",
+          "source": "node_90a21358-d293-63ca-2b47-012b7658f5ca",
+          "target": "node_9a796409-99d1-8f5d-9977-e6d83747ab7b",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "produces",
+            "relationId": "mm:1:edge_680b1128-3dd9-8a6e-6c21-59b8f694ca14"
+          }
+        },
+        {
+          "id": "edge_d0414ef6-5572-9b76-cb60-38d5349a02cd",
+          "source": "node_9a796409-99d1-8f5d-9977-e6d83747ab7b",
+          "target": "node_dc53dda1-8802-bc85-7b70-fa05841b2944",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "goes into",
+            "relationId": "mm:1:edge_285a41f0-541e-8db0-6999-15ecf3873a98"
+          }
+        },
+        {
+          "id": "edge_32975df0-33fd-e5c6-fd7c-46c0e703cc3a",
+          "source": "node_dc53dda1-8802-bc85-7b70-fa05841b2944",
+          "target": "node_2faf9f3a-26af-abfb-c162-b47f22a3772f",
+          "edgeType": "association",
+          "sourceHandle": "right",
+          "targetHandle": "left",
+          "data": {
+            "edgeType": "association",
+            "label": "produces",
+            "relationId": "mm:1:edge_680b1128-3dd9-8a6e-6c21-59b8f694ca14"
+          }
+        },
+        {
+          "id": "edge_634e2bf1-7970-112e-8bc8-b65705a64fd2",
+          "source": "node_8c708c1c-3b01-4077-78a1-8adb61a48e6d",
+          "target": "node_9eb8345f-3473-1bcc-0146-f555771d6945",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "executes",
+            "relationId": "mm:1:edge_991ce232-1e35-3710-2286-0ff5789f8820"
+          }
+        },
+        {
+          "id": "edge_0d9f7833-30c9-efb9-cc0e-54d924a2c841",
+          "source": "node_07e2eef1-7779-528f-fd59-1b5c64a438de",
+          "target": "node_90a21358-d293-63ca-2b47-012b7658f5ca",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "executes",
+            "relationId": "mm:1:edge_991ce232-1e35-3710-2286-0ff5789f8820"
+          }
+        },
+        {
+          "id": "edge_382660cd-830b-1198-e8cc-9ff945c886bb",
+          "source": "node_35d7d4e3-e04c-e493-742c-691613015e2e",
+          "target": "node_dc53dda1-8802-bc85-7b70-fa05841b2944",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "executes",
+            "relationId": "mm:1:edge_991ce232-1e35-3710-2286-0ff5789f8820"
+          }
+        },
+        {
+          "id": "edge_9a146c06-9934-eeab-e55b-4f692f502a8b",
+          "source": "node_2faf9f3a-26af-abfb-c162-b47f22a3772f",
+          "target": "node_349b7b17-7bec-f4bd-af94-100b4149edaa",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfies",
+            "relationId": "mm:1:edge_11324ba4-a118-34d5-bca8-1798170479e9"
+          }
+        },
+        {
+          "id": "edge_11c2545c-b1f5-29d7-dee2-d4c704f476ad",
+          "source": "node_dc53dda1-8802-bc85-7b70-fa05841b2944",
+          "target": "node_5363e259-d57f-674a-e779-58faeab432a7",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "satisfies",
+            "relationId": "mm:1:edge_11324ba4-a118-34d5-bca8-1798170479e9"
+          }
+        }
+      ]
+    }
+  ],
+  "patterns": [],
+  "referencedMetamodels": [
+    {
+      "project": {
+        "id": 1,
+        "name": "PPR (product, process, resource)",
+        "description": "Metamodel for production: a product goes into a process, a process produces a product, a resource executes a process, and products, processes and resources satisfy requirements.",
+        "projectType": "metamodel",
+        "referencedMetamodels": [],
+        "metamodelSetup": null
+      },
+      "views": [
+        {
+          "id": 1,
+          "projectId": 1,
+          "name": "Types",
+          "description": "The types of PPR (product, process, resource) and how they relate.",
+          "viewType": "view",
+          "modelRules": [
+            {
+              "id": "rule_ppr_requirement_satisfied",
+              "name": "Every requirement is satisfied",
+              "enabled": true,
+              "targetType": "node:node_a760334c-a9fe-49f0-5aa0-2caf48697db8",
+              "expression": "none of incoming \"satisfies\"",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "Nothing satisfies this requirement yet."
+              }
+            },
+            {
+              "id": "rule_ppr_process_produces",
+              "name": "Every process produces something",
+              "enabled": true,
+              "targetType": "node:node_a741e6f2-7553-1451-31c3-7d489667e224",
+              "expression": "none of \"produces\"",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "The process produces no product."
+              }
+            },
+            {
+              "id": "rule_ppr_process_executed",
+              "name": "Every process has a resource",
+              "enabled": true,
+              "targetType": "node:node_a741e6f2-7553-1451-31c3-7d489667e224",
+              "expression": "none of incoming \"executes\"",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "No resource executes this process."
+              }
+            }
+          ],
+          "nodes": [
+            {
+              "id": "node_fb15d293-e954-7390-fe1c-262e595e9100",
+              "projectId": 1,
+              "type": "partdef",
+              "data": {
+                "icon": "Boxes",
+                "type": "Object",
+                "color": "#64748b",
+                "label": "PPR element",
+                "description": "Anything that takes part in production: a product, a process or a resource. Any of them can satisfy a requirement."
+              },
+              "position": {
+                "x": 400,
+                "y": 0
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_a760334c-a9fe-49f0-5aa0-2caf48697db8",
+              "projectId": 1,
+              "type": "requirementdef",
+              "data": {
+                "icon": "ClipboardCheck",
+                "type": "Need",
+                "color": "#7c3aed",
+                "label": "Requirement",
+                "description": "Something the customer or a standard asks for, stated so that it can be checked.",
+                "attributes": [
+                  {
+                    "id": "attr-criterion",
+                    "name": "criterion",
+                    "type": "text",
+                    "unit": "",
+                    "value": "",
+                    "description": "How to tell that the requirement is met"
+                  },
+                  {
+                    "id": "attr-source",
+                    "name": "source",
+                    "type": "text",
+                    "unit": "",
+                    "value": "",
+                    "description": "Who asks for it"
+                  },
+                  {
+                    "id": "attr-satisfied-by",
+                    "name": "satisfied by",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many products, processes or resources satisfy it",
+                    "formula": "count(of incoming \"satisfies\")"
+                  }
+                ]
+              },
+              "position": {
+                "x": 400,
+                "y": -260
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_62e2d925-cb5a-9a43-3b4b-0b358c099704",
+              "projectId": 1,
+              "type": "partdef",
+              "data": {
+                "icon": "Package",
+                "type": "Object",
+                "color": "#2563eb",
+                "label": "Product",
+                "description": "What is made: raw material, intermediate parts and the finished product.",
+                "attributes": [
+                  {
+                    "id": "attr-material",
+                    "name": "material",
+                    "type": "text",
+                    "unit": "",
+                    "value": "",
+                    "description": "What it is made of"
+                  },
+                  {
+                    "id": "attr-mass",
+                    "name": "mass",
+                    "type": "number",
+                    "unit": "kg",
+                    "value": "",
+                    "description": "Mass of one part"
+                  },
+                  {
+                    "id": "attr-made-by",
+                    "name": "made by",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many processes produce it; raw material has none",
+                    "formula": "count(of incoming \"produces\")"
+                  }
+                ]
+              },
+              "position": {
+                "x": 0,
+                "y": 300
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_a741e6f2-7553-1451-31c3-7d489667e224",
+              "projectId": 1,
+              "type": "actiondef",
+              "data": {
+                "icon": "Activity",
+                "type": "Behavior",
+                "color": "#d97706",
+                "label": "Process",
+                "description": "What is done: a step that turns products into other products.",
+                "attributes": [
+                  {
+                    "id": "attr-cycle-time",
+                    "name": "cycle time",
+                    "type": "number",
+                    "unit": "s",
+                    "value": "",
+                    "description": "Time for one part"
+                  },
+                  {
+                    "id": "attr-hourly-rate",
+                    "name": "hourly rate",
+                    "type": "related",
+                    "unit": "EUR/h",
+                    "value": "",
+                    "description": "What an hour of the resources that execute it costs",
+                    "formula": "sum([hourly rate] of incoming \"executes\")"
+                  },
+                  {
+                    "id": "attr-cost-per-part",
+                    "name": "cost per part",
+                    "type": "related",
+                    "unit": "EUR",
+                    "value": "",
+                    "description": "What one part costs in this step: cycle time × hourly rate",
+                    "formula": "[cycle time] * [hourly rate] / 3600"
+                  }
+                ]
+              },
+              "position": {
+                "x": 400,
+                "y": 300
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_ce296494-edee-f708-3528-163d0b19d961",
+              "projectId": 1,
+              "type": "agentdef",
+              "data": {
+                "icon": "Factory",
+                "type": "Performer",
+                "color": "#16a34a",
+                "label": "Resource",
+                "description": "What does it: a machine, a tool or a worker that carries out processes.",
+                "attributes": [
+                  {
+                    "id": "attr-hourly-rate",
+                    "name": "hourly rate",
+                    "type": "number",
+                    "unit": "EUR/h",
+                    "value": "",
+                    "description": "Cost of one hour of use"
+                  },
+                  {
+                    "id": "attr-time-per-part",
+                    "name": "time per part",
+                    "type": "related",
+                    "unit": "s",
+                    "value": "",
+                    "description": "How long it is busy with one part, over all processes it executes",
+                    "formula": "sum([cycle time] of \"executes\")"
+                  }
+                ]
+              },
+              "position": {
+                "x": 800,
+                "y": 300
+              },
+              "parentId": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "edge_74d13e26-2ed3-4e5e-acc0-8fe9e24c3226",
+              "source": "node_62e2d925-cb5a-9a43-3b4b-0b358c099704",
+              "target": "node_fb15d293-e954-7390-fe1c-262e595e9100",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_36044102-64f2-f037-5fe7-882d5083b4c4",
+              "source": "node_a741e6f2-7553-1451-31c3-7d489667e224",
+              "target": "node_fb15d293-e954-7390-fe1c-262e595e9100",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_2ba2d5ba-9e74-8f5a-f2a6-734ec0bdea76",
+              "source": "node_ce296494-edee-f708-3528-163d0b19d961",
+              "target": "node_fb15d293-e954-7390-fe1c-262e595e9100",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "right",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_11324ba4-a118-34d5-bca8-1798170479e9",
+              "source": "node_fb15d293-e954-7390-fe1c-262e595e9100",
+              "target": "node_a760334c-a9fe-49f0-5aa0-2caf48697db8",
+              "edgeType": "association",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "association",
+                "label": "satisfies"
+              }
+            },
+            {
+              "id": "edge_285a41f0-541e-8db0-6999-15ecf3873a98",
+              "source": "node_62e2d925-cb5a-9a43-3b4b-0b358c099704",
+              "target": "node_a741e6f2-7553-1451-31c3-7d489667e224",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "association",
+                "label": "goes into"
+              }
+            },
+            {
+              "id": "edge_680b1128-3dd9-8a6e-6c21-59b8f694ca14",
+              "source": "node_a741e6f2-7553-1451-31c3-7d489667e224",
+              "target": "node_62e2d925-cb5a-9a43-3b4b-0b358c099704",
+              "edgeType": "association",
+              "sourceHandle": "bottom",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "association",
+                "label": "produces"
+              }
+            },
+            {
+              "id": "edge_991ce232-1e35-3710-2286-0ff5789f8820",
+              "source": "node_ce296494-edee-f708-3528-163d0b19d961",
+              "target": "node_a741e6f2-7553-1451-31c3-7d489667e224",
+              "edgeType": "association",
+              "sourceHandle": "left",
+              "targetHandle": "right",
+              "data": {
+                "edgeType": "association",
+                "label": "executes"
+              }
+            }
+          ]
+        }
+      ],
+      "patterns": []
+    }
+  ]
+}

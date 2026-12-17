@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { insertProjectSchema, insertViewSchema } from './contracts';
 import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
-import { projectTemplateSummarySchema } from './project-file';
+import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema, projectTemplateSummarySchema } from './project-file';
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
 import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
@@ -742,6 +742,37 @@ export const api = {
           firstViewId: z.number().nullable(),
           /** Everything created, including metamodels the template brings. */
           projects: z.array(z.custom<typeof projects.$inferSelect>()),
+        }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  /**
+   * The metamodel library: verified metamodels every user can copy into their
+   * own projects. A copy is independent: later versions never change it.
+   */
+  metamodelLibrary: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/metamodel-library',
+      responses: {
+        200: z.array(libraryMetamodelSummarySchema),
+      },
+    },
+    copy: {
+      method: 'POST' as const,
+      path: '/api/metamodel-library/:libraryId/copies',
+      input: copyLibraryMetamodelInputSchema,
+      responses: {
+        201: z.object({
+          /** The copied metamodel. */
+          project: z.custom<typeof projects.$inferSelect>(),
+          /** The example model, when asked for. */
+          example: z.custom<typeof projects.$inferSelect>().nullable(),
+          /** The diagram to open: the example's first, else the metamodel's. */
+          firstViewId: z.number().nullable(),
+          firstViewProjectId: z.number(),
         }),
         400: errorSchemas.validation,
         404: errorSchemas.notFound,
