@@ -76,7 +76,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   const isBackup = isWorkspaceBackup(raw);
   const parsed = isBackup ? workspaceBackupSchema.safeParse(raw) : projectFileSchema.safeParse(raw);
   if (!parsed.success) {
-    const issue = parsed.error.errors[0];
+    const issue = parsed.error.issues[0];
     throw new ProjectFileError(`Not a valid ${isBackup ? "workspace backup" : "project file"}: ${issue.path.join(".")} ${issue.message}`);
   }
   let bundle: Bundled[];

@@ -46,7 +46,7 @@ export const patternOriginSchema = z
     name: z.string().optional(),
     fingerprint: z.string().optional(),
     members: z.array(z.string()).optional(),
-    bound: z.record(z.string()).optional(),
+    bound: z.record(z.string(), z.string()).optional(),
     shared: z.boolean().optional(),
     configuration: z.array(z.string()).optional(),
   })
@@ -223,7 +223,7 @@ export const patternInsertionReviewSchema = z.object({
    */
   sync: z.object({
     members: z.array(z.string()),
-    fingerprints: z.record(z.string()),
+    fingerprints: z.record(z.string(), z.string()),
   }),
 });
 export type PatternInsertionReview = z.infer<typeof patternInsertionReviewSchema>;

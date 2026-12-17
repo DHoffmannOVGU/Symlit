@@ -41,7 +41,7 @@ export const flowNodeDataSchema = z
     description: z.string().optional(),
     type: z.string().optional(),
     typeId: z.string().optional(),
-    attributes: z.array(z.record(z.unknown())).optional(),
+    attributes: z.array(z.record(z.string(), z.unknown())).optional(),
   })
   .passthrough();
 
@@ -147,7 +147,7 @@ export const layoutInputSchema = z
     /** The flow direction. Left out, the layout picks the one that gives the better picture. */
     direction: z.enum(["DOWN", "RIGHT"]).optional(),
     /** Element sizes as drawn, by element id. Left out, sizes are estimated from the names. */
-    sizes: z.record(layoutSizeSchema).optional(),
+    sizes: z.record(z.string(), layoutSizeSchema).optional(),
     /** Refuses with 409 when the stored diagram has moved on since this revision. */
     baseRevision: z.string().optional(),
     /**
@@ -178,7 +178,7 @@ export const layoutInputSchema = z
               target: nonBlankString,
               edgeType: z.string().optional(),
               /** Only `label`, `multiplicity` and `edgeType` are read. */
-              data: z.record(z.unknown()).nullable().optional(),
+              data: z.record(z.string(), z.unknown()).nullable().optional(),
             }),
           )
           .max(50000),
@@ -415,7 +415,7 @@ export const api = {
           user: z.custom<typeof users.$inferSelect>(),
           role: z.string(),
           authKind: z.literal("local"),
-          capabilities: z.record(z.boolean()),
+          capabilities: z.record(z.string(), z.boolean()),
         }),
       },
     },
@@ -510,7 +510,7 @@ export const api = {
               typeId: z.string().optional(),
               /** What kind of element it is on the canvas (part, port, …): Validate counts parts. */
               kind: z.string().optional(),
-              attributes: z.array(z.record(z.unknown())),
+              attributes: z.array(z.record(z.string(), z.unknown())),
             }),
           ),
           relationships: z.array(
@@ -525,7 +525,7 @@ export const api = {
               /** The metamodel relationship it stands for, when it records one. */
               relationId: z.string().optional(),
               /** The relationship's own attributes. */
-              attributes: z.array(z.record(z.unknown())).optional(),
+              attributes: z.array(z.record(z.string(), z.unknown())).optional(),
               viewId: z.number().optional(),
             }),
           ),
@@ -599,7 +599,7 @@ export const api = {
       responses: {
         200: z.object({
           role: z.string(),
-          capabilities: z.record(z.boolean()),
+          capabilities: z.record(z.string(), z.boolean()),
         }),
         404: errorSchemas.notFound,
       },
