@@ -12,6 +12,7 @@ import { registerSessionRoutes } from "./session";
 import { registerTimelineRoutes } from "./timeline";
 import { registerTutorialRoutes } from "./tutorial";
 import { registerViewRoutes } from "./views";
+import { registerWhatIfRoutes } from "./what-if";
 
 type ApiRoutePattern = { method: string; path: string; regex: RegExp };
 
@@ -57,6 +58,7 @@ export async function registerRoutes(
   registerPatternRoutes(app);
   registerFlowRoutes(app);
   registerTimelineRoutes(app);
+  registerWhatIfRoutes(app);
 
   // Terminal handler for /api/*: must be registered after every real route
   // above and before the SPA/vite catch-all (server/index.ts), so unmatched

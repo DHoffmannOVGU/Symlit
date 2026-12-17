@@ -10,6 +10,7 @@ import { patternInsertionReviewSchema } from './pattern-updates';
 import type { FeatureModel } from './variability';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
+import { whatIfGridInputSchema, whatIfScenariosInputSchema, type ScenarioState, type WhatIfDesk, type WhatIfGrid } from './what-if';
 import {
   timelineDomainInputSchema,
   timelineGroupSchema,
@@ -473,6 +474,40 @@ export const api = {
       path: '/api/projects/:id',
       responses: {
         204: z.void(),
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * The variants desk (an experiment, shared/what-if.ts): a model's rules
+     * and calculated numbers with other values for some entered numbers.
+     * Nothing is saved.
+     */
+    whatIf: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/what-if',
+      responses: {
+        200: z.custom<WhatIfDesk>(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    whatIfScenarios: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/what-if',
+      input: whatIfScenariosInputSchema,
+      responses: {
+        200: z.custom<{ checkIds: string[]; resultKeys: string[]; scenarios: ScenarioState[] }>(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    whatIfGrid: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/what-if/grid',
+      input: whatIfGridInputSchema,
+      responses: {
+        200: z.custom<WhatIfGrid>(),
+        400: errorSchemas.validation,
         404: errorSchemas.notFound,
       },
     },

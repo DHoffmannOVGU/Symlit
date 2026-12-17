@@ -12,6 +12,8 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 // diagram editor (React Flow, panels, layout engines) up front.
 const ProjectList = lazy(() => import("@/pages/ProjectList"));
 const ProjectView = lazy(() => import("@/pages/ProjectView"));
+// An experiment: sliders on the numbers a model's rules rest on, variants side by side.
+const VariantsDeskPage = lazy(() => import("@/pages/VariantsDeskPage"));
 
 function PageLoading() {
   return (
@@ -37,6 +39,7 @@ function Router() {
       <Route path="/projects" component={ProjectList} />
       <Route path="/project/:id" component={ProjectView} />
       <Route path="/project/:id/view/:viewId" component={ProjectView} />
+      <Route path="/project/:id/variants" component={VariantsDeskPage} />
       <Route component={NotFound} />
     </Switch>
   );
