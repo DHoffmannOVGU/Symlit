@@ -77,15 +77,33 @@ test("drag a relationship onto empty canvas, create the element, undo, and edit 
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   await expect(page.locator(".react-flow__edge")).toHaveCount(0);
 
-  // Double-click opens the element panel; renaming shows on the canvas.
+  // Double-click opens the element panel. Escape closes it and discards the new name.
   await start.dblclick();
   const panel = page.getByTestId("node-attribute-panel");
   await expect(panel).toBeVisible();
-  await panel.getByTestId("input-node-label").fill("Renamed start");
+  await panel.getByTestId("input-node-label").fill("Discarded name");
   await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(start).toContainText("Start");
+  await expect(start).not.toContainText("Discarded name");
 
-  // Table mode lists the element.
+  // Save in the panel keeps the new name: it shows on the canvas, and saving the diagram stores it.
+  await start.dblclick();
+  await expect(panel.getByTestId("input-node-label")).toHaveValue("Start");
+  await panel.getByTestId("input-node-label").fill("Renamed start");
+  await panel.getByTestId("button-save-attributes").click();
+  await expect(panel).toBeHidden();
+  await expect(start).toContainText("Renamed start");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect
+    .poll(async () => {
+      const flow = await (await request.get(`/api/views/${view.id}/flow`)).json();
+      return flow.nodes.map((node: { data: { label: string } }) => node.data.label);
+    })
+    .toEqual(["Renamed start"]);
+
+  // Table mode lists the element under its new name, in an editable field.
   await page.getByTestId("button-toolbar-table").click();
-  // The name is an editable field in the table (Escape discarded the rename above, or it was kept).
-  await expect(page.locator('input[value="Start"], input[value="Renamed start"]').first()).toBeVisible();
+  await expect(page.locator('input[value="Renamed start"]')).toBeVisible();
+  await expect(page.locator('input[value="Start"], input[value="Discarded name"]')).toHaveCount(0);
 });

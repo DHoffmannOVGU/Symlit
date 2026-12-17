@@ -6,6 +6,7 @@ import { createApp } from "./app";
 import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
 import { importProjectFile } from "./services/project-import";
+import { projectContent, storedProject } from "./testing/project-content";
 import { createTestDatabase } from "./testing/test-db";
 
 /*
@@ -82,12 +83,44 @@ function bundleFile(): ProjectFileInput {
         id: 200,
         name: "Overview",
         nodes: [
-          { id: "drone", type: "part", position: { x: 0, y: 0 }, data: { label: "Courier", typeId: "mm:10:t-drone" } },
+          {
+            id: "drone",
+            type: "part",
+            position: { x: 0, y: 0 },
+            // What a copy has to keep: a description, a style, a size, attributes with value, unit and metadata.
+            data: {
+              label: "Courier",
+              typeId: "mm:10:t-drone",
+              description: "Carries parcels up to 2 kg",
+              color: "#0369a1",
+              icon: "Plane",
+              _nodeStyle: { width: 260, height: 140 },
+              attributes: [
+                { id: "a-range", name: "range", type: "number", value: "12", unit: "km", metadata: [{ key: "Source", value: "data sheet" }] },
+                { id: "a-reach", name: "reach", type: "derived", formula: "[attr:a-range] / 2", value: "6", unit: "km" },
+              ],
+            },
+          },
           { id: "battery", type: "part", position: { x: 300, y: 0 }, data: { label: "Pack", typeId: "mm:10:t-battery" } },
           // A metamodel element placed in the model's diagram.
           { id: "t-drone", projectId: 10, type: "partdef", position: { x: 0, y: 200 }, data: { label: "Drone" } },
         ],
-        edges: [{ id: "e1", source: "drone", target: "battery", edgeType: "composition", sourceHandle: "right", targetHandle: "left" }],
+        edges: [
+          {
+            id: "e1",
+            source: "drone",
+            target: "battery",
+            edgeType: "composition",
+            sourceHandle: "right",
+            targetHandle: "left",
+            data: {
+              edgeType: "composition",
+              label: "carries",
+              multiplicity: "1..2",
+              attributes: [{ id: "q", name: "quantity", type: "number", value: "2" }],
+            },
+          },
+        ],
         modelRules: [
           {
             id: "r1",
@@ -305,15 +338,18 @@ describe("importing a project file", () => {
       includeReferencedMetamodels: true,
       includePatterns: true,
     });
+    // The import kept what the file says about an element and a relationship, word for word.
+    const fileView = bundleFile().views[0];
+    const overview = await flowOf(original.firstViewId!);
+    const courier = overview.nodes.find((n: Json) => n.data.label === "Courier");
+    assert.deepEqual({ ...courier.data, typeId: "mm:10:t-drone" }, fileView.nodes[0].data);
+    assert.deepEqual(courier.position, fileView.nodes[0].position);
+    assert.deepEqual(overview.edges[0].data, fileView.edges[0].data);
     const copy = await importProjectFile(exported, { userId });
-    const summary = async (projectId: number) =>
-      Promise.all(
-        (await viewsOf(projectId)).map(async (view) => {
-          const flow = await flowOf(view.id);
-          return [view.name, flow.nodes.length, flow.edges.length];
-        }),
-      );
-    assert.deepEqual(await summary(copy.project.id), await summary(original.project.id));
+    // The copy holds what the original holds, in the model and in its metamodel: every element, value,
+    // relationship, rule and pattern.
+    const stored = (projectId: number) => storedProject((path) => ok("GET", path), projectId, { withMetamodels: true });
+    assert.deepEqual(projectContent(await stored(copy.project.id)), projectContent(await stored(original.project.id)));
     assert.equal(copy.projects.size, 2);
     assert.deepEqual((await patternsOf(copy.project.id)).map((p) => p.name), ["Drone kit"]);
     const { issues } = await ok("POST", `/api/views/${copy.firstViewId}/validate`);
@@ -338,14 +374,10 @@ describe("duplicating a project", () => {
     assert.equal(copy.project.templateId, null, "a copy is not linked to the template");
     assert.deepEqual(copy.project.referencedMetamodels, [metamodel.id]);
 
-    const summary = async (projectId: number) =>
-      Promise.all(
-        (await viewsOf(projectId)).map(async (view) => {
-          const flow = await flowOf(view.id);
-          return [view.name, flow.nodes.length, flow.edges.length, view.modelRules.length];
-        }),
-      );
-    assert.deepEqual(await summary(copy.project.id), await summary(original.project.id));
+    // The copy holds what the original holds (its name aside): every element, value, relationship, rule and pattern.
+    const contentOf = async (projectId: number) =>
+      projectContent(await storedProject((path) => ok("GET", path), projectId), { names: false });
+    assert.deepEqual(await contentOf(copy.project.id), await contentOf(original.project.id));
 
     const originalFlow = await flowOf(original.firstViewId!);
     const copyFlow = await flowOf(copy.firstViewId);
