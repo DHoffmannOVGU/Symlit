@@ -47,7 +47,6 @@ export type ResolvedReferencedFlow = {
   partDefEdges: Array<{
     id: string;
     edgeType: CustomEdgeData["edgeType"];
-    flowType?: CustomEdgeData["flowType"];
     label?: string;
     multiplicity?: string;
     sourceTypeId: string;
@@ -132,7 +131,6 @@ export function resolveReferencedMetamodelFlow({
       return {
         id: `mm:${metamodelId}:${viewId}:${edge.id}`,
         edgeType,
-        flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
         label: typeof data?.label === "string" ? data.label : undefined,
         ...(typeof data?.multiplicity === "string" ? { multiplicity: data.multiplicity } : {}),
         sourceTypeId: `mm:${sourceProjectId}:${edge.source}`,
