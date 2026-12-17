@@ -61,6 +61,9 @@ export interface IStorage {
     project: Partial<InsertProject> & { referencedMetamodels?: number[] },
   ): Promise<Project>;
   deleteProject(id: number): Promise<void>;
+  /** Sets or (with null) removes the project's public share token; leaves updatedAt alone. */
+  setProjectShareToken(id: number, token: string | null): Promise<Project>;
+  getProjectByShareToken(token: string): Promise<Project | undefined>;
 
   // Views
   getViews(projectId: number): Promise<View[]>;
@@ -173,6 +176,21 @@ export class DatabaseStorage implements IStorage {
       .where(eq(projects.id, id))
       .returning();
     if (!project) throw new NotFoundError("Project not found");
+    return project;
+  }
+
+  async setProjectShareToken(id: number, token: string | null): Promise<Project> {
+    const [project] = await db
+      .update(projects)
+      .set({ shareToken: token })
+      .where(eq(projects.id, id))
+      .returning();
+    if (!project) throw new Error("Project not found");
+    return project;
+  }
+
+  async getProjectByShareToken(token: string): Promise<Project | undefined> {
+    const [project] = await db.select().from(projects).where(eq(projects.shareToken, token));
     return project;
   }
 

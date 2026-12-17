@@ -3,7 +3,7 @@ import * as oidc from "openid-client";
 import type { AuthProvider } from "./auth";
 import type { OidcAuthConfig } from "./config";
 import { log } from "./log";
-import { readCookie, setCookie, sign, verify } from "./session-cookie";
+import { readCookie, returnPath, setCookie, sign, verify } from "./session-cookie";
 import { storage } from "./storage";
 
 const SESSION_COOKIE = "symlit_session";
@@ -73,7 +73,7 @@ export async function createOidcAuth(
   const redirectUri = `${config.publicUrl}${CALLBACK_PATH}`;
   const usernamePrefix = config.mode === "replit" ? "replit" : `oidc:${new URL(config.issuer).host}`;
 
-  const signIn: RequestHandler = async (_req, res, next) => {
+  const signIn: RequestHandler = async (req, res, next) => {
     try {
       const configuration = await provider();
       const verifier = oidc.randomPKCECodeVerifier();
@@ -90,7 +90,13 @@ export async function createOidcAuth(
       setCookie(
         res,
         LOGIN_COOKIE,
-        sign(config.sessionSecret, { verifier, state, nonce, exp: Date.now() + LOGIN_MINUTES * 60_000 }),
+        sign(config.sessionSecret, {
+          verifier,
+          state,
+          nonce,
+          then: returnPath(req.query.then),
+          exp: Date.now() + LOGIN_MINUTES * 60_000,
+        }),
         { maxAgeSeconds: LOGIN_MINUTES * 60, path: "/auth", secure },
       );
       res.redirect(url.href);
@@ -100,7 +106,7 @@ export async function createOidcAuth(
   };
 
   const callback: RequestHandler = async (req, res) => {
-    const login = verify<{ verifier: string; state: string; nonce: string; exp: number }>(
+    const login = verify<{ verifier: string; state: string; nonce: string; then?: string; exp: number }>(
       config.sessionSecret,
       readCookie(req, LOGIN_COOKIE),
     );
@@ -144,7 +150,7 @@ export async function createOidcAuth(
       sign(config.sessionSecret, { uid: user.id, exp: Date.now() + SESSION_DAYS * 86_400_000 }),
       { maxAgeSeconds: SESSION_DAYS * 86_400, path: "/", secure },
     );
-    res.redirect("/");
+    res.redirect(returnPath(login.then));
   };
 
   const signOut: RequestHandler = async (_req, res) => {

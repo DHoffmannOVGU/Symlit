@@ -65,6 +65,13 @@ export interface ProjectExportFile {
  * Builds a project export as JSON or CSV. `canRead` decides whether a
  * referenced metamodel may be included; inaccessible ones are left out.
  */
+/** A file can be passed on: it must not carry the project's public link. */
+function withoutShareToken(project: Project): Omit<Project, "shareToken"> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { shareToken, ...rest } = project;
+  return rest;
+}
+
 export async function buildProjectExport(
   projectId: number,
   options: ProjectExportOptions,
@@ -224,7 +231,7 @@ export async function buildProjectExport(
   const collectReferencedMetamodels = async () => {
     const visited = new Set<number>([projectId]);
     const collected: Array<{
-      project: Project;
+      project: Omit<Project, "shareToken">;
       views: ReturnType<typeof serializeViews>;
       patterns?: ReturnType<typeof serializeViews>;
     }> = [];
@@ -238,7 +245,7 @@ export async function buildProjectExport(
       const metamodel = await storage.getProjectExportData(metamodelId);
       const metamodelPatterns = await patternsOf(metamodelId);
       collected.push({
-        project: metamodel.project,
+        project: withoutShareToken(metamodel.project),
         views: serializeViews(metamodel.views),
         ...(metamodelPatterns ? { patterns: metamodelPatterns } : {}),
       });
@@ -258,7 +265,7 @@ export async function buildProjectExport(
         kind: modelKind,
       },
       project: options.includeProjectDetails
-        ? exportData.project
+        ? withoutShareToken(exportData.project)
         : {
             id: exportData.project.id,
             name: exportData.project.name,
