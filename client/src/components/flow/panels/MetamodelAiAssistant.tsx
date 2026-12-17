@@ -124,7 +124,7 @@ function ReviewBadge({ status }: { status: AiProposalReviewStatus }) {
         status === "invalid"
           ? "border-destructive/40 text-destructive"
           : status === "overlap"
-            ? "border-amber-500/40 text-amber-700 dark:text-amber-300"
+            ? "border-amber-500/40 text-amber-700"
             : ""
       }
     >
@@ -136,7 +136,7 @@ function ReviewBadge({ status }: { status: AiProposalReviewStatus }) {
 function WarningList({ warnings }: { warnings: string[] }) {
   if (!warnings.length) return null;
   return (
-    <div className="space-y-1 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-[11px] text-amber-800 dark:text-amber-200">
+    <div className="space-y-1 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-[11px] text-amber-800">
       {warnings.slice(0, 8).map((warning, index) => (
         <div className="flex gap-1.5" key={`${warning}-${index}`}>
           <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
@@ -533,7 +533,7 @@ export function MetamodelAiAssistant({
                           ) : null}
                           {overlapNodeRows.length ? (
                             <section className="space-y-1.5">
-                              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700">
                                 <AlertTriangle className="h-3 w-3" />
                                 Potential overlaps
                               </h3>

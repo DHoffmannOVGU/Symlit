@@ -68,7 +68,7 @@ export function EdgeRelationConfirmationControl({
 
   if (pending.options.length === 1) {
     return (
-      <div className="nodrag nopan flex items-center gap-1 rounded-full border border-slate-200 bg-white/95 p-1 shadow-md backdrop-blur">
+      <div className="nodrag nopan flex items-center gap-1 rounded-full border border-slate-200 bg-card/95 p-1 shadow-md backdrop-blur">
         <button
           type="button"
           className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 transition-colors hover:bg-emerald-100"
@@ -102,12 +102,12 @@ export function EdgeRelationConfirmationControl({
   }
 
   return (
-    <div className="nodrag nopan flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 shadow-lg backdrop-blur">
+    <div className="nodrag nopan flex items-center gap-1 rounded-lg border border-slate-200 bg-card/95 p-1 shadow-lg backdrop-blur">
       <select
         value={selected.id}
         onChange={(event) => setRelationId(event.target.value)}
         onMouseDown={(event) => event.stopPropagation()}
-        className="h-7 max-w-56 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-primary"
+        className="h-7 max-w-56 rounded-md border border-slate-200 bg-card px-2 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-primary"
         aria-label="Choose metamodel relationship"
       >
         {pending.options.map((option) => (

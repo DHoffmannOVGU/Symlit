@@ -1,3 +1,4 @@
+import { elementTint } from "./element-colors";
 /**
  * How an element looks, and how elements in an instance model get their look
  * from their type in a metamodel.
@@ -165,8 +166,8 @@ export function elementCardAppearance(style: ElementStyle, accentColor: string) 
     borderWidth,
     borderStyle,
     borderRadius: shape === "square" ? 4 : shape === "pill" ? 9999 : 12,
-    backgroundColor: solid ? accentColor : fill === "tint" ? `${accentColor}1A` : undefined,
-    /** Text on a solid fill is white; everything else uses the theme colours. */
+    backgroundColor: solid ? accentColor : fill === "tint" ? elementTint(accentColor) : undefined,
+    /** Text on a solid fill is near-black or white (onSolidText); everything else uses the theme colours. */
     onSolid: solid,
     showTypeLabel: style.showTypeLabel ?? DEFAULT_ELEMENT_STYLE.showTypeLabel,
   };

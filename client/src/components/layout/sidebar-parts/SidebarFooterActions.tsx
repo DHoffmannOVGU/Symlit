@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarFooter, SidebarMenu, SidebarMenuItem, SidebarMenuButton } from "@/components/ui/sidebar";
 import { AI_ASSISTANT_ENABLED } from "@/lib/feature-flags";
 import { supportsModelRules } from "@/components/flow/rules/model-rules";
+import { ThemeSwitch } from "@/components/theme/ThemeSwitch";
 
 export interface SidebarFooterActionsProps {
   projectType: ProjectType | undefined;
@@ -28,15 +29,15 @@ export function SidebarFooterActions({
   handleLinkClick,
 }: SidebarFooterActionsProps) {
   return (
-    <SidebarFooter className="px-3 py-2 border-t border-white/10 bg-[#1e293b] gap-1">
-              <Separator className="bg-white/10" />
+    <SidebarFooter className="px-3 py-2 border-t border-fg/10 bg-sidebar gap-1">
+              <Separator className="bg-fg/10" />
               {AI_ASSISTANT_ENABLED &&
               projectType === "metamodel" &&
               currentViewId &&
               canEditMetamodels ? (
                 <Button
                   variant="ghost"
-                  className="h-8 w-full justify-start text-white/70 hover:text-white hover:bg-white/10"
+                  className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"
                   onClick={() => dispatchDiagramEvent("metamodel-ai-assistant-toggle-request", { viewId: currentViewId })}
                   data-testid="button-ai-model-assistant"
                 >
@@ -49,7 +50,7 @@ export function SidebarFooterActions({
               canSeeModelRules ? (
                 <Button
                   variant="ghost"
-                  className="h-8 w-full justify-start text-white/70 hover:text-white hover:bg-white/10"
+                  className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"
                   onClick={() =>
                     dispatchDiagramEvent("model-rules-toggle-request", {
                       viewId: currentViewId,
@@ -63,19 +64,19 @@ export function SidebarFooterActions({
               ) : null}
               <Button
                 variant="ghost"
-                className="h-8 w-full justify-start text-white/70 hover:text-white hover:bg-white/10"
+                className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"
                 onClick={() => setExportDialogOpen(true)}
                 data-testid="button-export-project"
               >
                 <DownloadIcon className="w-4 h-4 mr-2" />
-                Export Project
+                Export project
               </Button>
-              <Separator className="bg-white/10" />
-              <SidebarMenu>
-                <SidebarMenuItem>
+              <Separator className="bg-fg/10" />
+              <SidebarMenu className="flex-row items-center gap-2">
+                <SidebarMenuItem className="min-w-0 flex-1">
                   <SidebarMenuButton
                     asChild
-                    className="w-full justify-start text-white/60 hover:text-white hover:bg-white/5 gap-2 h-8"
+                    className="w-full justify-start text-fg/60 hover:text-fg hover:bg-fg/5 gap-2 h-8"
                   >
                     <Link
                       href="/projects"
@@ -86,6 +87,7 @@ export function SidebarFooterActions({
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <ThemeSwitch compact />
               </SidebarMenu>
             </SidebarFooter>
   );

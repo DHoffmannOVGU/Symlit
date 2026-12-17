@@ -166,7 +166,7 @@ export function RelatedFormulaEditor({
               <ol className="mt-1 space-y-0.5" data-testid={`related-formula-routes-${index}`}>
                 {explanation.routes.listed.map((route, place) => (
                   <li key={place} className="flex gap-2">
-                    <span className={route.meets ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"} aria-hidden>
+                    <span className={route.meets ? "text-emerald-600" : "text-destructive"} aria-hidden>
                       {route.meets ? "✓" : "✗"}
                     </span>
                     <span className="w-12 shrink-0 text-right tabular-nums">{percent(route.share)}</span>

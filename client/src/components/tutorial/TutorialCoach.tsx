@@ -518,7 +518,7 @@ export function TutorialCoach({
                             </p>
                             {showDone && (
                               <p
-                                className="mt-1 rounded-lg bg-emerald-50 px-2.5 py-2 text-xs leading-5 text-emerald-950 dark:bg-emerald-900/20 dark:text-emerald-100"
+                                className="mt-1 rounded-lg bg-emerald-50 px-2.5 py-2 text-xs leading-5 text-emerald-950"
                                 data-testid="tutorial-step-done-text"
                               >
                                 {step.done}
@@ -528,7 +528,7 @@ export function TutorialCoach({
                               <>
                                 <p className="mt-1 text-[13px] leading-5 text-foreground/90">{step.instruction}</p>
                                 {step.hint && showHint && (
-                                  <p className="mt-2 flex gap-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-5 text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
+                                  <p className="mt-2 flex gap-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-5 text-amber-900">
                                     <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                                     {step.hint}
                                   </p>
@@ -645,7 +645,7 @@ function RecapCard({
           <span className="font-medium text-foreground">{lastStep.title}:</span> {lastStep.done}
         </p>
       )}
-      <p className="flex gap-2 rounded-lg bg-emerald-50 px-2.5 py-2 text-xs leading-5 text-emerald-950 dark:bg-emerald-900/20 dark:text-emerald-100">
+      <p className="flex gap-2 rounded-lg bg-emerald-50 px-2.5 py-2 text-xs leading-5 text-emerald-950">
         <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
         <span>
           <span className="font-semibold">Lesson done.</span> You can now {lesson.goal}.
@@ -665,8 +665,8 @@ function RecapCard({
                 className={cn(
                   "block w-full rounded-lg border px-3 py-2 text-left text-[13px] leading-5 transition-colors",
                   !isChosen && "hover:border-primary/40 hover:bg-primary/[0.04]",
-                  isChosen && option.correct && "border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20",
-                  isChosen && !option.correct && "border-amber-500 bg-amber-50 dark:bg-amber-900/20",
+                  isChosen && option.correct && "border-emerald-500 bg-emerald-50",
+                  isChosen && !option.correct && "border-amber-500 bg-amber-50",
                 )}
                 data-testid={`tutorial-answer-${index}`}
               >
@@ -731,7 +731,7 @@ function FinishedCard({
           className={cn(
             "rounded-xl p-2",
             allDone
-              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+              ? "bg-emerald-100 text-emerald-700"
               : "bg-muted text-muted-foreground",
           )}
         >

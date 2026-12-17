@@ -61,7 +61,7 @@ interface MetamodelSetupFieldsProps {
 export function MetamodelSetupFields({ value, onChange, hint, customizeOpen = false }: MetamodelSetupFieldsProps) {
   const { purpose, description, nodeTypes, relationTypes } = value;
   return (
-    <div className="space-y-3 rounded-2xl border border-violet-200/70 bg-violet-50/50 p-4 dark:border-violet-900/60 dark:bg-violet-950/20">
+    <div className="space-y-3 rounded-2xl border border-violet-200/70 bg-violet-50/50 p-4">
       <div className="space-y-1">
         <Label className="text-sm">What is the metamodel for?</Label>
         <p className="text-xs leading-5 text-muted-foreground">{hint}</p>
@@ -76,7 +76,7 @@ export function MetamodelSetupFields({ value, onChange, hint, customizeOpen = fa
             <RadioGroupItem value={item.id} id={`metamodel-purpose-${item.id}`} className="peer sr-only" />
             <Label
               htmlFor={`metamodel-purpose-${item.id}`}
-              className="block cursor-pointer rounded-xl border border-border bg-background p-3 transition-colors hover:border-violet-300 peer-data-[state=checked]:border-violet-500 peer-data-[state=checked]:bg-violet-100/70 dark:peer-data-[state=checked]:bg-violet-950/40"
+              className="block cursor-pointer rounded-xl border border-border bg-background p-3 transition-colors hover:border-violet-300 peer-data-[state=checked]:border-violet-500 peer-data-[state=checked]:bg-violet-100/70"
             >
               <span className="block text-sm font-medium">{item.label}</span>
               <span className="mt-1 block text-xs leading-5 text-muted-foreground">{item.description}</span>
@@ -86,7 +86,7 @@ export function MetamodelSetupFields({ value, onChange, hint, customizeOpen = fa
       </RadioGroup>
       <Collapsible defaultOpen={customizeOpen}>
         <CollapsibleTrigger
-          className="group flex items-center gap-1 text-xs font-medium text-violet-700 dark:text-violet-300"
+          className="group flex items-center gap-1 text-xs font-medium text-violet-700"
           data-testid="button-adjust-vocabulary"
         >
           <ChevronDown className="h-3.5 w-3.5 transition-transform group-data-[state=open]:rotate-180" />

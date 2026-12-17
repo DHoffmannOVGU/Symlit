@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import type { ProjectType } from "@shared/schema";
 import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
+import { elementInk, elementTint, withAlpha } from "@/lib/element-colors";
 import { canHaveRange, rangeProblem, rangeText } from "@shared/attribute-range";
 
 export type NodeTableRow = {
@@ -290,13 +291,9 @@ const ElementRow = memo(function ElementRow({
           <div
             className="flex h-8 w-8 items-center justify-center rounded-md border"
             style={{
-              color: row.color || "#475569",
-              backgroundColor: row.color
-                ? `${row.color}18`
-                : "#f8fafc",
-              borderColor: row.color
-                ? `${row.color}3d`
-                : "#cbd5e1",
+              color: row.color ? elementInk(row.color) : "hsl(var(--muted-foreground))",
+              backgroundColor: row.color ? elementTint(row.color) : "hsl(var(--muted))",
+              borderColor: row.color ? withAlpha(row.color, 0.24) : "hsl(var(--border))",
             }}
           >
             <ElementIcon name={row.icon} className="h-4 w-4" />
@@ -617,7 +614,7 @@ export function CanvasTableMode({
                 data-testid="input-node-table-filter"
               />
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white">
+            <div className="rounded-lg border border-slate-200 bg-card">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50">
@@ -688,7 +685,7 @@ export function CanvasTableMode({
                 data-testid="input-edge-table-filter"
               />
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white">
+            <div className="rounded-lg border border-slate-200 bg-card">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50">

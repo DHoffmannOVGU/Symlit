@@ -124,7 +124,7 @@ test("card appearance: defaults look like before, solid fill uses the accent col
   assert.equal(solid.backgroundColor, "#22c55e");
   assert.equal(solid.onSolid, true);
   assert.equal(solid.borderRadius, 4);
-  assert.equal(elementCardAppearance({ fill: "tint" }, "#22c55e").backgroundColor, "#22c55e1A");
+  assert.match(elementCardAppearance({ fill: "tint" }, "#22c55e").backgroundColor ?? "", /^color-mix\(in srgb, #22c55e var\(--element-tint-amount\)/);
 });
 
 test("an element's description setting overrides the canvas setting; unset follows it", () => {

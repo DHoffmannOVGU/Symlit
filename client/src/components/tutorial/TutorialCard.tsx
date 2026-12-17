@@ -213,7 +213,7 @@ function TutorialCard({
           className={cn(
             "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
             state === "finished" || state === "completed"
-              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+              ? "bg-emerald-100 text-emerald-700"
               : "bg-primary/10 text-primary",
           )}
           aria-hidden
