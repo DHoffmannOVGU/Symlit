@@ -1,0 +1,776 @@
+/**
+ * The one expression language of formulas, conditions and rules.
+ *
+ * A formula's value, what follows `where` and `has`, the condition of
+ * `if(…)` and a model rule's condition are one language, read here into one
+ * tree. A condition is an expression that gives yes or no. Where it may
+ * stand is checked after reading (a formula gives a value, a rule's
+ * condition yes or no), not by a grammar of its own, so the same sentence
+ * reads the same wherever it is written.
+ *
+ *   expression := and ("or" and)*
+ *   and        := not ("and" not)*
+ *   not        := "not" not | comparison
+ *   comparison := sum [ ("=" | "!=" | "<" | ">" | "<=" | ">=" | "contains") sum
+ *                     | "is" ["not"] "set" | "is" ("true" | "false") ]
+ *   sum        := product (("+" | "-") product)*
+ *   product    := unary (("*" | "/") unary)*
+ *   unary      := "-" unary | power
+ *   power      := primary ["^" unary]
+ *   primary    := number | "text" | yes | no | true | false
+ *               | ["own"] ("[attribute]" | name | type | description)
+ *               | function "(" [expression ("," expression)*] ")"
+ *               | "if" "(" expression "," expression "," expression ")"
+ *               | aggregate "(" [expression] "of" selector ["where" expression] ")"
+ *               | "share" "(" "sum" "(" sum ")" comparator sum "along" selector ["by" "[attribute]"] ")"
+ *               | quantifier "of" selector ["where" not] [("has" | "have") not]
+ *               | "(" expression ")"
+ *   selector   := ["incoming" | "outgoing"] "relationship" | "all" ["incoming" | "outgoing"]
+ *   quantifier := any | some | all | every | none | no
+ *
+ * `[x]` reads the element the expression is looking at: the element a
+ * formula or rule belongs to, and inside an aggregate, a `where` or a `has`
+ * the related element. `own [x]` reads the element the formula or rule
+ * belongs to from anywhere.
+ *
+ * A phrase over related elements (`any of "consists of" where … has …`) has
+ * no parentheses of its own, so its `where` and `has` end at the next `and`
+ * or `or`; several conditions for them go in parentheses.
+ */
+import {
+  AGGREGATE_FUNCTIONS,
+  COMPARISON_SYMBOLS,
+  FORMULA_FUNCTIONS,
+  RELATED_ONLY_MESSAGE,
+  ROUTE_OPERATORS,
+  conditionOperatorText,
+  dateText,
+  numberLiteral,
+  printSelector,
+  quoteText,
+  tokenizeFormula,
+  type AggregateFunction,
+  type ConditionOperator,
+  type FormulaToken,
+  type RelatedSelector,
+  type RouteOperator,
+} from "./formula";
+
+/**
+ * Whose value a reference reads: the element the expression is looking at
+ * (`focus`), or the element the formula or rule belongs to (`own`).
+ */
+export type ReferenceScope = "focus" | "own";
+
+/** What can be read of an element besides its attributes. */
+export type ElementField = "name" | "type" | "description";
+
+export type Quantifier = "any" | "all" | "none";
+
+export type TruthWord = "yes" | "no" | "true" | "false";
+
+/** The functions that take their values from related elements: `sum([mass] of "consists of")`. */
+export type PathFunction = Exclude<AggregateFunction, "share">;
+
+/**
+ * One step along relationships: the related elements a selector reaches,
+ * and the condition that keeps some of them. In `where`, `[x]` reads the
+ * related element.
+ */
+export interface Step {
+  selector: RelatedSelector;
+  where: Expr | null;
+}
+
+/** `[mass]`, `own [mass]`. `start`/`end`: where the square brackets stand in the text. */
+export interface ReferenceExpr {
+  kind: "reference";
+  scope: ReferenceScope;
+  name: string;
+  start?: number;
+  end?: number;
+}
+
+export type Expr =
+  | { kind: "number"; value: number }
+  /** A text in quotes. `start`/`end`: where it stands in the text, quotes included. */
+  | { kind: "text"; value: string; start?: number; end?: number }
+  /** `yes`, `no`, `true`, `false`, as written. */
+  | { kind: "truth"; value: TruthWord }
+  | ReferenceExpr
+  /** `name`, `type`, `description`, `own name`: the element's name, type or description. */
+  | { kind: "field"; scope: ReferenceScope; field: ElementField }
+  | { kind: "negate"; operand: Expr }
+  | { kind: "binary"; operator: "+" | "-" | "*" | "/" | "^"; left: Expr; right: Expr }
+  /** A function over values. `count([zones])`, `lowest([x])` and `highest([x])` are calls on one reference. */
+  | { kind: "call"; name: string; args: Expr[] }
+  /** `if([shape] = "ring", 1, 2)`: `then` when the condition holds, else `otherwise`. */
+  | { kind: "if"; condition: Expr; then: Expr; otherwise: Expr }
+  /**
+   * `sum([mass] of "consists of" where [status] = "released")`: a value over
+   * the related elements at the end of the path. In `value`, `[x]` reads the
+   * related element. `value` is null for count. One step for now.
+   */
+  | { kind: "aggregate"; fn: PathFunction; value: Expr | null; path: Step[] }
+  /**
+   * `share(sum([duration]) <= 240 along "followed by" by [share])`: the share
+   * of the routes along a relationship whose total meets the comparison.
+   * `value` is read on each element of a route, `limit` on the element the
+   * formula belongs to, `by` on a branch (its relationship, or the element it
+   * leads to). The path is the one relationship the routes follow.
+   */
+  | { kind: "share"; value: Expr; operator: RouteOperator; limit: Expr; path: Step[]; by: ReferenceExpr | null }
+  /** `right` is null for is set, is not set, is true and is false. */
+  | { kind: "compare"; operator: ConditionOperator; left: Expr; right: Expr | null }
+  | { kind: "and" | "or"; left: Expr; right: Expr }
+  | { kind: "not"; operand: Expr }
+  /**
+   * `any of "consists of" where type = "Battery" has [capacity] < 100`: of
+   * the related elements at the end of the path, any (all, none) meets
+   * `has`. Without `has`, it is about whether there are any. `all` over no
+   * related elements does not hold.
+   */
+  | { kind: "quantified"; quantifier: Quantifier; path: Step[]; has: Expr | null };
+
+export interface ReadOptions {
+  /**
+   * Values of related elements may be read: aggregates (`… of "relationship"`),
+   * `share(…)` and phrases (`any of …`). A Derived Formula sees only its own element.
+   */
+  related?: boolean;
+}
+
+const QUANTIFIER_WORDS: ReadonlyMap<string, Quantifier> = new Map([
+  ["any", "any"],
+  ["some", "any"],
+  ["all", "all"],
+  ["every", "all"],
+  ["none", "none"],
+  ["no", "none"],
+]);
+const FIELD_WORDS: ReadonlySet<string> = new Set<ElementField>(["name", "type", "description"]);
+const TRUTH_WORDS: ReadonlySet<string> = new Set<TruthWord>(["yes", "no", "true", "false"]);
+/** `average` is accepted for `avg`. */
+const FUNCTION_ALIASES: ReadonlyMap<string, string> = new Map([["average", "avg"]]);
+const BOUND_FUNCTIONS: ReadonlySet<string> = new Set(["lowest", "highest"]);
+/** Words that only stand inside an aggregate or a phrase over related elements. */
+const PATH_WORDS: ReadonlySet<string> = new Set(["of", "where", "all", "incoming", "outgoing", "along", "by"]);
+/** Words that join or end a condition and cannot start a value. */
+const JOINING_WORDS: ReadonlySet<string> = new Set(["and", "or", "not", "is", "contains", "has", "have"]);
+
+const IF_SIGNATURE = 'if takes a condition and two values: if([shape] = "ring", 1, 2).';
+const SHARE_SIGNATURE = 'share reads share(sum([attribute]) <= 240 along "relationship" by [share]); "by" can be left out.';
+const COUNT_SIGNATURE =
+  'count reads count(of "relationship"), or count([attribute]) for the options chosen in a multiselect attribute.';
+const BOUND_SIGNATURE = (which: string) =>
+  `${which}([attribute]) reads the ${which} value of a Number's range: write one attribute in square brackets, such as ${which}([consumption]).`;
+const CONDITION_SHAPE = "A condition compares (for example [mass] > 5) or checks (for example [mass] is set).";
+const IF_VALUES = 'if gives one of its two values, and a condition is not a value: if([shape] = "ring", 1, 2).';
+const NO_TRUTH_RESULT =
+  'A formula gives a number, a text or a date, not yes or no. For a text, write it in quotes: if([mass] > 5, "yes", "no").';
+const SHARE_LIMIT = "share compares a route's total with a number or own [attribute].";
+const PHRASE_PART = (word: string) =>
+  `"${word}" belongs to a phrase over related elements, such as any of "consists of" ${word} …; several conditions after where or has go in parentheses: where (… and …).`;
+
+/** The error for a text in quotes where a calculation needs a number. */
+const textInCalculation = (text: string) =>
+  new Error(
+    `Text in quotes cannot be calculated with: ${quoteText(text)}. A text can only be what a formula gives, as in if([hardness] < 8.4, "soft", "hard").`,
+  );
+
+/** Where an expression is written, for what it must give and how its mistakes are worded. */
+type Place = "formula" | "condition";
+
+function read(text: string, tokens: FormulaToken[], place: Place, related: boolean): Expr {
+  let position = 0;
+  const peek = (offset = 0): FormulaToken | undefined => tokens[position + offset];
+  const isSymbol = (token: FormulaToken | undefined, value: string) => token?.type === "symbol" && token.value === value;
+  const wordOf = (token: FormulaToken | undefined) => (token?.type === "name" ? token.value.toLowerCase() : "");
+  const isWord = (token: FormulaToken | undefined, word: string) => wordOf(token) === word;
+  const written = (token: FormulaToken) => text.slice(token.start, token.end);
+  const incomplete = place === "condition" ? "The condition is incomplete." : "Formula is incomplete.";
+  /** The mistake of a value that does not come: after what it is missing, when something stands before it. */
+  const missingAfter = (before: FormulaToken | undefined) =>
+    new Error(before ? `${incomplete.slice(0, -1)}: something is missing after "${written(before)}".` : incomplete);
+  const expectClose = () => {
+    if (!isSymbol(tokens[position++], ")")) throw new Error("Mismatched parentheses.");
+  };
+  const needsRelated = () => {
+    if (!related) throw new Error(RELATED_ONLY_MESSAGE);
+  };
+  const referenceOf = (token: FormulaToken & { type: "reference" }, scope: ReferenceScope): ReferenceExpr => ({
+    kind: "reference",
+    scope,
+    name: token.value,
+    start: token.start,
+    end: token.end,
+  });
+
+  /** Which related elements: what follows `of` or `along`. */
+  const selector = (): RelatedSelector => {
+    if (isWord(peek(), "all")) {
+      position += 1;
+      if (isWord(peek(), "outgoing") || isWord(peek(), "incoming")) {
+        return { direction: wordOf(tokens[position++]) as "outgoing" | "incoming", relationship: null };
+      }
+      return { direction: "both", relationship: null };
+    }
+    let direction: RelatedSelector["direction"] = "outgoing";
+    if (isWord(peek(), "incoming") || isWord(peek(), "outgoing")) {
+      direction = wordOf(tokens[position++]) as "outgoing" | "incoming";
+    }
+    const name = tokens[position++];
+    if (name?.type !== "string" || !name.value.trim()) {
+      throw new Error('After "of" comes a relationship\'s name in quotes, for example of "consists of", or all.');
+    }
+    return { direction, relationship: name.value.trim(), start: name.start, end: name.end };
+  };
+
+  /** How two steps are written, for who wrote `of … of …`; `position` is at the second "of". */
+  const twoSteps = (fn: PathFunction, value: Expr | null, first: Step): string => {
+    position += 1;
+    let second: RelatedSelector | null = null;
+    try {
+      second = selector();
+    } catch {
+      // The advice then goes without the second relationship's name.
+    }
+    // Adding up, the lowest and the highest of all are those of the parts; an average or a list of all is not.
+    const nests = fn === "sum" || fn === "count" || fn === "min" || fn === "max" || fn === "only";
+    if (!nests || !second || first.where) {
+      return `Give the elements in between a Related Formula that ${fn === "count" ? "counts" : "takes"} the first step, and ${fn === "count" ? "add it up" : `${fn} that`} here.`;
+    }
+    const inner = `${fn}(${value ? `${printExpression(value)} ` : ""}of ${printSelector(first.selector)})`;
+    return `For two steps, write one aggregate inside the other: ${fn === "count" ? "sum" : fn}(${inner} of ${printSelector(second)}). Or give the elements in between a Related Formula for the first step.`;
+  };
+
+  /** The rest of an aggregate, from "of" to its closing parenthesis. */
+  const aggregate = (fn: PathFunction, value: Expr | null): Expr => {
+    needsRelated();
+    if (!isWord(tokens[position++], "of")) {
+      throw new Error(fn === "count" ? COUNT_SIGNATURE : `${fn} over related elements reads ${fn}([attribute] of "relationship").`);
+    }
+    const step: Step = { selector: selector(), where: null };
+    if (isWord(peek(), "where")) {
+      position += 1;
+      step.where = expression();
+    }
+    if (isWord(peek(), "of")) {
+      // sum([x] of "made by" of "contains"): two steps (#183).
+      throw new Error(`An aggregate follows one relationship only, not "of … of …". ${twoSteps(fn, value, step)}`);
+    }
+    if (!isSymbol(peek(), ")")) {
+      throw new Error(isSymbol(peek(), ",") ? "An aggregate takes one value: sum([attribute] of …)." : "Mismatched parentheses.");
+    }
+    position += 1;
+    return { kind: "aggregate", fn, value, path: [step] };
+  };
+
+  /** share(sum([duration]) <= 240 along "followed by" by [share]), from after its opening parenthesis. */
+  const share = (): Expr => {
+    needsRelated();
+    if (!isWord(tokens[position++], "sum") || !isSymbol(tokens[position++], "(")) throw new Error(SHARE_SIGNATURE);
+    const value = sum();
+    expectClose();
+    const symbol = tokens[position++];
+    const operator = symbol?.type === "symbol" ? COMPARISON_SYMBOLS[symbol.value] : undefined;
+    if (!operator || !(ROUTE_OPERATORS as readonly string[]).includes(operator)) {
+      throw new Error(`share compares a route's total with =, !=, <, >, <= or >=. ${SHARE_SIGNATURE}`);
+    }
+    if (isWord(peek(), "along")) throw new Error(SHARE_LIMIT);
+    const limit = sum();
+    if (limit.kind === "text") throw new Error(SHARE_LIMIT);
+    if (!isWord(tokens[position++], "along")) throw new Error(SHARE_SIGNATURE);
+    if (isWord(peek(), "all")) throw new Error('A route follows one relationship: along "followed by", or along incoming "followed by".');
+    const step: Step = { selector: selector(), where: null };
+    let by: ReferenceExpr | null = null;
+    if (isWord(peek(), "by")) {
+      position += 1;
+      const reference = tokens[position++];
+      if (reference?.type !== "reference") throw new Error("After by comes the attribute that holds a branch's share: by [share].");
+      by = referenceOf(reference, "focus");
+    }
+    if (!isSymbol(peek(), ")")) throw new Error(SHARE_SIGNATURE);
+    position += 1;
+    return { kind: "share", value, operator: operator as RouteOperator, limit, path: [step], by };
+  };
+
+  /** any of "consists of" where … has …, from "of" on. */
+  const quantified = (quantifier: Quantifier): Expr => {
+    needsRelated();
+    position += 1; // "of"
+    const step: Step = { selector: selector(), where: null };
+    if (isWord(peek(), "where")) {
+      position += 1;
+      step.where = not();
+    }
+    let has: Expr | null = null;
+    if (isWord(peek(), "has") || isWord(peek(), "have")) {
+      position += 1;
+      has = not();
+    }
+    return { kind: "quantified", quantifier, path: [step], has };
+  };
+
+  /** A function call or an aggregate, from its name on. */
+  const named = (token: FormulaToken & { type: "name" }): Expr => {
+    const lower = token.value.toLowerCase();
+    // own [mass], own name: the element the formula or rule belongs to.
+    if (lower === "own") {
+      const next = peek();
+      if (next?.type === "reference") {
+        position += 1;
+        return referenceOf(next, "own");
+      }
+      if (FIELD_WORDS.has(wordOf(next)) && !isSymbol(peek(1), "(")) {
+        position += 1;
+        return { kind: "field", scope: "own", field: wordOf(next) as ElementField };
+      }
+      throw new Error("After own comes an attribute in square brackets, name, type or description: own [mass].");
+    }
+    // any of "consists of" …: a condition over related elements.
+    const quantifier = QUANTIFIER_WORDS.get(lower);
+    if (quantifier && isWord(peek(), "of")) return quantified(quantifier);
+    const called = isSymbol(peek(), "(");
+    if (FIELD_WORDS.has(lower) && !called) return { kind: "field", scope: "focus", field: lower as ElementField };
+    if (TRUTH_WORDS.has(lower) && !called) return { kind: "truth", value: lower as TruthWord };
+    if (lower === "if") {
+      if (!called) throw new Error(`"${token.value}" needs its values in parentheses: ${IF_SIGNATURE}`);
+      position += 1;
+      if (isSymbol(peek(), ")")) throw new Error(IF_SIGNATURE);
+      const condition = expression();
+      if (!isSymbol(tokens[position++], ",")) throw new Error(IF_SIGNATURE);
+      const then = expression();
+      if (!isSymbol(tokens[position++], ",")) throw new Error(IF_SIGNATURE);
+      const otherwise = expression();
+      if (isSymbol(peek(), ",")) throw new Error(IF_SIGNATURE);
+      expectClose();
+      return { kind: "if", condition, then, otherwise };
+    }
+    // pi and today need no parentheses (#175).
+    if ((lower === "pi" || lower === "today") && !called) return { kind: "call", name: lower, args: [] };
+    if (lower === "share") {
+      if (!called) throw new Error(SHARE_SIGNATURE);
+      position += 1;
+      return share();
+    }
+    const fnName = FUNCTION_ALIASES.get(lower) ?? lower;
+    const isAggregate = fnName !== "share" && (AGGREGATE_FUNCTIONS as readonly string[]).includes(fnName);
+    const isBound = BOUND_FUNCTIONS.has(fnName);
+    const fn = Object.hasOwn(FORMULA_FUNCTIONS, fnName) ? FORMULA_FUNCTIONS[fnName] : undefined;
+    if (!fn && !isAggregate && !isBound) {
+      if (PATH_WORDS.has(lower)) {
+        throw new Error(related ? `"${token.value}" belongs inside an aggregate such as sum([attribute] of "relationship").` : RELATED_ONLY_MESSAGE);
+      }
+      if (JOINING_WORDS.has(lower)) throw new Error(`Something is missing before "${token.value}".`);
+      if (called) {
+        throw new Error(
+          `Unknown function "${token.value}". Functions: ${Object.keys(FORMULA_FUNCTIONS).join(", ")}${related ? ", count" : ""}. Attributes go in square brackets.`,
+        );
+      }
+      throw new Error(`"${token.value}": attributes go in square brackets ([${token.value}]), texts in quotes ("${token.value}").`);
+    }
+    const signature = fn ? fn.signature : isBound ? `${fnName}([attribute])` : `${fnName}([attribute] of "relationship")`;
+    if (!called) throw new Error(`"${token.value}" needs its values in parentheses: ${signature}.`);
+    position += 1;
+    // count(of "consists of"): counts related elements, without a value.
+    if (isAggregate && isWord(peek(), "of")) {
+      if (fnName !== "count") throw new Error(`${fnName} needs a value before "of": ${fnName}([attribute] of …).`);
+      return aggregate("count", null);
+    }
+    const args: Expr[] = [];
+    if (!isSymbol(peek(), ")")) {
+      args.push(expression());
+      // sum([mass] of "consists of"): the value is followed by "of".
+      if (isAggregate && isWord(peek(), "of")) {
+        if (fnName === "count") throw new Error(COUNT_SIGNATURE);
+        return aggregate(fnName as PathFunction, args[0]);
+      }
+      while (isSymbol(peek(), ",")) {
+        position += 1;
+        args.push(expression());
+      }
+    }
+    expectClose();
+    if (fnName === "count") {
+      // count([zones]): the options chosen in a multiselect attribute (#148).
+      if (args.length !== 1 || args[0].kind !== "reference") throw new Error(COUNT_SIGNATURE);
+      return { kind: "call", name: "count", args };
+    }
+    if (isBound) {
+      // lowest([consumption]), highest([consumption]): a bound of a Number's range.
+      if (args.length !== 1 || args[0].kind !== "reference") throw new Error(BOUND_SIGNATURE(fnName));
+      return { kind: "call", name: fnName, args };
+    }
+    if (!fn) throw new Error(`${fnName} over related elements reads ${fnName}([attribute] of "relationship").`);
+    if (args.length < fn.minArgs || args.length > fn.maxArgs) throw new Error(`${token.value} takes ${fn.signature}.`);
+    return { kind: "call", name: fnName, args };
+  };
+
+  const primary = (): Expr => {
+    const before = tokens[position - 1];
+    const token = tokens[position++];
+    if (!token) throw missingAfter(before);
+    if (token.type === "number") return { kind: "number", value: token.value };
+    if (token.type === "reference") return referenceOf(token, "focus");
+    if (token.type === "string") return { kind: "text", value: token.value, start: token.start, end: token.end };
+    if (token.type === "name") return named(token);
+    if (isSymbol(token, "(")) {
+      const inner = expression();
+      expectClose();
+      return inner;
+    }
+    if (isSymbol(token, ")")) {
+      if (position === 1) throw new Error("Mismatched parentheses.");
+      throw missingAfter(before);
+    }
+    if (isSymbol(token, ",")) throw new Error("A comma only separates the values of a function.");
+    throw new Error(`Something is missing before "${written(token)}".`);
+  };
+  // A minus in front of a value: "-3", "2 * -3", "-[mass]". It binds less
+  // tightly than ^, as in mathematics: -2 ^ 2 is -4.
+  const unary = (): Expr => {
+    if (isSymbol(peek(), "-")) {
+      position += 1;
+      return { kind: "negate", operand: unary() };
+    }
+    return power();
+  };
+  // x ^ y, read from the right: 2 ^ 3 ^ 2 is 2 ^ 9. The exponent may have a minus: 2 ^ -1.
+  const power = (): Expr => {
+    const base = primary();
+    if (!isSymbol(peek(), "^")) return base;
+    position += 1;
+    return { kind: "binary", operator: "^", left: base, right: unary() };
+  };
+  const product = (): Expr => {
+    let node = unary();
+    while (isSymbol(peek(), "*") || isSymbol(peek(), "/")) {
+      const operator = (tokens[position++] as { value: "*" | "/" }).value;
+      node = { kind: "binary", operator, left: node, right: unary() };
+    }
+    return node;
+  };
+  const sum = (): Expr => {
+    let node = product();
+    while (isSymbol(peek(), "+") || isSymbol(peek(), "-")) {
+      const operator = (tokens[position++] as { value: "+" | "-" }).value;
+      node = { kind: "binary", operator, left: node, right: product() };
+    }
+    return node;
+  };
+  const comparison = (): Expr => {
+    const left = sum();
+    if (isWord(peek(), "is")) {
+      position += 1;
+      const negated = isWord(peek(), "not");
+      if (negated) position += 1;
+      const word = tokens[position++];
+      if (isWord(word, "set")) return { kind: "compare", operator: negated ? "missing" : "exists", left, right: null };
+      if (!negated && (isWord(word, "true") || isWord(word, "false"))) {
+        return { kind: "compare", operator: isWord(word, "true") ? "is-true" : "is-false", left, right: null };
+      }
+      throw new Error('Write "is set", "is not set", "is true" or "is false".');
+    }
+    if (isWord(peek(), "contains")) {
+      position += 1;
+      return { kind: "compare", operator: "contains", left, right: sum() };
+    }
+    const symbol = peek();
+    const operator = symbol?.type === "symbol" ? COMPARISON_SYMBOLS[symbol.value] : undefined;
+    if (!operator) return left;
+    position += 1;
+    return { kind: "compare", operator, left, right: sum() };
+  };
+  function not(): Expr {
+    if (isWord(peek(), "not")) {
+      position += 1;
+      return { kind: "not", operand: not() };
+    }
+    return comparison();
+  }
+  const and = (): Expr => {
+    let node = not();
+    while (isWord(peek(), "and")) {
+      position += 1;
+      node = { kind: "and", left: node, right: not() };
+    }
+    return node;
+  };
+  function expression(): Expr {
+    let node = and();
+    while (isWord(peek(), "or")) {
+      position += 1;
+      node = { kind: "or", left: node, right: and() };
+    }
+    return node;
+  }
+
+  const node = expression();
+  const rest = peek();
+  if (rest) {
+    if (isSymbol(rest, ")")) throw new Error("Mismatched parentheses.");
+    if (isSymbol(rest, ",")) throw new Error("A comma only separates the values of a function.");
+    if (isWord(rest, "has") || isWord(rest, "have") || (place === "condition" && isWord(rest, "where"))) {
+      throw new Error(PHRASE_PART(written(rest)));
+    }
+    if (PATH_WORDS.has(wordOf(rest))) {
+      throw new Error(related ? `"${written(rest)}" belongs inside an aggregate such as sum([attribute] of "relationship").` : RELATED_ONLY_MESSAGE);
+    }
+    // What stands before it: a finished condition (then and / or is missing), or a value not compared yet.
+    let last = node;
+    while (last.kind === "and" || last.kind === "or" || last.kind === "not") last = last.kind === "not" ? last.operand : last.right;
+    if (expressionGives(last) === "truth") throw new Error(`Unexpected "${written(rest)}": combine conditions with and / or.`);
+    if (place === "condition") {
+      throw new Error(`Unexpected "${written(rest)}": compare with =, !=, <, >, <=, >=, contains, or write is set / is true.`);
+    }
+    throw new Error(incomplete);
+  }
+  return node;
+}
+
+/**
+ * What an expression gives: yes or no (`truth`), a number, text or date
+ * (`value`), or `either` for an attribute, whose value may be a yes/no.
+ */
+export type Gives = "truth" | "value" | "either";
+
+export function expressionGives(node: Expr): Gives {
+  switch (node.kind) {
+    case "truth":
+    case "compare":
+    case "and":
+    case "or":
+    case "not":
+    case "quantified":
+      return "truth";
+    case "reference":
+      return "either";
+    default:
+      return "value";
+  }
+}
+
+/**
+ * Where a part of an expression stands, for what it may be there: what a
+ * formula gives (`result`), a value that is calculated with (`number`), one
+ * side of a comparison (`operand`), or a condition (`truth`).
+ */
+type Position = "result" | "number" | "operand" | "truth";
+
+/**
+ * Checks that every part gives what its place needs: a calculation takes no
+ * yes/no and no text (a date in quotes aside), a condition is no bare value
+ * (a yes/no attribute aside), and a text in quotes only stands where it is
+ * what the formula gives or what a comparison compares with. Throws an Error
+ * that says what is wrong.
+ */
+function check(node: Expr, at: Position): void {
+  switch (node.kind) {
+    case "text":
+      // A date in quotes calculates as a date: ("2026-12-13" - [launch date]) / 365.25 (#175).
+      if (at === "number" && !dateText(node.value)) throw textInCalculation(node.value);
+      break;
+    case "field":
+      if (at === "number") throw new Error(`An element's ${node.field} is a text and cannot be calculated with.`);
+      break;
+    case "negate":
+      check(node.operand, "number");
+      break;
+    case "binary":
+      check(node.left, "number");
+      check(node.right, "number");
+      break;
+    case "call": {
+      // ifempty gives one of its values as it is; every other function calculates with them.
+      const inner = node.name === "ifempty" && at !== "number" ? "result" : "number";
+      node.args.forEach((arg) => check(arg, inner));
+      break;
+    }
+    case "if":
+      check(node.condition, "truth");
+      for (const branch of [node.then, node.otherwise]) {
+        if (branch.kind === "truth") throw new Error(NO_TRUTH_RESULT);
+        if (expressionGives(branch) === "truth") throw new Error(IF_VALUES);
+        check(branch, at === "number" ? "number" : "result");
+      }
+      break;
+    case "aggregate":
+      // list and only take a value as it is, so also an element's name: list(name of "at berth").
+      if (node.value && !(node.value.kind === "field" && (node.fn === "list" || node.fn === "only"))) check(node.value, "number");
+      for (const step of node.path) if (step.where) check(step.where, "truth");
+      break;
+    case "share":
+      check(node.value, "number");
+      check(node.limit, "number");
+      break;
+    case "compare":
+      check(node.left, "operand");
+      if (node.right) check(node.right, "operand");
+      break;
+    case "and":
+    case "or":
+      check(node.left, "truth");
+      check(node.right, "truth");
+      break;
+    case "not":
+      check(node.operand, "truth");
+      break;
+    case "quantified":
+      for (const step of node.path) if (step.where) check(step.where, "truth");
+      if (node.has) check(node.has, "truth");
+      break;
+    default:
+      break;
+  }
+  const gives = expressionGives(node);
+  // yes and no are what a comparison compares with: [released] = yes.
+  const isAsked = gives === "truth" && node.kind !== "truth";
+  switch (at) {
+    case "truth":
+      // An attribute alone is a condition when it holds yes or no: [released] and [mass] < 5.
+      if (!isAsked && node.kind !== "reference") throw new Error(CONDITION_SHAPE);
+      break;
+    case "number":
+      if (gives === "truth") throw new Error("Yes or no cannot be calculated with. To turn a condition into a number, write if(…, 1, 0).");
+      break;
+    case "operand":
+      if (isAsked) {
+        throw new Error(
+          node.kind === "quantified"
+            ? `"${node.quantifier} of …" is a condition of its own and cannot be compared.`
+            : "A condition is yes or no by itself and cannot be compared again.",
+        );
+      }
+      break;
+    case "result":
+      if (node.kind === "truth") throw new Error(NO_TRUTH_RESULT);
+      if (isAsked) {
+        const what = node.kind === "compare" && node.right ? `"${conditionOperatorText(node.operator)}" compares values` : "A condition stands";
+        throw new Error(`${what} only in a condition: after where, or in if(…). For example if([shape] = "ring", 1, 2).`);
+      }
+      break;
+  }
+}
+
+/**
+ * Reads a formula: an expression that gives a value (a number, a text or a
+ * date). Throws an Error that says what is wrong.
+ */
+export function readFormula(text: string, options: ReadOptions = {}): Expr {
+  const tokens = tokenizeFormula(text);
+  if (tokens.length === 0) throw new Error("Formula is required.");
+  const node = read(text, tokens, "formula", options.related ?? false);
+  check(node, "result");
+  return node;
+}
+
+/**
+ * Reads a condition: an expression that gives yes or no, as a model rule
+ * holds and as `where`, `has` and `if(…)` take. Empty text is no condition
+ * (null). Throws an Error that says what is wrong.
+ */
+export function readCondition(text: string, options: ReadOptions = {}): Expr | null {
+  const tokens = tokenizeFormula(text);
+  if (tokens.length === 0) return null;
+  const node = read(text, tokens, "condition", options.related ?? true);
+  check(node, "truth");
+  return node;
+}
+
+const PRECEDENCE: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 4 };
+
+const chainOf = (node: Expr, kind: "and" | "or"): Expr[] =>
+  node.kind === kind ? [...chainOf(node.left, kind), ...chainOf(node.right, kind)] : [node];
+
+/**
+ * An expression as written, from its structure: reading the text again gives
+ * the same structure. Conditions joined by `and` (or by `or`) print as one
+ * chain, which reads back grouped from the left whatever its grouping was;
+ * an `or` inside an `and`, anything joined under `not`, and several
+ * conditions after `where` or `has` of a phrase keep their parentheses.
+ */
+export function printExpression(node: Expr): string {
+  /**
+   * `parent`: what the condition stands in; `part`: directly after where or
+   * has of a phrase. `open`: a where or has that follows would be read as
+   * this condition's, so a phrase here needs parentheses.
+   */
+  const condition = (current: Expr, parent: "top" | "and" | "or" | "not" | "part", open = parent === "part"): string => {
+    switch (current.kind) {
+      case "and":
+      case "or": {
+        const text = chainOf(current, current.kind)
+          .map((item) => condition(item, current.kind as "and" | "or"))
+          .join(` ${current.kind} `);
+        const wrap = parent === "not" || parent === "part" || (parent === "and" && current.kind === "or");
+        return wrap ? `(${text})` : text;
+      }
+      case "not":
+        return `not ${condition(current.operand, "not", open)}`;
+      case "compare": {
+        const operator = conditionOperatorText(current.operator);
+        return current.right ? `${operand(current.left)} ${operator} ${operand(current.right)}` : `${operand(current.left)} ${operator}`;
+      }
+      case "quantified": {
+        const [step] = current.path;
+        const parts = [`${current.quantifier} of ${printSelector(step.selector)}`];
+        if (step.where) parts.push(`where ${condition(step.where, "part")}`);
+        if (current.has) parts.push(`${current.quantifier === "all" ? "have" : "has"} ${condition(current.has, "part")}`);
+        return open ? `(${parts.join(" ")})` : parts.join(" ");
+      }
+      default:
+        return value(current);
+    }
+  };
+  /** One side of a comparison: a condition there keeps its parentheses. */
+  const operand = (current: Expr) => (isCondition(current) ? `(${condition(current, "top")})` : value(current));
+  const value = (current: Expr, context = 0, right = false): string => {
+    switch (current.kind) {
+      case "number":
+        return numberLiteral(current.value);
+      case "text":
+        return quoteText(current.value);
+      case "truth":
+        return current.value;
+      case "reference":
+        return current.scope === "own" ? `own [${current.name}]` : `[${current.name}]`;
+      case "field":
+        return current.scope === "own" ? `own ${current.field}` : current.field;
+      case "negate": {
+        const text = `-${value(current.operand, 3)}`;
+        // (-2) ^ 2 keeps its parentheses: -2 ^ 2 is -(2 ^ 2).
+        return context >= 4 && !right ? `(${text})` : text;
+      }
+      case "binary": {
+        const own = PRECEDENCE[current.operator];
+        const text = `${value(current.left, own)} ${current.operator} ${value(current.right, own, true)}`;
+        // a - (b - c) and a / (b * c) keep their parentheses; ^ reads from the right, so (a ^ b) ^ c does.
+        const rightToLeft = current.operator === "^";
+        return own < context || (own === context && right !== rightToLeft) ? `(${text})` : text;
+      }
+      case "call":
+        return `${current.name}(${current.args.map((arg) => condition(arg, "top")).join(", ")})`;
+      case "if":
+        return `if(${condition(current.condition, "top")}, ${condition(current.then, "top")}, ${condition(current.otherwise, "top")})`;
+      case "aggregate": {
+        const [step] = current.path;
+        const given = current.value ? `${condition(current.value, "top")} ` : "";
+        const where = step.where ? ` where ${condition(step.where, "top")}` : "";
+        return `${current.fn}(${given}of ${printSelector(step.selector)}${where})`;
+      }
+      case "share": {
+        const [step] = current.path;
+        const by = current.by ? ` by [${current.by.name}]` : "";
+        return `share(sum(${value(current.value)}) ${conditionOperatorText(current.operator)} ${value(current.limit)} along ${printSelector(step.selector)}${by})`;
+      }
+      default:
+        // A condition where a value stands.
+        return `(${condition(current, "top")})`;
+    }
+  };
+  return condition(node, "top");
+}
+
+const isCondition = (node: Expr) =>
+  node.kind === "compare" || node.kind === "and" || node.kind === "or" || node.kind === "not" || node.kind === "quantified";
