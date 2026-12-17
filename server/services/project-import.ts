@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-setup";
 import { isWorkspaceBackup, projectFileSchema, workspaceBackupSchema, type ProjectFile } from "@shared/project-file";
 import { readProjectSymbols } from "@shared/symbols";
+import { readProjectSheets } from "@shared/sheets";
 import { normalizeRelationship } from "@shared/relationships";
 import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
@@ -76,7 +77,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   const isBackup = isWorkspaceBackup(raw);
   const parsed = isBackup ? workspaceBackupSchema.safeParse(raw) : projectFileSchema.safeParse(raw);
   if (!parsed.success) {
-    const issue = parsed.error.errors[0];
+    const issue = parsed.error.issues[0];
     throw new ProjectFileError(`Not a valid ${isBackup ? "workspace backup" : "project file"}: ${issue.path.join(".")} ${issue.message}`);
   }
   let bundle: Bundled[];
@@ -240,6 +241,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
                   ? normalizeMetamodelSetup(source.metamodelSetup)
                   : null,
           symbols: readProjectSymbols(source.symbols),
+          sheets: readProjectSheets(source.sheets),
         })
         .returning();
       created.set(source.id, project);

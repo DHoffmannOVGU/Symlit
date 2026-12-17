@@ -31,6 +31,7 @@ import {
 import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // Loads when first opened (it brings the form library).
+const SheetsDialog = lazyNamed(() => import("@/components/sheets/SheetsDialog"), "SheetsDialog");
 const EditViewDialog = lazyNamed(() => import("@/components/layout/EditViewDialog"), "EditViewDialog");
 import { Sidebar as ShadcnSidebar, useSidebar } from "@/components/ui/sidebar";
 import {
@@ -79,7 +80,7 @@ export function Sidebar({
   selfProject,
   editingMetamodelPattern = false,
 }: SidebarProps) {
-  const { username, role, capabilities, authKind } = useAuth();
+  const { username, role, capabilities, authKind, signOutUrl } = useAuth();
   const visibleRole = workspaceRole ?? role;
   const canEditMetamodels =
     capabilities.canEditMetamodels || visibleRole === "admin" || visibleRole === "architect";
@@ -108,6 +109,7 @@ export function Sidebar({
   const [includeReferencedMetamodelViews, setIncludeReferencedMetamodelViews] =
     useState<boolean>(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [sheetsDialogOpen, setSheetsDialogOpen] = useState(false);
   const { isExporting, exportProject } = useProjectExport(projectId);
   const {
     draggedViewId,
@@ -476,13 +478,14 @@ export function Sidebar({
 
   return (
     <>
-      <ShadcnSidebar className="border-r border-sidebar-border bg-[#1e293b] text-white shadow-2xl z-20">
+      <ShadcnSidebar className="border-r border-sidebar-border bg-sidebar text-fg z-20">
         <SidebarProjectHeader
           handleLinkClick={handleLinkClick}
           projectName={projectName}
           username={username}
           // Roles mean nothing in the single-user local edition; don't show one there.
           visibleRole={authKind === "local" ? null : visibleRole}
+          signOutUrl={signOutUrl}
         />
 
         <SidebarTabsContent
@@ -515,6 +518,7 @@ export function Sidebar({
           canEditMetamodels={canEditMetamodels}
           canSeeModelRules={canSeeModelRules}
           setExportDialogOpen={setExportDialogOpen}
+          setSheetsDialogOpen={setSheetsDialogOpen}
           handleLinkClick={handleLinkClick}
         />
       </ShadcnSidebar>
@@ -532,6 +536,16 @@ export function Sidebar({
           if (await exportProject(options)) setExportDialogOpen(false);
         }}
       />
+
+      <MountWhenOpened open={sheetsDialogOpen}>
+        <SheetsDialog
+          open={sheetsDialogOpen}
+          onOpenChange={setSheetsDialogOpen}
+          projectId={projectId}
+          projectType={projectType ?? "metamodel"}
+          canEdit={visibleRole !== "viewer"}
+        />
+      </MountWhenOpened>
 
       <MountWhenOpened open={!!editingView}>
 

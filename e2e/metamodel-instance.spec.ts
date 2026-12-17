@@ -304,14 +304,18 @@ test("selects a metamodel, creates typed instances, relates them, saves, and rel
       }),
     ]),
   );
-  expect(latestFlow.edges).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        source: expect.any(String),
-        target: expect.any(String),
-      }),
-    ]),
-  );
+  // The one relationship runs from the Device to the Sensor, between the handles it was drawn on.
+  const savedNodes = latestFlow.nodes as Array<{ id: string; data: { typeId?: string } }>;
+  const idOfType = (typeId: string) => savedNodes.find((node) => node.data.typeId === typeId)?.id;
+  expect(latestFlow.edges).toHaveLength(1);
+  expect(latestFlow.edges[0]).toMatchObject({
+    source: idOfType("mm:2:device-type"),
+    target: idOfType("mm:2:sensor-type"),
+    sourceHandle: "left",
+    targetHandle: "right",
+  });
+  expect(latestFlow.edges[0].source).toEqual(expect.any(String));
+  expect(latestFlow.edges[0].target).not.toBe(latestFlow.edges[0].source);
 
   await page.reload();
   await expect(page.getByText("Sensor", { exact: true }).last()).toBeVisible();

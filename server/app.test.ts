@@ -5,6 +5,7 @@ import { after, before, describe, test } from "node:test";
 import { createApp } from "./app";
 import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
+import { projectContent, storedProject } from "./testing/project-content";
 import { createTestDatabase } from "./testing/test-db";
 import { seedDemoProject } from "./seed";
 import { storage } from "./storage";
@@ -29,11 +30,11 @@ let localUserId: number;
 
 before(async () => {
   database = await createTestDatabase();
-  const { httpServer, resolveLocalUser } = await createApp(config, { requestLogging: false });
+  const { httpServer, auth } = await createApp(config, { requestLogging: false });
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   closeServer = () => new Promise((resolve) => httpServer.close(() => resolve()));
-  localUserId = (await resolveLocalUser()).id;
+  localUserId = (await auth.resolveSeedOwner!()).id;
 });
 
 after(async () => {
@@ -92,6 +93,72 @@ const sampleFlow = (prefix: string) => ({
   ],
 });
 
+/**
+ * A diagram with what a copy, an import or a backup has to keep: a description,
+ * a style and a size, attributes with value, unit, formula and metadata, an
+ * element nested in another, and a relationship with a name, a multiplicity,
+ * handles and an attribute of its own. `relationId` is the relationship type in
+ * the metamodel that the relationship is one of, so that the formula that adds
+ * up over it has something to add.
+ */
+const richFlow = (prefix: string, relationId: string) => ({
+  nodes: [
+    {
+      id: `${prefix}-a`,
+      type: "part",
+      position: { x: 0, y: 0 },
+      data: {
+        label: "Frame",
+        type: "Object",
+        description: "Carries the drive",
+        color: "#0369a1",
+        icon: "Box",
+        _nodeStyle: { width: 420, height: 260 },
+        attributes: [
+          { id: "mass", name: "mass", type: "number", value: "4.2", unit: "kg", metadata: [{ key: "Source", value: "CAD" }] },
+          { id: "double", name: "double", type: "derived", formula: "[attr:mass] * 2", value: "8.4", unit: "kg" },
+          { id: "total", name: "total", type: "related", formula: `[attr:mass] + sum([mass] of "rel:${relationId}")`, value: "5.7", unit: "kg" },
+        ],
+      },
+    },
+    {
+      id: `${prefix}-b`,
+      type: "part",
+      position: { x: 40, y: 80 },
+      parentId: `${prefix}-a`,
+      data: { label: "Motor", type: "Object", attributes: [{ id: "mass", name: "mass", type: "number", value: "1.5", unit: "kg" }] },
+    },
+  ],
+  edges: [
+    {
+      id: `${prefix}-ab`,
+      source: `${prefix}-a`,
+      target: `${prefix}-b`,
+      edgeType: "composition",
+      sourceHandle: "right",
+      targetHandle: "left",
+      data: {
+        edgeType: "composition",
+        label: "consists of",
+        relationId,
+        multiplicity: "1..2",
+        attributes: [{ id: "q", name: "quantity", type: "number", value: "2" }],
+      },
+    },
+  ],
+});
+const richRule = {
+  id: "light",
+  name: "Light parts",
+  enabled: true,
+  targetType: "all",
+  expression: "[mass] < 2",
+  outcome: { kind: "tag", label: "Light", color: "#16a34a" },
+};
+/** The project as it is stored, with the metamodels it uses, without ids and dates. */
+const contentOf = async (projectId: number) =>
+  projectContent(await storedProject(async (path) => (await request("GET", path)).json, projectId, { withMetamodels: true }));
+
 describe("configuration and identity", () => {
   test("GET /api/config exposes the local edition and its features", async () => {
     const res = await request("GET", "/api/config");
@@ -111,16 +178,27 @@ describe("configuration and identity", () => {
     assert.equal(res.json.capabilities.canEditMetamodels, true);
   });
 
+  test("share links are part of the hosted edition only", async () => {
+    const project = await createProject({ name: "Private", projectType: "metamodel" });
+    const res = await request("PUT", `/api/projects/${project.id}/share`);
+    assert.equal(res.status, 403);
+  });
+
   test("hosted-only endpoints are not part of the local API", async () => {
+    // An existing project, so that "no such project" cannot stand in for "no such route".
+    const project = await createProject({ name: "Local only" });
     for (const [method, path] of [
       ["POST", "/api/auth/login"],
       ["POST", "/api/auth/guest"],
-      ["GET", "/api/shares/abc"],
-      ["GET", "/api/projects/1/members"],
+      ["GET", `/api/projects/${project.id}/members`],
     ] as const) {
       const res = await request(method, path, method === "POST" ? {} : undefined);
-      assert.ok([403, 404, 405].includes(res.status), `${method} ${path} -> ${res.status}`);
+      assert.equal(res.status, 404, `${method} ${path} -> ${res.status}`);
+      assert.deepEqual(res.json, { message: "Not Found", path, method });
     }
+    // Share links answer locally too, but nothing is shared there (#234).
+    const share = await request("GET", "/api/shares/abc");
+    assert.equal(share.status, 404);
   });
 });
 
@@ -484,9 +562,8 @@ describe("views and diagrams", () => {
     const flow = (await request("GET", `/api/views/${view.id}/flow`)).json;
     assert.equal(flow.edges[0].data.relationId, relationId);
     // Once recorded, nothing is left to do for it.
-    const again = await recordRelationshipLinks();
+    assert.equal(await recordRelationshipLinks(), 0);
     assert.equal((await request("GET", `/api/views/${view.id}/flow`)).json.edges[0].data.relationId, relationId);
-    assert.ok(again >= 0);
 
     // Since the server started, a relationship was added that does not record its metamodel
     // relationship yet (as an import would), and one with a name of its own.
@@ -615,6 +692,17 @@ describe("demo seed", () => {
   test("seeding two workspaces does not collide on node ids", async () => {
     const other = await storage.getOrCreateUser("seed-owner-2");
     assert.equal(await seedDemoProject(other.id), true);
+    // Each workspace has its own two elements and their relationship: the second seed took none of the first's.
+    const seeded = [];
+    for (const username of ["seed-owner", "seed-owner-2"]) {
+      const [project] = await storage.getProjectsByUser((await storage.getOrCreateUser(username)).id);
+      const [view] = await storage.getViews(project.id);
+      const flow = await storage.getFlow(view.id);
+      assert.deepEqual(flow.nodes.map((node) => (node.data as { label: string }).label).sort(), ["External Entity", "System"]);
+      assert.equal(flow.edges.length, 1);
+      seeded.push(...flow.nodes.map((node) => node.id));
+    }
+    assert.equal(new Set(seeded).size, 4);
   });
 });
 
@@ -1157,11 +1245,19 @@ describe("project import", () => {
       referencedMetamodels: [metamodel.id],
     });
     const view = await createView(project.id);
-    await request("POST", `/api/views/${view.id}/sync`, sampleFlow(`imp${project.id}`));
+    assert.equal((await request("POST", `/api/views/${view.id}/sync`, richFlow(`imp${project.id}`, `impmeta${metamodel.id}-ab`))).status, 200);
+    assert.equal((await request("PATCH", `/api/views/${view.id}`, { description: "What the drive is made of", modelRules: [richRule] })).status, 200);
+    const pattern = await request("POST", `/api/projects/${project.id}/patterns`, {
+      name: "Drive unit",
+      nodes: [{ nodeId: "p1", type: "part", position: { x: 0, y: 0 }, data: { label: "Drive {name}", type: "Object", slot: { label: "Drive" } } }],
+      edges: [],
+    });
+    assert.equal(pattern.status, 201, pattern.text);
 
     const exported = await request("POST", `/api/projects/${project.id}/export`, {
       format: "json",
       includeReferencedMetamodels: true,
+      includePatterns: true,
     });
     assert.equal(exported.status, 200, exported.text);
 
@@ -1177,13 +1273,9 @@ describe("project import", () => {
     assert.equal(imported.json.project.referencedMetamodels.length, 1);
     assert.notEqual(imported.json.project.referencedMetamodels[0], metamodel.id);
 
-    const original = (await request("GET", `/api/views/${view.id}/flow`)).json;
-    const copy = (await request("GET", `/api/views/${imported.json.firstViewId}/flow`)).json;
-    assert.equal(copy.nodes.length, original.nodes.length);
-    assert.equal(copy.edges.length, original.edges.length);
-    const labels = (flow: { nodes: Array<{ data: { label?: string } }> }) =>
-      flow.nodes.map((node) => node.data.label).sort();
-    assert.deepEqual(labels(copy), labels(original));
+    // The same content: every element with its values, units, style and nesting, the relationship with
+    // its data, the rule, the pattern, and the metamodel that came along. Only ids and dates differ.
+    assert.deepEqual(await contentOf(imported.json.project.id), await contentOf(project.id));
 
     // Imported once more, the copies get a mark of their own.
     const twice = await request("POST", "/api/projects/import", exported.json);
@@ -1208,12 +1300,26 @@ describe("project import", () => {
     const metamodel = await createProject({ name: "Backup types", projectType: "metamodel", referencedMetamodels: [base.id] });
     const metaView = await createView(metamodel.id);
     await request("POST", `/api/views/${metaView.id}/sync`, sampleFlow(`bkmeta${metamodel.id}`));
+    // The metamodel's pattern library is part of the workspace too.
+    const library = await request("POST", `/api/projects/${metamodel.id}/patterns`, {
+      name: "Backup kit",
+      nodes: [{ nodeId: "k1", type: "part", position: { x: 0, y: 0 }, data: { label: "Kit part", type: "Object" } }],
+      edges: [],
+    });
+    assert.equal(library.status, 201, library.text);
     // Two models on one metamodel: it is in the backup once.
     const models = [];
     for (const name of ["Backup me", "Backup me too"]) {
       const project = await createProject({ name, projectType: "instance", referencedMetamodels: [metamodel.id] });
       const view = await createView(project.id);
-      await request("POST", `/api/views/${view.id}/sync`, sampleFlow(`bk${project.id}`));
+      assert.equal((await request("POST", `/api/views/${view.id}/sync`, richFlow(`bk${project.id}`, `bkmeta${metamodel.id}-ab`))).status, 200);
+      assert.equal((await request("PATCH", `/api/views/${view.id}`, { description: "What the drive is made of", modelRules: [richRule] })).status, 200);
+      const own = await request("POST", `/api/projects/${project.id}/patterns`, {
+        name: `Pattern of ${name}`,
+        nodes: [{ nodeId: "p1", type: "part", position: { x: 0, y: 0 }, data: { label: "Pattern part", type: "Object" } }],
+        edges: [],
+      });
+      assert.equal(own.status, 201, own.text);
       models.push({ project, view });
     }
 
@@ -1234,14 +1340,11 @@ describe("project import", () => {
     const copyTypes = named("Backup types (imported)");
     const copyBase = named("Backup base (imported)");
     assert.deepEqual(copyTypes.referencedMetamodels, [copyBase.id]);
-    for (const { project, view } of models) {
+    for (const { project } of models) {
       const copy = named(`${(after.find((candidate) => candidate.id === project.id) as { name: string }).name} (imported)`);
       assert.deepEqual(copy.referencedMetamodels, [copyTypes.id]);
-      const copyViews = (await request("GET", `/api/projects/${copy.id}/views`)).json as Array<{ id: number }>;
-      const original = (await request("GET", `/api/views/${view.id}/flow`)).json;
-      const restored = (await request("GET", `/api/views/${copyViews[0].id}/flow`)).json;
-      assert.equal(restored.nodes.length, original.nodes.length);
-      assert.equal(restored.edges.length, original.edges.length);
+      // Restored with the same content, its metamodels and their pattern library included.
+      assert.deepEqual(await contentOf(copy.id), await contentOf(project.id));
     }
 
     // A backup that is not one says so, and saves nothing.

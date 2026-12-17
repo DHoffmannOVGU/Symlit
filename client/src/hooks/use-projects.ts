@@ -32,6 +32,16 @@ export function useProjectTemplates() {
   });
 }
 
+/** The metamodel library: verified metamodels every user can copy. */
+export function useMetamodelLibrary(enabled = true) {
+  return useQuery({
+    queryKey: [api.metamodelLibrary.list.path],
+    queryFn: async () => apiCall(api.metamodelLibrary.list),
+    staleTime: Infinity,
+    enabled,
+  });
+}
+
 /** Imports a project file (a JSON export): the project and the metamodels it brings. */
 export function useImportProject() {
   const queryClient = useQueryClient();

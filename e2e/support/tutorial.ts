@@ -252,12 +252,15 @@ export async function expectFinished(page: Page, tutorial: TutorialDefinition) {
   await expect(page.getByTestId("tutorial-skipped-list")).toHaveCount(0);
 }
 
-/** Double-clicks the middle of a relationship's line: the one drawn last unless an index is given. */
-export async function openRelationship(page: Page, index?: number) {
+/** Double-clicks the middle of a relationship's line: the one drawn last unless an index or an id is given. */
+export async function openRelationship(page: Page, which?: number | string) {
   await waitForStillCanvas(page);
-  const paths = page.locator(".react-flow__edge .react-flow__edge-path");
+  const paths =
+    typeof which === "string"
+      ? page.locator(`.react-flow__edge[data-id="${which}"] .react-flow__edge-path`)
+      : page.locator(".react-flow__edge .react-flow__edge-path");
   const count = await paths.count();
-  const point = await paths.nth(index ?? count - 1).evaluate((path) => {
+  const point = await paths.nth(typeof which === "number" ? which : count - 1).evaluate((path) => {
     const line = path as SVGPathElement;
     const at = line.getPointAtLength(line.getTotalLength() / 2);
     const matrix = line.getScreenCTM()!;

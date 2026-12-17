@@ -1,4 +1,5 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import { shareViewHeaders } from "./share-view";
 
 async function parseErrorMessage(res: Response): Promise<string> {
   let raw = "";
@@ -44,7 +45,7 @@ async function rawApiFetch(
   const hasBody = data !== undefined && data !== null;
   return fetch(url, {
     method,
-    headers: hasBody ? { "Content-Type": "application/json" } : {},
+    headers: { ...(hasBody ? { "Content-Type": "application/json" } : {}), ...shareViewHeaders(method) },
     body: hasBody ? JSON.stringify(data) : undefined,
     credentials: "include",
   });
@@ -87,6 +88,7 @@ export const getQueryFn: <T>(options: {
   async ({ queryKey }) => {
     const res = await fetch(queryKey.join("/") as string, {
       credentials: "include",
+      headers: shareViewHeaders("GET"),
     });
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {

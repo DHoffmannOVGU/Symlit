@@ -20,7 +20,7 @@ const fileNodeSchema = z.object({
   projectId: z.number().int().optional(),
   type: z.string().min(1).optional(),
   position: z.object({ x: z.number().finite(), y: z.number().finite() }),
-  data: z.record(z.unknown()).nullable().optional(),
+  data: z.record(z.string(), z.unknown()).nullable().optional(),
   parentId: z.string().min(1).nullable().optional(),
 });
 
@@ -52,6 +52,8 @@ const fileProjectSchema = z.object({
   referencedMetamodels: z.array(z.number().int()).nullable().optional(),
   /** Custom symbols (shared/symbols.ts). Read leniently: an unusable symbol is left out. */
   symbols: z.unknown().optional(),
+  /** Sheets (shared/sheets.ts). Read leniently: an unusable sheet is left out. */
+  sheets: z.unknown().optional(),
 });
 
 const bundledProjectSchema = z.object({
@@ -67,6 +69,12 @@ export const templateInfoSchema = z.object({
   description: z.string().default(""),
   /** Offered when creating a project (the tutorial's template is not). */
   listed: z.boolean().default(true),
+  /**
+   * Set for an entry of the metamodel library (server/templates/library/):
+   * its one referenced metamodel is what is offered, its main project an
+   * example model built with it. The version goes up with every change.
+   */
+  library: z.object({ version: z.number().int().min(1) }).optional(),
 });
 
 export const projectFileSchema = bundledProjectSchema.extend({
@@ -89,6 +97,31 @@ export const projectTemplateSummarySchema = templateInfoSchema.extend({
   includedMetamodels: z.array(z.string()),
 });
 export type ProjectTemplateSummary = z.infer<typeof projectTemplateSummarySchema>;
+
+/** A metamodel of the library, as offered to every user to copy. */
+export const libraryMetamodelSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  version: z.number().int(),
+  /** The metamodel's name and description, as a copy gets them. */
+  metamodelName: z.string(),
+  metamodelDescription: z.string(),
+  /** Its types, with their kinds, and its relationships, for a preview. */
+  types: z.array(z.object({ name: z.string(), kind: z.string(), color: z.string().optional(), calculated: z.array(z.string()) })),
+  relationships: z.array(z.object({ name: z.string(), source: z.string(), target: z.string() })),
+  rules: z.array(z.string()),
+  /** The example model that can come along with it. */
+  example: z.object({ name: z.string(), description: z.string(), elements: z.number().int() }),
+});
+export type LibraryMetamodelSummary = z.infer<typeof libraryMetamodelSummarySchema>;
+
+export const copyLibraryMetamodelInputSchema = z.object({
+  /** The copy's name; the library metamodel's name when left out. */
+  name: z.string().trim().min(1).max(200).optional(),
+  /** Also create the example model, built with the copy. */
+  withExample: z.boolean().default(false),
+});
 
 /**
  * A workspace backup (#84): every project of a workspace in one file, each

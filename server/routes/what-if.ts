@@ -28,7 +28,7 @@ export function registerWhatIfRoutes(app: Express) {
     try {
       await handler(req, res);
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       console.error("What-if failed:", err);
       res.status(500).json({ message: "The model could not be worked out." });
     }

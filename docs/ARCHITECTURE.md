@@ -11,7 +11,7 @@ shared/   Database schema, API contract and domain logic used by both sides
 ## Stack
 
 - **Client:** React 18, Vite, wouter (routing), TanStack Query (server state),
-  Tailwind CSS + shadcn/ui + Radix, `@xyflow/react` (diagram canvas), Framer Motion.
+  Tailwind CSS + shadcn/ui + Radix, `@xyflow/react` (diagram canvas).
 - **Server:** Express 4, Drizzle ORM, PostgreSQL. The `pg` driver is used with `DATABASE_URL`,
   otherwise embedded PGlite.
 - **Shared:** Zod schemas for validation and typed contracts. `shared/contracts.ts` holds the parts

@@ -44,7 +44,6 @@ interface NodeAttributePanelProps {
   availablePartDefEdges?: Array<{
     id: string;
     edgeType: CustomEdgeData["edgeType"];
-    flowType?: "partflow" | "actionflow" | "informationflow";
     label?: string;
     sourceTypeId: string;
     targetTypeId: string;

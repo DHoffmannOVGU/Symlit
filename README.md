@@ -106,6 +106,12 @@ npm run build
 npm start
 ```
 
+### Hosted for many people (Replit and others)
+
+`SYMLIT_AUTH=browser` gives every browser its own workspace on the server, with no login;
+`SYMLIT_AUTH=oidc` signs people in through OpenID Connect. The repository includes a `.replit`
+file for Replit's Autoscale deployment. See [Hosting](docs/wiki/Hosting.md).
+
 ## Configuration
 
 Everything is optional. Set variables in the environment or in a `.env` file

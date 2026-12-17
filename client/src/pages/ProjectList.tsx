@@ -1,12 +1,12 @@
 import { DEFAULT_LOCAL_USER_NAME } from "@shared/authorization";
-import { TutorialCards } from "@/components/tutorial/TutorialCard";
+import { TutorialCard, TutorialCards, tutorialOverview } from "@/components/tutorial/TutorialCard";
+import { TUTORIALS, type TutorialDefinition } from "@shared/tutorial";
 import { TutorialCoach } from "@/components/tutorial/TutorialCoach";
 import { useTutorialCoachOnProjectList } from "@/components/tutorial/useTutorialCoach";
 import { WorkspaceUnavailable } from "@/components/WorkspaceUnavailable";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { motion } from "framer-motion";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDateAndTime, formatTimeAgo } from "@/lib/dates";
 import {
   Activity,
   ArrowDownRight,
@@ -16,6 +16,8 @@ import {
   Download,
   Folder,
   Layers,
+  Library,
+  Link2,
   Plus,
   PlusSquare,
   Search,
@@ -24,6 +26,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { getAppConfig } from "@/lib/app-config";
 import {
   useProjectTemplates,
   useDeleteProject,
@@ -71,11 +74,13 @@ import {
 } from "@/lib/recent-projects";
 import type { Project, ProjectType } from "@shared/schema";
 import { ProjectCreateDialog } from "@/components/projects/ProjectCreateDialog";
+import { MetamodelLibraryDialog } from "@/components/projects/MetamodelLibraryDialog";
 import { useProjectCreation, type CreateProjectRequest, type CreatedProject } from "@/components/projects/useProjectCreation";
 import { ProjectEditDialog } from "@/components/projects/ProjectEditDialog";
 import { metamodelSetupDraftOf, type MetamodelSetupDraft } from "@/components/projects/MetamodelSetupFields";
 import { normalizeMetamodelSetup } from "@shared/metamodel-setup";
 import { getProjectTypeMeta } from "@/components/projects/project-types";
+import { ThemeSwitch } from "@/components/theme/ThemeSwitch";
 
 type ProjectSort = "edited" | "name" | "created";
 const SORT_STORAGE_KEY = "symlit.project-sort";
@@ -129,7 +134,7 @@ function RecentProjectCard({
             </Badge>
             <span className="truncate text-xs text-muted-foreground">
               {openedAt > 0
-                ? formatDistanceToNow(new Date(openedAt), { addSuffix: true })
+                ? formatTimeAgo(openedAt)
                 : "Recently opened"}
             </span>
           </div>
@@ -246,7 +251,7 @@ function ProjectCard({
                   </AlertDialogDescription>
                   {dependents.length > 0 && (
                     <div
-                      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
                       data-testid="delete-project-dependents"
                     >
                       <p className="font-medium">
@@ -293,17 +298,26 @@ function ProjectCard({
           >
             {project.name}
           </Link>
+          {project.shareToken ? (
+            <Link2
+              className="ml-2 inline h-4 w-4 align-middle text-primary"
+              aria-label="Shared by a public link"
+              data-testid={`icon-project-shared-${project.id}`}
+            >
+              <title>Shared by a public link</title>
+            </Link2>
+          ) : null}
         </CardTitle>
-        <CardDescription className="mb-2 line-clamp-2 min-h-[40px]">
-          {project.description || "No description provided."}
-        </CardDescription>
+        {project.description && (
+          <CardDescription className="mb-2 line-clamp-2">{project.description}</CardDescription>
+        )}
         {referencedMetamodels.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {referencedMetamodels.map((referenced) => (
               <Badge
                 key={referenced.id}
                 variant="secondary"
-                className="h-5 border-violet-200 bg-violet-50 px-1.5 text-[10px] text-violet-700 dark:border-violet-800 dark:bg-violet-900/20 dark:text-violet-300"
+                className="h-5 border-violet-200 bg-violet-50 px-1.5 text-[10px] text-violet-700"
               >
                 {referenced.name}
               </Badge>
@@ -311,10 +325,10 @@ function ProjectCard({
           </div>
         )}
       </CardHeader>
-      <CardFooter className="mt-auto flex items-center justify-between gap-2 border-t bg-slate-50/50 pt-4 text-sm text-muted-foreground dark:bg-slate-900/50">
-        <span title={changedAt ? format(new Date(changedAt), "PPp") : undefined}>
+      <CardFooter className="mt-auto flex items-center justify-between gap-2 border-t bg-slate-50/50 pt-4 text-sm text-muted-foreground">
+        <span title={changedAt ? formatDateAndTime(changedAt) : undefined}>
           {changedAt
-            ? `Edited ${formatDistanceToNow(new Date(changedAt), { addSuffix: true })}`
+            ? `Edited ${formatTimeAgo(changedAt)}`
             : "Unknown date"}
         </span>
         <ArrowDownRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -323,56 +337,86 @@ function ProjectCard({
   );
 }
 
-function TemplateEmptyState({
-  templates,
-  onSelectTemplate,
+/**
+ * The top of the page while there is nothing to continue: one suggested
+ * tutorial, and beside it the ways to start a project of one's own.
+ */
+function StartPanel({
+  tutorial,
+  startHere,
+  projects,
+  options,
+  onSelectStart,
+  onImport,
 }: {
-  templates: ProjectStartOption[];
-  onSelectTemplate: (templateId: string) => void;
+  /** The tutorial to suggest; none once all are done or begun. */
+  tutorial: TutorialDefinition | null;
+  startHere: boolean;
+  projects: Project[] | undefined;
+  options: ProjectStartOption[];
+  onSelectStart: (startId: string) => void;
+  onImport: () => void;
 }) {
   return (
-    <div className="rounded-3xl border border-dashed border-primary/25 bg-gradient-to-br from-card to-primary/[0.06] p-6 sm:p-10">
-      <div className="mx-auto max-w-3xl text-center">
-        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-          <Folder className="h-7 w-7" />
+    <section aria-labelledby="start-heading" className="space-y-4" data-testid="start-panel">
+      <div className="max-w-3xl">
+        <h2 id="start-heading" className="text-lg font-semibold tracking-tight">
+          Model a system in your own vocabulary
+        </h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          First define the types of things you care about and how they may relate: a metamodel. Then build models from
+          them, calculate with their attributes, and let rules check the result.
+        </p>
+      </div>
+      <div className={tutorial ? "grid gap-4 lg:grid-cols-5" : undefined}>
+        {tutorial && (
+          <div className="lg:col-span-3">
+            <TutorialCard
+              tutorial={tutorial}
+              number={TUTORIALS.indexOf(tutorial) + 1}
+              projects={projects}
+              startHere={startHere}
+              featured
+            />
+          </div>
+        )}
+        <div className="rounded-2xl border bg-card p-5 lg:col-span-2">
+          <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            {tutorial ? "Or start your own" : "Start a project"}
+          </h3>
+          <div className={tutorial ? "mt-3 grid gap-1" : "mt-3 grid gap-1 sm:grid-cols-2 lg:grid-cols-3"}>
+            {options.map((option) => {
+              const meta = getProjectTypeMeta(option.projectType);
+              const Icon = meta.icon;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => onSelectStart(option.id)}
+                  className="group flex items-start gap-3 rounded-xl p-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  data-testid={`button-template-${option.id}`}
+                >
+                  <div className={`rounded-lg p-2 ${meta.iconClassName}`}>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium leading-5">{option.name}</p>
+                    <p className="text-xs leading-4 text-muted-foreground">{option.description}</p>
+                  </div>
+                  <ArrowDownRight className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+            Have a project file, an Ecore model or an XMI?{" "}
+            <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={onImport}>
+              Import it
+            </button>
+          </p>
         </div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-          New workspace
-        </p>
-        <h3 className="mt-2 text-2xl font-semibold tracking-tight">
-          Start with a model that fits your work
-        </h3>
-        <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-          Start from a project template with a first diagram to build on, or
-          begin with an empty metamodel or model.
-        </p>
       </div>
-      <div className="mx-auto mt-8 grid max-w-5xl gap-3 md:grid-cols-3">
-        {templates.map((template) => (
-          <button
-            key={template.id}
-            type="button"
-            onClick={() => onSelectTemplate(template.id)}
-            className="group rounded-2xl border border-border/70 bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            data-testid={`button-template-${template.id}`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className={`rounded-xl p-2.5 ${getProjectTypeMeta(template.projectType).iconClassName}`}>
-                {(() => {
-                  const TemplateIcon = getProjectTypeMeta(template.projectType).icon;
-                  return <TemplateIcon className="h-5 w-5" />;
-                })()}
-              </div>
-              <ArrowDownRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:translate-y-0.5 group-hover:text-primary" />
-            </div>
-            <p className="mt-6 font-semibold">{template.name}</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {template.description}
-            </p>
-          </button>
-        ))}
-      </div>
-    </div>
+    </section>
   );
 }
 
@@ -384,9 +428,6 @@ function ProjectGrid({
   onNewModel,
   isLoading,
   allProjects,
-  templates = [],
-  onSelectTemplate,
-  showTemplateState = false,
 }: {
   projects?: Project[];
   onDelete: (id: number) => void;
@@ -395,9 +436,6 @@ function ProjectGrid({
   onNewModel: (metamodel: Project) => void;
   isLoading: boolean;
   allProjects?: Project[];
-  templates?: ProjectStartOption[];
-  onSelectTemplate?: (templateId: string) => void;
-  showTemplateState?: boolean;
 }) {
   if (isLoading) {
     return (
@@ -405,22 +443,19 @@ function ProjectGrid({
         {[1, 2, 3].map((index) => (
           <div
             key={index}
-            className="h-48 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800"
+            className="h-48 animate-pulse rounded-xl bg-slate-200"
           />
         ))}
       </div>
     );
   }
   if (!projects?.length) {
-    if (showTemplateState && onSelectTemplate) {
-      return <TemplateEmptyState templates={templates} onSelectTemplate={onSelectTemplate} />;
-    }
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-24 text-center dark:border-slate-700 dark:bg-slate-900">
-        <Folder className="mx-auto mb-4 h-8 w-8 text-slate-400" />
-        <h3 className="text-xl font-medium text-foreground">No projects found</h3>
-        <p className="mx-auto mt-1 max-w-sm text-muted-foreground">
-          Get started by creating your first project to organize your system diagrams.
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-card py-16 text-center">
+        <Folder className="mx-auto mb-3 h-7 w-7 text-slate-400" />
+        <h3 className="text-base font-medium text-foreground">No project matches</h3>
+        <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+          Try another search, or look under All.
         </p>
       </div>
     );
@@ -428,11 +463,10 @@ function ProjectGrid({
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
       {projects.map((project, index) => (
-        <motion.div
+        <div
           key={project.id}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: index * 0.05 }}
+          className="duration-300 animate-in fade-in-0 slide-in-from-bottom-5 fill-mode-both"
+          style={{ animationDelay: `${index * 50}ms` }}
         >
           <ProjectCard
             project={project}
@@ -442,7 +476,7 @@ function ProjectGrid({
             onNewModel={onNewModel}
             allProjects={allProjects}
           />
-        </motion.div>
+        </div>
       ))}
     </div>
   );
@@ -462,7 +496,10 @@ export default function ProjectList() {
     userId,
     isLoading: authLoading,
     refreshSession,
+    authKind,
+    signOutUrl,
   } = useAuth();
+  const appConfig = getAppConfig();
   const [, setLocation] = useLocation();
   const { data: projects, isLoading } = useProjects(userId);
   // A running tutorial can have steps that happen on this page.
@@ -502,6 +539,7 @@ export default function ProjectList() {
   const [editMetamodelSetup, setEditMetamodelSetup] = useState<MetamodelSetupDraft | null>(null);
   const [recentProjectEntries, setRecentProjectEntries] = useState<RecentProject[]>([]);
   // The create dialog: open, optionally on a given start (and metamodel).
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [createDialog, setCreateDialog] = useState<{ open: boolean; start?: string; basedOn?: number | null }>({
     open: false,
   });
@@ -721,8 +759,19 @@ export default function ProjectList() {
     })
     .filter((entry): entry is { project: Project; openedAt: number } => Boolean(entry));
 
+  const hasProjects = !!visibleProjects?.length;
+  const tutorials = tutorialOverview(projects);
+  // Nothing to continue yet: no project, or only ones that were never opened
+  // here (the demo project) and no tutorial begun. The page then leads with how to start.
+  const showStart = !isLoading && (!hasProjects || (tutorials.newcomer && recentProjects.length === 0));
+  // The tutorials come before the projects while someone is learning, and after them otherwise.
+  const tutorialsFirst = showStart || tutorials.running;
+  const tutorialCards = (
+    <TutorialCards projects={projects} featuredId={showStart ? tutorials.next?.id : undefined} />
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6 md:p-10">
+    <div className="min-h-screen bg-background p-4 sm:p-6 md:p-10">
       <div className="mx-auto max-w-7xl space-y-7">
         {/* A compact header: the projects themselves should be visible without scrolling. */}
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -737,14 +786,23 @@ export default function ProjectList() {
                   Good to see you
                   {user.displayName && user.displayName !== DEFAULT_LOCAL_USER_NAME ? `, ${user.displayName}` : ""}.
                 </h1>
-                <span className="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-0.5 text-xs font-medium text-primary">
-                  Local workspace
+                <span
+                  className="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-0.5 text-xs font-medium text-primary"
+                  title={
+                    authKind === "browser"
+                      ? "Your projects are stored on the server for this browser. Use Back up all to keep a copy or to move them to another browser."
+                      : undefined
+                  }
+                  data-testid="badge-workspace-kind"
+                >
+                  {authKind === "browser" ? "Workspace in this browser" : appConfig.edition === "hosted" ? "Your workspace" : "Local workspace"}
                 </span>
               </div>
               <p className="text-sm text-muted-foreground">Your Symlit projects: metamodels and the models built from them.</p>
             </div>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <ThemeSwitch className="self-start sm:mr-1 sm:self-auto" />
             <input
               ref={importInputRef}
               type="file"
@@ -771,16 +829,26 @@ export default function ProjectList() {
               <Upload className="mr-2 h-4 w-4" />
               {importProject.isPending || importEcore.isPending ? "Importing…" : "Import"}
             </Button>
-            <Button
+            {hasProjects && <Button
               variant="outline"
               className="w-full sm:w-auto"
-              disabled={isBackingUp || !projects?.length}
+              disabled={isBackingUp}
               onClick={() => void handleBackup()}
               title="Download every project of this workspace as one file; Import restores them"
               data-testid="button-backup-workspace"
             >
               <Download className="mr-2 h-4 w-4" />
               {isBackingUp ? "Backing up…" : "Back up all"}
+            </Button>}
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => setLibraryOpen(true)}
+              title="Verified metamodels (PPR, requirements, Process FMEA) to copy into your projects"
+              data-testid="button-open-library"
+            >
+              <Library className="mr-2 h-4 w-4" />
+              Library
             </Button>
             <Button onClick={() => openCreateDialog()} className="w-full sm:w-auto" data-testid="button-new-project">
               <Plus className="mr-2 h-4 w-4" />
@@ -789,7 +857,18 @@ export default function ProjectList() {
           </div>
         </header>
 
-        <TutorialCards projects={projects} />
+        {showStart && (
+          <StartPanel
+            tutorial={tutorials.next}
+            startHere={tutorials.newcomer}
+            projects={projects}
+            options={templates}
+            onSelectStart={openCreateDialog}
+            onImport={() => importInputRef.current?.click()}
+          />
+        )}
+
+        {tutorialsFirst && tutorialCards}
 
         {!search.trim() && activeTab === "all" && recentProjects.length > 0 && (
           <section aria-labelledby="recent-projects-heading" className="space-y-3">
@@ -804,11 +883,11 @@ export default function ProjectList() {
           </section>
         )}
 
-        <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "all" | ProjectType)} className="w-full">
+        {hasProjects && <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "all" | ProjectType)} className="w-full">
           <div className="flex flex-col gap-4 rounded-2xl border border-border/60 bg-card/60 p-3 md:flex-row md:items-center md:justify-between">
             <div className="relative w-full md:max-w-md">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className="border-slate-200 bg-background pl-10 dark:border-slate-800" placeholder="Search by name or description..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search projects by name or description" data-testid="input-search-projects" />
+              <Input className="border-slate-200 bg-background pl-10" placeholder="Search by name or description..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search projects by name or description" data-testid="input-search-projects" />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Select value={sortBy} onValueChange={(value) => setSortBy(value as ProjectSort)}>
@@ -824,8 +903,8 @@ export default function ProjectList() {
               <span className="hidden text-xs font-medium text-muted-foreground sm:inline">Filter:</span>
               <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-lg bg-muted/50 p-1 md:w-auto">
                 <TabsTrigger value="all" data-testid="tab-all" className="flex-1 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm">All ({visibleProjects?.length ?? 0})</TabsTrigger>
-                <TabsTrigger value="metamodel" className="flex flex-1 gap-2 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm" data-testid="tab-metamodel"><Layers className="h-3.5 w-3.5" />Meta ({metamodelCount})</TabsTrigger>
-                <TabsTrigger value="instance" className="flex flex-1 gap-2 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm" data-testid="tab-instance"><Box className="h-3.5 w-3.5" />Instance ({instanceCount})</TabsTrigger>
+                <TabsTrigger value="metamodel" className="flex flex-1 gap-2 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm" data-testid="tab-metamodel"><Layers className="h-3.5 w-3.5" />Metamodels ({metamodelCount})</TabsTrigger>
+                <TabsTrigger value="instance" className="flex flex-1 gap-2 whitespace-nowrap px-3 py-2 text-xs md:flex-none md:text-sm" data-testid="tab-instance"><Box className="h-3.5 w-3.5" />Models ({instanceCount})</TabsTrigger>
               </TabsList>
             </div>
           </div>
@@ -839,15 +918,62 @@ export default function ProjectList() {
                 onNewModel={(metamodel) => openCreateDialog(BLANK_MODEL, metamodel.id)}
                 isLoading={isLoading}
                 allProjects={visibleProjects}
-                templates={templates}
-                onSelectTemplate={openCreateDialog}
-                showTemplateState={!visibleProjects?.length}
               />
             </TabsContent>
           ))}
-        </Tabs>
+        </Tabs>}
+
+        {!tutorialsFirst && tutorialCards}
+
+        {/* AGPL-3.0 section 13: users of a hosted Symlit are offered its source code. */}
+        <footer
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200 pt-4 text-xs text-muted-foreground"
+          data-testid="footer-project-list"
+        >
+          <span>Symlit {appConfig.version}</span>
+          <span aria-hidden="true">·</span>
+          <span>AGPL-3.0</span>
+          {appConfig.sourceUrl ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <a href={appConfig.sourceUrl} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+                Source code
+              </a>
+            </>
+          ) : null}
+          {authKind === "browser" ? (
+            <span className="sm:ml-auto">
+              Your projects are stored on the server for this browser. It finds them again for 30 days after your last visit; Back up all keeps a copy.
+            </span>
+          ) : null}
+          {signOutUrl ? (
+            <a href={signOutUrl} className="underline-offset-2 hover:underline sm:ml-auto">
+              Sign out
+            </a>
+          ) : null}
+        </footer>
       </div>
 
+      <MetamodelLibraryDialog
+        open={libraryOpen}
+        onOpenChange={setLibraryOpen}
+        onCopied={(result) => {
+          setLibraryOpen(false);
+          if (userId) rememberRecentProject(userId, result.firstViewProjectId);
+          toast({
+            title: "Metamodel copied",
+            description: result.example
+              ? `${result.project.name} is now one of your metamodels, with the example model ${result.example.name} built on it.`
+              : `${result.project.name} is now one of your metamodels.`,
+          });
+          setLocation(
+            result.firstViewId
+              ? `/project/${result.firstViewProjectId}/view/${result.firstViewId}`
+              : `/project/${result.firstViewProjectId}`,
+          );
+        }}
+        onError={(message) => toast({ title: "Could not copy the metamodel", description: message, variant: "destructive" })}
+      />
       <ProjectCreateDialog
         open={createDialog.open}
         onOpenChange={(open) => setCreateDialog((current) => ({ ...current, open }))}
@@ -857,6 +983,10 @@ export default function ProjectList() {
         initialBasedOn={createDialog.basedOn ?? null}
         isCreating={create.isPending}
         onCreate={(request) => void handleCreate(request)}
+        onOpenLibrary={() => {
+          setCreateDialog({ open: false });
+          setLibraryOpen(true);
+        }}
       />
       {tutorialCoach.active && tutorialCoach.progress && tutorialCoach.definition && (
         <TutorialCoach

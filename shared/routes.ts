@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { insertProjectSchema, insertViewSchema } from './contracts';
 import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
-import { projectTemplateSummarySchema } from './project-file';
+import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema, projectTemplateSummarySchema } from './project-file';
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
+import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
 import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
@@ -42,7 +43,7 @@ export const flowNodeDataSchema = z
     description: z.string().optional(),
     type: z.string().optional(),
     typeId: z.string().optional(),
-    attributes: z.array(z.record(z.unknown())).optional(),
+    attributes: z.array(z.record(z.string(), z.unknown())).optional(),
   })
   .passthrough();
 
@@ -148,7 +149,7 @@ export const layoutInputSchema = z
     /** The flow direction. Left out, the layout picks the one that gives the better picture. */
     direction: z.enum(["DOWN", "RIGHT"]).optional(),
     /** Element sizes as drawn, by element id. Left out, sizes are estimated from the names. */
-    sizes: z.record(layoutSizeSchema).optional(),
+    sizes: z.record(z.string(), layoutSizeSchema).optional(),
     /** Refuses with 409 when the stored diagram has moved on since this revision. */
     baseRevision: z.string().optional(),
     /**
@@ -179,7 +180,7 @@ export const layoutInputSchema = z
               target: nonBlankString,
               edgeType: z.string().optional(),
               /** Only `label`, `multiplicity` and `edgeType` are read. */
-              data: z.record(z.unknown()).nullable().optional(),
+              data: z.record(z.string(), z.unknown()).nullable().optional(),
             }),
           )
           .max(50000),
@@ -287,7 +288,7 @@ const projectCreateInputSchema = insertProjectSchema.omit({ userId: true, templa
  * fixed at creation: models typed by a metamodel would break otherwise.
  */
 const projectUpdateInputSchema = projectCreateInputSchema
-  .pick({ name: true, description: true, metamodelSetup: true, symbols: true })
+  .pick({ name: true, description: true, metamodelSetup: true, symbols: true, sheets: true })
   .partial()
   .extend({ referencedMetamodels: z.array(z.number().int().positive()).optional() });
 
@@ -334,14 +335,32 @@ export const projectExportInputSchema = z.object({
 export type ProjectExportInput = z.infer<typeof projectExportInputSchema>;
 
 export const appConfigSchema = z.object({
-  edition: z.literal("local"),
+  /** "hosted": served to several people (an account per browser, or sign-in). */
+  edition: z.enum(["local", "hosted"]),
   version: z.string(),
+  /** Where this version's source code is offered (AGPL-3.0 section 13). */
+  sourceUrl: z.string().optional(),
   features: z.object({
     ai: z.boolean(),
   }),
 });
 
 export type AppConfig = z.infer<typeof appConfigSchema>;
+
+/** What a public share link shows before the project is copied. */
+export const sharedProjectSummarySchema = z.object({
+  name: z.string(),
+  description: z.string().nullable(),
+  projectType: z.string(),
+  updatedAt: z.string().nullable(),
+  /** Metamodels the project builds on; a copy brings them along. */
+  metamodels: z.array(z.string()),
+  diagrams: z.array(
+    z.object({ id: z.number(), name: z.string(), elements: z.number(), relationships: z.number() }),
+  ),
+});
+
+export type SharedProjectSummary = z.infer<typeof sharedProjectSummarySchema>;
 
 // ============================================
 // API CONTRACT
@@ -415,8 +434,9 @@ export const api = {
         200: z.object({
           user: z.custom<typeof users.$inferSelect>(),
           role: z.string(),
-          authKind: z.literal("local"),
-          capabilities: z.record(z.boolean()),
+          authKind: z.string(),
+          signOutUrl: z.string().optional(),
+          capabilities: z.record(z.string(), z.boolean()),
         }),
       },
     },
@@ -545,7 +565,7 @@ export const api = {
               typeId: z.string().optional(),
               /** What kind of element it is on the canvas (part, port, …): Validate counts parts. */
               kind: z.string().optional(),
-              attributes: z.array(z.record(z.unknown())),
+              attributes: z.array(z.record(z.string(), z.unknown())),
             }),
           ),
           relationships: z.array(
@@ -560,11 +580,52 @@ export const api = {
               /** The metamodel relationship it stands for, when it records one. */
               relationId: z.string().optional(),
               /** The relationship's own attributes. */
-              attributes: z.array(z.record(z.unknown())).optional(),
+              attributes: z.array(z.record(z.string(), z.unknown())).optional(),
               viewId: z.number().optional(),
             }),
           ),
         }),
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * The sheets a project can show (shared/sheets.ts): its own and those of
+     * the metamodels it builds on.
+     */
+    sheets: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/sheets',
+      responses: {
+        200: z.array(availableSheetSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A sheet filled in from the project as saved, over all its diagrams. */
+    sheetTable: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/sheets/:sheetId',
+      responses: {
+        200: sheetTableSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A sheet as it is being defined, filled in from the project: what its editor shows. */
+    sheetPreview: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/sheets/preview',
+      input: sheetSchema,
+      responses: {
+        200: sheetTableSchema,
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** The same sheet as an Excel workbook (.xlsx), merged cells included. */
+    sheetXlsx: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/sheets/:sheetId/xlsx',
+      responses: {
+        200: z.any(),
         404: errorSchemas.notFound,
       },
     },
@@ -634,8 +695,70 @@ export const api = {
       responses: {
         200: z.object({
           role: z.string(),
-          capabilities: z.record(z.boolean()),
+          capabilities: z.record(z.string(), z.boolean()),
         }),
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  /**
+   * Public share links (hosted edition only). The owner turns a link on or off;
+   * anyone with the link can look at the project and copy it into their own
+   * workspace. Nothing can be changed through a link.
+   */
+  shares: {
+    enable: {
+      method: 'PUT' as const,
+      path: '/api/projects/:id/share',
+      responses: {
+        200: z.object({ shareToken: z.string(), path: z.string() }),
+        404: errorSchemas.notFound,
+      },
+    },
+    disable: {
+      method: 'DELETE' as const,
+      path: '/api/projects/:id/share',
+      responses: {
+        204: z.void(),
+        404: errorSchemas.notFound,
+      },
+    },
+    get: {
+      method: 'GET' as const,
+      path: '/api/shares/:token',
+      responses: {
+        200: sharedProjectSummarySchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** A diagram of the shared project as it is now, with its calculated values. */
+    flow: {
+      method: 'GET' as const,
+      path: '/api/shares/:token/views/:viewId/flow',
+      responses: {
+        200: z.any(),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Ids the live view needs: the project, its diagrams and what it builds on. */
+    project: {
+      method: 'GET' as const,
+      path: '/api/shares/:token/project',
+      responses: {
+        200: z.object({
+          projectId: z.number(),
+          projectType: z.string(),
+          referencedMetamodels: z.array(z.object({ id: z.number(), name: z.string() })),
+          views: z.array(z.object({ id: z.number(), name: z.string() })),
+        }),
+        404: errorSchemas.notFound,
+      },
+    },
+    file: {
+      method: 'GET' as const,
+      path: '/api/shares/:token/file',
+      responses: {
+        200: z.any(),
         404: errorSchemas.notFound,
       },
     },
@@ -777,6 +900,37 @@ export const api = {
           firstViewId: z.number().nullable(),
           /** Everything created, including metamodels the template brings. */
           projects: z.array(z.custom<typeof projects.$inferSelect>()),
+        }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  /**
+   * The metamodel library: verified metamodels every user can copy into their
+   * own projects. A copy is independent: later versions never change it.
+   */
+  metamodelLibrary: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/metamodel-library',
+      responses: {
+        200: z.array(libraryMetamodelSummarySchema),
+      },
+    },
+    copy: {
+      method: 'POST' as const,
+      path: '/api/metamodel-library/:libraryId/copies',
+      input: copyLibraryMetamodelInputSchema,
+      responses: {
+        201: z.object({
+          /** The copied metamodel. */
+          project: z.custom<typeof projects.$inferSelect>(),
+          /** The example model, when asked for. */
+          example: z.custom<typeof projects.$inferSelect>().nullable(),
+          /** The diagram to open: the example's first, else the metamodel's. */
+          firstViewId: z.number().nullable(),
+          firstViewProjectId: z.number(),
         }),
         400: errorSchemas.validation,
         404: errorSchemas.notFound,

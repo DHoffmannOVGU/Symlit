@@ -6,12 +6,11 @@ import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { newEdgeId, newNodeId } from "@/lib/ids";
 import { applyTypeStyle, pickElementStyle } from "@/lib/element-style";
 import { attributesForElementOfType } from "@/lib/type-attributes";
-import type { DiagramNode, NodeData } from "../types";
+import type { NodeData } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { OPPOSITE_SIDE } from "../utils/edge-utils";
 import { EDGE_CREATE_MARKER_DELAY_MS, EDGE_CREATE_MARKER_MOVE_THRESHOLD_PX } from "../utils/edge-create";
-import { inferFlowTypeFromNodes } from "../utils/flow-type";
 import { NODE_HEIGHT, NODE_WIDTH } from "../utils/node-size";
 import { allowedRelations, defaultRelation, newRelationshipEdge, typeIdOf } from "../utils/relationship-defaults";
 import { useAddRelationship } from "./useConnectElements";
@@ -155,9 +154,6 @@ export function useDropOnCanvas() {
           ? allowedRelations(typeIdOf(sourceNode, typeMetaById), options?.typeId, parentMap, relationEdges)
           : [];
       const suggested = defaultRelation(matches);
-      const targetDraft = options?.typeLabel
-        ? ({ id: ghostId, type: projectType === "metamodel" ? "partdef" : "part", position: { x: 0, y: 0 }, data: { type: options.typeLabel } } as DiagramNode)
-        : nodes.find((node) => node.id === ghostId);
 
       // Undo returns to the diagram before the drag, without the placeholder element.
       takeSnapshot(nodes.filter((node) => node.id !== ghostId), edges);
@@ -202,7 +198,6 @@ export function useDropOnCanvas() {
           targetHandle: OPPOSITE_SIDE[sourceSide],
           edgeType: suggested?.edgeType ?? "association",
           label: suggested?.label,
-          flowType: suggested?.flowType || inferFlowTypeFromNodes(sourceNode, targetDraft),
           relationId: suggested?.id,
           attributes: attributesFromRelation(suggested),
         }),
