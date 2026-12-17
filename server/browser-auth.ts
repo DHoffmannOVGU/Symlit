@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Request, RequestHandler, Response } from "express";
 import type { AuthProvider } from "./auth";
 import type { BrowserAuthConfig } from "./config";
-import { readCookie, setCookie, sign, verify } from "./session-cookie";
+import { readCookie, returnPath, setCookie, sign, verify } from "./session-cookie";
 import { storage } from "./storage";
 
 export const WORKSPACE_COOKIE = "symlit_workspace";
@@ -12,6 +12,7 @@ const CHECK_PATH = "/auth/start/check";
 const COOKIE_DAYS = 30;
 /** Renew the cookie at most once a day. */
 const RENEW_AFTER_MS = 86_400_000;
+
 
 type WorkspaceCookie = { uid: number; iat: number; exp: number };
 
@@ -59,7 +60,8 @@ export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
     try {
       // A browser that already has a workspace keeps it.
       const existing = readWorkspace(req);
-      if (existing && (await storage.getUserById(existing.uid))) return res.redirect("/");
+      const then = returnPath(req.query.then);
+      if (existing && (await storage.getUserById(existing.uid))) return res.redirect(then);
       if (!mayCreate(req.ip ?? "unknown")) {
         return res
           .status(429)
@@ -70,7 +72,7 @@ export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
       writeCookie(req, res, user.id);
       // Check that the browser kept the cookie, so one that blocks cookies is told so
       // instead of being sent round in a circle.
-      res.redirect(CHECK_PATH);
+      res.redirect(`${CHECK_PATH}?then=${encodeURIComponent(then)}`);
     } catch (error) {
       next(error);
     }
@@ -100,7 +102,7 @@ export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
       app.set("trust proxy", 1);
       app.get(START_PATH, start);
       app.get(CHECK_PATH, (req, res) => {
-        if (readWorkspace(req)) return res.redirect("/");
+        if (readWorkspace(req)) return res.redirect(returnPath(req.query.then));
         res
           .status(400)
           .type("text/plain")

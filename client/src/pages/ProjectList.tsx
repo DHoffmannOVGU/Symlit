@@ -17,6 +17,7 @@ import {
   Folder,
   Layers,
   Library,
+  Link2,
   Plus,
   PlusSquare,
   Search,
@@ -297,6 +298,15 @@ function ProjectCard({
           >
             {project.name}
           </Link>
+          {project.shareToken ? (
+            <Link2
+              className="ml-2 inline h-4 w-4 align-middle text-primary"
+              aria-label="Shared by a public link"
+              data-testid={`icon-project-shared-${project.id}`}
+            >
+              <title>Shared by a public link</title>
+            </Link2>
+          ) : null}
         </CardTitle>
         {project.description && (
           <CardDescription className="mb-2 line-clamp-2">{project.description}</CardDescription>

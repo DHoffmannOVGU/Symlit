@@ -36,6 +36,11 @@ export const projects = pgTable("projects", {
   symbols: jsonb("symbols").$type<ProjectSymbol[]>().notNull().default(sql`'[]'::jsonb`),
   /** Sheets: tables such as an FMEA form that the project defines (shared/sheets.ts). */
   sheets: jsonb("sheets").$type<Sheet[]>().notNull().default(sql`'[]'::jsonb`),
+  /**
+   * Set while the owner shares the project by a public link (hosted edition):
+   * anyone with `/s/<shareToken>` can look at it and copy it.
+   */
+  shareToken: text("share_token").unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   /** Last change to the project, its diagrams or their content. */
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),

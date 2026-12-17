@@ -54,3 +54,8 @@ export function setCookie(
   res.append("Set-Cookie", parts.join("; "));
 }
 
+
+/** Where to go after sign-in or a new workspace: only a path of this app. */
+export function returnPath(then: unknown): string {
+  return typeof then === "string" && /^\/(?![/\\])[\w\-./?=&%]*$/.test(then) ? then : "/";
+}

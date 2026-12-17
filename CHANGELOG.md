@@ -40,6 +40,13 @@
   Hosting page. The project list shows the version, the licence (AGPL-3.0) and a
   "Source code" link (`SYMLIT_SOURCE_URL`). `server/auth-provider.ts` can still
   return a sign-in of one's own.
+- Public share links (hosted edition): **Public link** in a project's settings
+  gives a link `/s/…` that anyone can open without a workspace. It shows the
+  project's name, description, metamodels and diagrams, and **Open a copy**
+  copies it (with its metamodels and patterns) into the visitor's own
+  workspace, made on the way when the browser has none. Nothing can be changed
+  through a link; turning it off ends it. Exported files no longer carry the
+  link. Stored as `share_token` on the project (migration 0012).
 - Attributes: a Number can carry a **range**, its lowest and highest value,
   beside the value itself (a battery of 400 to 750 Wh). Set with the arrows
   button beside the attribute, on a type as the default for new elements or

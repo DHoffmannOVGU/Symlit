@@ -178,19 +178,27 @@ describe("configuration and identity", () => {
     assert.equal(res.json.capabilities.canEditMetamodels, true);
   });
 
+  test("share links are part of the hosted edition only", async () => {
+    const project = await createProject({ name: "Private", projectType: "metamodel" });
+    const res = await request("PUT", `/api/projects/${project.id}/share`);
+    assert.equal(res.status, 403);
+  });
+
   test("hosted-only endpoints are not part of the local API", async () => {
     // An existing project, so that "no such project" cannot stand in for "no such route".
     const project = await createProject({ name: "Local only" });
     for (const [method, path] of [
       ["POST", "/api/auth/login"],
       ["POST", "/api/auth/guest"],
-      ["GET", "/api/shares/abc"],
       ["GET", `/api/projects/${project.id}/members`],
     ] as const) {
       const res = await request(method, path, method === "POST" ? {} : undefined);
       assert.equal(res.status, 404, `${method} ${path} -> ${res.status}`);
       assert.deepEqual(res.json, { message: "Not Found", path, method });
     }
+    // Share links answer locally too, but nothing is shared there (#234).
+    const share = await request("GET", "/api/shares/abc");
+    assert.equal(share.status, 404);
   });
 });
 

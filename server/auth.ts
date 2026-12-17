@@ -126,6 +126,8 @@ export function authorizeWorkspaceApi(signInUrl?: string): RequestHandler {
     if (parts[1] === "config" || (parts[1] === "auth" && parts[2] === "me")) {
       return next();
     }
+    // Public share links need no account; their routes only read a shared project.
+    if (parts[1] === "shares" && req.method === "GET") return next();
     if (!req.workspaceUser) {
       return res.status(401).json({ message: "Authentication required", signInUrl });
     }
