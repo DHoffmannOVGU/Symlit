@@ -273,6 +273,7 @@ export default function ProjectView() {
           templateId: null,
           metamodelSetup: null,
           symbols: [],
+          sheets: [],
           createdAt: null,
           updatedAt: null,
         }),

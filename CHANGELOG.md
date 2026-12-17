@@ -13,6 +13,23 @@
   `POST /api/metamodel-library/:libraryId/copies`. The entries are written by
   `script/library/build.ts`; `server/metamodel-library.test.ts` validates
   each with its example and checks its calculations.
+- **Sheets:** a metamodel (or a model) can define tables such as an FMEA
+  form. A sheet has a spine of types joined by relationships (Process step,
+  Failure mode, Cause, Action) with one row per end of it and the levels
+  above merged; what lies beside the spine (effects, controls) is a column
+  written as a formula (`list([name] of "leads to")`), and a column can read the relationship
+  that leads to its element. A level can be ordered by a value. **Sheets** in the
+  sidebar shows them filled in over all diagrams of the model, lets the
+  definition be edited beside the table, and downloads the table as Excel
+  (`.xlsx`). Stored in `projects.sheets`; project files, duplicates and
+  backups carry them. API: `GET /api/projects/:id/sheets`,
+  `…/sheets/:sheetId`, `…/sheets/:sheetId/xlsx`, `POST …/sheets/preview`.
+- Template **Requirements fulfilment**: needs, system requirements, system
+  elements and verifications, with each requirement's status calculated, and
+  two sheets (fulfilment by need, allocation by element) for a cargo e-bike.
+- Template **Process FMEA**: a metamodel that calculates severity, detection
+  and the RPN, with rules for a high RPN without an action, its FMEA sheet,
+  and a cover assembly analysed with it.
 - Attributes: a Number can carry a **range**, its lowest and highest value,
   beside the value itself (a battery of 400 to 750 Wh). Set with the arrows
   button beside the attribute, on a type as the default for new elements or
