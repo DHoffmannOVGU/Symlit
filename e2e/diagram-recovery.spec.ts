@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { mockLocalSession } from "./support/local-session";
+import { openRelationship } from "./support/tutorial";
 
 const project = {
   id: 1,
@@ -559,10 +560,10 @@ test("renders configured relationship semantics and preserves them after reload"
       `.react-flow__edge[data-id="${change.edgeId}"]`,
     );
     await expect(edge).toBeVisible();
-    await edge.locator(".react-flow__edge-path").dblclick({ force: true });
+    // A double click on the line itself, once the canvas has stopped moving.
+    await openRelationship(page, change.edgeId);
 
     const panel = page.getByTestId("edge-attribute-panel");
-    await expect(panel).toBeVisible();
     await panel
       .getByRole("radio", { name: change.relationType, exact: true })
       .click();
@@ -661,10 +662,10 @@ test("inherits configured relationship semantics in a referenced instance model"
       `.react-flow__edge[data-id="${change.edgeId}"]`,
     );
     await expect(edge).toBeVisible();
-    await edge.locator(".react-flow__edge-path").dblclick({ force: true });
+    // A double click on the line itself, once the canvas has stopped moving.
+    await openRelationship(page, change.edgeId);
 
     const panel = page.getByTestId("edge-attribute-panel");
-    await expect(panel).toBeVisible();
     for (const relationType of ["composition", "dependency", "realization"]) {
       await expect(
         panel.getByRole("radio", { name: relationType, exact: true }),
