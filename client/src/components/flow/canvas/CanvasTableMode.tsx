@@ -73,8 +73,11 @@ export interface CanvasTableModeProps {
   nodeTableRows: NodeTableRow[];
   /** Attribute names that get a column each. */
   attributeColumns: string[];
-  /** Called when a cell is focused, before its first change (one undo step per edit). */
-  onBeginAttributeEdit: () => void;
+  /**
+   * Called when a field is focused (a dropdown of options opened): its changes from then on,
+   * until another field is focused, are one undo step.
+   */
+  onBeginEdit: () => void;
   onAttributeValueChange: (nodeId: string, attributeId: string, value: string) => void;
   filteredNodeTableRows: NodeTableRow[];
   nodeTableFilter: string;
@@ -229,7 +232,7 @@ type ElementRowProps = Pick<
   CanvasTableModeProps,
   | "projectType"
   | "attributeColumns"
-  | "onBeginAttributeEdit"
+  | "onBeginEdit"
   | "onAttributeValueChange"
   | "onSelectNode"
   | "onOpenNodePanel"
@@ -253,7 +256,7 @@ const ElementRow = memo(function ElementRow({
   projectType,
   nodeTypeOptions,
   attributeColumns,
-  onBeginAttributeEdit,
+  onBeginEdit,
   onAttributeValueChange,
   onSelectNode,
   onOpenNodePanel,
@@ -300,6 +303,7 @@ const ElementRow = memo(function ElementRow({
           </div>
           <Input
             value={row.name}
+            onFocus={onBeginEdit}
             disabled={isReadOnly}
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
@@ -348,6 +352,7 @@ const ElementRow = memo(function ElementRow({
       <TableCell className="max-w-[380px]">
         <Input
           value={row.description}
+          onFocus={onBeginEdit}
           disabled={isReadOnly}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
@@ -381,7 +386,7 @@ const ElementRow = memo(function ElementRow({
           key={name}
           attribute={row.attributes.find((attr) => attr.name.trim().toLowerCase() === name.toLowerCase())}
           disabled={isReadOnly}
-          onBegin={onBeginAttributeEdit}
+          onBegin={onBeginEdit}
           onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}
         />
       ))}
@@ -404,7 +409,10 @@ const ElementRow = memo(function ElementRow({
   );
 }, sameTableRowProps);
 
-type RelationshipRowProps = Pick<CanvasTableModeProps, "onSelectEdge" | "onOpenEdgePanel" | "onInlineEdgeFieldChange"> & {
+type RelationshipRowProps = Pick<
+  CanvasTableModeProps,
+  "onBeginEdit" | "onSelectEdge" | "onOpenEdgePanel" | "onInlineEdgeFieldChange"
+> & {
   row: EdgeTableRow;
   isSelected: boolean;
 };
@@ -413,6 +421,7 @@ type RelationshipRowProps = Pick<CanvasTableModeProps, "onSelectEdge" | "onOpenE
 const RelationshipRow = memo(function RelationshipRow({
   row,
   isSelected,
+  onBeginEdit,
   onSelectEdge,
   onOpenEdgePanel,
   onInlineEdgeFieldChange,
@@ -453,6 +462,7 @@ const RelationshipRow = memo(function RelationshipRow({
           </div>
           <Input
             value={row.name}
+            onFocus={onBeginEdit}
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
             onChange={(event) =>
@@ -493,6 +503,7 @@ const RelationshipRow = memo(function RelationshipRow({
       <TableCell className="max-w-[380px]">
         <Input
           value={row.description}
+          onFocus={onBeginEdit}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
           onChange={(event) =>
@@ -529,7 +540,7 @@ export function CanvasTableMode({
   onDisplayModeChange,
   nodeTableRows,
   attributeColumns,
-  onBeginAttributeEdit,
+  onBeginEdit,
   onAttributeValueChange,
   filteredNodeTableRows,
   nodeTableFilter,
@@ -646,7 +657,7 @@ export function CanvasTableMode({
                         projectType={projectType}
                         nodeTypeOptions={projectType === "instance" ? instanceNodeTypeOptions : metamodelNodeTypeOptions}
                         attributeColumns={attributeColumns}
-                        onBeginAttributeEdit={onBeginAttributeEdit}
+                        onBeginEdit={onBeginEdit}
                         onAttributeValueChange={onAttributeValueChange}
                         onSelectNode={onSelectNode}
                         onOpenNodePanel={onOpenNodePanel}
@@ -709,6 +720,7 @@ export function CanvasTableMode({
                         key={row.id}
                         row={row}
                         isSelected={selectedEdgeId === row.id}
+                        onBeginEdit={onBeginEdit}
                         onSelectEdge={onSelectEdge}
                         onOpenEdgePanel={onOpenEdgePanel}
                         onInlineEdgeFieldChange={onInlineEdgeFieldChange}
@@ -755,16 +767,34 @@ export function ConnectedCanvasTableMode(
   useLayoutEffect(() => {
     inlineHandlers.current = { node: props.onInlineNodeFieldChange, edge: props.onInlineEdgeFieldChange };
   });
+  // One undo step per edit, not per keystroke: the state before a field's first change since
+  // it was focused. Focusing alone adds no step.
+  const editStarted = useRef(false);
+  const beginEdit = useCallback(() => {
+    editStarted.current = false;
+  }, []);
+  const snapshotOnFirstChange = useCallback(() => {
+    if (editStarted.current) return;
+    editStarted.current = true;
+    takeSnapshot();
+  }, [takeSnapshot]);
   const onInlineNodeFieldChange = useCallback<CanvasTableModeProps["onInlineNodeFieldChange"]>(
-    (...args) => inlineHandlers.current.node(...args),
-    [],
+    (id, field, value) => {
+      // A new type is one choice: the handler takes its own undo step.
+      if (field !== "type") snapshotOnFirstChange();
+      inlineHandlers.current.node(id, field, value);
+    },
+    [snapshotOnFirstChange],
   );
   const onInlineEdgeFieldChange = useCallback<CanvasTableModeProps["onInlineEdgeFieldChange"]>(
-    (...args) => inlineHandlers.current.edge(...args),
-    [],
+    (id, field, value) => {
+      if (field !== "type") snapshotOnFirstChange();
+      inlineHandlers.current.edge(id, field, value);
+    },
+    [snapshotOnFirstChange],
   );
-  const beginAttributeEdit = useCallback(() => takeSnapshot(), [takeSnapshot]);
-  const changeAttributeValue = useCallback((nodeId: string, attributeId: string, value: string) =>
+  const changeAttributeValue = useCallback((nodeId: string, attributeId: string, value: string) => {
+    snapshotOnFirstChange();
     setNodes((current) =>
       current.map((node) =>
         node.id === nodeId
@@ -783,7 +813,8 @@ export function ConnectedCanvasTableMode(
             }
           : node,
       ),
-    ), [setNodes]);
+    );
+  }, [setNodes, snapshotOnFirstChange]);
   return (
     <CanvasTableMode
       {...props}
@@ -797,7 +828,7 @@ export function ConnectedCanvasTableMode(
       selectedEdgeId={selectedEdgeId}
       onInlineNodeFieldChange={onInlineNodeFieldChange}
       onInlineEdgeFieldChange={onInlineEdgeFieldChange}
-      onBeginAttributeEdit={beginAttributeEdit}
+      onBeginEdit={beginEdit}
       onAttributeValueChange={changeAttributeValue}
       onSelectNode={selectNode}
       onSelectEdge={selectEdge}
