@@ -420,6 +420,11 @@ describe("sheets", () => {
     );
     const worn = table.rows.find((row: Json[]) => row[column("Cause")]?.text === "Worn bit");
     assert.equal(worn[column("RPN")].number, 108);
+    // Action priority from the AP table, not from the RPN: the highest RPN (240) is only medium (#222).
+    assert.equal(worn[column("AP")].text, "H");
+    const crossThreaded = table.rows.find((row: Json[]) => row[column("Cause")]?.text === "Screw starts cross-threaded");
+    assert.equal(crossThreaded[column("RPN")].number, 240);
+    assert.equal(crossThreaded[column("AP")].text, "M");
 
     const response = await fetch(`${baseUrl}/api/projects/${modelId}/sheets/${sheets[0].id}/xlsx`);
     assert.equal(response.status, 200);
