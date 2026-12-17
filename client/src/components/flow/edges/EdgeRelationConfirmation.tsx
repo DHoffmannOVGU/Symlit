@@ -12,7 +12,6 @@ import type { CustomEdgeData } from "./CustomEdges";
 export type MetaRelationOption = {
   id: string;
   edgeType: CustomEdgeData["edgeType"];
-  flowType?: "partflow" | "actionflow" | "informationflow";
   label?: string;
   displayLabel: string;
   /** The attributes the metamodel relationship defines. */

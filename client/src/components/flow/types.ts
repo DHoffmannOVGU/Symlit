@@ -71,7 +71,6 @@ export interface CustomEdgeData {
   // Keep this open for relationships created by older/custom metamodels.
   // Known magic relationship types are described in shared/metamodel-setup.
   edgeType: MagicRelationType | (string & {});
-  flowType?: "partflow" | "actionflow" | "informationflow";
   label?: string;
   multiplicity?: string;
   /** Role names of the source and target ends. */

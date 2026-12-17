@@ -228,3 +228,32 @@ test("an Ecore export leaves out metamodels the user cannot read; XMI needs a me
   );
   await assert.rejects(buildProjectExport(metamodel.id, { ...defaults, format: "xmi" }, async () => true), ProjectExportError);
 });
+
+test("the retired flow type is dropped when saving, importing an older file and exporting CSV", async () => {
+  const { instance, view } = await seedProjectWithReference();
+  const nodes = [
+    { id: `fa-${instance.id}`, type: "part", position: { x: 0, y: 0 }, data: { label: "Mill" } },
+    { id: `fb-${instance.id}`, type: "part", position: { x: 200, y: 0 }, data: { label: "Silo" } },
+  ];
+  const edge = { id: `fe-${instance.id}`, source: nodes[0].id, target: nodes[1].id, edgeType: "association", data: { label: "fills", flowType: "actionflow" } };
+  await storage.syncFlow(view.id, nodes, [edge]);
+  const saved = (await storage.getFlow(view.id)).edges.find((candidate) => candidate.id === edge.id)!;
+  assert.equal((saved.data as Record<string, unknown>).flowType, undefined);
+  assert.equal((saved.data as Record<string, unknown>).label, "fills");
+
+  // A file exported before the flow type was removed still imports, without it.
+  const file = JSON.parse(
+    (await buildProjectExport(instance.id, { ...defaults, includeReferencedMetamodels: true }, async () => true)).body,
+  );
+  const fileEdges = file.views.flatMap((fileView: { edges: Array<{ data: Record<string, unknown> }> }) => fileView.edges);
+  assert.ok(fileEdges.length > 0);
+  for (const fileEdge of fileEdges) fileEdge.data.flowType = "informationflow";
+  const imported = await importProjectFile(file, { userId: instance.userId });
+  const importedFlow = await storage.getFlow(imported.firstViewId!);
+  assert.ok(importedFlow.edges.length > 0);
+  for (const importedEdge of importedFlow.edges) assert.equal((importedEdge.data as Record<string, unknown>).flowType, undefined);
+
+  const csv = (await buildProjectExport(instance.id, { ...defaults, format: "relationships-csv" }, async () => true)).body;
+  const [header] = csv.split("\n");
+  assert.equal(header, '"view_id","view_name","relationship_id","source_id","target_id","label","relationship_type","description","multiplicity","variability","attributes"');
+});

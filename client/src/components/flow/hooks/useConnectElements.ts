@@ -9,7 +9,6 @@ import type { PendingEdgeRelationConfirmation } from "../edges/EdgeRelationConfi
 import type { DiagramEdge } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
-import { inferFlowTypeFromNodes } from "../utils/flow-type";
 import {
   allowedRelations,
   defaultRelation,
@@ -62,7 +61,6 @@ export function useConnectElements({
       const nodes = diagramStore.getState().nodes;
       const sourceNode = nodes.find((node) => node.id === connection.source);
       const targetNode = nodes.find((node) => node.id === connection.target);
-      const inferredFlow = inferFlowTypeFromNodes(sourceNode, targetNode);
 
       const matches =
         projectType === "instance"
@@ -85,7 +83,6 @@ export function useConnectElements({
           targetHandle: normalizeHandleId("target", connection.targetHandle),
           edgeType,
           label: suggested?.label,
-          flowType: suggested?.flowType ?? inferredFlow,
           relationId: suggested?.id,
           attributes: attributesFromRelation(suggested),
         }),

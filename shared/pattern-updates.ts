@@ -72,7 +72,6 @@ const RELATIONSHIP_CONTENT_KEYS = [
   "sourceRole",
   "targetRole",
   "variability",
-  "flowType",
   "attributes",
 ] as const;
 
