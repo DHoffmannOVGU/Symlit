@@ -1,7 +1,7 @@
-import { isNeedKindLabel } from "@shared/metamodel-setup";
 import { ELEMENT_KINDS, ELEMENT_KIND_COLORS, elementKindStyle } from "@/components/flow/nodes/element-kinds";
 import {
   magicNodeTypeCatalog,
+  magicNodeTypeNamed,
   type MagicNodeType,
 } from "@shared/metamodel-setup";
 
@@ -52,14 +52,9 @@ export const getDefaultNodeStyle = (
   nodeType?: string,
   dataType?: string,
 ): { iconName: string; color: string } => {
-  if (nodeType === "actiondef" || dataType === "Behavior" || dataType === "Action") return kindStyle("actiondef");
-  if (nodeType === "concerndef" || dataType === "Concern") return kindStyle("concerndef");
-  if (nodeType === "agentdef" || dataType === "Performer" || dataType === "Agent") return kindStyle("agentdef");
-  if (nodeType === "requirementdef" || isNeedKindLabel(dataType)) return kindStyle("requirementdef");
-  if (nodeType === "eventdef" || dataType === "Event") return kindStyle("eventdef");
-  if (nodeType === "capabilitydef" || dataType === "Capability") return kindStyle("capabilitydef");
-  if (nodeType === "measuredef" || dataType === "Measure") return kindStyle("measuredef");
-  return kindStyle("partdef");
+  const named = magicNodeTypeNamed(dataType);
+  const kind = ELEMENT_KINDS.find((entry) => entry.id !== "partdef" && (entry.id === nodeType || entry.id === named));
+  return kindStyle(kind?.id ?? "partdef");
 };
 
 export const METAMODEL_NODE_TYPE_ITEMS = magicNodeTypeCatalog.map((item) => ({

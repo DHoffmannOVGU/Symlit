@@ -31,7 +31,8 @@ export const ELEMENT_KIND_COLORS = Object.fromEntries(
   ELEMENT_KINDS.map((kind) => [kind.id, kind.color]),
 ) as Record<MagicNodeType, string>;
 
-const isElementKind = (value: unknown): value is MagicNodeType =>
+/** Whether a node type is one of the built-in kinds (a metamodel element), not e.g. an instance model's `part`. */
+export const isElementKind = (value: unknown): value is MagicNodeType =>
   (magicNodeTypeEnum as readonly unknown[]).includes(value);
 
 /** Icon and colour of an element kind when it has none of its own; anything else is drawn as an Object. */

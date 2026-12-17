@@ -2,7 +2,8 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { readCorrespondences, readRelationCorrespondences, swapCorrespondences, swapRelationCorrespondences } from "@shared/equivalence";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { newNodeId } from "@/lib/ids";
-import { isNeedKindLabel } from "@shared/metamodel-setup";
+import { magicNodeTypeCatalog, magicNodeTypeNamed } from "@shared/metamodel-setup";
+import { elementKindStyle, isElementKind } from "../nodes/element-kinds";
 import { applyTypeStyle, pickElementStyle, withElementStyle } from "@/lib/element-style";
 import { useCallback, useMemo } from "react";
 import type { DiagramNode as Node, NodeData } from "../types";
@@ -48,59 +49,27 @@ export function useCanvasElementActions({
     (nodeId: string, data: NodeData) => {
       if (isExternalNode(nodeId)) return;
       takeSnapshot(nodes, edges);
+      // In a metamodel, an element given a built-in kind's name becomes an element of that kind
+      // (it becomes an Object only when it was of another kind). In an instance model the name is
+      // that of the element's type, which may well be called "Event": the element stays a part.
+      const kind = projectType === "metamodel" ? magicNodeTypeNamed(data.type) : undefined;
+      const defaultIcon = kind && kind !== "partdef" ? elementKindStyle(kind).icon : undefined;
       const nextNodes = nodes.map((n) =>
         n.id === nodeId
           ? {
               ...n,
-              type:
-                data.type === "Behavior" || data.type === "Action"
-                  ? "actiondef"
-                  : data.type === "Concern"
-                    ? "concerndef"
-                    : data.type === "Performer" || data.type === "Agent"
-                      ? "agentdef"
-                      : isNeedKindLabel(data.type)
-                        ? "requirementdef"
-                      : data.type === "Event"
-                        ? "eventdef"
-                        : data.type === "Capability"
-                          ? "capabilitydef"
-                        : data.type === "Measure"
-                          ? "measuredef"
-                      : (data.type === "Object" || data.type === "Part") &&
-                          [
-                            "partdef",
-                            "actiondef",
-                            "concerndef",
-                            "agentdef",
-                            "requirementdef",
-                            "eventdef",
-                            "capabilitydef",
-                            "measuredef",
-                          ].includes(n.type || "")
-                        ? "partdef"
-                        : n.type,
+              type: kind && (kind !== "partdef" || isElementKind(n.type)) ? kind : n.type,
               data: withStyleForSave(n.type, {
                 ...n.data,
                 ...data,
-                ...((data.type === "Behavior" || data.type === "Action") ? { icon: data.icon || "Zap" } : {}),
-                ...(data.type === "Concern"
-                  ? { icon: data.icon || "Shield" }
-                  : {}),
-                ...((data.type === "Performer" || data.type === "Agent") ? { icon: data.icon || "Bot" } : {}),
-                ...(isNeedKindLabel(data.type)
-                  ? { icon: data.icon || "BadgeCheck" }
-                  : {}),
-                ...(data.type === "Event" ? { icon: data.icon || "Radio" } : {}),
-                ...(data.type === "Capability" ? { icon: data.icon || "Gem" } : {}),
-                ...(data.type === "Measure" ? { icon: data.icon || "Gauge" } : {}),
+                ...(defaultIcon ? { icon: data.icon || defaultIcon } : {}),
               }),
             }
           : n,
       );
       setNodes(nextNodes);
     },
-    [nodes, edges, setNodes, takeSnapshot, withStyleForSave, isExternalNode],
+    [nodes, edges, setNodes, takeSnapshot, withStyleForSave, isExternalNode, projectType],
   );
 
   const handleSaveEdgeData = useCallback(
@@ -144,16 +113,7 @@ export function useCanvasElementActions({
   );
 
   const metamodelNodeTypeOptions = useMemo(
-    () => [
-      { value: "Object", label: "Object" },
-      { value: "Behavior", label: "Behavior" },
-      { value: "Concern", label: "Concern" },
-      { value: "Performer", label: "Performer" },
-      { value: "Need", label: "Need" },
-      { value: "Event", label: "Event" },
-      { value: "Capability", label: "Capability" },
-      { value: "Measure", label: "Measure" },
-    ],
+    () => magicNodeTypeCatalog.map((kind) => ({ value: kind.label, label: kind.label })),
     [],
   );
 
