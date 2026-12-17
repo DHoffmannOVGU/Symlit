@@ -21,7 +21,8 @@
   that leads to its element. A level can be ordered by a value. **Sheets** in the
   sidebar shows them filled in over all diagrams of the model, lets the
   definition be edited beside the table, and downloads the table as Excel
-  (`.xlsx`). Stored in `projects.sheets`; project files, duplicates and
+  (`.xlsx`, written by Symlit's own small writer, `server/services/xlsx.ts`,
+  without a spreadsheet library). Stored in `projects.sheets`; project files, duplicates and
   backups carry them. API: `GET /api/projects/:id/sheets`,
   `…/sheets/:sheetId`, `…/sheets/:sheetId/xlsx`, `POST …/sheets/preview`.
 - Template **Requirements fulfilment**: needs, system requirements, system
