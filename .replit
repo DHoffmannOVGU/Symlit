@@ -1,0 +1,24 @@
+# Replit configuration: Symlit as a hosted app, an account per browser.
+# Before the first run, add these in the Replit workspace:
+#   - Database (PostgreSQL): sets DATABASE_URL.
+#   - Secrets: SYMLIT_SESSION_SECRET, a random text of at least 32 characters.
+# See docs/wiki/Deploy-on-Replit.md.
+modules = ["nodejs-20", "web", "postgresql-16"]
+run = "npm run dev"
+
+[nix]
+channel = "stable-24_05"
+
+[env]
+HOST = "0.0.0.0"
+PORT = "5000"
+SYMLIT_AUTH = "browser"
+
+[deployment]
+deploymentTarget = "autoscale"
+build = ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
+run = ["npm", "start"]
+
+[[ports]]
+localPort = 5000
+externalPort = 80
