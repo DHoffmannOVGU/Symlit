@@ -147,19 +147,24 @@ class PatternError extends Error {
   }
 }
 
-/** Ids of the metamodels a project references, directly or through other metamodels. */
-export async function referencedMetamodelChain(referenced: number[] | null | undefined) {
-  const chain: number[] = [];
+/** The metamodels a project references, directly or through other metamodels, nearest first. */
+async function referencedMetamodels(referenced: number[] | null | undefined): Promise<Project[]> {
+  const chain: Project[] = [];
   const queue = [...(referenced ?? [])];
   while (queue.length > 0) {
     const id = queue.shift()!;
-    if (chain.includes(id)) continue;
+    if (chain.some((project) => project.id === id)) continue;
     const project = await storage.getProject(id);
     if (!project) continue;
-    chain.push(id);
+    chain.push(project);
     queue.push(...(project.referencedMetamodels ?? []));
   }
   return chain;
+}
+
+/** Ids of the metamodels a project references, directly or through other metamodels. */
+export async function referencedMetamodelChain(referenced: number[] | null | undefined) {
+  return (await referencedMetamodels(referenced)).map((project) => project.id);
 }
 
 /**
@@ -288,8 +293,7 @@ const textOf = (data: unknown, key: "label" | "description") => {
 };
 
 /** What the pattern list shows of a pattern: its elements' names and whether it asks for a name. */
-async function summarize(patternId: number) {
-  const flow = await storage.getFlow(patternId);
+function summarize(flow: { nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }) {
   const labels = flow.nodes.map((node) => textOf(node.data, "label").trim()).filter(Boolean);
   const asksForName = flow.nodes.some(
     (node) =>
@@ -302,24 +306,24 @@ async function summarize(patternId: number) {
   return { elementCount: flow.nodes.length, elementLabels: labels, asksForName, slots, featureModel: featureModelOf(flow) };
 }
 
-/** The project's own patterns, then those of its referenced metamodels. */
+/**
+ * The project's own patterns, then those of its referenced metamodels. Every
+ * pattern's content is loaded at once (two queries), not pattern by pattern.
+ */
 export async function listPatterns(projectId: number): Promise<PatternListing[]> {
   const project = await storage.getProject(projectId);
   if (!project) return [];
-  const result: PatternListing[] = [];
-  for (const id of [projectId, ...(await referencedMetamodelChain(project.referencedMetamodels))]) {
-    const owner = id === projectId ? project : await storage.getProject(id);
-    if (!owner) continue;
-    for (const pattern of await storage.getPatterns(id)) {
-      result.push({
-        ...pattern,
-        ...(await summarize(pattern.id)),
-        projectName: owner.name,
-        ownedByProject: id === projectId,
-      });
-    }
-  }
-  return result;
+  const owners = [project, ...(await referencedMetamodels(project.referencedMetamodels))];
+  const patternsByOwner = await Promise.all(owners.map((owner) => storage.getPatterns(owner.id)));
+  const flows = await storage.getFlows(patternsByOwner.flat().map((pattern) => pattern.id));
+  return owners.flatMap((owner, index) =>
+    patternsByOwner[index].map((pattern) => ({
+      ...pattern,
+      ...summarize(flows.get(pattern.id)!),
+      projectName: owner.name,
+      ownedByProject: owner.id === projectId,
+    })),
+  );
 }
 
 /** An existing element of the open diagram that takes a slot's place. */
@@ -557,31 +561,32 @@ export async function listCompanions(projectId: number): Promise<CompanionListin
   const { parentMap } = await typesOf(project);
   const patterns = new Map((await listPatterns(projectId)).map((pattern) => [pattern.id, pattern]));
   const result: CompanionListing[] = [];
-  for (const metamodelId of metamodels) {
-    for (const view of await storage.getViews(metamodelId)) {
-      if (view.viewType === "pattern") continue;
-      const flow = await storage.getFlow(view.id);
-      for (const node of flow.nodes) {
-        if (!METAMODEL_NODE_TYPES.has(node.type)) continue;
-        const typeId = `mm:${metamodelId}:${node.id}`;
-        const typeLabel = textOf(node.data, "label");
-        for (const companion of companionsOf(node.data)) {
-          const pattern = patterns.get(companion.patternId);
-          if (!pattern) continue; // Deleted, or not available here.
-          const slot = pattern.slots.find((candidate) =>
-            fitsSlot(candidate, { type: candidate.kind, data: { typeId } }, parentMap),
-          );
-          if (!slot) continue;
-          if (result.some((entry) => entry.typeId === typeId && entry.patternId === pattern.id)) continue;
-          result.push({
-            typeId,
-            typeLabel,
-            patternId: pattern.id,
-            patternName: pattern.name,
-            slotId: slot.elementId,
-            diagram: companion.diagram?.trim() || null,
-          });
-        }
+  // The metamodels' type diagrams, loaded at once.
+  const typeViews = (await Promise.all(metamodels.map((id) => storage.getViews(id))))
+    .flat()
+    .filter((view) => view.viewType !== "pattern");
+  const flows = await storage.getFlows(typeViews.map((view) => view.id));
+  for (const view of typeViews) {
+    for (const node of flows.get(view.id)!.nodes) {
+      if (!METAMODEL_NODE_TYPES.has(node.type)) continue;
+      const typeId = `mm:${view.projectId}:${node.id}`;
+      const typeLabel = textOf(node.data, "label");
+      for (const companion of companionsOf(node.data)) {
+        const pattern = patterns.get(companion.patternId);
+        if (!pattern) continue; // Deleted, or not available here.
+        const slot = pattern.slots.find((candidate) =>
+          fitsSlot(candidate, { type: candidate.kind, data: { typeId } }, parentMap),
+        );
+        if (!slot) continue;
+        if (result.some((entry) => entry.typeId === typeId && entry.patternId === pattern.id)) continue;
+        result.push({
+          typeId,
+          typeLabel,
+          patternId: pattern.id,
+          patternName: pattern.name,
+          slotId: slot.elementId,
+          diagram: companion.diagram?.trim() || null,
+        });
       }
     }
   }
