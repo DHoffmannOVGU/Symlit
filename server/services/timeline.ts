@@ -491,6 +491,15 @@ export type TimelineFlow = {
 };
 
 /** A diagram as it was after step `target` (`0`: before the first step). */
+/** A diagram as it is now, with its calculated values (the live view of a share link). */
+export async function currentFlowWithValues(projectId: number, viewId: number): Promise<TimelineFlow> {
+  const [latest] = await db
+    .select({ id: max(timelineSteps.id) })
+    .from(timelineSteps)
+    .where(eq(timelineSteps.projectId, projectId));
+  return timelineFlowAt(projectId, viewId, latest?.id ?? 0);
+}
+
 export async function timelineFlowAt(projectId: number, viewId: number, target: number): Promise<TimelineFlow> {
   const earlier = await db.transaction(async (tx) => {
     const project = await requireProject(tx, projectId);

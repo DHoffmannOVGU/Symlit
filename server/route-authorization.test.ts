@@ -36,6 +36,8 @@ const WORKSPACE_ROUTES = new Set([
   // Public share links: no account, read only, answer only for a shared project (shares.test.ts).
   "GET /api/shares/:token",
   "GET /api/shares/:token/file",
+  "GET /api/shares/:token/project",
+  "GET /api/shares/:token/views/:viewId/flow",
 ]);
 
 const OWNED_PREFIX = /^\/api\/(projects|views|nodes)\/:[A-Za-z]+(\/|$)/;

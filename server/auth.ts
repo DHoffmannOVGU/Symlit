@@ -13,6 +13,8 @@ declare global {
       workspaceUser?: User;
       workspaceRole?: WorkspaceRole;
       authKind?: string;
+      /** Read through a public share link: GET only, see SHARE_VIEW_ROUTES. */
+      shareView?: boolean;
     }
   }
 }
@@ -120,6 +122,55 @@ function pathParts(req: Request) {
  * node id) and checks that the current user owns it. Resource ownership is
  * checked here instead of trusting ids supplied by the browser.
  */
+/** The project a request targets: directly, or through a view or node id. */
+async function targetProjectId(
+  parts: string[],
+): Promise<{ projectId?: number; notFound?: string }> {
+  if (parts[1] === "projects" && parts[2] && isDatabaseId(parts[2])) {
+    return { projectId: Number(parts[2]) };
+  }
+  if (parts[1] === "views" && parts[2]) {
+    if (!isDatabaseId(parts[2])) return { notFound: "View not found" };
+    const view = await storage.getView(Number(parts[2]));
+    return view ? { projectId: view.projectId } : { notFound: "View not found" };
+  }
+  if (parts[1] === "nodes" && parts[2]) {
+    const node = await storage.getNodeById(String(parts[2]));
+    return node ? { projectId: node.projectId } : { notFound: "Node not found" };
+  }
+  return {};
+}
+
+/**
+ * What the live view of a public share link reads (with the `X-Symlit-Share`
+ * header): the project, its diagrams and their content, for the shared project
+ * and the metamodels it builds on. Nothing else, and nothing that changes.
+ */
+const SHARE_VIEW_ROUTES = [
+  /^\/api\/projects\/\d+$/,
+  /^\/api\/projects\/\d+\/views$/,
+  /^\/api\/views\/\d+$/,
+  /^\/api\/views\/\d+\/flow$/,
+];
+
+/** The shared project and the metamodels it builds on (also further down), all of its owner. */
+export async function sharedProjectIds(token: string): Promise<{ project: Project; ids: Set<number> } | null> {
+  if (!/^[A-Za-z0-9_-]{22}$/.test(token)) return null;
+  const project = await storage.getProjectByShareToken(token);
+  if (!project) return null;
+  const ids = new Set<number>([project.id]);
+  const queue = [...((project.referencedMetamodels as number[] | null) ?? [])];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (ids.has(id)) continue;
+    const metamodel = await storage.getProject(id);
+    if (!metamodel || metamodel.userId !== project.userId) continue;
+    ids.add(id);
+    queue.push(...((metamodel.referencedMetamodels as number[] | null) ?? []));
+  }
+  return { project, ids };
+}
+
 export function authorizeWorkspaceApi(signInUrl?: string): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction) => {
     const parts = pathParts(req);
@@ -128,24 +179,30 @@ export function authorizeWorkspaceApi(signInUrl?: string): RequestHandler {
     }
     // Public share links need no account; their routes only read a shared project.
     if (parts[1] === "shares" && req.method === "GET") return next();
+    const shareToken = req.header("x-symlit-share");
+    const path = req.originalUrl.split("?")[0];
+    if (shareToken && req.method === "GET" && SHARE_VIEW_ROUTES.some((route) => route.test(path))) {
+      try {
+        const [shared, target] = await Promise.all([sharedProjectIds(shareToken), targetProjectId(parts)]);
+        if (!shared || target.projectId === undefined || !shared.ids.has(target.projectId)) {
+          return res.status(404).json({ message: "This link is not shared (anymore)." });
+        }
+        req.shareView = true;
+        req.workspaceRole = "viewer";
+        return next();
+      } catch (error) {
+        return next(error);
+      }
+    }
+
     if (!req.workspaceUser) {
       return res.status(401).json({ message: "Authentication required", signInUrl });
     }
 
     try {
-      let projectId: number | undefined;
-      if (parts[1] === "projects" && parts[2] && isDatabaseId(parts[2])) {
-        projectId = Number(parts[2]);
-      } else if (parts[1] === "views" && parts[2]) {
-        if (!isDatabaseId(parts[2])) return res.status(404).json({ message: "View not found" });
-        const view = await storage.getView(Number(parts[2]));
-        if (!view) return res.status(404).json({ message: "View not found" });
-        projectId = view.projectId;
-      } else if (parts[1] === "nodes" && parts[2]) {
-        const node = await storage.getNodeById(String(parts[2]));
-        if (!node) return res.status(404).json({ message: "Node not found" });
-        projectId = node.projectId;
-      }
+      const target = await targetProjectId(parts);
+      if (target.notFound) return res.status(404).json({ message: target.notFound });
+      const projectId = target.projectId;
 
       if (projectId !== undefined) {
         const project = await requireProjectAccess(req, res, projectId);
