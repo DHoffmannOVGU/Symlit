@@ -45,10 +45,11 @@ export function useCanvasElementActions({
     },
     [partDefStyleById],
   );
+  /** Saves an element's data as one undo step; `snapshot: false` when the caller took that step already. */
   const handleSaveNodeData = useCallback(
-    (nodeId: string, data: NodeData) => {
+    (nodeId: string, data: NodeData, { snapshot = true }: { snapshot?: boolean } = {}) => {
       if (isExternalNode(nodeId)) return;
-      takeSnapshot(nodes, edges);
+      if (snapshot) takeSnapshot(nodes, edges);
       // In a metamodel, an element given a built-in kind's name becomes an element of that kind
       // (it becomes an Object only when it was of another kind). In an instance model the name is
       // that of the element's type, which may well be called "Event": the element stays a part.
@@ -72,9 +73,10 @@ export function useCanvasElementActions({
     [nodes, edges, setNodes, takeSnapshot, withStyleForSave, isExternalNode, projectType],
   );
 
+  /** Saves a relationship's data as one undo step; `snapshot: false` when the caller took that step already. */
   const handleSaveEdgeData = useCallback(
-    (edgeId: string, data: CustomEdgeData) => {
-      takeSnapshot(nodes, edges);
+    (edgeId: string, data: CustomEdgeData, { snapshot = true }: { snapshot?: boolean } = {}) => {
+      if (snapshot) takeSnapshot(nodes, edges);
       const nextEdges = edges.map((e) =>
         e.id === edgeId
           ? (() => {
@@ -168,12 +170,17 @@ export function useCanvasElementActions({
         return;
       }
 
-      handleSaveNodeData(nodeId, {
-        ...existingData,
-        ...(field === "name"
-          ? { label: value }
-          : { description: value || undefined }),
-      });
+      // Text is typed: the table takes one undo step per edit, not one per keystroke.
+      handleSaveNodeData(
+        nodeId,
+        {
+          ...existingData,
+          ...(field === "name"
+            ? { label: value }
+            : { description: value || undefined }),
+        },
+        { snapshot: false },
+      );
     },
     [nodes, partTypeOptions, projectType, handleSaveNodeData, isExternalNode],
   );
@@ -189,14 +196,19 @@ export function useCanvasElementActions({
           "association",
       };
 
-      handleSaveEdgeData(edgeId, {
-        ...existingData,
-        ...(field === "name"
-          ? { label: value || undefined }
-          : field === "description"
-            ? { description: value || undefined }
-            : { edgeType: value as CustomEdgeData["edgeType"] }),
-      });
+      // Typed text: the table takes one undo step per edit (see above); a new kind is one step.
+      handleSaveEdgeData(
+        edgeId,
+        {
+          ...existingData,
+          ...(field === "name"
+            ? { label: value || undefined }
+            : field === "description"
+              ? { description: value || undefined }
+              : { edgeType: value as CustomEdgeData["edgeType"] }),
+        },
+        { snapshot: field === "type" },
+      );
     },
     [edges, handleSaveEdgeData],
   );
