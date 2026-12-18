@@ -32,7 +32,15 @@ export function canonical(value: unknown): unknown {
   );
 }
 
-const sameValue = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+/**
+ * Whether two stored values are equal. Two reads of an unchanged value
+ * serialise the same, so the plain comparison settles most of them; only
+ * values that differ, or hold their keys in another order, need the
+ * canonical one. Every save compares every element, placement and
+ * relationship of the diagram this way.
+ */
+const sameValue = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b) || JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 const recordOf = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
