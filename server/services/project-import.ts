@@ -343,23 +343,61 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     // Copies made from a pattern in the file keep pointing at it; origins
     // pointing outside the file are dropped (the copies stay). A copy placed
     // in several diagrams takes the origin of its last placement that has one.
+    // What an origin names by id follows the new ids, or a pattern update
+    // takes every pattern element for new and a bound slot for missing:
+    // `members` (the pattern's elements and relationships when inserted) and
+    // `bound` (slot to the model element that took its place).
+    const remapId = (id: string) => elementIds.get(id) ?? relationshipIds.get(id) ?? id;
+    const remapOriginLinks = (origin: Record<string, unknown>) => ({
+      ...(Array.isArray(origin.members)
+        ? { members: origin.members.map((id) => (typeof id === "string" ? remapId(id) : id)) }
+        : {}),
+      ...(origin.bound && typeof origin.bound === "object" && !Array.isArray(origin.bound)
+        ? {
+            bound: Object.fromEntries(
+              Object.entries(origin.bound as Record<string, unknown>).map(([slotId, nodeId]) => [
+                remapId(slotId),
+                typeof nodeId === "string" ? remapId(nodeId) : nodeId,
+              ]),
+            ),
+          }
+        : {}),
+    });
+    /** A metamodel type's companions name patterns of the file (K1 in docs/decisions/patterns.md). */
+    const remapCompanions = (data: Record<string, unknown>): Record<string, unknown> =>
+      Array.isArray(data.companions)
+        ? {
+            ...data,
+            companions: data.companions.map((companion: Record<string, unknown>) =>
+              typeof companion?.patternId === "number" && viewIds.has(companion.patternId)
+                ? { ...companion, patternId: viewIds.get(companion.patternId) }
+                : companion,
+            ),
+          }
+        : data;
+    /** The origin with the new ids, or undefined when it points outside the file. */
+    const rewiredOrigin = (origin: unknown): Record<string, unknown> | undefined => {
+      if (!origin || typeof origin !== "object") return undefined;
+      const { patternId: filePatternId, projectId: fileProjectId, elementId } = origin as Record<string, unknown>;
+      const patternId = viewIds.get(Number(filePatternId));
+      const projectId = created.get(Number(fileProjectId))?.id;
+      if (patternId === undefined || projectId === undefined) return undefined;
+      return {
+        ...origin,
+        patternId,
+        projectId,
+        elementId: typeof elementId === "string" ? remapId(elementId) : elementId,
+        ...remapOriginLinks(origin as Record<string, unknown>),
+      };
+    };
     const origins = new Map<string, Record<string, unknown>>();
     for (const { view } of diagrams) {
       const placed = new Set<string>();
       for (const node of view.nodes) {
         if (placed.has(node.id)) continue;
         placed.add(node.id);
-        const origin = node.data?.pattern as Record<string, unknown> | undefined;
-        if (!origin || typeof origin !== "object") continue;
-        const patternId = viewIds.get(Number(origin.patternId));
-        const projectId = created.get(Number(origin.projectId))?.id;
-        if (patternId === undefined || projectId === undefined) continue;
-        origins.set(node.id, {
-          ...origin,
-          patternId,
-          projectId,
-          elementId: elementIds.get(String(origin.elementId)) ?? origin.elementId,
-        });
+        const origin = rewiredOrigin(node.data?.pattern);
+        if (origin) origins.set(node.id, origin);
       }
     }
 
@@ -375,7 +413,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         projectId: newProjectId(elementOwner.get(fileId)!),
         type: record.type,
         data: {
-          ...remapFormulas(remapInheritedFrom(data)),
+          ...remapCompanions(remapFormulas(remapInheritedFrom(data))),
           ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}),
           ...(origin ? { pattern: origin } : {}),
         },
@@ -410,9 +448,14 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
                 `Relationship ${edge.id ?? ""} in "${view.name}" connects elements outside the diagram`.replace("  ", " "),
               );
             }
-            const { pattern: _origin, ...stored } = (edge.data ?? {}) as Record<string, unknown>;
+            const { pattern: fileOrigin, ...stored } = (edge.data ?? {}) as Record<string, unknown>;
+            // A relationship copied from a pattern of the file keeps pointing at it, as elements do.
+            const origin = rewiredOrigin(fileOrigin);
+            const withOrigin = origin ? { ...stored, pattern: origin } : stored;
             const related =
-              typeof stored.relationId === "string" ? { ...stored, relationId: remapRelationship(stored.relationId) } : stored;
+              typeof withOrigin.relationId === "string"
+                ? { ...withOrigin, relationId: remapRelationship(withOrigin.relationId) }
+                : withOrigin;
             // Linked copies of a relationship name it by id, and it gets a new id here (#130).
             const linked =
               typeof related.copyOf === "string" ? { ...related, copyOf: remapRelationship(related.copyOf) } : related;
