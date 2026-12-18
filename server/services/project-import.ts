@@ -251,10 +251,12 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     for (const { project } of bundle) {
       const refs = project.referencedMetamodels ?? [];
       if (refs.length === 0) continue;
-      await tx
+      const [updated] = await tx
         .update(projects)
         .set({ referencedMetamodels: refs.map(newProjectId) })
-        .where(eq(projects.id, newProjectId(project.id)));
+        .where(eq(projects.id, newProjectId(project.id)))
+        .returning();
+      created.set(project.id, updated);
     }
 
     /**
@@ -308,39 +310,82 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
           }
         : data;
 
+    // Diagrams and patterns first: an element made from a pattern names it
+    // by its new id. Created in file order, each project's views first.
+    const viewIds = new Map<number, number>();
+    const firstViewIds = new Map<number, number | null>();
+    const diagrams: Array<{ view: FileView; id: number }> = [];
+    for (const entry of bundle) {
+      const projectId = newProjectId(entry.project.id);
+      let first: number | null = null;
+      const own = [
+        ...entry.views.map((view) => ({ view, viewType: "view" as const })),
+        ...(entry.patterns ?? []).map((view) => ({ view, viewType: "pattern" as const })),
+      ];
+      for (const { view, viewType } of own) {
+        const [createdView] = await tx
+          .insert(views)
+          .values({
+            projectId,
+            name: view.name,
+            description: view.description ?? null,
+            viewType,
+            modelRules: (view.modelRules ?? []).map(remapRule),
+          })
+          .returning();
+        if (view.id !== undefined) viewIds.set(view.id, createdView.id);
+        if (viewType === "view") first ??= createdView.id;
+        diagrams.push({ view, id: createdView.id });
+      }
+      firstViewIds.set(entry.project.id, first);
+    }
+
+    // Copies made from a pattern in the file keep pointing at it; origins
+    // pointing outside the file are dropped (the copies stay). A copy placed
+    // in several diagrams takes the origin of its last placement that has one.
+    const origins = new Map<string, Record<string, unknown>>();
+    for (const { view } of diagrams) {
+      const placed = new Set<string>();
+      for (const node of view.nodes) {
+        if (placed.has(node.id)) continue;
+        placed.add(node.id);
+        const origin = node.data?.pattern as Record<string, unknown> | undefined;
+        if (!origin || typeof origin !== "object") continue;
+        const patternId = viewIds.get(Number(origin.patternId));
+        const projectId = created.get(Number(origin.projectId))?.id;
+        if (patternId === undefined || projectId === undefined) continue;
+        origins.set(node.id, {
+          ...origin,
+          patternId,
+          projectId,
+          elementId: elementIds.get(String(origin.elementId)) ?? origin.elementId,
+        });
+      }
+    }
+
     // Elements, once each, in the project that owns them.
     const elementRows: Array<typeof nodes.$inferInsert> = [];
     for (const [fileId, newId] of Array.from(elementIds)) {
       if (existing.has(elementOwner.get(fileId)!)) continue;
       const record = elementRecord.get(fileId)!;
       const { typeId, pattern: _origin, ...data } = record.data;
+      const origin = origins.get(fileId);
       elementRows.push({
         id: newId,
         projectId: newProjectId(elementOwner.get(fileId)!),
         type: record.type,
-        data: { ...remapFormulas(remapInheritedFrom(data)), ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}) },
+        data: {
+          ...remapFormulas(remapInheritedFrom(data)),
+          ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}),
+          ...(origin ? { pattern: origin } : {}),
+        },
       });
     }
     // In chunks, not one statement per element: large files took seconds.
     for (const chunk of chunks(elementRows)) await tx.insert(nodes).values(chunk);
 
-    // Diagrams and patterns. Pattern origins are rewired once all exist.
-    const viewIds = new Map<number, number>();
-    const firstViewIds = new Map<number, number | null>();
-    const origins: Array<{ elementId: string; origin: Record<string, unknown> }> = [];
-    const createDiagram = async (entry: Bundled, view: FileView, viewType: "view" | "pattern") => {
-      const projectId = newProjectId(entry.project.id);
-      const [createdView] = await tx
-        .insert(views)
-        .values({
-          projectId,
-          name: view.name,
-          description: view.description ?? null,
-          viewType,
-          modelRules: (view.modelRules ?? []).map(remapRule),
-        })
-        .returning();
-      if (view.id !== undefined) viewIds.set(view.id, createdView.id);
+    // Where each diagram shows its elements, and its relationships.
+    for (const { view, id: viewId } of diagrams) {
       const inDiagram = new Set(view.nodes.map((node) => node.id));
       const placed = new Set<string>();
       const placements: Array<typeof nodeViews.$inferInsert> = [];
@@ -352,14 +397,10 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         }
         placements.push({
           nodeId: elementIds.get(node.id)!,
-          viewId: createdView.id,
+          viewId,
           position: node.position,
           parentId: node.parentId ? elementIds.get(node.parentId)! : null,
         });
-        const origin = node.data?.pattern;
-        if (origin && typeof origin === "object") {
-          origins.push({ elementId: elementIds.get(node.id)!, origin: origin as Record<string, unknown> });
-        }
       }
       for (const chunk of chunks(placements)) await tx.insert(nodeViews).values(chunk);
       if (view.edges.length > 0) {
@@ -389,55 +430,17 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
             return {
               ...normalizeRelationship({ ...edge, edgeType: edge.edgeType ?? undefined, data }),
               id: (edge.id && relationshipIds.get(edge.id)) || `edge_${randomUUID()}`,
-              viewId: createdView.id,
+              viewId,
               source: elementIds.get(edge.source)!,
               target: elementIds.get(edge.target)!,
             };
           });
         for (const chunk of chunks(relationshipRows)) await tx.insert(edges).values(chunk);
       }
-      return createdView.id;
-    };
-    for (const entry of bundle) {
-      let first: number | null = null;
-      for (const view of entry.views) {
-        const id = await createDiagram(entry, view, "view");
-        first ??= id;
-      }
-      for (const pattern of entry.patterns ?? []) await createDiagram(entry, pattern, "pattern");
-      firstViewIds.set(entry.project.id, first);
     }
 
-    // Copies made from a pattern in the file keep pointing at it; origins
-    // pointing outside the file are dropped (the copies stay).
-    for (const { elementId, origin } of origins) {
-      const patternId = viewIds.get(Number(origin.patternId));
-      const projectId = created.get(Number(origin.projectId))?.id;
-      if (patternId === undefined || projectId === undefined) continue;
-      const [row] = await tx.select({ data: nodes.data }).from(nodes).where(eq(nodes.id, elementId));
-      await tx
-        .update(nodes)
-        .set({
-          data: {
-            ...(row.data as Record<string, unknown>),
-            pattern: {
-              ...origin,
-              patternId,
-              projectId,
-              elementId: elementIds.get(String(origin.elementId)) ?? origin.elementId,
-            },
-          },
-        })
-        .where(eq(nodes.id, elementId));
-    }
-
-    const [main] = await tx.select().from(projects).where(eq(projects.id, newProjectId(file.project.id)));
-    for (const [fileId, project] of Array.from(created)) {
-      const [current] = await tx.select().from(projects).where(eq(projects.id, project.id));
-      created.set(fileId, current);
-    }
     return {
-      project: main,
+      project: created.get(file.project.id)!,
       firstViewId: firstViewIds.get(file.project.id) ?? null,
       projects: created,
       firstViewIds,
