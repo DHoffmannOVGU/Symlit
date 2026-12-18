@@ -2,6 +2,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   EQUIVALENCE_EDGE_TYPE,
   conceptRelationshipsOf,
+  conceptSideOf,
   correspondencesFrom,
   counterpartOf,
   equivalencePairsOf,
@@ -21,15 +22,6 @@ import { db } from "../db";
 
 const recordOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-
-const attributesOf = (data: unknown) => {
-  const raw = recordOf(data).attributes;
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((attribute) => {
-    const { id, name } = recordOf(attribute);
-    return typeof id === "string" && typeof name === "string" && name.trim() ? [{ id, name: name.trim() }] : [];
-  });
-};
 
 export async function findEquivalents(nodeId: string, userId: number): Promise<EquivalentConcept[]> {
   const rows = await db
@@ -61,7 +53,7 @@ export async function findEquivalents(nodeId: string, userId: number): Promise<E
       // A relationship from a concept to itself says nothing.
       if (!other || other.node.id === nodeId) return [];
       const label = recordOf(edge.data).label;
-      const otherLabel = recordOf(other.node.data).label;
+      const side = conceptSideOf(other.node, other.node.id);
       return [
         {
           edgeId: edge.id,
@@ -72,10 +64,10 @@ export async function findEquivalents(nodeId: string, userId: number): Promise<E
           ...(typeof label === "string" && label.trim() ? { label: label.trim() } : {}),
           counterpart: {
             id: other.node.id,
-            label: typeof otherLabel === "string" && otherLabel.trim() ? otherLabel : other.node.id,
+            label: side.label,
             projectId: other.project.id,
             projectName: other.project.name,
-            attributes: attributesOf(other.node.data),
+            attributes: side.attributes,
           },
           correspondences: correspondencesFrom(edge, nodeId),
           relationCorrespondences: relationCorrespondencesFrom(edge, nodeId),

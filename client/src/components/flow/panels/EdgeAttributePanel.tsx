@@ -43,13 +43,14 @@ import {
   type MagicRelationType,
 } from "@shared/metamodel-setup";
 import {
+  conceptSideOf,
   readCorrespondences,
   readRelationCorrespondences,
   type AttributeCorrespondence,
   type RelationCorrespondence,
 } from "@shared/equivalence";
 import { RelationCorrespondenceEditor } from "./equivalence/RelationCorrespondenceEditor";
-import { CorrespondenceEditor, conceptSideOf } from "./equivalence/CorrespondenceEditor";
+import { CorrespondenceEditor } from "./equivalence/CorrespondenceEditor";
 import { missingRelationAttributes, type RelationWithAttributes } from "@/lib/type-attributes";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
