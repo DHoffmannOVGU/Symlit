@@ -1064,8 +1064,9 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
 
 /** Indents the XML written above: one element per line. Text content stays on its line. */
 function prettyPrint(raw: string): string {
-  // An element with nothing inside is written as an empty-element tag.
-  const xml = raw.replace(/<([\w:.-]+)((?:\s[^<>]*)?)><\/\1>/g, "<$1$2/>");
+  // An element with nothing inside is written as an empty-element tag. The tag
+  // must not already be one (`<a …/></a>` closes a parent of the same name).
+  const xml = raw.replace(/<([\w:.-]+)((?:\s[^<>]*)?)(?<!\/)><\/\1>/g, "<$1$2/>");
   const lines: string[] = [];
   let depth = 0;
   const tokens = xml.match(/<[^>]+>[^<]*/g) ?? [];
