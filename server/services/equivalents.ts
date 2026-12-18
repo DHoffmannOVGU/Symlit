@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   EQUIVALENCE_EDGE_TYPE,
   conceptRelationshipsOf,
@@ -93,18 +93,33 @@ export async function findEquivalents(nodeId: string, userId: number): Promise<E
  */
 export async function findConceptRelationships(nodeId: string, userId: number): Promise<ConceptRelationships> {
   const metamodel = and(eq(projects.userId, userId), eq(projects.projectType, "metamodel"));
+  // Every element and relationship of every metamodel of the user is read, so
+  // only what conceptRelationshipsOf looks at is fetched: not whole `data`
+  // (attributes, styles, uploaded symbols), which is most of a row.
   const [edgeRows, nodeRows] = await Promise.all([
     db
-      .select({ edge: edges })
+      .select({
+        id: edges.id,
+        source: edges.source,
+        target: edges.target,
+        edgeType: edges.edgeType,
+        viewId: edges.viewId,
+        label: sql<unknown>`${edges.data} -> 'label'`,
+      })
       .from(edges)
       .innerJoin(views, eq(edges.viewId, views.id))
       .innerJoin(projects, eq(views.projectId, projects.id))
       .where(and(metamodel, eq(views.viewType, "view"))),
-    db.select({ node: nodes }).from(nodes).innerJoin(projects, eq(nodes.projectId, projects.id)).where(metamodel),
+    db
+      .select({ id: nodes.id, label: sql<unknown>`${nodes.data} -> 'label'`, typeId: sql<unknown>`${nodes.data} -> 'typeId'` })
+      .from(nodes)
+      .innerJoin(projects, eq(nodes.projectId, projects.id))
+      .where(metamodel),
   ]);
-  const allEdges = edgeRows.map(({ edge }) => edge);
+  const allEdges = edgeRows.map(({ label, ...edge }) => ({ ...edge, data: { label } }));
+  const allNodes = nodeRows.map(({ id, label, typeId }) => ({ id, data: { label, typeId } }));
   return {
-    relationships: conceptRelationshipsOf(nodeId, nodeRows.map(({ node }) => node), allEdges),
+    relationships: conceptRelationshipsOf(nodeId, allNodes, allEdges),
     sameAs: equivalencePairsOf(allEdges),
   };
 }
