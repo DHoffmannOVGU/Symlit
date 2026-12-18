@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   conceptRelationshipsOf,
+  conceptSideOf,
   describeConceptRelationship,
   equivalencePairsOf,
   readRelationCorrespondences,
@@ -212,4 +213,25 @@ test("relationship pairs are checked on save, seen from each end, and follow a r
   assert.deepEqual(relationCorrespondencesFrom(edge, "Resource"), [{ ownRelationId: "b-uses", otherRelationId: "a-uses", match: "same" }]);
   const reversed = { source: "Resource", target: "Machine", data: { relationCorrespondences: swapRelationCorrespondences(readRelationCorrespondences(edge.data)) } };
   assert.deepEqual(relationCorrespondencesFrom(reversed, "Machine"), relationCorrespondencesFrom(edge, "Machine"));
+});
+
+test("a concept as Same as shows it: its label or a fallback, and attributes with an id and a name", () => {
+  const side = conceptSideOf(
+    {
+      data: {
+        label: "Pump",
+        attributes: [
+          { id: "a1", name: " Mass " },
+          { id: "a2", name: "  " },
+          { name: "no id" },
+          null,
+          { id: "a3", name: "Flow" },
+        ],
+      },
+    },
+    "n1",
+  );
+  assert.deepEqual(side, { label: "Pump", attributes: [{ id: "a1", name: "Mass" }, { id: "a3", name: "Flow" }] });
+  assert.deepEqual(conceptSideOf({ data: { label: "  " } }, "n1"), { label: "n1", attributes: [] });
+  assert.deepEqual(conceptSideOf(undefined, "Source"), { label: "Source", attributes: [] });
 });
