@@ -1,4 +1,4 @@
-import { createElement, useCallback, useMemo, type ReactNode } from "react";
+import { createElement, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { HiddenRelationshipsContext, type HiddenRelationshipsValue } from "../nodes/hidden-relationships-context";
 import { useQuery } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
@@ -59,6 +59,9 @@ export function HiddenRelationshipsProvider({ children }: { children: ReactNode 
     queryFn: () => fetchHidden(viewId),
     enabled: Number.isFinite(viewId),
     staleTime: 30_000,
+    // Each save makes a new revision: keep the last answer for this diagram
+    // until the new one arrives, so the badges do not blink out meanwhile.
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === viewId ? previous : undefined),
   });
 
   // As the diagram is now: its elements and the relationships it shows.
@@ -70,22 +73,32 @@ export function HiddenRelationshipsProvider({ children }: { children: ReactNode 
     );
   }, [edgeKeys, nodeIds, query.data]);
 
+  // The value below changes only when a badge's count does: every element
+  // card reads it, and the list is fetched again after each save.
+  const lastCounts = useRef(new Map<string, number>());
   const counts = useMemo(() => {
     const result = new Map<string, number>();
     for (const item of hidden) {
       result.set(item.copy.source, (result.get(item.copy.source) ?? 0) + 1);
       if (item.copy.target !== item.copy.source) result.set(item.copy.target, (result.get(item.copy.target) ?? 0) + 1);
     }
-    return result;
+    const previous = lastCounts.current;
+    const same = previous.size === result.size && Array.from(result).every(([nodeId, count]) => previous.get(nodeId) === count);
+    if (!same) lastCounts.current = result;
+    return lastCounts.current;
   }, [hidden]);
+  const latestHidden = useRef(hidden);
+  latestHidden.current = hidden;
 
   const value = useMemo<HiddenRelationshipsValue>(
     () => ({
       countFor: (nodeId) => counts.get(nodeId) ?? 0,
-      show: (nodeId) =>
-        addCopies(nodeId ? hidden.filter((item) => item.copy.source === nodeId || item.copy.target === nodeId) : hidden),
+      show: (nodeId) => {
+        const offered = latestHidden.current;
+        return addCopies(nodeId ? offered.filter((item) => item.copy.source === nodeId || item.copy.target === nodeId) : offered);
+      },
     }),
-    [addCopies, counts, hidden],
+    [addCopies, counts],
   );
   return createElement(HiddenRelationshipsContext.Provider, { value }, children);
 }
