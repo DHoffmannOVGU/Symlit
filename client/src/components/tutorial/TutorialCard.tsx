@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Loader2, Trash2 } from "lucide-react";
@@ -23,6 +23,8 @@ import {
   loadTutorialProgress,
   pendingRecap,
   skippedSteps,
+  storedTutorialProgressVersion,
+  subscribeStoredTutorialProgress,
   wasTutorialFinished,
 } from "@/lib/tutorial-progress";
 import { latestTutorialRun } from "@/lib/tutorial-projects";
@@ -37,6 +39,16 @@ const readHidden = () => {
     return false;
   }
 };
+
+/**
+ * Renders the component again when tutorial progress is stored. Whatever
+ * reads progress from storage (tutorialOverview, the cards) calls it: the
+ * coach on the same page stores a step after it ticked it off, so a render
+ * caused by the coach alone would still read the progress before.
+ */
+export function useStoredTutorialProgress() {
+  useSyncExternalStore(subscribeStoredTutorialProgress, storedTutorialProgressVersion);
+}
 
 /** Where the user stands with the tutorials, as far as the project list arranges itself by it. */
 export function tutorialOverview(projects: Project[] | undefined) {
@@ -63,6 +75,7 @@ export function tutorialOverview(projects: Project[] | undefined) {
  */
 export function TutorialCards({ projects, featuredId }: { projects: Project[] | undefined; featuredId?: string }) {
   const [hidden, setHidden] = useState(readHidden);
+  useStoredTutorialProgress();
   const { finished, newcomer } = tutorialOverview(projects);
 
   const toggle = () => {
@@ -142,6 +155,7 @@ export function TutorialCard({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
+  useStoredTutorialProgress();
   const run = useMemo(() => latestTutorialRun(tutorial, projects), [tutorial, projects]);
   const removedProjects = useMemo(
     () =>

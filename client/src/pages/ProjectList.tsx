@@ -1,5 +1,5 @@
 import { DEFAULT_LOCAL_USER_NAME } from "@shared/authorization";
-import { TutorialCard, TutorialCards, tutorialOverview } from "@/components/tutorial/TutorialCard";
+import { TutorialCard, TutorialCards, tutorialOverview, useStoredTutorialProgress } from "@/components/tutorial/TutorialCard";
 import { TUTORIALS, type TutorialDefinition } from "@shared/tutorial";
 import { TutorialCoach } from "@/components/tutorial/TutorialCoach";
 import { useTutorialCoachOnProjectList } from "@/components/tutorial/useTutorialCoach";
@@ -504,6 +504,8 @@ export default function ProjectList() {
   const { data: projects, isLoading } = useProjects(userId);
   // A running tutorial can have steps that happen on this page.
   const tutorialCoach = useTutorialCoachOnProjectList(projects);
+  // The page arranges itself by the tutorials' progress (tutorialOverview below).
+  useStoredTutorialProgress();
   const { create, duplicate } = useProjectCreation();
   const templates = projectStartOptions(useProjectTemplates().data);
   const deleteProject = useDeleteProject();
