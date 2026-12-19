@@ -1094,6 +1094,41 @@ describe("options in patterns (variability)", () => {
     assert.deepEqual(byInsertion.get(screwed.nodes[0].data.pattern.insertionId), ["add Torque check"]);
   });
 
+  test("V8: inserts with different options and their own shared elements are each reviewed once (#378)", async () => {
+    const standard = { ...element("standard", 0, 400, { label: "Joint standard" }), data: { label: "Joint standard", type: "Object", shared: true } };
+    const { view, pattern } = await joint([standard]);
+    // Inserted before the model is saved, so each insert copies the shared element itself.
+    const welded = (await insert(view.id, pattern.id, ["Welding"])).json;
+    const screwed = (await insert(view.id, pattern.id, ["Screwing"])).json;
+    const screwedManual = (await insert(view.id, pattern.id, ["Screwing", "Manual"])).json;
+    for (const copy of [welded, screwed, screwedManual]) {
+      assert.ok(copy.nodes.some((n: Json) => n.data.label === "Joint standard" && n.data.pattern.shared));
+    }
+    const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
+    flow.nodes.find((n: Json) => n.data.label === "Welding step").data.label = "Laser welding step";
+    await ok("POST", `/api/views/${pattern.id}/sync`, {
+      nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, data: n.data })),
+      edges: flow.edges,
+    });
+    const diagram = {
+      nodes: [...welded.nodes, ...screwed.nodes, ...screwedManual.nodes],
+      edges: [...welded.edges, ...screwed.edges, ...screwedManual.edges],
+    };
+    const idOf = (copy: Json) => copy.nodes[0].data.pattern.insertionId;
+    const res = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/changes`, diagram);
+    assert.equal(res.status, 200, res.text);
+    const reviewed = res.json.insertions.map((i: Json) => i.insertionId);
+    assert.deepEqual([...reviewed].sort(), [idOf(welded), idOf(screwed), idOf(screwedManual)].sort());
+    const byInsertion = new Map(res.json.insertions.map((i: Json) => [i.insertionId, i.changes.map((c: Json) => `${c.action} ${c.label}`)]));
+    assert.deepEqual(byInsertion.get(idOf(welded)), ["update Laser welding step"]);
+    assert.deepEqual(byInsertion.get(idOf(screwed)), []);
+    assert.deepEqual(byInsertion.get(idOf(screwedManual)), []);
+    // Asking about one insert reviews that insert only.
+    const one = await request("POST", `/api/views/${view.id}/patterns/${pattern.id}/changes`, { ...diagram, insertionIds: [idOf(screwed)] });
+    assert.equal(one.status, 200, one.text);
+    assert.deepEqual(one.json.insertions.map((i: Json) => [i.insertionId, i.changes.length]), [[idOf(screwed), 0]]);
+  });
+
   test("V7: options set values and repeat elements; an unchanged pattern then offers no update (#134)", async () => {
     const mass = (value: string) => [{ id: "a-mass", name: "mass", type: "number", value, unit: "kg" }];
     const { view, pattern } = await joint([

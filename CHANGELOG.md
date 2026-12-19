@@ -307,6 +307,13 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Update from pattern with different options** (#378): a diagram with
+  inserts of one pattern made with different options now gets one review per
+  insert. Before, each insert's own shared element made it show up again in
+  the pass for every other configuration, compared with the wrong options:
+  elements of other options were offered ticked as "New in the pattern"
+  (216 wrong elements in an 18-storey tower). Reviewing one insert now
+  reviews that insert only.
 - Patterns: renaming a pattern in its settings shows the new name in the
   sidebar's pattern list at once; before, only after a reload.
 - Canvas toolbar: **Align** is available only with two or more elements
