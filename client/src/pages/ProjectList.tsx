@@ -719,6 +719,23 @@ export default function ProjectList() {
     }
   };
 
+  const handleDelete = (id: number) => {
+    // One delete at a time: a second click while the first runs would be answered "not found".
+    if (!userId || deleteProject.isPending) return;
+    deleteProject.mutate(
+      { id, userId },
+      {
+        // The dialog stays open, so the project can be deleted again or kept.
+        onError: (error) =>
+          toast({
+            title: "Could not delete the project",
+            description: error instanceof Error ? error.message : "Please try again.",
+            variant: "destructive",
+          }),
+      },
+    );
+  };
+
   const handleEditSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!editingProject || !editProjectName.trim()) return;
@@ -914,7 +931,7 @@ export default function ProjectList() {
             <TabsContent key={tab} value={tab}>
               <ProjectGrid
                 projects={sortedProjects}
-                onDelete={(id) => userId && deleteProject.mutate({ id, userId })}
+                onDelete={handleDelete}
                 onEdit={setEditingProject}
                 onDuplicate={(project) => void handleDuplicate(project)}
                 onNewModel={(metamodel) => openCreateDialog(BLANK_MODEL, metamodel.id)}
