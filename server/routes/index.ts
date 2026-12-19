@@ -12,6 +12,7 @@ import { registerSessionRoutes } from "./session";
 import { registerShareRoutes } from "./shares";
 import { registerTimelineRoutes } from "./timeline";
 import { registerTutorialRoutes } from "./tutorial";
+import { registerValueBreakdownRoutes } from "./value-breakdown";
 import { registerViewRoutes } from "./views";
 
 type ApiRoutePattern = { method: string; path: string; regex: RegExp };
@@ -59,6 +60,8 @@ export async function registerRoutes(
   registerFlowRoutes(app);
   registerTimelineRoutes(app);
   registerShareRoutes(app, config);
+  // Experiment: where a calculated number comes from.
+  registerValueBreakdownRoutes(app);
 
   // Terminal handler for /api/*: must be registered after every real route
   // above and before the SPA/vite catch-all (server/index.ts), so unmatched
