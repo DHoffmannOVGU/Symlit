@@ -525,6 +525,17 @@ export async function reviewPatternUpdate(
       const origin = originIn(item.data);
       return !origin || origin.patternId !== pattern.id || JSON.stringify(origin.configuration ?? null) === configurationKey;
     };
+    // Only the inserts made with this configuration are reviewed in this pass.
+    // Shared elements of other inserts are sent along to place things, but they
+    // must not make their insert look like one of this configuration (#378).
+    const reviewed = new Set<string>();
+    for (const item of [...diagram.nodes, ...diagram.edges]) {
+      const origin = originIn(item.data);
+      if (!origin || origin.patternId !== pattern.id || !inThisConfiguration(item)) continue;
+      if (diagram.insertionIds && !diagram.insertionIds.includes(origin.insertionId)) continue;
+      reviewed.add(origin.insertionId);
+    }
+    if (reviewed.size === 0) continue;
     insertions.push(
       ...planPatternUpdate(
         {
@@ -537,7 +548,7 @@ export async function reviewPatternUpdate(
           // Shared elements help placing whatever insert they came from.
           nodes: diagram.nodes.filter((node) => inThisConfiguration(node) || originIn(node.data)?.shared),
           edges: diagram.edges.filter(inThisConfiguration),
-          insertionIds: diagram.insertionIds,
+          insertionIds: [...reviewed],
         },
         (kind) => `${kind}_${randomUUID()}`,
       ),
