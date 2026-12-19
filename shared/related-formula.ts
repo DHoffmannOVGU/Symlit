@@ -13,6 +13,25 @@ import { metaRelationIdOf } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
 import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
 import {
+  frameReferences,
+  literalValue,
+  namedSelectors,
+  printExpression,
+  readFormula,
+  scopedReferences,
+  type AggregateExpr,
+  type CompareExpr,
+  type ElementField,
+  type Expr,
+  type FieldExpr,
+  type NamedSelector,
+  type PathExpr,
+  type QuantifiedExpr,
+  type ReferenceExpr,
+  type ScopedReference,
+  type ShareExpr,
+} from "./expression";
+import {
   aggregateValues,
   DifferingValuesError,
   evaluateFormula,
@@ -20,20 +39,12 @@ import {
   FormulaDate,
   FormulaGapError,
   FormulaPendingError,
+  type FormulaScope,
   type FormulaValue,
-  type FormulaElement,
-  formulaReferenceNames,
   isFormulaPending,
   numberOf,
   operatorTakesNoValue,
-  parseFormula,
-  type AggregateNode,
-  type ConditionNode,
-  type FormulaNode,
   type RelatedSelector,
-  scopedReferences,
-  namedSelectors,
-  type ScopedReference,
 } from "./formula";
 import { getTypeAncestors, typeParentMap } from "./metamodel-inheritance";
 import { isTypeLevelRelationType } from "./metamodel-setup";
@@ -345,8 +356,12 @@ function linkElementOf(relationship: GraphRelationship): GraphElement {
 export const ELEMENT_FIELDS = ["name", "type", "description"] as const;
 
 /** Whether a reference in an aggregate may stand for the related element's name, type or description. */
-function readsElementField(reference: string, aggregate: AggregateNode): boolean {
-  return (aggregate.fn === "list" || aggregate.fn === "only") && (ELEMENT_FIELDS as readonly string[]).includes(reference.trim().toLowerCase());
+function readsElementField(reference: string, within: PathExpr): boolean {
+  return (
+    within.kind === "aggregate" &&
+    (within.fn === "list" || within.fn === "only") &&
+    (ELEMENT_FIELDS as readonly string[]).includes(reference.trim().toLowerCase())
+  );
 }
 
 /**
@@ -546,7 +561,87 @@ interface LoopProbe {
   loops: Array<{ places: FormulaPlace[]; labels: string[] }>;
 }
 
-/** Calculates the Derived and Related Formulas of a graph's elements. */
+/**
+ * Where an expression is calculated: the element `[x]` reads (`focus`), and
+ * the element the formula or rule belongs to (`own`), which `own [x]` reads
+ * from anywhere. They are the same until an aggregate, a share or a phrase
+ * looks at a related element.
+ */
+interface Frame {
+  focus: RelatedElement;
+  own: GraphElement;
+  /** The frame looks at the formula's or rule's own element, not at a related one. */
+  top: boolean;
+  /** The attribute being calculated, which no reference names. */
+  exclude?: string;
+  /**
+   * How a related element's value is taken by an aggregate: one that cannot
+   * be calculated is a gap (#279), and `list` and `only` take texts as they
+   * are entered (`text`).
+   */
+  reads?: "taken" | "text";
+  /** What the aggregates of the attribute being explained looked at. */
+  explanations?: AggregateExplanation[] | null;
+}
+
+/** What a reference names: an attribute, or for list and only a related element's name, type or description. */
+type Resolved = { owner: GraphElement; attribute: GraphAttribute } | { field: string };
+type Resolutions = Map<ReferenceExpr, Resolved>;
+
+/** A related element does not have an attribute that is read of it. */
+class NotThereError extends Error {}
+
+/** A side of a comparison that is a value as entered, not a calculation. */
+type Plain = { kind: "literal"; value: string } | { kind: "field"; node: FieldExpr } | { kind: "attribute"; reference: ReferenceExpr };
+
+const plainOf = (operand: Expr): Plain | null => {
+  const literal = literalValue(operand);
+  if (literal !== null) return { kind: "literal", value: literal };
+  if (operand.kind === "field") return { kind: "field", node: operand };
+  if (operand.kind === "reference") return { kind: "attribute", reference: operand };
+  return null;
+};
+
+const MIRRORED: Partial<Record<ComparisonOperator, ComparisonOperator>> = {
+  "less-than": "greater-than",
+  "greater-than": "less-than",
+  "less-than-or-equal": "greater-than-or-equal",
+  "greater-than-or-equal": "less-than-or-equal",
+};
+
+const SIZE_OPERATORS: ReadonlySet<ComparisonOperator> = new Set(["less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal"]);
+
+/** An element's name, type or description, as it is. */
+const fieldText = (element: GraphElement, field: ElementField) =>
+  field === "name" ? element.name : field === "type" ? element.type : (element.description ?? "");
+
+/** Compares numbers that come out of calculations. */
+function compareNumbers(left: number, operator: ComparisonOperator, right: number): boolean {
+  // Calculated values are compared as they are shown: 0.1 + 0.2 = 0.3.
+  const a = Number(formatCalculatedValue(left));
+  const b = Number(formatCalculatedValue(right));
+  switch (operator) {
+    case "equals":
+      return a === b;
+    case "not-equals":
+      return a !== b;
+    case "less-than":
+      return a < b;
+    case "less-than-or-equal":
+      return a <= b;
+    case "greater-than":
+      return a > b;
+    case "greater-than-or-equal":
+      return a >= b;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Calculates the Derived and Related Formulas of a graph's elements, and
+ * whether a condition (a model rule's, a `where`, an `if`) holds for one.
+ */
 export class RelatedCalculator {
   private readonly elements = new Map<string, GraphElement>();
   private readonly outgoing = new Map<string, GraphRelationship[]>();
@@ -561,7 +656,7 @@ export class RelatedCalculator {
    * round, and the stack position the loop starts at.
    */
   private solving: { guesses: Map<string, number>; from: number; written: string[] } | null = null;
-  private readonly parsed = new Map<string, FormulaNode | Error>();
+  private readonly parsed = new Map<string, Expr | Error>();
   /** Set while the attribute being explained is calculated. */
   private explaining: AggregateExplanation[] | null = null;
 
@@ -805,12 +900,12 @@ export class RelatedCalculator {
     return `${elementId}\u0000${attributeId}`;
   }
 
-  private parse(formula: string, related: boolean): FormulaNode {
+  private parse(formula: string, related: boolean): Expr {
     const cacheKey = `${related ? "r" : "d"}\u0000${formula}`;
     let parsed = this.parsed.get(cacheKey);
     if (!parsed) {
       try {
-        parsed = parseFormula(formula, { aggregates: related });
+        parsed = readFormula(formula, { related });
       } catch (error) {
         parsed = error as Error;
       }
@@ -875,20 +970,11 @@ export class RelatedCalculator {
       const formula = attribute.formula?.trim();
       if (!formula) throw new Error("Formula is required.");
       const node = this.parse(formula, attribute.type === "related");
-      const references = new Map(
-        formulaReferenceNames(node).map((name) => [name, resolveAttributeReference(name, element.attributes, attribute.id)]),
-      );
+      const frame: Frame = { focus: element, own: element, top: true, exclude: attribute.id, explanations: explaining };
+      // Every reference is found before anything is calculated, so that a mistake shows even while an input is empty.
+      const resolved = this.resolveAll(node, frame);
       this.explaining = null;
-      const value = evaluateFormula(
-        node,
-        (name) => this.attributeValue(element, references.get(name)!),
-        (aggregate) => {
-          const result = this.aggregate(element, aggregate);
-          explaining?.push(result.explanation);
-          return result.value;
-        },
-        this.formulaElement(element, element, attribute.id),
-      );
+      const value = evaluateFormula(node, this.scope(frame, resolved));
       this.remember(key, { value });
       return value;
     } catch (error) {
@@ -934,9 +1020,8 @@ export class RelatedCalculator {
     const from = this.stack.length - 1;
     const guesses = new Map<string, number>([[key, 0]]);
     const node = this.parse(attribute.formula!.trim(), attribute.type === "related");
-    const references = new Map(
-      formulaReferenceNames(node).map((name) => [name, resolveAttributeReference(name, element.attributes, attribute.id)]),
-    );
+    const frame: Frame = { focus: element, own: element, top: true, exclude: attribute.id };
+    const resolved = this.resolveAll(node, frame);
     let written: string[] = [];
     /** One round: the loop calculated from the guesses; the values it gives, or null when one is not a number. */
     const round = (): Map<string, number> | null => {
@@ -944,12 +1029,7 @@ export class RelatedCalculator {
       this.solving = { guesses, from, written: [] };
       let value: FormulaValue;
       try {
-        value = evaluateFormula(
-          node,
-          (name) => this.attributeValue(element, references.get(name)!),
-          (aggregate) => this.aggregate(element, aggregate).value,
-          this.formulaElement(element, element, attribute.id),
-        );
+        value = evaluateFormula(node, this.scope(frame, resolved));
       } finally {
         written = this.solving.written;
         this.solving = null;
@@ -1006,16 +1086,16 @@ export class RelatedCalculator {
    * those whose total meets the comparison is the value. Where routes come
    * together again, they stay apart: that is what a value per element cannot hold.
    */
-  private routeShare(element: GraphElement, node: AggregateNode): { value: FormulaValue; explanation: AggregateExplanation } {
-    const route = node.route!;
-    const relationship = node.selector.relationship ?? "";
+  private routeShare(frame: Frame, node: ShareExpr): { value: FormulaValue; explanation: AggregateExplanation } {
+    const element = frame.focus;
+    const { selector } = node.path[0];
+    const relationship = selector.relationship ?? "";
     const along = storedRelationId(relationship) !== null ? "the relationship" : `"${relationship}"`;
-    const limit = route.own ? Number(this.ownValue(route.own.name, element, true)) : route.limit;
-    if (!Number.isFinite(limit)) throw new Error(`share compares a route's total with a number; own [${route.own?.name}] is not one.`);
+    const limit = this.routeLimit(node.limit, frame);
     const meets = (total: number) => {
       const difference = total - limit;
       const same = Math.abs(difference) <= 1e-9 * Math.max(1, Math.abs(limit));
-      switch (route.operator) {
+      switch (node.operator) {
         case "less-than":
           return difference < 0 && !same;
         case "less-than-or-equal":
@@ -1031,7 +1111,6 @@ export class RelatedCalculator {
       }
     };
 
-    const names = formulaReferenceNames(node.value!);
     const without = new Set<string>();
     const amounts = new Map<string, number>();
     /** What an element adds to a route's total; nothing when it has not the attribute. */
@@ -1040,41 +1119,30 @@ export class RelatedCalculator {
       const known = amounts.get(key);
       if (known !== undefined) return known;
       let amount = 0;
-      let references: Map<string, { owner: GraphElement; attribute: GraphAttribute }> | null = null;
+      const onRoute: Frame = { focus: candidate, own: frame.own, top: false };
+      let resolved: Resolutions | null = null;
       try {
-        references = new Map(names.map((name) => [name, resolveRelatedAttribute(name, candidate)]));
-      } catch {
+        resolved = this.resolveAll(node.value, onRoute);
+      } catch (error) {
+        if (!(error instanceof NotThereError)) throw error;
         without.add(candidate.id);
       }
-      if (references) {
-        const found = references;
-        amount = numberOf(
-          evaluateFormula(
-            node.value!,
-            (name) => {
-              const { owner, attribute } = found.get(name)!;
-              return this.attributeValue(owner, attribute);
-            },
-            undefined,
-            this.formulaElement(candidate, element),
-          ),
-        );
-      }
+      if (resolved) amount = numberOf(evaluateFormula(node.value, this.scope(onRoute, resolved)));
       amounts.set(key, amount);
       return amount;
     };
 
-    const enteredShare = (candidate: RelatedElement, from: GraphElement) => this.branchShare(candidate, from, route.by!.name, along);
+    const by = node.by;
     const branches = new Map<string, Array<{ next: RelatedElement; weight: number }>>();
     /** Where a route goes on from an element, each branch with its share of those that leave it. */
     const branchesOf = (from: GraphElement) => {
       let known = branches.get(from.id);
       if (!known) {
-        const next = this.related(from.id, node.selector);
-        if (!route.by) {
+        const next = this.related(from.id, selector);
+        if (!by) {
           known = next.map((candidate) => ({ next: candidate, weight: 1 }));
         } else {
-          const entered = next.map((candidate) => enteredShare(candidate, from));
+          const entered = next.map((candidate) => this.branchShare(candidate, from, by.name, along));
           const all = entered.reduce((total, value) => total + value, 0);
           if (next.length > 0 && all === 0) {
             throw new FormulaPendingError(`The shares of the branches from ${from.name || "an element"} add up to 0.`);
@@ -1095,13 +1163,13 @@ export class RelatedCalculator {
       if (steps > ROUTE_STEP_LIMIT) {
         throw new Error(`There are too many routes along ${along} from ${element.name || "this element"} to follow one by one.`);
       }
-      if (!route.by && path.some((earlier) => earlier.id === current.id)) {
+      if (!by && path.some((earlier) => earlier.id === current.id)) {
         const loop = [...path.slice(path.findIndex((earlier) => earlier.id === current.id)), current].map((step) => step.name || "an element");
         throw new Error(
           `The routes along ${along} go round a loop (${loop.join(" → ")}), so there is no end to them. Weight the branches with by [share]: a loop that only a share of them takes is followed until it no longer counts.`,
         );
       }
-      if (route.by && weight < ROUTE_CUT_OFF) {
+      if (by && weight < ROUTE_CUT_OFF) {
         cutOff += weight;
         return;
       }
@@ -1140,6 +1208,16 @@ export class RelatedCalculator {
     };
   }
 
+  /** The number a route's total is compared with: written in the formula, or read where the share stands. */
+  private routeLimit(limit: Expr, frame: Frame): number {
+    // An attribute alone compares as it is shown, as in a condition.
+    const value = limit.kind === "reference" ? Number(this.shown(limit, frame, true) ?? Number.NaN) : this.valueIn(limit, frame);
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new Error(`share compares a route's total with a number; ${printExpression(limit)} is not one.`);
+    }
+    return value;
+  }
+
   /** A branch's share as entered: the relationship's attribute, or else the reached element's. */
   private branchShare(candidate: RelatedElement, from: GraphElement, by: string, along: string): number {
     const owner = candidate.via && namesAnAttribute(by, candidate.via.attributes) ? candidate.via : candidate;
@@ -1164,16 +1242,17 @@ export class RelatedCalculator {
    * without a word. Elements whose shares cannot be read are left out (the
    * formula itself says why it has no value).
    */
-  unevenBranchShares(elementId: string, node: AggregateNode): Array<{ element: GraphElement; total: number; branches: number; attribute: string }> {
-    const by = node.route?.by?.name;
+  unevenBranchShares(elementId: string, node: ShareExpr): Array<{ element: GraphElement; total: number; branches: number; attribute: string }> {
+    const by = node.by?.name;
     const start = this.elements.get(elementId);
     if (!by || !start) return [];
+    const { selector } = node.path[0];
     const found: Array<{ element: GraphElement; total: number; branches: number; attribute: string }> = [];
     const seen = new Set<string>([start.id]);
     const queue: GraphElement[] = [start];
     while (queue.length > 0 && seen.size <= ROUTE_STEP_LIMIT) {
       const from = queue.shift()!;
-      const next = this.related(from.id, node.selector);
+      const next = this.related(from.id, selector);
       for (const candidate of next) {
         if (seen.has(candidate.id)) continue;
         seen.add(candidate.id);
@@ -1194,67 +1273,40 @@ export class RelatedCalculator {
     return found;
   }
 
-  private aggregate(element: GraphElement, node: AggregateNode): { value: FormulaValue; explanation: AggregateExplanation } {
-    if (node.fn === "share") return this.routeShare(element, node);
-    const related = this.related(element.id, node.selector);
-    const matching = node.where ? related.filter((candidate) => this.holds(candidate, node.where!, true, element)) : related;
+  /** `sum([mass] of "consists of" where …)`: a value over the elements related to the one the frame looks at. */
+  private aggregate(frame: Frame, node: AggregateExpr): { value: FormulaValue; explanation: AggregateExplanation } {
+    const element = frame.focus;
+    const [step] = node.path;
+    const related = this.related(element.id, step.selector);
+    // In where, [x] reads the related element, and own [x] the element the formula belongs to.
+    const where = step.where;
+    const matching = where ? related.filter((candidate) => this.truth(where, { focus: candidate, own: frame.own, top: false }, true)) : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };
     if (node.fn === "count") {
       explanation.used = matching.map((candidate) => candidate.name);
       return { value: matching.length, explanation };
     }
+    const taken = node.value;
+    if (!taken) throw new Error(`${node.fn} needs a value before "of": ${node.fn}([attribute] of …).`);
+    // list and only also read the element's own name, type and description (#189).
+    const texts = node.fn === "list" || node.fn === "only";
     const values: FormulaValue[] = [];
     // The first related value that could not be calculated, which list and only left out.
     let gap: FormulaGapError | null = null;
     for (const candidate of matching) {
-      const texts = node.fn === "list" || node.fn === "only";
+      const each: Frame = { focus: candidate, own: frame.own, top: false, reads: texts ? "text" : "taken" };
       // A related element without the attribute added up (nor its relationship) does not take part.
-      // list and only also read the element's own name, type and description (#189).
-      type Read = { owner: GraphElement; attribute: GraphAttribute } | { field: string };
-      let references: Map<string, Read>;
+      let resolved: Resolutions;
       try {
-        references = new Map(
-          formulaReferenceNames(node.value!).map((name): [string, Read] => {
-            const field = texts ? elementFieldValue(name, candidate) : null;
-            if (field !== null) return [name, { field }];
-            return [name, resolveRelatedAttribute(name, candidate)];
-          }),
-        );
-      } catch {
+        resolved = this.resolveAll(taken, each);
+      } catch (error) {
+        if (!(error instanceof NotThereError)) throw error;
         explanation.without += 1;
         continue;
       }
       let value: FormulaValue;
       try {
-        value = evaluateFormula(
-          node.value!,
-          (name) => {
-            const reference = references.get(name)!;
-            if ("field" in reference) {
-              if (reference.field === "") throw new FormulaPendingError(`The ${name.trim().toLowerCase()} of ${candidate.name || "an element"} is empty.`);
-              return reference.field;
-            }
-            const { owner, attribute } = reference;
-            // list and only take a text as it is entered (a supplier's country) (#182).
-            if (texts && !isCalculatedAttribute(attribute) && attribute.type !== "date" && attribute.type !== "number") {
-              const raw = attribute.value == null ? "" : String(attribute.value).trim();
-              if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "an element"} has no value yet.`);
-              return raw;
-            }
-            if (!isCalculatedAttribute(attribute)) return this.attributeValue(owner, attribute);
-            try {
-              return this.attributeValue(owner, attribute);
-            } catch (error) {
-              // A related value that cannot be calculated is a gap, not "nothing to take" (#279).
-              if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
-              throw new FormulaGapError(
-                `"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`,
-              );
-            }
-          },
-          undefined,
-          this.formulaElement(candidate, element),
-        );
+        value = evaluateFormula(taken, this.scope(each, resolved));
       } catch (error) {
         // list and only leave out related elements without a value, as min and max leave none to take.
         if (texts && isFormulaPending(error)) {
@@ -1288,49 +1340,116 @@ export class RelatedCalculator {
   }
 
   /**
-   * Calculates a formula's structure for an element: its references are the
+   * Calculates an expression's value for an element: its references are the
    * element's attributes, its aggregates go over the element's related
    * elements. Throws as a formula does (FormulaPendingError when a value is missing).
    */
-  evaluateFor(element: GraphElement, node: FormulaNode): FormulaValue {
-    const references = new Map(
-      formulaReferenceNames(node).map((name) => [name, resolveAttributeReference(name, element.attributes)]),
-    );
-    return evaluateFormula(
-      node,
-      (name) => this.attributeValue(element, references.get(name)!),
-      (aggregate) => this.aggregate(element, aggregate).value,
-      this.formulaElement(element, element),
-    );
+  evaluateFor(element: GraphElement, node: Expr): FormulaValue {
+    return this.valueIn(node, { focus: element, own: element, top: true });
   }
 
   /**
-   * What `if(…)` and `count([attribute])` read (#148): the element a value
-   * is calculated for (`subject`: the formula's element, or in an aggregate
-   * a related element), whose `own [attribute]` is `self`'s. An empty value
-   * a condition compares makes the formula not calculated yet, as in `where`.
+   * The attribute a reference names in a frame: of the element the formula
+   * or rule belongs to (never the attribute being calculated), or of the
+   * related element the frame looks at (its own, or else its relationship's).
+   * Throws as resolveAttributeReference does; a related element that has it
+   * not throws a NotThereError.
    */
-  private formulaElement(subject: GraphElement, self: GraphElement, currentAttributeId?: string): FormulaElement {
+  private resolve(reference: ReferenceExpr, frame: Frame): { owner: GraphElement; attribute: GraphAttribute } {
+    if (frame.top) return { owner: frame.own, attribute: resolveAttributeReference(reference.name, frame.own.attributes, frame.exclude) };
+    if (reference.scope === "own") return { owner: frame.own, attribute: resolveAttributeReference(reference.name, frame.own.attributes) };
+    try {
+      return resolveRelatedAttribute(reference.name, frame.focus);
+    } catch (error) {
+      throw new NotThereError((error as Error).message);
+    }
+  }
+
+  /** As `resolve`, for a value that is taken: list and only also read a related element's name, type and description (#189). */
+  private resolveValue(reference: ReferenceExpr, frame: Frame): Resolved {
+    if (frame.reads === "text" && !frame.top && reference.scope !== "own") {
+      const field = elementFieldValue(reference.name, frame.focus);
+      if (field !== null) return { field };
+    }
+    return this.resolve(reference, frame);
+  }
+
+  /**
+   * What the references of an expression name in its frame, found before
+   * anything is calculated: a mistake (an unknown attribute) then shows even
+   * while another input is still empty, and a related element without one
+   * of them (a NotThereError) can be left out as a whole. Of a related
+   * element's frame, `own [x]` is read when it is reached.
+   */
+  private resolveAll(node: Expr, frame: Frame): Resolutions {
+    const resolved: Resolutions = new Map();
+    for (const reference of frameReferences(node)) {
+      if (!frame.top && reference.scope === "own") continue;
+      resolved.set(reference, this.resolveValue(reference, frame));
+    }
+    return resolved;
+  }
+
+  /** The value a reference reads in a frame. */
+  private read(reference: ReferenceExpr, frame: Frame, resolved?: Resolutions): FormulaValue {
+    const found = resolved?.get(reference) ?? this.resolveValue(reference, frame);
+    if ("field" in found) {
+      if (found.field === "") throw new FormulaPendingError(`The ${reference.name.trim().toLowerCase()} of ${frame.focus.name || "an element"} is empty.`);
+      return found.field;
+    }
+    const { owner, attribute } = found;
+    if (!frame.reads || frame.top || reference.scope === "own") return this.attributeValue(owner, attribute);
+    // list and only take a text as it is entered (a supplier's country) (#182).
+    if (frame.reads === "text" && !isCalculatedAttribute(attribute) && attribute.type !== "date" && attribute.type !== "number") {
+      const raw = attribute.value == null ? "" : String(attribute.value).trim();
+      if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "an element"} has no value yet.`);
+      return raw;
+    }
+    if (!isCalculatedAttribute(attribute)) return this.attributeValue(owner, attribute);
+    try {
+      return this.attributeValue(owner, attribute);
+    } catch (error) {
+      // A related value that cannot be calculated is a gap, not "nothing to take" (#279).
+      if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
+      throw new FormulaGapError(`"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`);
+    }
+  }
+
+  /** Where a formula's values come from in a frame (see FormulaScope). */
+  private scope(frame: Frame, resolved?: Resolutions): FormulaScope {
+    const attributeOf = (reference: ReferenceExpr) => {
+      const found = resolved?.get(reference);
+      return found && !("field" in found) ? found.attribute : this.resolve(reference, frame).attribute;
+    };
     return {
-      meets: (condition) => this.holds(subject as RelatedElement, condition, true, self),
-      chosen: (name) => {
-        const attribute =
-          subject === self
-            ? resolveAttributeReference(name, subject.attributes, currentAttributeId)
-            : resolveRelatedAttribute(name, subject as RelatedElement).attribute;
+      value: (reference) => this.read(reference, frame, resolved),
+      field: (node) => {
+        const element = node.scope === "own" ? frame.own : frame.focus;
+        const value = fieldText(element, node.field).trim();
+        if (value === "") throw new FormulaPendingError(`The ${node.field} of ${element.name || "an element"} is empty.`);
+        return value;
+      },
+      // An empty value a condition compares makes the formula not calculated yet, as in `where`.
+      holds: (condition) => this.truth(condition, frame, true),
+      related: (node) => {
+        const result = node.kind === "share" ? this.routeShare(frame, node) : this.aggregate(frame, node);
+        frame.explanations?.push(result.explanation);
+        return result.value;
+      },
+      chosen: (reference) => {
+        const attribute = attributeOf(reference);
         if (attribute.type !== "multiselect") {
           throw new Error(`count([${attribute.name}]) counts the options chosen in a multiselect attribute; "${attribute.name}" is not one.`);
         }
         return parseMultiselectValue(attribute.value).length;
       },
-      bound: (name, which) => {
-        const attribute =
-          subject === self
-            ? resolveAttributeReference(name, subject.attributes, currentAttributeId)
-            : resolveRelatedAttribute(name, subject as RelatedElement).attribute;
-        return rangeBound(attribute, which);
-      },
+      bound: (reference, which) => rangeBound(attributeOf(reference), which),
     };
+  }
+
+  /** The value of an expression in a frame, calculated as a formula is. */
+  private valueIn(node: Expr, frame: Frame): FormulaValue {
+    return evaluateFormula(node, this.scope(frame, this.resolveAll(node, frame)));
   }
 
   /**
@@ -1347,91 +1466,183 @@ export class RelatedCalculator {
   }
 
   /**
-   * Whether an element meets a condition (what follows `where`). In a rule,
-   * an empty value compared by size (`<`, `>`) does not hold (#188); in a
-   * formula's aggregate (`emptyIsPending`), it makes the result not calculated yet.
+   * Whether an element meets a condition: a rule's, or what follows `where`
+   * and `has` for a related element. `own` is the element the formula or
+   * rule belongs to, whose values `own [attribute]` reads. In a rule, a
+   * value that is not there makes a comparison not hold (#188); in a
+   * formula (`strict`), it makes the result not calculated yet.
    */
-  meets(element: GraphElement, condition: ConditionNode, emptyIsPending = false, self?: GraphElement): boolean {
-    return this.holds(element, condition, emptyIsPending, self);
+  meets(element: GraphElement, condition: Expr, strict = false, own: GraphElement = element): boolean {
+    return this.truth(condition, { focus: element, own, top: own === element }, strict);
   }
 
   /**
-   * Whether a related element meets a `where`. `self` is the element the
-   * formula or rule belongs to, whose values `own [attribute]` reads.
+   * The related elements a phrase (`any of "consists of" where … has …`)
+   * looks at from an element: those its `where` keeps, and those of them
+   * that meet its `has`.
    */
-  private holds(candidate: RelatedElement, condition: ConditionNode, emptyIsPending = true, self?: GraphElement): boolean {
-    if (condition.kind !== "compare") {
-      return condition.kind === "and"
-        ? this.holds(candidate, condition.left, emptyIsPending, self) && this.holds(candidate, condition.right, emptyIsPending, self)
-        : this.holds(candidate, condition.left, emptyIsPending, self) || this.holds(candidate, condition.right, emptyIsPending, self);
+  phraseElements(
+    node: QuantifiedExpr,
+    element: GraphElement,
+    own: GraphElement = element,
+    strict = false,
+  ): { kept: RelatedElement[]; matching: RelatedElement[] } {
+    const [step] = node.path;
+    const candidates = this.related(element.id, step.selector);
+    // In where and has, [x] reads the related element; own [x] stays the formula's or rule's element.
+    const holds = (condition: Expr) => (candidate: RelatedElement) => this.truth(condition, { focus: candidate, own, top: false }, strict);
+    const kept = step.where ? candidates.filter(holds(step.where)) : candidates;
+    return { kept, matching: node.has ? kept.filter(holds(node.has)) : kept };
+  }
+
+  /** Whether a condition holds for the element a frame looks at. */
+  private truth(node: Expr, frame: Frame, strict: boolean): boolean {
+    switch (node.kind) {
+      case "and":
+        return this.truth(node.left, frame, strict) && this.truth(node.right, frame, strict);
+      case "or":
+        return this.truth(node.left, frame, strict) || this.truth(node.right, frame, strict);
+      case "not":
+        return !this.truth(node.operand, frame, strict);
+      case "compare":
+        return this.compares(node, frame, strict);
+      case "quantified": {
+        const { kept, matching } = this.phraseElements(node, frame.focus, frame.own, strict);
+        if (node.quantifier === "none") return matching.length === 0;
+        // All of nothing does not hold.
+        if (node.quantifier === "all") return kept.length > 0 && matching.length === kept.length;
+        return matching.length > 0;
+      }
+      case "reference":
+        // An attribute alone holds when it is yes (#272).
+        return this.compares({ kind: "compare", operator: "is-true", left: node, right: null }, frame, strict);
+      default:
+        throw new Error("A condition compares (for example [mass] > 5) or checks (for example [mass] is set).");
     }
-    const { field, operator } = condition;
-    let { value } = condition;
-    if (condition.own) {
-      const ownValue = this.ownValue(condition.own.name, self, emptyIsPending);
-      // An own value that is not there: no comparison holds (in a formula: not calculated yet).
-      if (ownValue === null) return false;
-      value = ownValue;
+  }
+
+  /**
+   * One comparison. Values as they are entered (an attribute, a name, a
+   * number or text written in the condition) compare the way model rules
+   * always have: as text, numbers, dates, yes/no or chosen options, by the
+   * attribute's kind. With a calculation on a side, the calculated values
+   * compare, numbers as they are shown.
+   */
+  private compares(node: CompareExpr, frame: Frame, strict: boolean): boolean {
+    const { operator } = node;
+    const left = plainOf(node.left);
+    const right = node.right ? plainOf(node.right) : null;
+    if (left && (right || !node.right)) return this.comparesEntered(operator, left, right, frame, strict);
+    const side = (operand: Expr): number | string => {
+      if (operand.kind === "text" || operand.kind === "truth") return operand.value;
+      if (operand.kind === "field") return fieldText(operand.scope === "own" ? frame.own : frame.focus, operand.field);
+      // A calculated date compares as a date (#165).
+      const value = this.valueIn(operand, frame);
+      return value instanceof FormulaDate ? formatCalculatedValue(value) : value;
+    };
+    // In a rule, what cannot be calculated is not set; in a formula, only a related element without the attribute is.
+    const notThere = (error: unknown) => {
+      if (strict && !(error instanceof NotThereError)) throw error;
+    };
+    let a: number | string;
+    try {
+      a = side(node.left);
+    } catch (error) {
+      notThere(error);
+      return operator === "missing";
     }
-    if (field.kind === "type") return typeMatches(candidate, operator, value, this.typeParents, this.typeNames);
-    if (field.kind === "name") return compareValue(candidate.name, operator, value);
-    if (field.kind === "description") return compareValue(candidate.description ?? "", operator, value);
+    if (!node.right) return operator === "exists";
+    let b: number | string;
+    try {
+      b = side(node.right);
+    } catch (error) {
+      notThere(error);
+      return false;
+    }
+    if (typeof a === "number" && typeof b === "number") return compareNumbers(a, operator, b);
+    return compareValue(typeof a === "number" ? formatCalculatedValue(a) : a, operator, typeof b === "number" ? formatCalculatedValue(b) : b);
+  }
+
+  /** A comparison of values as they are entered; `right` is null for is set, is not set, is true and is false. */
+  private comparesEntered(operator: ComparisonOperator, left: Plain, right: Plain | null, frame: Frame, strict: boolean): boolean {
+    // What is compared is the side that is read; a value written on the left turns the comparison round.
+    const flipped = left.kind === "literal" && right !== null && right.kind !== "literal";
+    const [subject, other] = flipped ? [right, left] : [left, right];
+    const effective = flipped ? (MIRRORED[operator] ?? operator) : operator;
+    let expected: string | undefined;
+    if (other) {
+      const value =
+        other.kind === "literal"
+          ? other.value
+          : other.kind === "field"
+            ? fieldText(other.node.scope === "own" ? frame.own : frame.focus, other.node.field)
+            : this.shown(other.reference, frame, strict);
+      // A value that is not there compares with nothing.
+      if (value === null) return false;
+      expected = value;
+    }
+    if (subject.kind === "literal") return compareValue(subject.value, effective, expected);
+    if (subject.kind === "field") {
+      const element = subject.node.scope === "own" ? frame.own : frame.focus;
+      if (subject.node.field === "type") return typeMatches(element, effective, expected ?? "", this.typeParents, this.typeNames);
+      return compareValue(fieldText(element, subject.node.field), effective, expected);
+    }
     let attribute: GraphAttribute;
     let owner: GraphElement;
     try {
-      ({ owner, attribute } = resolveRelatedAttribute(field.name, candidate));
-    } catch {
-      // Without the attribute, only "is not set" holds, as in model rules.
-      return operator === "missing";
+      ({ owner, attribute } = this.resolve(subject.reference, frame));
+    } catch (error) {
+      // In a formula a mistake is shown. Without the attribute, only "is not set" holds, as in model rules.
+      if (strict && !(error instanceof NotThereError)) throw error;
+      return effective === "missing";
     }
     let current: unknown = attribute.value;
     if (isCalculatedAttribute(attribute)) {
       // In a rule, a value that cannot be calculated is not set: only "is not set" holds (never read as 0).
-      if (!emptyIsPending && !this.hasValue(owner, attribute)) return operator === "missing";
-      current = emptyIsPending
-        ? formatCalculatedValue(this.attributeValue(owner, attribute))
-        : this.currentValue(owner, attribute);
-    } else if (
-      emptyIsPending &&
-      ["less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal"].includes(operator) &&
-      String(current ?? "").trim() === ""
-    ) {
+      if (!strict && !this.hasValue(owner, attribute)) return effective === "missing";
+      current = strict ? formatCalculatedValue(this.attributeValue(owner, attribute)) : this.currentValue(owner, attribute);
+    } else if (strict && SIZE_OPERATORS.has(effective) && String(current ?? "").trim() === "") {
       // A number compared with nothing is not known yet.
       throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);
-    } else if (emptyIsPending && !operatorTakesNoValue(operator)) {
+    } else if (strict && !operatorTakesNoValue(effective)) {
       // A text in a number attribute ("8 °C") is not a number: the condition cannot be decided,
       // so `if()` is not calculated rather than taking its else branch (#133).
       assertNumberOrEmpty(attribute, owner);
     }
-    return compareValue(current, operator, value, attribute.type);
+    return compareValue(current, effective, expected, attribute.type);
   }
 
-  /** The value of `own [name]`: the element's own attribute, entered or calculated; null when it has none. */
-  private ownValue(name: string, self: GraphElement | undefined, emptyIsPending: boolean): string | null {
-    if (!self) throw new Error("own [attribute] reads the element a formula or rule belongs to; here there is none.");
+  /**
+   * An attribute's value as a comparison takes it for its other side: as
+   * entered, or as a calculated value is shown. Null when there is none (in
+   * a rule; nothing then holds). In a formula a missing value makes the
+   * result not calculated yet, and a mistake is shown.
+   */
+  private shown(reference: ReferenceExpr, frame: Frame, strict: boolean): string | null {
     let attribute: GraphAttribute;
+    let owner: GraphElement;
     try {
-      attribute = resolveAttributeReference(name, self.attributes);
+      ({ owner, attribute } = this.resolve(reference, frame));
     } catch (error) {
-      // In a formula a mistake is shown; in a rule, as for any missing attribute, nothing holds.
-      if (emptyIsPending) throw error;
+      if (strict && !(error instanceof NotThereError)) throw error;
       return null;
     }
     let raw: string;
     if (isCalculatedAttribute(attribute)) {
       try {
-        raw = formatCalculatedValue(this.attributeValue(self, attribute));
+        raw = formatCalculatedValue(this.attributeValue(owner, attribute));
       } catch (error) {
-        if (emptyIsPending) throw error;
+        if (strict) throw error;
         return null;
       }
     } else {
       raw = attribute.value == null ? "" : String(attribute.value).trim();
-      if (emptyIsPending) assertNumberOrEmpty(attribute, self);
+      if (strict) assertNumberOrEmpty(attribute, owner);
     }
     if (raw.trim() !== "") return raw;
-    if (emptyIsPending) throw new FormulaPendingError(`"${attribute.name}" of ${self.name || "this element"} has no value yet.`);
-    return null;
+    if (!strict) return null;
+    const whose = frame.top || reference.scope === "own" ? "this element" : "a related element";
+    throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || whose} has no value yet.`);
   }
 }
 
@@ -1613,12 +1824,12 @@ const storedId = (name: string) =>
 
 interface FormulaParts {
   references: ScopedReference[];
-  selectors: ReturnType<typeof namedSelectors>;
+  selectors: NamedSelector[];
 }
 
 function partsOf(formula: string): FormulaParts | null {
   try {
-    const parsed = parseFormula(formula, { aggregates: true });
+    const parsed = readFormula(formula, { related: true });
     return { references: scopedReferences(parsed), selectors: namedSelectors(parsed) };
   } catch {
     return null;
@@ -1662,21 +1873,22 @@ export function storeRelatedFormula(text: string, context: RelatedFormulaContext
   const references = parts.references.map((reference) => {
     let replacement: string | null = null;
     if (!storedId(reference.name)) {
-      if (!reference.aggregate) {
+      if (!reference.within) {
         try {
           replacement = `[${ATTRIBUTE_REFERENCE_PREFIX}${resolveAttributeReference(reference.name, context.attributes, context.attributeId).id}]`;
         } catch {
           replacement = null;
         }
-      } else {
-        const linked = linkedRelatedAttribute(reference.name, context.relatedAttributes(reference.aggregate.selector));
+      } else if (!reference.nested) {
+        // What is reached from a related element (one aggregate inside another) is not known here: it stays by name.
+        const linked = linkedRelatedAttribute(reference.name, context.relatedAttributes(reference.within.path[0].selector));
         replacement = linked ? `[${ATTRIBUTE_REFERENCE_PREFIX}${linked.id}]` : null;
       }
     }
     return { start: reference.start, end: reference.end, replacement };
   });
   const selectors = parts.selectors.map((selector) => {
-    if (storedRelationId(selector.relationship) !== null) return { start: selector.start, end: selector.end, replacement: null };
+    if (selector.nested || storedRelationId(selector.relationship) !== null) return { start: selector.start, end: selector.end, replacement: null };
     const candidates = new Set(context.relationCandidates(selector.relationship, selector.direction));
     return {
       start: selector.start,
@@ -1695,9 +1907,9 @@ export function storeRelatedFormula(text: string, context: RelatedFormulaContext
 export function displayRelatedFormula(stored: string, context: RelatedFormulaContext): string {
   const nameOf = (id: string, reference: ScopedReference | null) => {
     const own = context.attributes.find((attribute) => attribute.id === id && attribute.id !== context.attributeId);
-    if (!reference?.aggregate && own) return own.name;
-    const related = reference?.aggregate
-      ? context.relatedAttributes(reference.aggregate.selector).find((attribute) => attribute.id === id)
+    if (!reference?.within && own) return own.name;
+    const related = reference?.within
+      ? context.relatedAttributes(reference.within.path[0].selector).find((attribute) => attribute.id === id)
       : undefined;
     return (related ?? own ?? context.attributeById(id))?.name ?? null;
   };
@@ -1737,9 +1949,9 @@ export function unlinkedRelatedReferences(stored: string, context?: Pick<Related
   const parts = partsOf(stored);
   if (!parts) return [];
   const attributes = parts.references
-    .filter((reference) => reference.aggregate && !storedId(reference.name))
+    .filter((reference) => reference.within && !storedId(reference.name))
     // list([name] of …) reads the element's name, which has no id to link (#189).
-    .filter((reference) => !readsElementField(reference.name, reference.aggregate!))
+    .filter((reference) => !readsElementField(reference.name, reference.within!))
     .map((reference) => `[${reference.name}]`);
   const relationships = context?.linksRelationships
     ? parts.selectors
@@ -1766,7 +1978,7 @@ export function remapOwnReferences(formula: string, ids: Map<string, string>): s
     formula,
     references.map((reference) => {
       const id = storedId(reference.name);
-      const next = !reference.aggregate && id ? ids.get(id) : undefined;
+      const next = !reference.within && id ? ids.get(id) : undefined;
       return { start: reference.start, end: reference.end, replacement: next ? `[${ATTRIBUTE_REFERENCE_PREFIX}${next}]` : null };
     }),
   );

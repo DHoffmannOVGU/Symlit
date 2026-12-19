@@ -177,10 +177,10 @@ test("a Derived Formula cannot aggregate; mistakes say what is wrong", () => {
 });
 
 test("the phrase reads as it means, and mistakes say what is wrong", async () => {
-  const { parseFormula } = await import("./formula");
+  const { readFormula } = await import("./expression");
   const message = (formula: string, aggregates = true) => {
     try {
-      parseFormula(formula, { aggregates });
+      readFormula(formula, { related: aggregates });
       return "ok";
     } catch (error) {
       return (error as Error).message;
@@ -191,7 +191,8 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.equal(message("count(of all incoming)"), "ok");
   assert.equal(message("sum(1, 2)"), "ok", "the function sum is still there");
   assert.match(message('sum([mass] of "x")', false), /Related Formula/);
-  assert.match(message('sum(count(of "a") of "b")'), /one step only/);
+  assert.equal(message('sum(count(of "a") of "b")'), "ok", "an aggregate inside another takes its step on each related element");
+  assert.match(message('sum([mass] of "a" of "b")'), /one relationship only/);
   assert.match(message("count([x] + 1)"), /count\(of "relationship"\)/);
   assert.equal(message("count([x])"), "ok", "the options chosen in a multiselect (#148)");
   assert.match(message('sum(of "x")'), /needs a value before "of"/);
@@ -199,7 +200,7 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.match(message('sum([a] of "x", 2)'), /one value/);
   assert.match(message("[a] = 3"), /only in a condition: after where, or in if\(…\)/);
   assert.match(message('count(of "x" where [a] ~ 3)'), /Unexpected token/);
-  assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, yes\/no, or own \[attribute\]/);
+  assert.match(message('count(of "x" where [a] = )'), /incomplete: something is missing after "="/);
   assert.match(message('count(of "x" where [a] is)'), /is set/);
 });
 
@@ -537,7 +538,7 @@ test("a loop that an empty value keeps from being calculated is reported, with w
 });
 
 test("if(…) picks a value by a condition on the element, and count([…]) counts chosen options (#148)", async () => {
-  const { parseFormula, printFormula } = await import("./formula");
+  const { readFormula: parseFormula, printExpression: printFormula } = await import("./expression");
   const list = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "list", value });
   const multi = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "multiselect", value });
   const line = (id: string, shape: string, zones: string) =>
@@ -622,14 +623,14 @@ test("Validate names formulas that can never give a value (#162)", () => {
   const holders = [
     element("Mash-in", "Step", [
       number("kind", "1"),
-      related("volume", 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'),
+      related("volume", 'sum([grist mass] of incoming "includes step" of "has batch")'),
       derived("double", "[kind] * 2"),
       derived("missing", "[nothing] * 2"),
       derived("empty", ""),
     ]),
     element("Boil", "Step", [
       number("kind", "2"),
-      related("volume", 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'),
+      related("volume", 'sum([grist mass] of incoming "includes step" of "has batch")'),
     ]),
   ];
   const issues = invalidFormulaIssues(holders);
@@ -642,11 +643,13 @@ test("Validate names formulas that can never give a value (#162)", () => {
   );
   assert.match(issues[0].message, /^"volume" of 2 elements \(Mash-in, Boil\) has an invalid formula and stays empty, with every value and rule that reads it: .+\. Formula: sum\(/);
   assert.match(issues[1].message, /^"missing" of Mash-in has an invalid formula .*Unknown attribute "nothing"/);
-  // A formula that reads, and a related formula with the operands the right way round, are not reported.
-  assert.deepEqual(
-    invalidFormulaIssues([element("Lautering", "Step", [number("kind", "1"), related("v", 'sum([m] of incoming "includes step" where [kind] = own [kind])')])]),
-    [],
-  );
+  // A formula that reads is not reported, with own on either side of a comparison.
+  for (const where of ["[kind] = own [kind]", 'own [kind] = "lautering"']) {
+    assert.deepEqual(
+      invalidFormulaIssues([element("Lautering", "Step", [number("kind", "1"), related("v", `sum([m] of incoming "includes step" where ${where})`)])]),
+      [],
+    );
+  }
 });
 
 test("a formula can give a date: shown and stored as one, compared as one in rules (#165)", async () => {
