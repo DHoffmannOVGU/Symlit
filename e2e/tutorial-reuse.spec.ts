@@ -158,6 +158,8 @@ test("Reuse and variants: styles, a copy, a pattern library, a second metamodel,
   await page.getByTestId("input-edit-project-name").fill("Sensor node S2");
   await page.getByTestId("button-save-project-changes").click();
   await expectDone(page, "rename-variant");
+  // The tutorial's card on the same page follows the coach: the next step is in the copy.
+  await expect(page.getByTestId(`button-tutorial-continue-${T.id}`)).toBeVisible();
   await expect(page.getByTestId("button-tutorial-open-project")).toHaveText("Open your copy of Sensor node S1");
   await page.getByTestId("button-tutorial-open-project").click();
   await expect(card(page, "S2")).toBeVisible();
