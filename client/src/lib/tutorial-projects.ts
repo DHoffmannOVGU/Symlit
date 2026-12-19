@@ -1,11 +1,15 @@
 import type { Project } from "@shared/schema";
 import {
   isTutorialExtra,
+  isTutorialTemplate,
+  projectsRemovedWithTutorial,
   tutorialForTemplate,
   worksInCopies,
   type TutorialDefinition,
+  type TutorialScope,
   type TutorialWorkspaceState,
 } from "@shared/tutorial";
+import { currentStep, pendingRecap, type TutorialProgress } from "./tutorial-progress";
 
 const isMetamodelOf = (tutorial: TutorialDefinition) => (project: Project) =>
   project.templateId === tutorial.templateId && project.projectType === "metamodel";
@@ -114,3 +118,35 @@ export function tutorialWorkspaceState(
     })),
   };
 }
+
+/**
+ * Where a run continues: the place of its current step or, while a lesson's
+ * question waits, of that lesson's last step. Null once it is finished.
+ */
+export function resumeScope(tutorial: TutorialDefinition, progress: TutorialProgress): TutorialScope | null {
+  const recap = pendingRecap(tutorial, progress);
+  return currentStep(tutorial, progress)?.scope ?? recap?.steps[recap.steps.length - 1].scope ?? null;
+}
+
+/**
+ * The run continues on the project list: its next step happens there, or
+ * happens in a copy of the model while there is none, since the copy is made there.
+ */
+export function continuesOnProjectList(run: TutorialProjects, progress: TutorialProgress): boolean {
+  const where = resumeScope(run.tutorial, progress);
+  return where === "projects" || (where === "variant" && run.variants.length === 0);
+}
+
+/** A project removing a tutorial deletes, as the confirmation names it. */
+export interface RemovedProject {
+  name: string;
+  /** The learner made it (a copy of the tutorial's model), not the tutorial. */
+  yours: boolean;
+}
+
+/** What removing (or restarting) a tutorial deletes, the learner's own projects marked. */
+export const removedWithTutorial = (allProjects: Project[] | undefined, tutorial: TutorialDefinition): RemovedProject[] =>
+  projectsRemovedWithTutorial(allProjects ?? [], tutorial).map((project) => ({
+    name: project.name,
+    yours: !isTutorialTemplate(project.templateId),
+  }));

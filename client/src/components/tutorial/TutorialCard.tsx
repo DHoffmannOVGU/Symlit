@@ -5,8 +5,6 @@ import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Loader
 import { api } from "@shared/routes";
 import type { Project, View } from "@shared/schema";
 import {
-  isTutorialTemplate,
-  projectsRemovedWithTutorial,
   TUTORIALS,
   tutorialSteps,
   type TutorialDefinition,
@@ -27,7 +25,7 @@ import {
   subscribeStoredTutorialProgress,
   wasTutorialFinished,
 } from "@/lib/tutorial-progress";
-import { latestTutorialRun } from "@/lib/tutorial-projects";
+import { continuesOnProjectList, latestTutorialRun, removedWithTutorial, resumeScope } from "@/lib/tutorial-projects";
 import { ConfirmTutorialRemoval } from "./ConfirmTutorialRemoval";
 
 const HIDDEN_KEY = "symlit_tutorials_hidden";
@@ -157,14 +155,7 @@ export function TutorialCard({
   const [busy, setBusy] = useState(false);
   useStoredTutorialProgress();
   const run = useMemo(() => latestTutorialRun(tutorial, projects), [tutorial, projects]);
-  const removedProjects = useMemo(
-    () =>
-      projectsRemovedWithTutorial(projects ?? [], tutorial).map((project) => ({
-        name: project.name,
-        yours: !isTutorialTemplate(project.templateId),
-      })),
-    [tutorial, projects],
-  );
+  const removedProjects = useMemo(() => removedWithTutorial(projects, tutorial), [tutorial, projects]);
   const progress = run ? loadTutorialProgress(tutorial, run.metamodel.id) : null;
   const total = tutorialSteps(tutorial).length;
   const done = progress ? countDone(tutorial, progress) : 0;
@@ -213,17 +204,15 @@ export function TutorialCard({
     }
   };
 
-  const resumeScope = next?.scope ?? recap?.steps[recap.steps.length - 1].scope;
-  // A step on the project list is continued right here, and so is a step in
-  // a copy of the model while there is none: the copy is made here.
-  const continuesHere = resumeScope === "projects" || (resumeScope === "variant" && !run?.variants.length);
+  const continuesHere = !!run && !!progress && continuesOnProjectList(run, progress);
   const resume = () => {
-    if (!run || continuesHere) return;
-    if (resumeScope === "variant") {
+    if (!run || !progress || continuesHere) return;
+    const where = resumeScope(tutorial, progress);
+    if (where === "variant") {
       void open(run.variants[0]);
       return;
     }
-    void open(resumeScope === "instance" && run.instance ? run.instance : run.metamodel);
+    void open(where === "instance" && run.instance ? run.instance : run.metamodel);
   };
 
   return (
