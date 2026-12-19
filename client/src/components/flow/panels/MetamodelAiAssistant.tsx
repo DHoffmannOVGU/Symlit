@@ -1,19 +1,15 @@
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useMemo, useRef, useState } from "react";
-import type {
-  AiMetamodelNodeKind,
-  AiMetamodelProposal,
+import {
+  aiKindForNodeType,
+  type AiMetamodelNodeKind,
+  type AiMetamodelProposal,
 } from "@shared/ai-metamodel";
 import {
   getConfiguredMagicNodeTypes,
   getConfiguredMagicRelationTypes,
 } from "@shared/metamodel-setup";
-import type {
-  CustomEdgeData,
-  DiagramNode,
-  NodeData,
-} from "../types";
 import { api } from "@shared/routes";
 import { apiCall } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +39,7 @@ import {
   type AiMetamodelProposalReview,
   type AiProposalReviewStatus,
 } from "../utils/ai-metamodel-review";
+import { describeMetamodelForAi } from "../utils/ai-metamodel-context";
 
 type ChatMessage = {
   id: string;
@@ -67,48 +64,6 @@ const suggestions = [
   "Create a small smart-home metamodel with devices, rooms, sensors, and safety concerns.",
   "Model an order fulfillment domain with actors, behaviors, events, and requirements.",
 ];
-
-const nodeKindByType: Record<string, AiMetamodelNodeKind> = {
-  partdef: "object",
-  actiondef: "behavior",
-  concerndef: "concern",
-  agentdef: "performer",
-  requirementdef: "requirement",
-  eventdef: "event",
-  capabilitydef: "capability",
-  measuredef: "measure",
-};
-
-const nodeKindByLabel: Record<string, AiMetamodelNodeKind> = {
-  object: "object",
-  behavior: "behavior",
-  concern: "concern",
-  performer: "performer",
-  requirement: "requirement",
-  event: "event",
-  capability: "capability",
-  measure: "measure",
-};
-
-const kindForNode = (node: DiagramNode) => {
-  const data = node.data as NodeData | undefined;
-  return (
-    nodeKindByType[node.type ?? ""] ??
-    nodeKindByLabel[(data?.type ?? "").toLocaleLowerCase()] ??
-    "object"
-  );
-};
-
-const kindForConfiguredType: Record<string, AiMetamodelNodeKind> = {
-  partdef: "object",
-  actiondef: "behavior",
-  concerndef: "concern",
-  agentdef: "performer",
-  requirementdef: "requirement",
-  eventdef: "event",
-  capabilitydef: "capability",
-  measuredef: "measure",
-};
 
 const statusLabel: Record<AiProposalReviewStatus, string> = {
   new: "New",
@@ -171,7 +126,7 @@ export function MetamodelAiAssistant({
   const allowedNodeKinds = useMemo(
     () =>
       getConfiguredMagicNodeTypes(metamodelSetup)
-        .map((type) => kindForConfiguredType[type])
+        .map((type) => aiKindForNodeType(type))
         .filter((kind): kind is AiMetamodelNodeKind => Boolean(kind)),
     [metamodelSetup],
   );
@@ -183,37 +138,14 @@ export function MetamodelAiAssistant({
   /** A proposal is being added; a second click must not add it again. */
   const applyingRef = useRef(false);
   const currentModel = useMemo(
-    () => ({
-      nodes: nodes.map((node) => {
-        const data = node.data as NodeData | undefined;
-        return {
-          id: node.id,
-          name: data?.label ?? node.id,
-          kind: kindForNode(node),
-          description: data?.description ?? "",
-          attributes: (data?.attributes ?? []).map((attribute) => ({
-            name: attribute.name,
-            type: attribute.type,
-            unit: attribute.unit,
-          })),
-        };
-      }),
-      edges: edges.map((edge) => {
-        const data = edge.data as CustomEdgeData | undefined;
-        return {
-          source: edge.source,
-          target: edge.target,
-          relation: data?.edgeType ?? edge.type ?? "association",
-          label: data?.label ?? "",
-        };
-      }),
-    }),
+    () => describeMetamodelForAi(nodes, edges),
     [edges, nodes],
   );
 
   const submit = async (text = prompt) => {
     const nextPrompt = text.trim();
-    if (!nextPrompt || isLoading) return;
+    // The server needs at least 3 characters; Enter must not send fewer.
+    if (nextPrompt.length < 3 || isLoading) return;
     const userMessage: ChatMessage = {
       id: `user_${Date.now()}`,
       role: "user",
