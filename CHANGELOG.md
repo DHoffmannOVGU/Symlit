@@ -307,6 +307,13 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Rules after an Ecore import** (#387): a rule imported from an Ecore
+  file now names its type as a rule made in the metamodel does
+  (`node:<type id>`). Before, a rule about a type whose name is its Ecore
+  class name was given a bare id, matched no element and Validate said
+  nothing: 9 of 14 rules of the airport model did nothing after a round trip.
+  A rule about a type that is no class of the file is now named in the
+  import's notes.
 - **Update from pattern with different options** (#378): a diagram with
   inserts of one pattern made with different options now gets one review per
   insert. Before, each insert's own shared element made it show up again in

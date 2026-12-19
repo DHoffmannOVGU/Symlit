@@ -6,7 +6,10 @@ import { metamodelToEcore, modelToXmi, type EcoreSourceProject } from "./ecore-e
 import { baseMetamodel, metamodel, model } from "./ecore-export.fixture";
 import { ecoreToProjectFile, xmiToProjectFile } from "./ecore-import";
 import { isMagicRelationType } from "./metamodel-setup";
+import { canonicalizeReferencedModelRule } from "./model-rules";
+import type { ModelRule } from "./schema";
 import { projectFileSchema, type ProjectFileInput } from "./project-file";
+import { isOfTargetType } from "./related-formula";
 
 /*
  * Round trips: exporting, importing the files and exporting again gives the
@@ -143,4 +146,39 @@ test("a Measure type keeps its kind through Ecore export and import", () => {
   assert.equal(cost?.type, "measuredef");
   assert.equal(cost?.data.type, "Measure");
   assert.equal(metamodelToEcore(main, []), first);
+});
+
+/*
+ * #387: a rule of a metamodel comes back about its type, as the editor names
+ * one (`node:<type id>`), so it looks at the same elements of a model as
+ * before. A bare id matched nothing, and Validate said nothing.
+ */
+test("an imported metamodel rule looks at the model's elements of its type", () => {
+  const withRule: EcoreSourceProject = {
+    ...metamodel,
+    views: metamodel.views.map((view) => ({ ...view, modelRules: (view.modelRules ?? []).map((rule) => ({ ...rule, targetType: "node:machine" })) })),
+  };
+  const ecore = metamodelToEcore(withRule, [baseMetamodel]);
+  const imported = sources(xmiToProjectFile(modelToXmi(model, [withRule, baseMetamodel]), ecore, "Line 1").file);
+  const elements = imported.main.views
+    .flatMap((view) => view.nodes as Array<{ id: string; data?: { type?: string; typeId?: string } }>)
+    .map((node) => ({ id: node.id, type: node.data?.type ?? "", typeId: node.data?.typeId }));
+  const machines = elements.filter((element) => element.typeId?.endsWith(":machine")).map((element) => element.id);
+  assert.ok(machines.length > 0);
+  const rules = imported.referenced.flatMap((entry) =>
+    entry.views.flatMap((view, index) => ((view.modelRules ?? []) as ModelRule[]).map((rule) => canonicalizeReferencedModelRule(rule, entry.project.id, index))),
+  );
+  const rule = rules.find((entry) => entry.name === "Long lead time");
+  assert.ok(rule, "the rule came back");
+  assert.equal(rule.targetType.startsWith("node:"), true);
+  assert.deepEqual(elements.filter((element) => isOfTargetType(element, rule.targetType)).map((element) => element.id), machines);
+});
+
+test("an imported rule about a type that is no class of the file is named in the notes", () => {
+  const elsewhere: EcoreSourceProject = {
+    ...metamodel,
+    views: metamodel.views.map((view) => ({ ...view, modelRules: (view.modelRules ?? []).map((rule) => ({ ...rule, targetType: "Nowhere" })) })),
+  };
+  const imported = ecoreToProjectFile(metamodelToEcore(elsewhere, [baseMetamodel]));
+  assert.match(imported.notes.join("\n"), /The rule "Long lead time" is about "Nowhere", which is no class of this file/);
 });
