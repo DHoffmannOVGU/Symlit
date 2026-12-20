@@ -307,6 +307,12 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Dates plus months or years (#403):** a formula that adds a value in
+  months, years, weeks or hours to a date (`[works began] + [published
+  duration]` with the duration in months) counts it as days, as before, but
+  Validate now says so: "it adds a value in months to a date, which counts
+  it as days: multiply by 30.4375 to convert". Adding something that is not a
+  time at all (metres, euros) to a date is reported too.
 - **Rules after an Ecore import** (#387): a rule imported from an Ecore
   file now names its type as a rule made in the metamodel does
   (`node:<type id>`). Before, a rule about a type whose name is its Ecore

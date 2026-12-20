@@ -135,6 +135,30 @@ test("units carry through formulas that read other formulas, and through dates",
   assert.deepEqual(problemsOf(attributes, "duration").problems, ["it gives d, but the attribute is in h: multiply by 24 to convert"]);
 });
 
+test("a value added to a date counts as days: other time units and non-times are reported (#403)", () => {
+  const attributes = [
+    { id: "began", name: "works began", type: "date", value: "2001-10-16" },
+    number("published duration", "38", "months"),
+    number("warranty", "2", "years"),
+    number("build time", "1140", "d"),
+    number("span", "2460", "m"),
+    derived("opened", "[works began] + [published duration]"),
+    derived("opened converted", "[works began] + [published duration] * 30.44"),
+    derived("planned start", "[works began] - [warranty]"),
+    derived("finished", "[build time] + [works began]"),
+    derived("odd", "[works began] + [span]"),
+  ];
+  assert.deepEqual(problemsOf(attributes, "opened").problems, [
+    "it adds a value in months to a date, which counts it as days: multiply by 30.4375 to convert",
+  ]);
+  assert.deepEqual(problemsOf(attributes, "opened converted").problems, []);
+  assert.deepEqual(problemsOf(attributes, "planned start").problems, [
+    "it subtracts a value in years from a date, which counts it as days: multiply by 365.25 to convert",
+  ]);
+  assert.deepEqual(problemsOf(attributes, "finished").problems, []);
+  assert.match(problemsOf(attributes, "odd").problems[0], /^it adds m to a date, but only a time \(in days\) can be added to or taken from a date \(m is a length\)$/);
+});
+
 test("aggregates take the unit of what they add up, and report related elements in different units", () => {
   const farm = element("Farm", [related("capacity", 'sum([rated power] of "consists of")', "MW")]);
   const graph: RelatedGraph = {
