@@ -35,6 +35,7 @@ import { type FlowLike, graphFromFlows, isCalculatedAttribute, linkRelationships
 import { metamodelKnowledge } from "./relationship-links";
 import {
   applyOps,
+  copyProjectState,
   describeStep,
   diffView,
   emptyProjectState,
@@ -43,6 +44,7 @@ import {
   labelOfData,
   MERGEABLE_STEP_KINDS,
   mergeOps,
+  netOps,
   type LabelLookup,
   type ProjectState,
   type StepDraft,
@@ -704,7 +706,10 @@ export async function restoreTimeline(projectId: number, target: number): Promis
     if (undoneSteps === 0) throw new TimelineError("This is the latest step: there is nothing to restore.", 409);
 
     const { state } = await loadProjectState(tx, project, introducedIds(ops));
-    const applied = applyOps(state, ops);
+    const before = copyProjectState(state);
+    applyOps(state, ops);
+    // Only what differs is written and recorded, not every change of the undone steps (see netOps).
+    const applied = netOps(before, state);
     if (applied.length === 0) throw new TimelineError("The model already is as it was at this step.", 409);
     await writeOps(tx, projectId, applied);
     await tx.update(projects).set({ updatedAt: timelineClock.now() }).where(eq(projects.id, projectId));
