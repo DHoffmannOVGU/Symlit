@@ -143,9 +143,12 @@ test("an unreachable server gives 'Workspace unavailable'; Try again opens the w
   await expect(page.getByText("Diagram settings")).toHaveCount(0);
   const failedAttempts = attempts;
 
-  // Still down: Try again asks once more and stays on the screen.
+  // Still down: Try again asks once more and stays on the screen. While it asks (with one retry,
+  // a second later) the page is blank; only once the screen is back has the asking ended. Going on
+  // earlier let that retry reach the server once it was up, and the second click waited forever.
   await page.getByTestId("button-retry-workspace").click();
   await expect.poll(() => attempts).toBeGreaterThan(failedAttempts);
+  await expect(page.getByRole("heading", { name: "Workspace unavailable" })).toBeHidden();
   await expect(page.getByRole("heading", { name: "Workspace unavailable" })).toBeVisible();
 
   reachable = true;
