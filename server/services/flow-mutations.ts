@@ -27,6 +27,7 @@ import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
 import { changedCalculatedAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
 import { canonical } from "./timeline-engine";
 import { chunks } from "./chunks";
+import { setNodesData } from "./node-data";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
 /**
@@ -358,11 +359,12 @@ export type FollowedTypeChanges = Map<number, string[]>;
  * element whose formula differs was changed on purpose and keeps its own.
  */
 async function followTypeChanges(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Transaction,
   changes: TypeAttributeChange[],
 ): Promise<FollowedTypeChanges> {
   const followed: FollowedTypeChanges = new Map();
   const seen = new Set<string>();
+  const updates: Array<{ id: string; data: unknown }> = [];
   for (const attrId of Array.from(new Set(changes.map((change) => change.attrId)))) {
     const rows = await tx
       .select({ id: nodes.id, projectId: nodes.projectId, data: nodes.data })
@@ -374,10 +376,13 @@ async function followTypeChanges(
       const data = (row.data ?? {}) as Record<string, unknown>;
       const attributes = followTypeAttributeChanges(data.attributes, changes);
       if (!attributes) continue;
-      await tx.update(nodes).set({ data: { ...data, attributes } }).where(eq(nodes.id, row.id));
-      followed.set(row.projectId, [...(followed.get(row.projectId) ?? []), row.id]);
+      updates.push({ id: row.id, data: { ...data, attributes } });
+      const ids = followed.get(row.projectId) ?? [];
+      ids.push(row.id);
+      followed.set(row.projectId, ids);
     }
   }
+  await setNodesData(tx, updates);
   return followed;
 }
 
