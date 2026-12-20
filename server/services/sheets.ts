@@ -1,6 +1,7 @@
 import { graphFromFlows, linkRelationships, withCalculatedValues } from "@shared/related-formula";
 import type { Project } from "@shared/schema";
 import { buildSheetTable, readProjectSheets, type AvailableSheet, type Sheet, type SheetTable } from "@shared/sheets";
+import { NotFoundError } from "../errors";
 import { storage } from "../storage";
 import { metamodelKnowledge } from "./relationship-links";
 import { writeXlsx } from "./xlsx";
@@ -10,7 +11,7 @@ import { writeXlsx } from "./xlsx";
  * metamodels it builds on, filled in from the project as saved.
  */
 
-export class SheetNotFoundError extends Error {
+export class SheetNotFoundError extends NotFoundError {
   constructor() {
     super("Sheet not found");
   }
@@ -46,7 +47,7 @@ export async function availableSheets(project: Project): Promise<AvailableSheet[
  */
 export async function projectSheetTable(projectId: number, sheetId: string, definedBy?: number): Promise<SheetTable> {
   const project = await storage.getProject(projectId);
-  if (!project) throw new Error("Project not found");
+  if (!project) throw new NotFoundError("Project not found");
   const sheet = (await availableSheets(project)).find(
     (candidate) => candidate.id === sheetId && (definedBy === undefined || candidate.projectId === definedBy),
   );

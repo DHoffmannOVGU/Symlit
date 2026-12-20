@@ -1,15 +1,18 @@
 import type { Express } from "express";
-import { z } from "zod";
 import { api } from "@shared/routes";
 import { projectRole } from "../auth";
-import { buildProjectExport, ProjectExportError, readEcoreImport } from "../services/project-export";
-import { importProjectFile, ProjectFileError } from "../services/project-import";
+import { sendError } from "../http-guards";
+import { buildProjectExport, readEcoreImport } from "../services/project-export";
+import { importProjectFile } from "../services/project-import";
 import { buildWorkspaceBackup } from "../services/workspace-backup";
 import { graphFromFlows, withCalculatedValues } from "@shared/related-formula";
 import { metamodelKnowledge } from "../services/relationship-links";
-import { EcoreImportError } from "@shared/ecore-import";
 import { storage } from "../storage";
-import { availableSheets, fillSheet, projectSheetTable, SheetNotFoundError, sheetTableXlsx } from "../services/sheets";
+import { availableSheets, fillSheet, projectSheetTable, sheetTableXlsx } from "../services/sheets";
+
+// Errors are answered by `sendError`: invalid input 400, `ProjectFileError`, `EcoreImportError` and
+// `ProjectExportError` 400, a missing project or sheet (`NotFoundError`) 404, anything else 500 with
+// the route's own message.
 
 export function registerExportRoutes(app: Express) {
   app.get(api.projects.graph.path, async (req, res) => {
@@ -26,11 +29,7 @@ export function registerExportRoutes(app: Express) {
           : data.views;
       res.json(graphFromFlows(views));
     } catch (err) {
-      if (err instanceof Error && err.message === "Project not found") {
-        return res.status(404).json({ message: "Project not found" });
-      }
-      console.error("Failed to read the project graph:", err);
-      res.status(500).json({ message: "The project could not be read." });
+      sendError(res, err, "The project could not be read.");
     }
   });
 
@@ -45,20 +44,13 @@ export function registerExportRoutes(app: Express) {
     const from = Number(req.query.from);
     return projectSheetTable(Number(req.params.id), req.params.sheetId, Number.isInteger(from) && from > 0 ? from : undefined);
   };
-  const sheetFailure = (err: unknown, res: { status: (code: number) => { json: (body: unknown) => unknown } }) => {
-    if (err instanceof SheetNotFoundError || (err instanceof Error && err.message === "Project not found")) {
-      return res.status(404).json({ message: err.message });
-    }
-    console.error("Failed to fill in a sheet:", err);
-    return res.status(500).json({ message: "The sheet could not be filled in." });
-  };
+  const sheetFailed = "The sheet could not be filled in.";
 
   app.post(api.projects.sheetPreview.path, async (req, res) => {
     try {
       res.json(await fillSheet(Number(req.params.id), api.projects.sheetPreview.input.parse(req.body ?? {})));
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
-      sheetFailure(err, res);
+      sendError(res, err, sheetFailed);
     }
   });
 
@@ -66,7 +58,7 @@ export function registerExportRoutes(app: Express) {
     try {
       res.json(await sheetTableOf(req));
     } catch (err) {
-      sheetFailure(err, res);
+      sendError(res, err, sheetFailed);
     }
   });
 
@@ -80,7 +72,7 @@ export function registerExportRoutes(app: Express) {
       res.setHeader("Content-Disposition", `attachment; filename="${safeName || "sheet"}.xlsx"`);
       res.status(200).send(body);
     } catch (err) {
-      sheetFailure(err, res);
+      sendError(res, err, sheetFailed);
     }
   });
 
@@ -96,11 +88,7 @@ export function registerExportRoutes(app: Express) {
         createdProjects: result.projects.size,
       });
     } catch (err) {
-      if (err instanceof ProjectFileError) {
-        return res.status(400).json({ message: err.message });
-      }
-      console.error("Failed to import a project file:", err);
-      res.status(500).json({ message: "The file could not be imported. Nothing was saved." });
+      sendError(res, err, "The file could not be imported. Nothing was saved.");
     }
   });
 
@@ -118,14 +106,7 @@ export function registerExportRoutes(app: Express) {
         notes,
       });
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.issues[0].message });
-      }
-      if (err instanceof EcoreImportError || err instanceof ProjectFileError) {
-        return res.status(400).json({ message: err.message });
-      }
-      console.error("Failed to import an Ecore model:", err);
-      res.status(500).json({ message: "The file could not be imported. Nothing was saved." });
+      sendError(res, err, "The file could not be imported. Nothing was saved.");
     }
   });
 
@@ -138,8 +119,7 @@ export function registerExportRoutes(app: Express) {
       res.setHeader("Content-Disposition", `attachment; filename="${backup.filename}"`);
       res.status(200).send(backup.body);
     } catch (err) {
-      console.error("Failed to back up the workspace:", err);
-      res.status(500).json({ message: "The workspace could not be backed up." });
+      sendError(res, err, "The workspace could not be backed up.");
     }
   });
 
@@ -154,18 +134,7 @@ export function registerExportRoutes(app: Express) {
       res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
       res.status(200).send(file.body);
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.issues[0].message });
-      }
-      if (err instanceof ProjectExportError) {
-        return res.status(400).json({ message: err.message });
-      }
-      if (err instanceof Error && err.message === "Project not found") {
-        res.status(404).json({ message: "Project not found" });
-      } else {
-        console.error("Failed to export project:", err);
-        res.status(500).json({ message: "Failed to export project" });
-      }
+      sendError(res, err, "Failed to export project");
     }
   });
 }
