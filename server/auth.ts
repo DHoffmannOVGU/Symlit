@@ -117,11 +117,6 @@ function pathParts(req: Request) {
   return req.originalUrl.split("?")[0].split("/").filter(Boolean);
 }
 
-/**
- * Resolves the project a request targets (directly, or through a view or
- * node id) and checks that the current user owns it. Resource ownership is
- * checked here instead of trusting ids supplied by the browser.
- */
 /** The project a request targets: directly, or through a view or node id. */
 async function targetProjectId(
   parts: string[],
@@ -153,24 +148,38 @@ const SHARE_VIEW_ROUTES = [
   /^\/api\/views\/\d+\/flow$/,
 ];
 
-/** The shared project and the metamodels it builds on (also further down), all of its owner. */
-export async function sharedProjectIds(token: string): Promise<{ project: Project; ids: Set<number> } | null> {
-  if (!/^[A-Za-z0-9_-]{22}$/.test(token)) return null;
+/** A share link's token: 128 random bits, base64url (see `routes/shares.ts`). */
+export const isShareToken = (token: string) => /^[A-Za-z0-9_-]{22}$/.test(token);
+
+/** What a share link opens: its project, and that project with the metamodels it builds on (also further down), all of its owner. */
+export interface Share {
+  project: Project;
+  /** By id: the shared project and those metamodels. */
+  projects: Map<number, Project>;
+}
+
+export async function readShare(token: string): Promise<Share | null> {
+  if (!isShareToken(token)) return null;
   const project = await storage.getProjectByShareToken(token);
   if (!project) return null;
-  const ids = new Set<number>([project.id]);
+  const projects = new Map<number, Project>([[project.id, project]]);
   const queue = [...((project.referencedMetamodels as number[] | null) ?? [])];
   while (queue.length > 0) {
     const id = queue.shift()!;
-    if (ids.has(id)) continue;
+    if (projects.has(id)) continue;
     const metamodel = await storage.getProject(id);
     if (!metamodel || metamodel.userId !== project.userId) continue;
-    ids.add(id);
+    projects.set(id, metamodel);
     queue.push(...((metamodel.referencedMetamodels as number[] | null) ?? []));
   }
-  return { project, ids };
+  return { project, projects };
 }
 
+/**
+ * Resolves the project a request targets (directly, or through a view or
+ * node id) and checks that the current user owns it. Resource ownership is
+ * checked here instead of trusting ids supplied by the browser.
+ */
 export function authorizeWorkspaceApi(signInUrl?: string): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction) => {
     const parts = pathParts(req);
@@ -183,8 +192,8 @@ export function authorizeWorkspaceApi(signInUrl?: string): RequestHandler {
     const path = req.originalUrl.split("?")[0];
     if (shareToken && req.method === "GET" && SHARE_VIEW_ROUTES.some((route) => route.test(path))) {
       try {
-        const [shared, target] = await Promise.all([sharedProjectIds(shareToken), targetProjectId(parts)]);
-        if (!shared || target.projectId === undefined || !shared.ids.has(target.projectId)) {
+        const [share, target] = await Promise.all([readShare(shareToken), targetProjectId(parts)]);
+        if (!share || target.projectId === undefined || !share.projects.has(target.projectId)) {
           return res.status(404).json({ message: "This link is not shared (anymore)." });
         }
         req.shareView = true;
