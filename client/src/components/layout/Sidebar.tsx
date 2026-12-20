@@ -16,7 +16,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import type { FlowNode, Project, View } from "@shared/schema";
+import type { Project, View } from "@shared/schema";
 import type { ProjectType } from "@shared/schema";
 import {
   getConfiguredMagicNodeTypes,
@@ -37,13 +37,14 @@ import { Sidebar as ShadcnSidebar, useSidebar } from "@/components/ui/sidebar";
 import {
   METAMODEL_NODE_DRAG_MIME,
   METAMODEL_NODE_TYPE_ITEMS,
-  getDefaultNodeStyle,
   type SidebarCreateMetamodelNodeDetail,
   type SidebarCreateMetamodelNodeDragPayload,
   type SidebarNodeInsertMode,
   type SidebarNodeTransfer,
 } from "./sidebar/SidebarConstants";
 import { useProjectExport } from "./sidebar/useProjectExport";
+import { getCanonicalTypeId, getNodeMeta, uniquePaletteItems } from "./sidebar/palette-items";
+import { isElementKind } from "@/components/flow/nodes/element-kinds";
 import { ExportProjectDialog } from "./sidebar-parts/ExportProjectDialog";
 
 interface SidebarProps {
@@ -244,117 +245,17 @@ export function Sidebar({
     [],
   );
 
-  const getNodeMeta = (node: FlowNode) => {
-    const data = node.data as {
-      label?: string;
-      type?: string;
-      icon?: string;
-      color?: string;
-    } | null;
-    const label = typeof data?.label === "string" ? data.label.trim() : "";
-    const typeLabel = typeof data?.type === "string" ? data.type.trim() : "";
-    const defaults = getDefaultNodeStyle(node.type, typeLabel);
-    const iconName =
-      typeof data?.icon === "string" && data.icon.trim()
-        ? data.icon
-        : defaults.iconName;
-    const color =
-      typeof data?.color === "string" && data.color.trim()
-        ? data.color
-        : defaults.color;
-    return {
-      label: label || node.id,
-      typeLabel,
-      iconName,
-      color,
-    };
-  };
-
-  const getCanonicalTypeId = (node: FlowNode) => {
-    const ownerProjectId =
-      typeof node.projectId === "number" ? node.projectId : undefined;
-    return ownerProjectId ? `mm:${ownerProjectId}:${node.id}` : node.id;
-  };
-
   // Types of every referenced metamodel, once each (a type can appear in several diagrams).
-  const referencedPaletteItems = useMemo(() => {
-    const items = referencedViewEntries
-      .flatMap(({ project, view }) => {
-        const flowQuery = referencedFlowByViewId.get(view.id);
-        const nodes = ((flowQuery?.data?.nodes ?? []) as FlowNode[])
-          .slice()
-          .sort((a, b) =>
-            getNodeMeta(a).label.localeCompare(getNodeMeta(b).label),
-          );
-        return nodes.map((node) => ({
-          project,
-          view,
-          node,
-          meta: getNodeMeta(node),
-        }));
-      });
+  const referencedPaletteItems = useMemo(
+    () => uniquePaletteItems(referencedViewEntries, referencedFlowByViewId),
+    [referencedFlowByViewId, referencedViewEntries],
+  );
 
-    const uniqueByType = new Map<
-      string,
-      (typeof items)[number] & { duplicateCount: number }
-    >();
-
-    for (const item of items) {
-      const typeId = getCanonicalTypeId(item.node);
-      const existing = uniqueByType.get(typeId);
-      if (existing) {
-        existing.duplicateCount += 1;
-        continue;
-      }
-      uniqueByType.set(typeId, { ...item, duplicateCount: 1 });
-    }
-
-    return Array.from(uniqueByType.values()).sort((a, b) =>
-      a.meta.label.localeCompare(b.meta.label),
-    );
-  }, [referencedFlowByViewId, referencedViewEntries]);
-
-  const metamodelCreatePaletteItems = useMemo(() => {
-    // Types of every referenced metamodel that a new type here can specialize.
-    const items = referencedViewEntries
-      .flatMap(({ project, view }) => {
-        const flowQuery = referencedFlowByViewId.get(view.id);
-        const nodes = ((flowQuery?.data?.nodes ?? []) as FlowNode[])
-          .filter((node) =>
-            ["partdef", "actiondef", "concerndef", "agentdef", "requirementdef", "eventdef", "capabilitydef", "measuredef"].includes(node.type || ""),
-          )
-          .slice()
-          .sort((a, b) => getNodeMeta(a).label.localeCompare(getNodeMeta(b).label));
-        return nodes.map((node) => ({
-          project,
-          view,
-          node,
-          meta: getNodeMeta(node),
-        }));
-      });
-
-    const uniqueByType = new Map<
-      string,
-      (typeof items)[number] & { duplicateCount: number }
-    >();
-
-    for (const item of items) {
-      const typeId = getCanonicalTypeId(item.node);
-      const existing = uniqueByType.get(typeId);
-      if (existing) {
-        existing.duplicateCount += 1;
-        continue;
-      }
-      uniqueByType.set(typeId, { ...item, duplicateCount: 1 });
-    }
-
-    return Array.from(uniqueByType.values()).sort((a, b) =>
-      a.meta.label.localeCompare(b.meta.label),
-    );
-  }, [
-    referencedFlowByViewId,
-    referencedViewEntries,
-  ]);
+  // Types of every referenced metamodel that a new type here can specialize.
+  const metamodelCreatePaletteItems = useMemo(
+    () => uniquePaletteItems(referencedViewEntries, referencedFlowByViewId, (node) => isElementKind(node.type)),
+    [referencedFlowByViewId, referencedViewEntries],
+  );
 
   const handleInsertNode = async (
     nodeId: string,
