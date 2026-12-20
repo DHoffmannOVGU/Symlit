@@ -5,6 +5,7 @@ import { db } from "../db";
 import { storage } from "../storage";
 import type { FollowedTypeChanges } from "./flow-mutations";
 import { projectRuleGraph } from "./model-validation";
+import { setNodesData } from "./node-data";
 
 /**
  * After elements took over a type's changed formula or unit (#280): brings
@@ -35,6 +36,7 @@ async function refreshCalculatedValues(projectId: number) {
   if (!project) return;
   const calculator = new RelatedCalculator(await projectRuleGraph(project));
   const rows = await db.select({ id: nodes.id, data: nodes.data }).from(nodes).where(eq(nodes.projectId, projectId));
+  const updates: Array<{ id: string; data: unknown }> = [];
   for (const row of rows) {
     const data = (row.data ?? {}) as { attributes?: unknown };
     if (!Array.isArray(data.attributes)) continue;
@@ -54,6 +56,7 @@ async function refreshCalculatedValues(projectId: number) {
       changed = true;
       return { ...attribute, value };
     });
-    if (changed) await db.update(nodes).set({ data: { ...data, attributes: next } }).where(eq(nodes.id, row.id));
+    if (changed) updates.push({ id: row.id, data: { ...data, attributes: next } });
   }
+  await setNodesData(db, updates);
 }
