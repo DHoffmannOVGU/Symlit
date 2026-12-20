@@ -17,31 +17,43 @@ export async function refreshFollowedProjects(followed: FollowedTypeChanges): Pr
   let count = 0;
   for (const [projectId, elementIds] of Array.from(followed)) {
     count += elementIds.length;
-    const project = await storage.getProject(projectId);
-    if (!project) continue;
-    const calculator = new RelatedCalculator(await projectRuleGraph(project));
-    const rows = await db.select({ id: nodes.id, data: nodes.data }).from(nodes).where(eq(nodes.projectId, projectId));
-    for (const row of rows) {
-      const data = (row.data ?? {}) as { attributes?: unknown };
-      if (!Array.isArray(data.attributes)) continue;
-      const attributes = data.attributes as Array<{ id?: unknown; type?: string; value?: unknown }>;
-      if (!attributes.some((attribute) => attribute && isCalculatedAttribute(attribute))) continue;
-      let values: Map<string, string>;
-      try {
-        values = calculator.calculatedValues(row.id);
-      } catch {
-        continue;
-      }
-      let changed = false;
-      const next = attributes.map((attribute) => {
-        if (!attribute || !isCalculatedAttribute(attribute) || typeof attribute.id !== "string") return attribute;
-        const value = values.get(attribute.id) ?? "";
-        if (value === String(attribute.value ?? "")) return attribute;
-        changed = true;
-        return { ...attribute, value };
-      });
-      if (changed) await db.update(nodes).set({ data: { ...data, attributes: next } }).where(eq(nodes.id, row.id));
+    try {
+      await refreshCalculatedValues(projectId);
+    } catch (err) {
+      // The type's change is saved already. A project whose values cannot be
+      // worked out (a damaged diagram, say) keeps its stored ones, as when a
+      // single element's cannot, and the other projects are still refreshed.
+      console.error(`Calculated values of project ${projectId} were not refreshed:`, err instanceof Error ? err.message : err);
     }
   }
   return count;
+}
+
+/** Writes the calculated values of a project's elements where they differ from the stored ones. */
+async function refreshCalculatedValues(projectId: number) {
+  const project = await storage.getProject(projectId);
+  if (!project) return;
+  const calculator = new RelatedCalculator(await projectRuleGraph(project));
+  const rows = await db.select({ id: nodes.id, data: nodes.data }).from(nodes).where(eq(nodes.projectId, projectId));
+  for (const row of rows) {
+    const data = (row.data ?? {}) as { attributes?: unknown };
+    if (!Array.isArray(data.attributes)) continue;
+    const attributes = data.attributes as Array<{ id?: unknown; type?: string; value?: unknown }>;
+    if (!attributes.some((attribute) => attribute && isCalculatedAttribute(attribute))) continue;
+    let values: Map<string, string>;
+    try {
+      values = calculator.calculatedValues(row.id);
+    } catch {
+      continue;
+    }
+    let changed = false;
+    const next = attributes.map((attribute) => {
+      if (!attribute || !isCalculatedAttribute(attribute) || typeof attribute.id !== "string") return attribute;
+      const value = values.get(attribute.id) ?? "";
+      if (value === String(attribute.value ?? "")) return attribute;
+      changed = true;
+      return { ...attribute, value };
+    });
+    if (changed) await db.update(nodes).set({ data: { ...data, attributes: next } }).where(eq(nodes.id, row.id));
+  }
 }
