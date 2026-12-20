@@ -185,7 +185,7 @@ export class DatabaseStorage implements IStorage {
       .set({ shareToken: token })
       .where(eq(projects.id, id))
       .returning();
-    if (!project) throw new Error("Project not found");
+    if (!project) throw new NotFoundError("Project not found");
     return project;
   }
 

@@ -18,7 +18,10 @@ import { localName, parseXml, XmlError, type XmlElement } from "./xml";
  * becomes a metamodel. Browser-safe.
  */
 
-export class EcoreImportError extends Error {}
+/** A file that cannot be read as Ecore or XMI. The server answers it with 400 (`status`). */
+export class EcoreImportError extends Error {
+  readonly status = 400;
+}
 
 const GENMODEL_SOURCE = "http://www.eclipse.org/emf/2002/GenModel";
 const DEFAULT_DIAGRAM = "Types";
