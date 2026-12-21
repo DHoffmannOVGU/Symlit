@@ -1,3 +1,4 @@
+import { readBalanceSpaces } from "@shared/balance-spaces";
 import { duplicateValueIssues } from "@shared/unique-values";
 import { outOfRangeIssues, type RangeCheckAttribute } from "@shared/attribute-range";
 import { storage } from "../storage";
@@ -6,6 +7,7 @@ import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPositio
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import {
   formulaLoopIssues,
+  balanceSpaceIssues,
   formulaUnitIssues,
   invalidFormulaIssues,
   readAttributeKeys,
@@ -437,6 +439,10 @@ export async function validateView(
   issues.push(...duplicateValueIssues(typeNodes, parentMap, graph.elements, model.nodes.map((node) => node.id)));
   // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
   if (wholeModelChecks) issues.push(...formulaUnitIssues(calculator, model.nodes.map((node) => node.id)));
+  // A balance space whose conserved quantity does not come out as it goes in.
+  if (wholeModelChecks) {
+    issues.push(...balanceSpaceIssues(readBalanceSpaces(project.balanceSpaces), graph, calculator, model.nodes.map((node) => node.id)));
+  }
   return issues;
 }
 
@@ -482,6 +488,8 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));
     // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
     issues.push(...formulaUnitIssues(calculator, ids));
+    // A balance space whose conserved quantity does not come out as it goes in.
+    issues.push(...balanceSpaceIssues(readBalanceSpaces(project.balanceSpaces), graph, calculator));
   }
   return issues;
 }

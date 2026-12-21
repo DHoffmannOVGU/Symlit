@@ -4,6 +4,7 @@ import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-
 import { isWorkspaceBackup, projectFileSchema, workspaceBackupSchema, type ProjectFile } from "@shared/project-file";
 import { readProjectSymbols } from "@shared/symbols";
 import { readProjectSheets } from "@shared/sheets";
+import { readBalanceSpaces } from "@shared/balance-spaces";
 import { normalizeRelationship } from "@shared/relationships";
 import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
@@ -242,6 +243,11 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
                   : null,
           symbols: readProjectSymbols(source.symbols),
           sheets: readProjectSheets(source.sheets),
+          // A balance space names its elements by id, and the elements get new ids here.
+          balanceSpaces: readBalanceSpaces(source.balanceSpaces).map((space) => ({
+            ...space,
+            members: space.members.map((id) => elementIds.get(id) ?? id),
+          })),
         })
         .returning();
       created.set(source.id, project);

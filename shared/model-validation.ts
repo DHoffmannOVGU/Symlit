@@ -1,3 +1,4 @@
+import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
@@ -816,4 +817,29 @@ export function wholeModelOf(graph: RelatedGraph): ValidationModel {
       data: { label: relationship.name, ...(relationship.relationId ? { relationId: relationship.relationId } : {}) },
     })),
   };
+}
+
+/**
+ * What the balance spaces of a model report (shared/balance-spaces.ts): a
+ * conserved quantity that does not come out as it goes in, and a balance that
+ * cannot be added up. An issue is about the space's elements; `shown` keeps
+ * to the spaces with an element in the open diagram.
+ */
+export function balanceSpaceIssues(
+  spaces: BalanceSpace[],
+  graph: RelatedGraph,
+  calculator: RelatedCalculator,
+  shown?: Iterable<string>,
+): ValidationIssue[] {
+  const visible = shown ? new Set(shown) : null;
+  const issues: ValidationIssue[] = [];
+  for (const space of spaces) {
+    const balance = balanceOf(space, graph, calculator);
+    const members = visible ? balance.members.filter((id) => visible.has(id)) : balance.members;
+    if (members.length === 0) continue;
+    for (const issue of balanceIssues([balance])) {
+      issues.push({ type: "node", id: members[0], message: issue.message, relatedNodeIds: members.slice(1) });
+    }
+  }
+  return issues;
 }

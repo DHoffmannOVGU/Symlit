@@ -141,11 +141,13 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   `count(of "includes" where [voltage rating] < own [max voltage])`.
 - One step only. For a total over several levels, the related elements read their own Related
   Formula, as in the last example.
-- A loop (a rework path back to an earlier step) has a value when what goes round is weighted below 1,
-  for example `[time] + sum([share] * [total] of "next")` with a 5 % share back: it is repeated until it
-  settles; a loop that settles slowly (a recycle with a 1 % purge) is sped up, so it also gets its
-  value. A loop that never settles (everything goes round again, or a value just passed on) is
-  reported and stays empty; one still closing in after 1,000 rounds is reported as still settling.
+- A loop (a rework path back to an earlier step, a recycle in a process) has a value when less comes
+  back each round than went in, for example `[time] + sum([share] * [total] of "next")` with a 5 % share
+  back. Symlit solves the loop's values together, as equations, so a recycle with a small purge or a
+  loop whose values depend on each other (a conversion that depends on what goes round) gets its exact
+  value in a few steps. A loop that grows for ever is reported with the reason (everything that goes
+  round comes back, each round adds something and nothing takes it out, values only pass each other
+  on) and stays empty; the reason is the same on every value of the loop.
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.

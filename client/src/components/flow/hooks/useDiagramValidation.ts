@@ -1,3 +1,5 @@
+import { readBalanceSpaces } from "@shared/balance-spaces";
+import { useProject } from "@/hooks/use-projects";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
 import { outOfRangeIssues } from "@shared/attribute-range";
@@ -9,7 +11,7 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import type {
 } from "../types";
-import { formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
 import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
@@ -33,7 +35,8 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
+  const { projectId, projectType, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
+  const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
   const [validationOpen, setValidationOpen] = useState(false);
@@ -195,6 +198,8 @@ export function useDiagramValidation({
       issues.push(...duplicateValueIssues(typeNodes, parentMap, ruleGraph.elements, nodes.map((node) => node.id)));
       // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
       issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
+      // A balance space whose conserved quantity does not come out as it goes in.
+      issues.push(...balanceSpaceIssues(readBalanceSpaces(project?.balanceSpaces), ruleGraph, calculator, nodes.map((node) => node.id)));
     }
     showResult(issues);
   }, [
@@ -209,6 +214,7 @@ export function useDiagramValidation({
     relationEdges,
     ruleGraph,
     symbols,
+    project?.balanceSpaces,
   ]);
 
   return {

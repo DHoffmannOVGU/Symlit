@@ -3,7 +3,7 @@ import { type MouseEvent } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Home } from "lucide-react";
-import { Table2 as TableIcon } from "lucide-react";
+import { Table2 as TableIcon, SquareDashed as BalanceIcon } from "lucide-react";
 import { Download as DownloadIcon, ListChecks as ListChecksIcon, Sparkles as SparklesIcon } from "lucide-react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { Separator } from "@/components/ui/separator";
@@ -19,6 +19,7 @@ export interface SidebarFooterActionsProps {
   canSeeModelRules: boolean;
   setExportDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setSheetsDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setBalanceDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   handleLinkClick: (event?: MouseEvent, href?: string) => void;
 }
 
@@ -29,6 +30,7 @@ export function SidebarFooterActions({
   canSeeModelRules,
   setExportDialogOpen,
   setSheetsDialogOpen,
+  setBalanceDialogOpen,
   handleLinkClick,
 }: SidebarFooterActionsProps) {
   return (
@@ -74,6 +76,17 @@ export function SidebarFooterActions({
                 <TableIcon className="w-4 h-4 mr-2" />
                 Sheets
               </Button>
+              {projectType === "instance" ? (
+                <Button
+                  variant="ghost"
+                  className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"
+                  onClick={() => setBalanceDialogOpen(true)}
+                  data-testid="button-balance-spaces"
+                >
+                  <BalanceIcon className="w-4 h-4 mr-2" />
+                  Balance spaces
+                </Button>
+              ) : null}
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"

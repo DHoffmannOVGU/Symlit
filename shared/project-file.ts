@@ -54,6 +54,8 @@ const fileProjectSchema = z.object({
   symbols: z.unknown().optional(),
   /** Sheets (shared/sheets.ts). Read leniently: an unusable sheet is left out. */
   sheets: z.unknown().optional(),
+  /** Balance spaces (shared/balance-spaces.ts). Read leniently: an unusable one is left out. */
+  balanceSpaces: z.unknown().optional(),
 });
 
 const bundledProjectSchema = z.object({

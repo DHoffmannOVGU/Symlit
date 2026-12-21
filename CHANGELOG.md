@@ -3,6 +3,18 @@
 ## Unreleased
 
 ### Added
+- **Balance spaces** (Bilanzraum): a boundary around elements of a model that
+  adds up what crosses it. A space names its elements and the quantities it
+  balances (attributes by name); every relationship with one end inside is
+  read at its edge. A quantity marked as conserved must come out as it goes
+  in, and Validate (editor and API) reports the difference; one that is made
+  or used up inside is shown with the amount. In a diagram a space is a
+  dashed frame around its elements with the balance above it; **Balance
+  spaces** in the sidebar edits them beside their balance. Stored in
+  `projects.balanceSpaces` (migration 0014); project files and duplicates
+  carry them. API: `GET /api/projects/:id/balance-spaces`,
+  `POST …/balance-spaces/preview`. First stage of the balance space design;
+  unknowns, stocks and time are not built yet.
 - **Metamodel library**: verified metamodels every user can copy and own,
   under **Library** on the project list and from the New project dialog:
   PPR (product, process, resource), Requirements and Process FMEA. Each
@@ -307,6 +319,15 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Loops are solved as equations** (#441, #439): the values that go round a
+  loop are solved together (Newton's method with a measured Jacobian), and
+  only when that does not arrive by rounds as before. A loop whose values
+  depend on each other (a conversion that depends on the inerts going round)
+  now gets its value; before, it settled and was then refused. A recycle
+  with any purge takes a few steps and is exact to the last digit. A loop
+  that cannot have a value is refused with the reason, worked out once and
+  given to every attribute of the loop (before: retried per attribute, with
+  a different message on some).
 - **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
   recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
   reported as not settling, leaving half its values empty. Repeating the loop

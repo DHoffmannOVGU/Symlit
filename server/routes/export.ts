@@ -8,6 +8,7 @@ import { buildWorkspaceBackup } from "../services/workspace-backup";
 import { graphFromFlows, withCalculatedValues } from "@shared/related-formula";
 import { metamodelKnowledge } from "../services/relationship-links";
 import { storage } from "../storage";
+import { projectBalances } from "../services/balance-spaces";
 import { availableSheets, fillSheet, projectSheetTable, sheetTableXlsx } from "../services/sheets";
 
 // Errors are answered by `sendError`: invalid input 400, `ProjectFileError`, `EcoreImportError` and
@@ -37,6 +38,22 @@ export function registerExportRoutes(app: Express) {
     const project = await storage.getProject(Number(req.params.id));
     if (!project) return res.status(404).json({ message: "Project not found" });
     res.json(await availableSheets(project));
+  });
+
+  app.get(api.projects.balances.path, async (req, res) => {
+    try {
+      res.json(await projectBalances(Number(req.params.id)));
+    } catch (err) {
+      sendError(res, err, "The balance spaces could not be added up.");
+    }
+  });
+
+  app.post(api.projects.balancesPreview.path, async (req, res) => {
+    try {
+      res.json(await projectBalances(Number(req.params.id), api.projects.balancesPreview.input.parse(req.body ?? [])));
+    } catch (err) {
+      sendError(res, err, "The balance spaces could not be added up.");
+    }
   });
 
   /** `?from=<project>` names the project that defines the sheet, when two share an id. */

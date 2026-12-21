@@ -53,6 +53,28 @@ calculates over that structure; it does not play or simulate it.
 - What depends on queues, on resources being busy or on the time of day is a question for a
   simulation tool; a model exports its elements, relationships and values for one.
 
+## Balance spaces
+
+A **balance space** draws a boundary around elements of a model and adds up what crosses it: what a
+process takes in and gives off, whatever goes round inside. **Balance spaces** in the sidebar lists
+them. Mark the elements in the diagram, choose **New balance space**, name it and say what it
+balances: attributes by name, such as `mass flow`.
+
+- Every relationship with one end inside and one outside crosses the edge. One that points in carries
+  the quantity in, one that points out carries it out. The value is read from the relationship itself,
+  else from the element at its outside end, else from the one at its inside end (the first that has an
+  attribute of that name). A relationship where nothing has the attribute does not count.
+- A quantity marked **conserved** (mass, energy, atoms) must come out as it goes in. Validate reports a
+  space where it does not, with how much appears or is lost inside. Leave the mark off for something
+  made or used up inside (a product of a reaction): the space then says how much.
+- A balance that cannot be trusted says why: a value is missing at the edge, or the values have
+  different units.
+- In a diagram the space is a dashed frame around its elements, each of them tinted, with the balance
+  above it. The frame is not an element: it follows its elements and changes nothing about them. A
+  click on its label opens the space.
+- Stored with the model (`projects.balanceSpaces`); project files and duplicates carry them. API:
+  `GET /api/projects/:id/balance-spaces`, `POST …/balance-spaces/preview`.
+
 ## Checking the model
 
 **Validate** checks elements and relationships against the metamodel and your model rules and
