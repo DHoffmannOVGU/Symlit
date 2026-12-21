@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, useEffect } from "react";
-import { formulaReferenceNames, parseFormula } from "@shared/formula";
+import { formulaReferenceNames, readFormula } from "@shared/expression";
 import { remapOwnReferences, resolveAttributeReference, storeRelatedFormula } from "@shared/related-formula";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
@@ -127,7 +127,7 @@ export function NodeAttributePanel({
       // On a type, the formula is only checked: each element of the type calculates it.
       if (node?.type !== "part") {
         try {
-          const parsed = parseFormula(attr.formula ?? "", { aggregates: true });
+          const parsed = readFormula(attr.formula ?? "", { related: true });
           formulaReferenceNames(parsed).forEach((name) => resolveAttributeReference(name, attributes, attr.id));
           return { references: [], note: "Each element of this type calculates it over its own related elements." };
         } catch (error) {

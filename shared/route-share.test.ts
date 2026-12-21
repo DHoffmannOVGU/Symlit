@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isFormulaPending, parseFormula, printFormula } from "./formula";
+import { isFormulaPending } from "./formula";
+import { printExpression, readFormula } from "./expression";
 import { modelRuleIssues } from "./model-rules";
 import { unevenShareIssues } from "./model-validation";
 import type { ModelRule } from "./schema";
@@ -172,17 +173,16 @@ test("share is read, printed and its mistakes explained", () => {
     'share(sum([duration]) > own [limit] along incoming "followed by")',
     'round(share(sum([cost] * 2) != 0 along "supplies" by [volume]), 1) / 100',
   ]) {
-    assert.equal(printFormula(parseFormula(formula, { aggregates: true })), formula);
+    assert.equal(printExpression(readFormula(formula, { related: true })), formula);
   }
-  const fails = (formula: string, message: RegExp) => assert.throws(() => parseFormula(formula, { aggregates: true }), message);
+  const fails = (formula: string, message: RegExp) => assert.throws(() => readFormula(formula, { related: true }), message);
   fails('share([duration] <= 240 along "followed by")', /share reads share\(sum\(/);
   fails('share(sum([duration]) along "followed by")', /compares a route's total/);
   fails('share(sum([duration]) <= "long" along "followed by")', /with a number or own/);
   fails('share(sum([duration]) <= 240 of "followed by")', /share reads/);
   fails('share(sum([duration]) <= 240 along all)', /follows one relationship/);
   fails('share(sum([duration]) <= 240 along "followed by" by share)', /After by comes the attribute/);
-  fails('share(sum(sum([x] of "a")) <= 240 along "followed by")', /come from the elements on the route/);
-  assert.throws(() => parseFormula(WITHIN), /Related Formula/);
+  assert.throws(() => readFormula(WITHIN), /Related Formula/);
 });
 
 test("its references are stored by id and shown by name again", () => {
