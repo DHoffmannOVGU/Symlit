@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { KnownNames } from "./model-validation";
 import { displayAttributeValue } from "./attribute-values";
-import { formatFormulaValue, isFormulaPending, parseFormula, type FormulaNode } from "./formula";
+import { readFormula, type Expr } from "./expression";
+import { formatFormulaValue, isFormulaPending } from "./formula";
 import { closestName } from "./rule-evaluation";
 import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphElement, type RelatedElement, type RelatedGraph } from "./related-formula";
 
@@ -169,7 +170,7 @@ type ColumnReader =
   | { field: ElementField }
   /** One attribute as it is: a text, a date or a chosen option as well as a number. */
   | { attribute: string }
-  | { formula: FormulaNode }
+  | { formula: Expr }
   | { error: string };
 
 function columnReader(column: Pick<SheetColumn, "value">): ColumnReader {
@@ -179,7 +180,7 @@ function columnReader(column: Pick<SheetColumn, "value">): ColumnReader {
   const attribute = /^\[([^[\]]+)\]$/.exec(text);
   if (attribute) return { attribute: attribute[1].trim().toLowerCase() };
   try {
-    return { formula: parseFormula(text, { aggregates: true }) };
+    return { formula: readFormula(text, { related: true }) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "The value does not read as a formula." };
   }

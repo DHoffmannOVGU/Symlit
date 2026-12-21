@@ -8,7 +8,8 @@
  * where the model can show whether the work was done. The didactic reasoning
  * is in docs/ux/TUTORIAL_DIDACTICS.md.
  */
-import { evaluateFormula, parseFormula } from "./formula";
+import { readFormula } from "./expression";
+import { evaluateFormula } from "./formula";
 
 /** Things the app reports while someone works; some steps wait for them. */
 export const tutorialSignals = [
@@ -218,10 +219,12 @@ export const calculatedFrom = (element: TutorialElement, name: string, reference
 export function formulaResult(formula: string, values: Record<string, number>): number | null {
   const known = new Map(Object.entries(values).map(([name, value]) => [name.trim().toLowerCase(), value]));
   try {
-    const value = evaluateFormula(parseFormula(formula), (name) => {
-      const found = known.get(name.trim().toLowerCase());
-      if (found === undefined) throw new Error(`Unknown attribute "${name}".`);
-      return found;
+    const value = evaluateFormula(readFormula(formula), {
+      value: ({ name }) => {
+        const found = known.get(name.trim().toLowerCase());
+        if (found === undefined) throw new Error(`Unknown attribute "${name}".`);
+        return found;
+      },
     });
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   } catch {

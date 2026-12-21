@@ -1,4 +1,4 @@
-import { formulaAggregates, parseFormula, scopedReferences, type AggregateNode, type FormulaNode } from "./formula";
+import { pathExpressions, readFormula, scopedReferences, type AggregateExpr, type Expr } from "./expression";
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
 import {
   isCalculatedAttribute,
@@ -33,8 +33,8 @@ function numbersRead(calculator: RelatedCalculator, related: RelatedElement, nam
     if (value !== "" && Number.isFinite(Number(value))) numbers.add(Number(value));
     if (isCalculatedAttribute(attribute) && attribute.formula) {
       try {
-        for (const reference of scopedReferences(parseFormula(attribute.formula, { aggregates: true }))) {
-          if (reference.aggregate === null) read(element, reference.name);
+        for (const reference of scopedReferences(readFormula(attribute.formula, { related: true }))) {
+          if (reference.within === null) read(element, reference.name);
         }
       } catch {
         // invalidFormulaIssues reports it.
@@ -102,19 +102,19 @@ export function uncountedElementIssues(
     for (const attribute of element?.attributes ?? []) {
       if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
       const formula = attribute.formula.trim();
-      let node: FormulaNode;
+      let node: Expr;
       try {
-        node = parseFormula(formula, { aggregates: true });
+        node = readFormula(formula, { related: true });
       } catch {
         continue; // invalidFormulaIssues reports it.
       }
       const references = scopedReferences(node);
-      const readsQuantity = (aggregate: AggregateNode) =>
-        references.some((reference) => reference.aggregate === aggregate && /quantity|count/i.test(reference.name));
-      for (const aggregate of formulaAggregates(node)) {
-        if (aggregate.fn !== "sum" || readsQuantity(aggregate)) continue;
+      const readsQuantity = (aggregate: AggregateExpr) =>
+        references.some((reference) => reference.within === aggregate && /quantity|count/i.test(reference.name));
+      for (const { node: aggregate, nested } of pathExpressions(node)) {
+        if (nested || aggregate.kind !== "aggregate" || aggregate.fn !== "sum" || readsQuantity(aggregate)) continue;
         const own = factorsOf(id);
-        for (const related of calculator.related(id, aggregate.selector)) {
+        for (const related of calculator.related(id, aggregate.path[0].selector)) {
           if (relationshipQuantity(related.via) !== undefined) continue;
           // Reached as a part or as the whole: the quantity on that relationship is the formula's to read.
           if ((wholes.get(related.id) ?? []).some((entry) => entry.whole === id)) continue;
@@ -122,7 +122,7 @@ export function uncountedElementIssues(
           const many = Array.from(factorsOf(related.id)).filter(([key]) => !own.has(key));
           if (many.length === 0) continue;
           const product = many.reduce((total, [, quantity]) => total * quantity, 1);
-          const numbers = numbersRead(calculator, related, references.filter((reference) => reference.aggregate === aggregate).map((reference) => reference.name));
+          const numbers = numbersRead(calculator, related, references.filter((reference) => reference.within === aggregate).map((reference) => reference.name));
           if (numbers.has(product) || many.some(([, quantity]) => numbers.has(quantity))) continue;
           problems.push({
             attribute: attribute.name,

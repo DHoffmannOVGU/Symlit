@@ -42,7 +42,23 @@ the three drift further apart.
 - **E5** A mistake is answered with what is wrong and how it is written
   instead, in the words of the model, not of the grammar.
 
-The reader is introduced in two steps: first next to the three readers, with
-a test that it reads every text of the fixture as they do
-(`shared/expression.test.ts`); then formulas, conditions and rules are
-switched over to it and the three are removed.
+The reader was introduced in two steps: first next to the three readers, with
+a test that it read every text of the fixture as they did; then formulas,
+conditions and rules were switched over to it and the three were removed.
+The switch was checked by calculating every example model before and after:
+values and Validate messages stayed the same except where a text that was
+refused now reads.
+
+## What the one calculator keeps apart
+
+- **Strict and lenient.** In a formula (also in an aggregate's `where` and in
+  `if(…)`) an empty value compared by size leaves the result not calculated
+  yet. In a rule, at its top level and in the `where` and `has` of
+  `any of` / `all of` / `none of`, the comparison does not hold.
+- **As entered and as calculated.** A comparison of an attribute, a name or a
+  text with another compares the values as they are entered (a list option,
+  a yes/no, a date, a text). A comparison with a calculation on either side
+  compares calculated values.
+- **Inside another expression, names stay names.** An aggregate or phrase
+  inside another is not linked to attribute and relationship ids, since the
+  element it starts from is only known when it is calculated.

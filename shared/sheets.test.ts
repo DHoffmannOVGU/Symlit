@@ -235,13 +235,21 @@ test("a formula of the type that gives nothing is said, not left as an empty cel
           { id: "p", name: "passed", type: "number", value: "1" },
           { id: "c", name: "checks", type: "number", value: "1" },
           { id: "s", name: "status", type: "related", formula: 'if([passed] = [checks], "verified", "open")' },
+          { id: "d", name: "deep", type: "related", formula: 'count(of "verified by" of "runs on")' },
         ],
       },
     ],
     relationships: [],
   };
-  const table = buildSheetTable(sheet([{ type: "Requirement", columns: [{ header: "Status", value: "[status]" }] }]), stuck);
-  assert.match(table.problems[0], /^Column "Status" for Range: A condition compares with/);
+  const columns = [
+    { header: "Status", value: "[status]" },
+    { header: "Deep", value: "[deep]" },
+  ];
+  const table = buildSheetTable(sheet([{ type: "Requirement", columns }]), stuck);
+  // Two attributes compared in if(…) read since the one expression language (#216).
+  assert.deepEqual(sheetTableRows(table), [["verified", ""]]);
+  assert.equal(table.problems.length, 1);
+  assert.match(table.problems[0], /^Column "Deep" for Range: An aggregate follows one relationship only/);
 });
 
 test("the Requirements fulfilment template's sheets say where every requirement stands", () => {

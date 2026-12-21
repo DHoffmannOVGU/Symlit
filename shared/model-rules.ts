@@ -22,7 +22,8 @@ import {
   unknownRuleAttributes,
   type RuleBlocker,
 } from "./rule-evaluation";
-import { remapRuleIds, type RuleCondition } from "./rule-text";
+import type { Expr } from "./expression";
+import { remapRuleIds } from "./rule-text";
 import type { ModelRule, ModelRuleCondition, ModelRuleOutcome, ProjectType } from "./schema";
 
 /** An element of a diagram, as stored or as on the canvas. */
@@ -159,7 +160,7 @@ export const calculatorFor = (graph: RelatedGraph) => {
 };
 
 /** A rule's condition, or an Error when its text cannot be read. */
-const readRuleCondition = (rule: ModelRule): RuleCondition | null | Error => {
+const readRuleCondition = (rule: ModelRule): Expr | null | Error => {
   try {
     return ruleConditionOf(rule);
   } catch (error) {

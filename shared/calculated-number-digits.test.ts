@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateFormula, formatFormulaValue, parseFormula } from "./formula";
+import { readFormula } from "./expression";
+import { evaluateFormula, formatFormulaValue } from "./formula";
 
 /* A calculated number keeps the digits that make it what it is (#431): it was cut to six decimals. */
 
-const shown = (formula: string) => formatFormulaValue(evaluateFormula(parseFormula(formula), () => 0));
+const shown = (formula: string) => formatFormulaValue(evaluateFormula(readFormula(formula), { value: () => 0 }));
 
 test("small values and values close to a whole number are shown, not rounded away", () => {
   assert.equal(shown("1 / 2000000"), "5e-7");

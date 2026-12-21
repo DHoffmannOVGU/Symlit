@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseFormula, printFormula, type ConditionNode, type ConditionOperator, type FormulaNode, type RelatedSelector } from "./formula";
-import { parseRuleCondition, printRuleCondition, type RuleCondition, type RuleOperand } from "./rule-text";
 import {
   expressionGives,
   printExpression,
   readCondition,
   readFormula,
   type Expr,
-  type PathFunction,
-  type ReferenceExpr,
-  type TruthWord,
 } from "./expression";
 import { DERIVED_FORMULAS, RELATED_FORMULAS, RULE_CONDITIONS } from "./expression.fixture";
 
@@ -45,129 +40,6 @@ const message = (run: () => unknown): string => {
 const shape = (tree: Expr | null): unknown =>
   JSON.parse(JSON.stringify(tree, (key, value) => (key === "start" || key === "end" ? undefined : value)));
 
-// --- Today's three readers, in the one tree's terms ---------------------------
-
-const referenceOf = (scope: "focus" | "own", from: { name: string; start?: number; end?: number }): ReferenceExpr => ({
-  kind: "reference",
-  scope,
-  name: from.name,
-  start: from.start,
-  end: from.end,
-});
-/** Today's conditions hold a negative number as one value; a formula reads it as a minus in front of a number. */
-const numberOf = (value: number): Expr => (value < 0 ? { kind: "negate", operand: { kind: "number", value: -value } } : { kind: "number", value });
-const stepOf = (selector: RelatedSelector, where: ConditionNode | null) => ({ selector, where: where ? fromCondition(where) : null });
-
-/** What follows `where` and `has`, and the condition of `if(…)`. */
-function fromCondition(node: ConditionNode): Expr {
-  if (node.kind !== "compare") return { kind: node.kind, left: fromCondition(node.left), right: fromCondition(node.right) };
-  const left: Expr = node.field.kind === "attribute" ? referenceOf("focus", node.field) : { kind: "field", scope: "focus", field: node.field.kind };
-  let right: Expr | null = null;
-  if (!["exists", "missing", "is-true", "is-false"].includes(node.operator)) {
-    if (node.own) right = referenceOf("own", node.own);
-    else if (node.valueStart !== undefined) right = { kind: "text", value: node.value, start: node.valueStart, end: node.valueEnd };
-    else if (["yes", "no", "true", "false"].includes(node.value)) right = { kind: "truth", value: node.value as TruthWord };
-    else right = numberOf(Number(node.value));
-  }
-  return { kind: "compare", operator: node.operator, left, right };
-}
-
-/** A formula's value. */
-function fromFormula(node: FormulaNode): Expr {
-  switch (node.kind) {
-    case "number":
-      return { kind: "number", value: node.value };
-    case "text":
-      return { kind: "text", value: node.value };
-    case "reference":
-      return referenceOf("focus", node);
-    case "negate":
-      return { kind: "negate", operand: fromFormula(node.operand) };
-    case "binary":
-      return { kind: "binary", operator: node.operator, left: fromFormula(node.left), right: fromFormula(node.right) };
-    case "call":
-      return { kind: "call", name: node.name, args: node.args.map(fromFormula) };
-    case "if":
-      return { kind: "if", condition: fromCondition(node.condition), then: fromFormula(node.then), otherwise: fromFormula(node.otherwise) };
-    case "chosen":
-      return { kind: "call", name: "count", args: [referenceOf("focus", node)] };
-    case "bound":
-      return { kind: "call", name: node.which, args: [referenceOf("focus", node)] };
-    case "aggregate": {
-      const path = [stepOf(node.selector, node.where)];
-      if (!node.route) return { kind: "aggregate", fn: node.fn as PathFunction, value: node.value ? fromFormula(node.value) : null, path };
-      return {
-        kind: "share",
-        value: fromFormula(node.value!),
-        operator: node.route.operator,
-        limit: node.route.own ? referenceOf("own", node.route.own) : numberOf(node.route.limit),
-        path,
-        by: node.route.by ? referenceOf("focus", node.route.by) : null,
-      };
-    }
-  }
-}
-
-function fromOperand(operand: RuleOperand): Expr {
-  switch (operand.kind) {
-    case "field":
-      return { kind: "field", scope: "focus", field: operand.field };
-    case "text":
-      return { kind: "text", value: operand.value, start: operand.start, end: operand.end };
-    case "truth":
-      return { kind: "truth", value: operand.value as TruthWord };
-    case "value":
-      return fromFormula(operand.node);
-  }
-}
-
-/** A model rule's condition. */
-function fromRule(node: RuleCondition): Expr {
-  switch (node.kind) {
-    case "and":
-    case "or":
-      return { kind: node.kind, left: fromRule(node.left), right: fromRule(node.right) };
-    case "not":
-      return { kind: "not", operand: fromRule(node.operand) };
-    case "compare":
-      return { kind: "compare", operator: node.operator, left: fromOperand(node.left), right: node.right ? fromOperand(node.right) : null };
-    case "related":
-      return { kind: "quantified", quantifier: node.quantifier, path: [stepOf(node.selector, node.where)], has: node.has ? fromCondition(node.has) : null };
-  }
-}
-
-/** Today's reader for a place: its tree in the one tree's terms, and the text today's printer gives. */
-function today(place: Place, text: string): { tree: Expr; print: string } {
-  if (place === "rule") {
-    const condition = parseRuleCondition(text);
-    assert.ok(condition, `no condition: ${text}`);
-    return { tree: fromRule(condition), print: printRuleCondition(condition) };
-  }
-  const formula = parseFormula(text, { aggregates: place === "related" });
-  return { tree: fromFormula(formula), print: printFormula(formula) };
-}
-
-/**
- * Where a tree of the one reader differs from today's, as a list; empty when
- * they are the same. Where a part stands in the text counts wherever today's
- * tree says it (today's formulas do not say it for a text in quotes).
- */
-function differences(actual: unknown, expected: unknown, path = "tree"): string[] {
-  const unlike = () => [`${path}: ${JSON.stringify(actual)} instead of ${JSON.stringify(expected)}`];
-  if (expected === null || typeof expected !== "object") return Object.is(actual, expected) ? [] : unlike();
-  if (actual === null || typeof actual !== "object") return unlike();
-  if (Array.isArray(expected)) {
-    if (!Array.isArray(actual) || actual.length !== expected.length) return unlike();
-    return expected.flatMap((item, index) => differences(actual[index], item, `${path}[${index}]`));
-  }
-  const want = expected as Record<string, unknown>;
-  const have = actual as Record<string, unknown>;
-  return [...new Set([...Object.keys(want), ...Object.keys(have)])].flatMap((key) => {
-    if (want[key] !== undefined) return differences(have[key], want[key], `${path}.${key}`);
-    return have[key] === undefined || key === "start" || key === "end" ? [] : [`${path}.${key}: only the one reader has it`];
-  });
-}
-
 // --- The formulas and rules models hold -----------------------------------------
 
 test("the corpus holds the formulas and rules of the example models, each once", () => {
@@ -175,29 +47,6 @@ test("the corpus holds the formulas and rules of the example models, each once",
   assert.equal(RELATED_FORMULAS.length, 462);
   assert.equal(RULE_CONDITIONS.length, 236);
   for (const texts of [DERIVED_FORMULAS, RELATED_FORMULAS, RULE_CONDITIONS]) assert.equal(new Set(texts).size, texts.length);
-});
-
-test("every formula and rule of the example models reads as today's three readers read it", () => {
-  for (const [place, text] of CORPUS) {
-    assert.deepEqual(differences(read(place, text), today(place, text).tree), [], `${place}: ${text}`);
-  }
-});
-
-test("every formula and rule of the example models prints as today's printers print it", () => {
-  // Today's printer takes the quotes off a text after where that reads as a
-  // number or as yes/no ("5", "true"); a where compares with the text either
-  // way. The one tree keeps what was written.
-  const quotesKept = new Map([['count(of "connects" where [conjugated] = "true")', 'count(of "connects" where [conjugated] = true)']]);
-  for (const [place, text] of CORPUS) {
-    const print = printExpression(read(place, text));
-    const before = today(place, text).print;
-    if (quotesKept.has(text)) {
-      assert.equal(before, quotesKept.get(text));
-      assert.equal(print, text);
-    } else {
-      assert.equal(print, before, `${place}: ${text}`);
-    }
-  }
 });
 
 test("a formula or rule of the example models prints as it is written, and its print reads back the same", () => {
@@ -283,7 +132,7 @@ test("the same condition reads the same in a rule, in if(…), after where and a
 });
 
 test("what one place read and another refused reads in every place", () => {
-  const refusedToday: Array<[Place, string]> = [
+  const onceRefused: Array<[Place, string]> = [
     // #216: two attributes are compared the same way in if(…) and in a rule.
     ["derived", "if([measured] >= [target], 1, 0)"],
     ["rule", "[measured] >= own [target]"],
@@ -314,8 +163,7 @@ test("what one place read and another refused reads in every place", () => {
     ["rule", "lowest([consumption]) >= 400"],
     ["related", 'count(of "has" where highest([consumption]) > 750)'],
   ];
-  for (const [place, text] of refusedToday) {
-    assert.notEqual(message(() => today(place, text)), "", `today reads ${place}: ${text}`);
+  for (const [place, text] of onceRefused) {
     const tree = read(place, text);
     assert.deepEqual(shape(read(place, printExpression(tree))), shape(tree), `${place}: ${text}`);
   }
@@ -565,7 +413,7 @@ test("a mistake in a formula says what is wrong", () => {
   // Two steps: one aggregate inside the other, where that gives the same as one aggregate over both steps.
   assert.match(
     formula('sum([bonus] of "made by" of "contains")'),
-    /one relationship only, not "of … of …"\. For two steps, write one aggregate inside the other: sum\(sum\(\[bonus\] of "made by"\) of "contains"\)\..*Related Formula/,
+    /one relationship only, not "of … of …"\. For two steps, write one aggregate inside the other, the inner one is taken on each element the outer one reaches: sum\(sum\(\[bonus\] of "made by"\) of "contains"\)\..*Related Formula/,
   );
   assert.match(formula('count(of "made by" of "contains")'), /sum\(count\(of "made by"\) of "contains"\)/);
   assert.match(formula('avg([bonus] of "made by" of "contains")'), /not "of … of …"\. Give the elements in between a Related Formula that takes the first step, and avg that here/);

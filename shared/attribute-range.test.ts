@@ -58,7 +58,8 @@ test("Validate lists one issue per attribute out of its range", () => {
 });
 
 test("lowest() and highest() parse, print and read a Number's range; a missing bound waits, like an empty value", async () => {
-  const { parseFormula, printFormula, formulaReferenceNames, isFormulaPending } = await import("./formula");
+  const { isFormulaPending } = await import("./formula");
+  const { readFormula: parseFormula, printExpression: printFormula, formulaReferenceNames } = await import("./expression");
   const { RelatedCalculator } = await import("./related-formula");
   const parsed = parseFormula("round([battery capacity] * lowest([usable share]) / highest( [consumption] ))");
   assert.equal(printFormula(parsed), "round([battery capacity] * lowest([usable share]) / highest([consumption]))");

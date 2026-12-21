@@ -86,7 +86,7 @@
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text
-  attribute. `name of "…"` without brackets says to write `[name]`. (#189)
+  attribute. `name of "…"` without brackets reads the same. (#189)
 - Metamodels: a type's attribute can be marked **Unique within the type**
   (part numbers, race numbers, station codes). Validate (also the API's)
   reports elements of the type and its specializations that share a value,
@@ -313,6 +313,36 @@
   once there are some. Search, sorting and Back up all appear with the first
   project. An empty diagram says how to begin. Project cards and the filter
   say **Model** where they said Instance.
+- Formulas, conditions and model rules are one language now. What you can
+  write after `where`, after `has`, in `if(…)` and in a rule is the same
+  everywhere, read by one reader and calculated by one calculator
+  (`shared/expression.ts`; decision record
+  `docs/decisions/expression-language.md`). Existing formulas and rules
+  calculate as before. What one place read and another refused now reads in
+  every place:
+  - both sides of a comparison calculate, also after `where`, `has` and in
+    `if(…)`: `if([measured] >= [target], 1, 0)`, `count(of "stops at" where
+    [level] - own [base level] > 3)`,
+    `if(count(of "made by" where [country] = "China") > 0, [CO2], 0)`
+    (#181, #183, #216);
+  - `own [x]` stands on either side of a comparison and inside what an
+    aggregate adds up, also inside `if(…)`:
+    `sum(if([level] < own [top level], 1, 0) of "stops at")`. Such a sum gave
+    0 before (#287);
+  - a Yes/No attribute alone is a condition (`if([refrigerated], 4, 20)`,
+    `for Vaccine where [refrigerated] and [temperature] < 8`), and `not`
+    works wherever a condition stands (#272);
+  - `name`, `type` and `description` are values like any other:
+    `count(of "same as" where name = own name)`, `list(name of "at berth")`
+    (#271);
+  - an aggregate can stand inside another and takes its step on each related
+    element: `sum(count(of "contains") of "consists of")`. A path written as
+    `of … of …` is still refused and says how to write it;
+  - `lowest([x])`, `highest([x])` and `count([x])` read in rules and after
+    `where` as they do in a formula (#180).
+  Messages for a mistake changed with it: a bare word says
+  `"mass": attributes go in square brackets ([mass]), texts in quotes
+  ("mass").`, an unfinished formula says after what something is missing.
 - Exporting a model includes its metamodels by default, in the export dialog
   and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain

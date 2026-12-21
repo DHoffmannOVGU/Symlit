@@ -1,7 +1,7 @@
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
-import { formulaAggregates, formulaReferenceNames, parseFormula, scopedReferences, type FormulaNode } from "./formula";
+import { formulaReferenceNames, pathExpressions, readFormula, scopedReferences, type Expr } from "./expression";
 import { ELEMENT_FIELDS, isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import { FormulaUnits, resultUnitProblem } from "./formula-units";
 import { parseUnit } from "./unit-algebra";
@@ -507,7 +507,7 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
       if (!formula) continue;
       let error: string | null = null;
       try {
-        const node = parseFormula(formula, { aggregates: attribute.type === "related" });
+        const node = readFormula(formula, { related: attribute.type === "related" });
         for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, readable, attribute.id);
       } catch (caught) {
         error = (caught instanceof Error ? caught.message : String(caught)).trim() || "The formula cannot be read.";
@@ -564,37 +564,39 @@ export function unmatchedAggregateIssues(
     for (const attribute of element.attributes) {
       if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
       const formula = attribute.formula.trim();
-      let node: FormulaNode;
+      let node: Expr;
       try {
-        node = parseFormula(formula, { aggregates: true });
+        node = readFormula(formula, { related: true });
       } catch {
         continue; // invalidFormulaIssues reports it.
       }
       const references = scopedReferences(node);
       const problems: string[] = [];
-      for (const aggregate of formulaAggregates(node)) {
-        const selected = aggregate.selector.relationship;
+      for (const { node: path, nested } of pathExpressions(node)) {
+        const { selector } = path.path[0];
+        const selected = selector.relationship;
         const over = selected === null ? "any relationship" : `"${selected}"`;
         if (selected !== null && !selected.trim().startsWith("rel:") && !relationNames.has(lower(selected))) {
           problems.push(`no relationship is named "${selected.trim()}"`);
           continue;
         }
-        const reached = calculator.related(id, aggregate.selector);
-        const inValue = new Set(aggregate.value ? scopedReferences(aggregate.value).map((reference) => reference.start) : []);
+        // What one aggregate inside another reaches starts at a related element: only its names are looked for.
+        const reached = nested ? [] : calculator.related(id, selector);
+        const texts = path.kind === "aggregate" && (path.fn === "list" || path.fn === "only");
         for (const reference of references) {
-          if (reference.aggregate !== aggregate || reference.name.trim().startsWith("attr:")) continue;
+          if (reference.within !== path || reference.name.trim().startsWith("attr:")) continue;
           const name = lower(reference.name);
           // What is added up must be on a related element; a `where` only needs to exist somewhere.
           // list and only read a related element's name, type or description (#189).
-          const field = (aggregate.fn === "list" || aggregate.fn === "only") && inValue.has(reference.start) && (ELEMENT_FIELDS as readonly string[]).includes(name);
+          const field = texts && reference.taken && (ELEMENT_FIELDS as readonly string[]).includes(name);
           const found =
             field ||
-            (reached.length > 0 && inValue.has(reference.start)
+            (reached.length > 0 && reference.taken
               ? reached.some((candidate) => hasAttribute(candidate.attributes, name) || hasAttribute(candidate.via?.attributes, name))
               : attributeNames.has(name));
           if (found) continue;
           problems.push(
-            reached.length > 0 && inValue.has(reference.start)
+            reached.length > 0 && reference.taken
               ? reached.length === 1
                 ? `the element related by ${over} has no attribute "${reference.name.trim()}"`
                 : `none of the ${reached.length} elements related by ${over} has an attribute "${reference.name.trim()}"`
@@ -653,20 +655,22 @@ export function unevenShareIssues(calculator: RelatedCalculator, elementIds: Ite
     const element = calculator.element(id);
     for (const attribute of element?.attributes ?? []) {
       if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.includes("share")) continue;
-      let node: FormulaNode;
+      let node: Expr;
       try {
-        node = parseFormula(attribute.formula.trim(), { aggregates: true });
+        node = readFormula(attribute.formula.trim(), { related: true });
       } catch {
         continue; // invalidFormulaIssues reports it.
       }
-      for (const aggregate of formulaAggregates(node)) {
-        if (!aggregate.route?.by) continue;
-        for (const uneven of calculator.unevenBranchShares(id, aggregate)) {
-          const key = `${uneven.element.id}\u0000${aggregate.selector.direction}\u0000${(aggregate.selector.relationship ?? "").toLowerCase()}\u0000${uneven.attribute.toLowerCase()}`;
+      for (const { node: share, nested } of pathExpressions(node)) {
+        // A share inside an aggregate starts at each related element: the formula's own routes are what is checked here.
+        if (share.kind !== "share" || !share.by || nested) continue;
+        const { selector } = share.path[0];
+        for (const uneven of calculator.unevenBranchShares(id, share)) {
+          const key = `${uneven.element.id}\u0000${selector.direction}\u0000${(selector.relationship ?? "").toLowerCase()}\u0000${uneven.attribute.toLowerCase()}`;
           if (!asked.has(uneven.element.id) || issues.has(key)) continue;
           const name = uneven.element.name?.trim() || "an element";
           const branches = uneven.branches === 1 ? "the one branch" : `the ${uneven.branches} branches`;
-          const direction = aggregate.selector.direction === "incoming" ? "into" : "from";
+          const direction = selector.direction === "incoming" ? "into" : "from";
           issues.set(key, {
             type: "node",
             id: uneven.element.id,

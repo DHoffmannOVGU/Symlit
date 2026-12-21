@@ -1,5 +1,5 @@
 import { cleanRange, sameRange, type AttributeRange } from "./attribute-range";
-import { formulaReferenceNames, parseFormula } from "./formula";
+import { formulaReferenceNames, readFormula } from "./expression";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { resolveAttributeReference, type GraphAttribute } from "./related-formula";
 
@@ -165,7 +165,7 @@ export function changedTypeAttributes(
 /** Whether a formula can be calculated with these attributes: every attribute it reads is there. */
 function readsExistingAttributes(formula: string, type: unknown, attributes: StoredAttribute[], ownId: unknown): boolean {
   try {
-    const node = parseFormula(formula, { aggregates: type === "related" });
+    const node = readFormula(formula, { related: type === "related" });
     const candidates = attributes.filter((attribute) => typeof attribute.id === "string") as unknown as GraphAttribute[];
     for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, candidates, String(ownId));
     return true;
