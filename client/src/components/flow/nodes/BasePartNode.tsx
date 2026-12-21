@@ -8,6 +8,7 @@ import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { AlertTriangle as AlertTriangleIcon, BadgeAlert as BadgeAlertIcon, BadgeCheck as BadgeCheckIcon, Copy as CopyIcon, Pencil as PencilIcon, Trash2 as Trash2Icon } from "lucide-react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { elementCardAppearance, pickElementStyle, showsDescription } from "@/lib/element-style";
+import { elementInk, elementTint, onSolidText, withAlpha } from "@/lib/element-colors";
 import { useFitText } from "@/lib/fit-text";
 import { useHiddenRelationships } from "./hidden-relationships-context";
 
@@ -81,7 +82,7 @@ const OverviewNode = ({ data, selected, width, height, config }: BasePartNodePro
   return (
     <div
       data-testid="element-card-overview"
-      className={`overflow-hidden px-4 py-3 text-sm font-semibold ${appearance.onSolid ? "text-white" : "text-foreground"}`}
+      className={`overflow-hidden px-4 py-3 text-sm font-semibold ${appearance.onSolid ? "text-on-solid" : "text-foreground"}`}
       style={{
         boxSizing: "border-box",
         width: (width ?? 0) > WRAPPER_BORDER ? width! - WRAPPER_BORDER : 180,
@@ -89,9 +90,10 @@ const OverviewNode = ({ data, selected, width, height, config }: BasePartNodePro
         borderRadius: appearance.borderRadius,
         borderStyle: nodeData.isDraft ? "dashed" : appearance.borderStyle,
         borderWidth: selected ? Math.max(appearance.borderWidth, 4) : appearance.borderWidth,
-        borderColor: selected || nodeData.ruleAccentColor || nodeData.alwaysShowAccent ? accentColor : `${accentColor}70`,
-        backgroundColor: appearance.backgroundColor ?? "hsl(var(--card))",
-      }}
+        borderColor: selected || nodeData.ruleAccentColor || nodeData.alwaysShowAccent ? accentColor : withAlpha(accentColor, 0.44),
+        backgroundColor: appearance.backgroundColor ?? "hsl(var(--node))",
+        ...(appearance.onSolid ? { "--on-solid": onSolidText(accentColor) } : {}),
+      } as React.CSSProperties}
     >
       {nodeData.label}
     </div>
@@ -110,7 +112,8 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const appearance = elementCardAppearance(pickElementStyle(nodeData), nodeData.color || config.defaultAccentColor);
 
   const onSolid = appearance.onSolid;
-  const iconBg = onSolid ? "rgba(255,255,255,0.22)" : nodeData.color ? `${accentColor}25` : config.defaultIconBg;
+  const iconBg = onSolid ? "rgb(var(--on-solid) / 0.18)" : elementTint(accentColor);
+  const iconColor = onSolid ? "rgb(var(--on-solid))" : elementInk(accentColor);
   const typeLabel = nodeData.type || config.defaultTypeLabel;
   const isDraft = Boolean(nodeData.isDraft);
   const alwaysShowAccent = Boolean(nodeData.alwaysShowAccent);
@@ -121,23 +124,24 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const shouldShowRuleAccent =
     ruleEmphasis !== "none" && Boolean(nodeData.ruleAccentColor);
   const idleAccentBorderColor = shouldShowRuleAccent
-    ? `${accentColor}${ruleEmphasis === "strong" ? "D0" : "90"}`
+    ? withAlpha(accentColor, ruleEmphasis === "strong" ? 0.82 : 0.56)
     : alwaysShowAccent
-      ? `${accentColor}70`
+      ? withAlpha(accentColor, 0.44)
       : undefined;
   const idleAccentShadow = shouldShowRuleAccent
     ? ruleEmphasis === "strong"
-      ? `0 0 0 1px ${accentColor}35, 0 12px 22px -10px ${accentColor}55`
-      : `0 8px 14px -8px ${accentColor}40`
+      ? `0 0 0 1px ${withAlpha(accentColor, 0.21)}, 0 12px 22px -10px ${withAlpha(accentColor, 0.33)}`
+      : `0 8px 14px -8px ${withAlpha(accentColor, 0.25)}`
     : alwaysShowAccent
-      ? `0 8px 12px -6px ${accentColor}14`
+      ? `0 8px 12px -6px ${withAlpha(accentColor, 0.08)}`
       : undefined;
-  const hoverAccentBorderColor = `${accentColor}B0`;
-  const hoverAccentShadow = `0 10px 18px -8px ${accentColor}22`;
-  const selectedAccentShadow = `0 10px 15px -3px ${accentColor}20`;
+  const hoverAccentBorderColor = withAlpha(accentColor, 0.69);
+  const hoverAccentShadow = `0 10px 18px -8px ${withAlpha(accentColor, 0.13)}`;
+  const selectedAccentShadow = `0 0 0 3px ${withAlpha(accentColor, 0.16)}, 0 10px 15px -3px ${withAlpha(accentColor, 0.13)}`;
   const fulfilledCount = ruleStatusItems.filter((item) => item.state === "fulfilled").length;
   const unfulfilledCount = ruleStatusItems.length - fulfilledCount;
   const hasMixedRuleStates = fulfilledCount > 0 && unfulfilledCount > 0;
+  const ruleStatusVar = hasMixedRuleStates ? "--warning" : unfulfilledCount > 0 ? "--destructive" : "--success";
   const statusSummary = ruleStatusItems.length
     ? ruleStatusItems.map((item) => `${item.state === "fulfilled" ? "Fulfilled" : "Not fulfilled"}: ${item.label}`).join("\n")
     : undefined;
@@ -219,7 +223,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
         minHeight={110}
         isVisible={selected}
         lineStyle={{ borderColor: accentColor }}
-        handleClassName="h-3 w-3 bg-white border-2 rounded"
+        handleClassName="h-3 w-3 bg-card border-2 rounded"
         handleStyle={{ borderColor: accentColor }}
       />
 
@@ -228,7 +232,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           ${config.containerClassName}
           min-h-[110px] flex flex-col
           ${fixedSize ? "" : "max-w-[300px]"}
-          ${selected ? config.selectedClassName : alwaysShowAccent ? "" : "border-border"}
+          ${selected ? config.selectedClassName : alwaysShowAccent ? "" : "border-node-border"}
           ${isDraft ? "border-dashed opacity-80" : ""}
           ${nodeData.notReached && !selected ? "opacity-40" : ""}
         `}
@@ -242,6 +246,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           borderStyle: isDraft ? "dashed" : appearance.borderStyle,
           borderRadius: appearance.borderRadius,
           backgroundColor: appearance.backgroundColor,
+          ...(onSolid ? { "--on-solid": onSolidText(accentColor) } : {}),
           ...(appearance.borderRadius > 100 ? { paddingLeft: 28, paddingRight: 28 } : {}),
           borderColor: selected
             ? accentColor
@@ -253,7 +258,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
             : alwaysShowAccent
               ? idleAccentShadow
               : undefined,
-        }}
+        } as React.CSSProperties}
         onMouseEnter={(e) => {
           if (selected) return;
           e.currentTarget.style.borderColor = hoverAccentBorderColor;
@@ -266,10 +271,10 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
         }}
       >
         {/* Header */}
-        <div className={`flex items-center justify-between gap-3 mb-2 pb-2 border-b ${onSolid ? "border-white/25" : "border-border/50"}`}>
+        <div className={`flex items-center justify-between gap-3 mb-2 pb-2 border-b ${onSolid ? "border-on-solid/25" : "border-border/50"}`}>
           <div
             className="p-1.5 rounded"
-            style={{ backgroundColor: iconBg, color: onSolid ? "#ffffff" : accentColor }}
+            style={{ backgroundColor: iconBg, color: iconColor }}
           >
             <ElementIcon name={nodeData.icon} className="w-4 h-4" />
           </div>
@@ -287,7 +292,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
 
           {appearance.showTypeLabel ? (
             <div
-              className={`text-xs font-mono uppercase tracking-wider truncate max-w-[100px] ${onSolid ? "text-white/80" : "text-muted-foreground"}`}
+              className={`text-xs font-mono uppercase tracking-wider truncate max-w-[100px] ${onSolid ? "text-on-solid/80" : "text-muted-foreground"}`}
               title={typeLabel}
               data-testid="element-type-label"
             >
@@ -302,12 +307,12 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
             data-testid="element-action-bar"
             data-placement={actionBarBelow ? "below" : "above"}
           >
-            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white/96 p-1 shadow-lg backdrop-blur">
+            <div className="flex items-center gap-1 rounded-lg border border-border bg-popover/95 p-1 shadow-lg backdrop-blur">
                   <button
                     type="button"
                     className={`
-                      inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-slate-700 transition-colors
-                      ${isReadOnly ? "cursor-not-allowed opacity-40" : "hover:bg-slate-100"}
+                      inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-foreground transition-colors
+                      ${isReadOnly ? "cursor-not-allowed opacity-40" : "hover:bg-muted"}
                     `}
                     title={isReadOnly ? "Types from a referenced metamodel are read-only" : "Edit"}
                     onMouseDown={(event) => event.stopPropagation()}
@@ -321,7 +326,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
                   </button>
                   <button
                     type="button"
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-slate-100"
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted"
                     title="Duplicate"
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => handleAction(event, "copy")}
@@ -355,9 +360,9 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
                 key={`${tag.ruleName}:${tag.label}:${index}`}
                 className="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold"
                 style={{
-                  borderColor: `${tag.color || "#6366f1"}70`,
-                  backgroundColor: `${tag.color || "#6366f1"}16`,
-                  color: tag.color || "#6366f1",
+                  borderColor: withAlpha(tag.color || "#6366f1", 0.44),
+                  backgroundColor: elementTint(tag.color || "#6366f1"),
+                  color: elementInk(tag.color || "#6366f1"),
                 }}
                 title={`Derived by ${tag.origin === "meta" ? "meta rule" : tag.origin === "instance" ? "instance rule" : "model rule"}: ${tag.ruleName}`}
               >
@@ -372,21 +377,9 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
             <div
               className="inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[10px] font-semibold uppercase tracking-wide"
               style={{
-                borderColor: hasMixedRuleStates
-                  ? "rgba(217, 119, 6, 0.45)"
-                  : unfulfilledCount > 0
-                    ? "rgba(185, 28, 28, 0.45)"
-                    : "rgba(21, 128, 61, 0.45)",
-                backgroundColor: hasMixedRuleStates
-                  ? "rgba(217, 119, 6, 0.12)"
-                  : unfulfilledCount > 0
-                    ? "rgba(185, 28, 28, 0.12)"
-                    : "rgba(21, 128, 61, 0.12)",
-                color: hasMixedRuleStates
-                  ? "#b45309"
-                  : unfulfilledCount > 0
-                    ? "#b91c1c"
-                    : "#15803d",
+                borderColor: `hsl(var(${ruleStatusVar}) / 0.45)`,
+                backgroundColor: `hsl(var(${ruleStatusVar}) / 0.12)`,
+                color: `hsl(var(${ruleStatusVar}))`,
               }}
               title={statusSummary}
             >
@@ -440,7 +433,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           ) : (
             <div
               ref={labelRef}
-              className={`shrink-0 overflow-hidden break-words font-semibold ${onSolid ? "text-white" : "text-foreground"}`}
+              className={`shrink-0 overflow-hidden break-words font-semibold ${onSolid ? "text-on-solid" : "text-foreground"}`}
               style={{
                 maxHeight: fixedSize && !hasVisibleDescription
                   ? "100%"
@@ -456,7 +449,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           {hasVisibleDescription ? (
             <div
               ref={descriptionRef}
-              className={`mt-1 overflow-hidden whitespace-pre-line break-words ${fixedSize ? "min-h-0 flex-1" : ""} ${onSolid ? "text-white/80" : "text-muted-foreground"}`}
+              className={`mt-1 overflow-hidden whitespace-pre-line break-words ${fixedSize ? "min-h-0 flex-1" : ""} ${onSolid ? "text-on-solid/80" : "text-muted-foreground"}`}
               style={fixedSize ? undefined : { maxHeight: `${8 * 12 * 1.35}px` }}
               title={description}
               data-testid="element-description"

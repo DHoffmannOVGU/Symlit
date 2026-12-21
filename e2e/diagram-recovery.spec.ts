@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { mockLocalSession } from "./support/local-session";
+import { openRelationship } from "./support/tutorial";
 
 const project = {
   id: 1,
@@ -500,16 +501,11 @@ test("renders configured relationship semantics and preserves them after reload"
   await page.getByTestId("button-new-project").click();
   const setupDialog = page.getByRole("dialog");
   await setupDialog.getByTestId("select-template-blank-metamodel").click();
-  // The name comes first; kinds and relationship types are under "Customize".
+  // The name comes first; kinds and relationship types are folded away, and all are offered.
   await expect(setupDialog.getByTestId("input-project-name")).toBeFocused();
   await setupDialog.getByTestId("button-adjust-vocabulary").click();
   for (const relationType of ["composition", "dependency", "realization"]) {
-    const checkbox = setupDialog.getByTestId(
-      `checkbox-metamodel-relation-${relationType}`,
-    );
-    await expect(checkbox).toBeVisible();
-    await checkbox.click();
-    await expect(checkbox).toBeChecked();
+    await expect(setupDialog.getByTestId(`checkbox-metamodel-relation-${relationType}`)).toBeChecked();
   }
   await setupDialog
     .getByTestId("input-project-name")
@@ -559,10 +555,10 @@ test("renders configured relationship semantics and preserves them after reload"
       `.react-flow__edge[data-id="${change.edgeId}"]`,
     );
     await expect(edge).toBeVisible();
-    await edge.locator(".react-flow__edge-path").dblclick({ force: true });
+    // A double click on the line itself, once the canvas has stopped moving.
+    await openRelationship(page, change.edgeId);
 
     const panel = page.getByTestId("edge-attribute-panel");
-    await expect(panel).toBeVisible();
     await panel
       .getByRole("radio", { name: change.relationType, exact: true })
       .click();
@@ -661,10 +657,10 @@ test("inherits configured relationship semantics in a referenced instance model"
       `.react-flow__edge[data-id="${change.edgeId}"]`,
     );
     await expect(edge).toBeVisible();
-    await edge.locator(".react-flow__edge-path").dblclick({ force: true });
+    // A double click on the line itself, once the canvas has stopped moving.
+    await openRelationship(page, change.edgeId);
 
     const panel = page.getByTestId("edge-attribute-panel");
-    await expect(panel).toBeVisible();
     for (const relationType of ["composition", "dependency", "realization"]) {
       await expect(
         panel.getByRole("radio", { name: relationType, exact: true }),

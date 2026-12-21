@@ -1,5 +1,6 @@
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
+import { outOfRangeIssues } from "@shared/attribute-range";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useCallback, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
@@ -122,6 +123,8 @@ export function useDiagramValidation({
         // A type's formula that cannot give a value leaves it empty on every element (#162).
         ...invalidFormulaIssues(nodes.map(graphElementOf)),
         ...unknownIconIssues(nodes, symbolIds()),
+        // A type's default outside the range given for it.
+        ...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes }))),
       ]);
       return;
     }
@@ -174,6 +177,8 @@ export function useDiagramValidation({
     issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
     // An icon an element cannot show (a misspelt name, a missing symbol) shows the box (#57).
     issues.push(...unknownIconIssues(nodes, symbolIds()));
+    // A Number whose value lies outside the range given for it, or whose range runs backwards.
+    issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes }))));
     // A loop of formulas leaves values empty: say so, rather than let them be blank.
     if (ruleGraph) {
       const calculator = new RelatedCalculator(ruleGraph);

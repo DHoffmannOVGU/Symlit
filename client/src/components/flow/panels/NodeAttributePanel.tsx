@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, useEffect } from "react";
-import { formulaReferenceNames, parseFormula } from "@shared/formula";
+import { formulaReferenceNames, readFormula } from "@shared/expression";
 import { remapOwnReferences, resolveAttributeReference, storeRelatedFormula } from "@shared/related-formula";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
@@ -24,10 +24,12 @@ export type { NodeAttribute, NodeData };
 import { normalizeAttribute } from "./node-attribute/formula-utils";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
-import { missingTypeAttributes } from "@/lib/type-attributes";
+import { formulasOwnToElement, missingTypeAttributes } from "@/lib/type-attributes";
+import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialog";
 import { NodeStyleTab } from "./node-attribute/NodeStyleTab";
-import { isNeedKindLabel } from "@shared/metamodel-setup";
+import { magicNodeTypeNamed } from "@shared/metamodel-setup";
+import { ELEMENT_KINDS } from "../nodes/element-kinds";
 import { ELEMENT_STYLE_KEYS, pickElementStyle, typeStyle, type ElementStyle } from "@/lib/element-style";
 import { getDefaultStyleForType } from "../hooks/useMetamodelParts";
 
@@ -42,7 +44,6 @@ interface NodeAttributePanelProps {
   availablePartDefEdges?: Array<{
     id: string;
     edgeType: CustomEdgeData["edgeType"];
-    flowType?: "partflow" | "actionflow" | "informationflow";
     label?: string;
     sourceTypeId: string;
     targetTypeId: string;
@@ -55,6 +56,14 @@ interface NodeAttributePanelProps {
 }
 
 const NO_TYPE_PARENTS = new Map<string, Set<string>>();
+
+/** Object: what an element without a type, or with a type that is not known, is. */
+const DEFAULT_KIND = ELEMENT_KINDS[0];
+/** The built-in kind a type name stands for (Object, Behavior, ..., also under an old name such as Requirement). */
+const kindNamed = (typeLabel: string) => {
+  const kind = magicNodeTypeNamed(typeLabel);
+  return kind ? ELEMENT_KINDS.find((entry) => entry.id === kind) : undefined;
+};
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SameAsSection } from "./equivalence/SameAsSection";
@@ -103,17 +112,15 @@ export function NodeAttributePanel({
   const [inheritDialogOpen, setInheritDialogOpen] = useState(false);
   const [selectedParentId, setSelectedParentId] = useState<string>("");
   const [selectedInherited, setSelectedInherited] = useState<Set<string>>(new Set());
-  const defaultTypeValue = "__default_part__";
+  // The types this element can be of: never itself (a type in a metamodel is
+  // in the diagram's own types, and must not be offered as its own type).
+  const typeChoices = useMemo(
+    () => availablePartDefs.filter((def) => def.id !== node?.id),
+    [availablePartDefs, node?.id],
+  );
   // Instance projects also receive the built-in types in availablePartDefs;
   // they are listed above as "(Default)" already.
-  const metamodelTypes = availablePartDefs.filter((def) => !def.id.startsWith("__default_"));
-  const actionTypeValue = "__default_action__";
-  const concernTypeValue = "__default_concern__";
-  const agentTypeValue = "__default_agent__";
-  const requirementTypeValue = "__default_requirement__";
-  const eventTypeValue = "__default_event__";
-  const capabilityTypeValue = "__default_capability__";
-  const measureTypeValue = "__default_measure__";
+  const metamodelTypes = typeChoices.filter((def) => !def.id.startsWith("__default_"));
   const attributeValueLabel = node?.type === "part" ? "Value" : "Default value";
 
   const { preview: previewRelated, formulaContext } = useRelatedCalculation();
@@ -122,7 +129,7 @@ export function NodeAttributePanel({
       // On a type, the formula is only checked: each element of the type calculates it.
       if (node?.type !== "part") {
         try {
-          const parsed = parseFormula(attr.formula ?? "", { aggregates: true });
+          const parsed = readFormula(attr.formula ?? "", { related: true });
           formulaReferenceNames(parsed).forEach((name) => resolveAttributeReference(name, attributes, attr.id));
           return { references: [], note: "Each element of this type calculates it over its own related elements." };
         } catch (error) {
@@ -184,24 +191,12 @@ export function NodeAttributePanel({
   }, [node, resetAttributes]);
 
   useEffect(() => {
-    if (
-      nodeTypeId ||
-      nodeTypeLabel === "Object" ||
-      nodeTypeLabel === "Behavior" ||
-      nodeTypeLabel === "Concern" ||
-      nodeTypeLabel === "Performer" ||
-      isNeedKindLabel(nodeTypeLabel) ||
-      nodeTypeLabel === "Event" ||
-      nodeTypeLabel === "Capability" ||
-      nodeTypeLabel === "Measure"
-    ) {
-      return;
-    }
-    const match = availablePartDefs.find((def) => def.label === nodeTypeLabel);
+    if (nodeTypeId || kindNamed(nodeTypeLabel)) return;
+    const match = typeChoices.find((def) => def.label === nodeTypeLabel);
     if (match) {
       setNodeTypeId(match.id);
     }
-  }, [availablePartDefs, nodeTypeId, nodeTypeLabel]);
+  }, [typeChoices, nodeTypeId, nodeTypeLabel]);
 
   const parentOptions = useMemo(() => {
     if (nodeTypeId) {
@@ -400,6 +395,24 @@ export function NodeAttributePanel({
 
   const addMissingFromType = () => updateAttributes((prev) => [...prev, ...missingFromType]);
 
+  /** Calculated attributes whose formula differs from the type's: changed on purpose here (#280). */
+  const ownFormulas = useMemo(() => {
+    if (node?.type !== "part" || !nodeTypeId) return [];
+    return formulasOwnToElement(attributes, nodeTypeId, availablePartDefNodes, typeParentMap);
+  }, [attributes, availablePartDefNodes, node?.type, nodeTypeId, typeParentMap]);
+
+  const applyTypeFormula = (attributeId: string) => {
+    const own = ownFormulas.find((entry) => entry.attribute.id === attributeId);
+    if (!own) return;
+    updateAttributes((prev) =>
+      recalculateDerivedAttributes(
+        prev.map((attr) =>
+          attr.id === attributeId ? { ...attr, formula: own.typeAttribute.formula, unit: own.typeAttribute.unit } : attr,
+        ),
+      ),
+    );
+  };
+
   const hasDerivedFormulaErrors = attributeList.hasFormulaErrors;
   const hasDuplicateAttributeNames = attributeList.hasDuplicateNames;
 
@@ -451,77 +464,20 @@ export function NodeAttributePanel({
                 <Select
                   value={
                     nodeTypeId ||
-                    (nodeTypeLabel === "Object"
-                      ? defaultTypeValue
-                      : nodeTypeLabel === "Behavior"
-                        ? actionTypeValue
-                        : nodeTypeLabel === "Concern"
-                          ? concernTypeValue
-                          : nodeTypeLabel === "Performer"
-                            ? agentTypeValue
-                            : isNeedKindLabel(nodeTypeLabel)
-                              ? requirementTypeValue
-                              : nodeTypeLabel === "Event"
-                                ? eventTypeValue
-                                : nodeTypeLabel === "Capability"
-                                  ? capabilityTypeValue
-                                : nodeTypeLabel === "Measure"
-                                  ? measureTypeValue
-                      : availablePartDefs.find((def) => def.label === nodeTypeLabel)?.id ||
-                        defaultTypeValue)
+                    kindNamed(nodeTypeLabel)?.builtInTypeId ||
+                    typeChoices.find((def) => def.label === nodeTypeLabel)?.id ||
+                    DEFAULT_KIND.builtInTypeId
                   }
                   onValueChange={(value) => {
-                    if (value === defaultTypeValue) {
-                      setNodeTypeLabel("Object");
+                    const kind = ELEMENT_KINDS.find((entry) => entry.builtInTypeId === value);
+                    if (kind) {
+                      setNodeTypeLabel(kind.label);
                       setNodeTypeId(undefined);
                       setInheritStyle(false);
                       return;
                     }
-                    if (value === actionTypeValue) {
-                      setNodeTypeLabel("Behavior");
-                      setNodeTypeId(undefined);
-                      setInheritStyle(false);
-                      return;
-                    }
-                    if (value === concernTypeValue) {
-                      setNodeTypeLabel("Concern");
-                      setNodeTypeId(undefined);
-                      setInheritStyle(false);
-                      return;
-                    }
-                    if (value === agentTypeValue) {
-                      setNodeTypeLabel("Performer");
-                      setNodeTypeId(undefined);
-                      setInheritStyle(false);
-                      return;
-                    }
-                    if (value === requirementTypeValue) {
-                      setNodeTypeLabel("Need");
-                      setNodeTypeId(undefined);
-                      setInheritStyle(false);
-                      return;
-                    }
-                    if (value === eventTypeValue) {
-                      setNodeTypeLabel("Event");
-                      setNodeTypeId(undefined);
-                      setInheritStyle(false);
-                      return;
-                    }
-                    if (value === capabilityTypeValue) {
-                      setNodeTypeLabel("Capability");
-                      setNodeTypeId(undefined);
-                      setInheritStyle(false);
-                      return;
-                    }
-                    if (value === measureTypeValue) {
-                      setNodeTypeLabel("Measure");
-                      setNodeTypeId(undefined);
-                      setInheritStyle(false);
-                      return;
-                    }
-
-                    const match = availablePartDefs.find((def) => def.id === value);
-                    setNodeTypeLabel(match?.label || "Object");
+                    const match = typeChoices.find((def) => def.id === value);
+                    setNodeTypeLabel(match?.label || DEFAULT_KIND.label);
                     setNodeTypeId(match?.id);
                     setInheritStyle(true);
                   }}
@@ -530,14 +486,11 @@ export function NodeAttributePanel({
                     <SelectValue placeholder="Select type" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={defaultTypeValue}>Object (Default)</SelectItem>
-                    <SelectItem value={actionTypeValue}>Behavior (Default)</SelectItem>
-                    <SelectItem value={concernTypeValue}>Concern (Default)</SelectItem>
-                    <SelectItem value={agentTypeValue}>Performer (Default)</SelectItem>
-                    <SelectItem value={requirementTypeValue}>Need (Default)</SelectItem>
-                    <SelectItem value={eventTypeValue}>Event (Default)</SelectItem>
-                    <SelectItem value={capabilityTypeValue}>Capability (Default)</SelectItem>
-                    <SelectItem value={measureTypeValue}>Measure (Default)</SelectItem>
+                    {ELEMENT_KINDS.map((kind) => (
+                      <SelectItem key={kind.id} value={kind.builtInTypeId}>
+                        {kind.label} (Default)
+                      </SelectItem>
+                    ))}
                     {metamodelTypes.map((def) => (
                       <SelectItem key={def.id} value={def.id}>
                         {def.label}
@@ -733,7 +686,30 @@ export function NodeAttributePanel({
                 ) : null
               }
               notice={
-                missingFromType.length > 0 ? (
+                missingFromType.length > 0 || ownFormulas.length > 0 ? (
+                  <div className="space-y-2">
+                    {ownFormulas.map(({ attribute }) => (
+                      <div
+                        key={attribute.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
+                        data-testid={`attribute-own-formula-${attribute.id}`}
+                      >
+                        <span>
+                          <strong>{attribute.name}</strong> is calculated with a formula other than {nodeTypeLabel}&apos;s, so a change to
+                          the type&apos;s formula does not reach it.
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => applyTypeFormula(attribute.id)}
+                          data-testid={`button-use-type-formula-${attribute.id}`}
+                        >
+                          Use the type's
+                        </Button>
+                      </div>
+                    ))}
+                    {missingFromType.length > 0 ? (
                   <div
                     className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
                     data-testid="attributes-missing-from-type"
@@ -745,6 +721,8 @@ export function NodeAttributePanel({
                     <Button type="button" size="sm" variant="outline" onClick={addMissingFromType} data-testid="button-add-missing-attributes">
                       Add
                     </Button>
+                  </div>
+                    ) : null}
                   </div>
                 ) : null
               }

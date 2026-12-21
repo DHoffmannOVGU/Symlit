@@ -38,7 +38,7 @@ export function ScreenshotDialog({
               <img
                 src={screenshot}
                 alt="Diagram Screenshot"
-                className="max-w-full max-h-full w-auto h-auto object-contain shadow-2xl rounded-lg border bg-white"
+                className="max-w-full max-h-full w-auto h-auto object-contain shadow-2xl rounded-lg border bg-card"
               />
             </div>
           )}

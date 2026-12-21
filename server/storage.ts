@@ -25,6 +25,7 @@ import {
   getFlowRecovery as getFlowRecoveryService,
   insertNodeIntoView as insertNodeIntoViewService,
   syncFlow as syncFlowService,
+  type FollowedTypeChanges,
 } from "./services/flow-mutations";
 import {
   createView as createViewService,
@@ -60,6 +61,9 @@ export interface IStorage {
     project: Partial<InsertProject> & { referencedMetamodels?: number[] },
   ): Promise<Project>;
   deleteProject(id: number): Promise<void>;
+  /** Sets or (with null) removes the project's public share token; leaves updatedAt alone. */
+  setProjectShareToken(id: number, token: string | null): Promise<Project>;
+  getProjectByShareToken(token: string): Promise<Project | undefined>;
 
   // Views
   getViews(projectId: number): Promise<View[]>;
@@ -83,7 +87,7 @@ export interface IStorage {
     nodes: SyncFlowNodeInput[],
     edges: FlowEdgeInput[],
     options?: { baseRevision?: string },
-  ): Promise<{ revision: string | null; relabeled: number }>;
+  ): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }>;
   insertNodeIntoView(
     viewId: number,
     nodeId: string,
@@ -175,6 +179,21 @@ export class DatabaseStorage implements IStorage {
     return project;
   }
 
+  async setProjectShareToken(id: number, token: string | null): Promise<Project> {
+    const [project] = await db
+      .update(projects)
+      .set({ shareToken: token })
+      .where(eq(projects.id, id))
+      .returning();
+    if (!project) throw new NotFoundError("Project not found");
+    return project;
+  }
+
+  async getProjectByShareToken(token: string): Promise<Project | undefined> {
+    const [project] = await db.select().from(projects).where(eq(projects.shareToken, token));
+    return project;
+  }
+
   async deleteProject(id: number): Promise<void> {
     // Views, elements, placements and relationships cascade in the database.
     await db.delete(projects).where(eq(projects.id, id));
@@ -254,7 +273,7 @@ export class DatabaseStorage implements IStorage {
     newNodes: SyncFlowNodeInput[],
     newEdges: FlowEdgeInput[],
     options?: { baseRevision?: string },
-  ): Promise<{ revision: string | null; relabeled: number }> {
+  ): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }> {
     return syncFlowService(viewId, newNodes, newEdges, options);
   }
 

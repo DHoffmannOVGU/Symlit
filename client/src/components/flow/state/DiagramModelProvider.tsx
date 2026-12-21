@@ -9,11 +9,7 @@ import {
   type MagicRelationType,
   type MetamodelSetup,
 } from "@shared/metamodel-setup";
-import {
-  buildParentMap,
-  buildParentMapFromNodes,
-  mergeParentMaps,
-} from "@shared/metamodel-inheritance";
+import { typeParentMap } from "@shared/metamodel-inheritance";
 import { useFlow } from "@/hooks/use-flow";
 import { useView } from "@/hooks/use-views";
 import type { NodeData } from "../types";
@@ -55,7 +51,6 @@ function useDiagramModelValue({
 }: DiagramModelInput) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const selectedNodeId = useDiagramStore((state) => state.selectedNodeId);
   const flowQuery = useFlow(viewId);
   const viewQuery = useView(viewId);
 
@@ -79,7 +74,6 @@ function useDiagramModelValue({
     projectType,
     referencedMetamodelIds,
     referencedMetamodels,
-    selectedNodeId,
   });
   const { availablePartDefNodes, availablePartDefEdges, referencedModelRules, referencedRelationTypes } =
     metamodelParts;
@@ -121,18 +115,7 @@ function useDiagramModelValue({
   );
 
   const parentMap = useMemo(
-    () =>
-      mergeParentMaps(
-        buildParentMap(availablePartDefEdges),
-        buildParentMapFromNodes(
-          availablePartDefNodes.map((node) => ({
-            id: node.id,
-            data: (node.data as unknown as NodeData | undefined)
-              ? { typeId: (node.data as unknown as NodeData).typeId }
-              : undefined,
-          })),
-        ),
-      ),
+    () => typeParentMap(availablePartDefEdges, availablePartDefNodes),
     [availablePartDefEdges, availablePartDefNodes],
   );
   const relationEdges = useMemo(

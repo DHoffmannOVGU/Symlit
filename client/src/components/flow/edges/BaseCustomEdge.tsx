@@ -211,7 +211,7 @@ export const BaseCustomEdge = ({
                   ...labelOverlayStyle,
                   ...(notFollowed ? { opacity: 0.45 } : {}),
                 }}
-                className="nodrag nopan px-2 py-1 bg-background border border-border rounded text-xs shadow-sm"
+                className="nodrag nopan px-2 py-1 bg-edge-label border border-border rounded text-xs shadow-sm"
                 data-not-followed={notFollowed ? "true" : undefined}
               >
                 {edgeData?.label && (
@@ -283,7 +283,7 @@ export const BaseCustomEdge = ({
               pointerEvents: "all",
               ...labelOverlayStyle,
             }}
-            className="nodrag nopan flex items-center gap-1 rounded-lg border border-slate-200 bg-white/96 p-1 shadow-lg backdrop-blur"
+            className="nodrag nopan flex items-center gap-1 rounded-lg border border-slate-200 bg-card/96 p-1 shadow-lg backdrop-blur"
           >
             <button
               type="button"

@@ -20,7 +20,8 @@ export function useDiagramScreenshot() {
     // Loaded on first use: only needed when someone takes a screenshot.
     const { toPng } = await import("html-to-image");
     const dataUrl = await toPng(wrapper, {
-      backgroundColor: "#f8fafc",
+      // The canvas colour of the theme shown, so a dark diagram gets a dark background.
+      backgroundColor: getComputedStyle(wrapper).backgroundColor || "#f8fafc",
       width,
       height,
       canvasWidth: width,

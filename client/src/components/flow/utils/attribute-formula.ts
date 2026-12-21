@@ -1,4 +1,5 @@
 import { parseMultiselectValue } from "@shared/attribute-values";
+import { rangeBound } from "@shared/attribute-range";
 import {
   RelatedCalculator,
   resolveAttributeReference,
@@ -6,15 +7,8 @@ import {
   type GraphAttribute,
   type GraphElement,
 } from "@shared/related-formula";
-import {
-  evaluateFormula,
-  formatFormulaValue,
-  type FormulaElement,
-  type FormulaValue,
-  FormulaPendingError,
-  formulaReferenceNames,
-  parseFormula,
-} from "@shared/formula";
+import { formulaReferenceNames, readFormula } from "@shared/expression";
+import { evaluateFormula, formatFormulaValue, type FormulaValue, FormulaPendingError } from "@shared/formula";
 import type { NodeAttribute } from "../types";
 
 const ATTRIBUTE_REFERENCE_PREFIX = "attr:";
@@ -164,31 +158,54 @@ export const evaluateDerivedAttribute = (
     throw new Error("Circular formula reference detected.");
   }
 
-  const parsed = parseFormula(formula);
+  const parsed = readFormula(formula);
   // Every reference is resolved before anything is calculated, so a mistake
   // (an unknown attribute) is reported even when another input is still empty.
   const resolved = new Map(
     formulaReferenceNames(parsed).map((name) => [name, resolveReference(name, attributes, attribute.id)] as const),
   );
-  const value = evaluateFormula(parsed, (name) => {
-    const { attribute: referenced, displayName } = resolved.get(name)!;
-    let nextValue: FormulaValue;
-    if (referenced.type === "derived") {
-      nextValue = evaluateDerivedAttribute(referenced, attributes, [...stack, attribute.id]).value;
-    } else {
-      const raw = String(referenced.value ?? "").trim();
-      // An empty input is "not known yet", not zero.
-      if (raw === "") {
-        throw new FormulaPendingError(`"${displayName}" has no value yet.`);
+  // What if(…) compares: the element's own attributes, compared as a Related
+  // Formula's `where` compares them (#148).
+  const self: GraphElement = {
+    id: "self",
+    name: "",
+    type: "",
+    attributes: attributes.map(withRelatedAsValue) as unknown as GraphAttribute[],
+  };
+  let calculator: RelatedCalculator | null = null;
+  const value = evaluateFormula(parsed, {
+    value: ({ name }) => {
+      const { attribute: referenced, displayName } = resolved.get(name)!;
+      let nextValue: FormulaValue;
+      if (referenced.type === "derived") {
+        nextValue = evaluateDerivedAttribute(referenced, attributes, [...stack, attribute.id]).value;
+      } else {
+        const raw = String(referenced.value ?? "").trim();
+        // An empty input is "not known yet", not zero.
+        if (raw === "") {
+          throw new FormulaPendingError(`"${displayName}" has no value yet.`);
+        }
+        // A date reads as a date (days in a calculation), so that the difference of two dates is a duration.
+        nextValue = storedFormulaValue(raw, referenced.type);
       }
-      // A date reads as a date (days in a calculation), so that the difference of two dates is a duration.
-      nextValue = storedFormulaValue(raw, referenced.type);
-    }
-    if (typeof nextValue === "number" && !Number.isFinite(nextValue)) {
-      throw new Error(`Attribute "${displayName}" is not numeric.`);
-    }
-    return nextValue;
-  }, undefined, ownElement(attributes, resolved));
+      if (typeof nextValue === "number" && !Number.isFinite(nextValue)) {
+        throw new Error(`Attribute "${displayName}" is not numeric.`);
+      }
+      return nextValue;
+    },
+    holds: (condition) => (calculator ??= new RelatedCalculator({ elements: [self], relationships: [] })).meets(self, condition, true),
+    chosen: ({ name }) => {
+      const { attribute: counted, displayName } = resolved.get(name)!;
+      if (counted.type !== "multiselect") {
+        throw new Error(`count([${displayName}]) counts the options chosen in a multiselect attribute; "${displayName}" is not one.`);
+      }
+      return parseMultiselectValue(counted.value).length;
+    },
+    bound: ({ name }, which) => {
+      const { attribute: ranged, displayName } = resolved.get(name)!;
+      return rangeBound(ranged, which, displayName);
+    },
+  });
 
   return {
     value,
@@ -207,30 +224,6 @@ const withRelatedAsValue = (attribute: NodeAttribute): NodeAttribute => {
   const value = String(attribute.value ?? "").trim();
   const numeric = value === "" || Number.isFinite(Number(value));
   return { ...attribute, type: numeric ? "number" : "string", formula: undefined, value };
-};
-
-/**
- * What `if(…)` and `count([attribute])` read: the element's own attributes,
- * compared as a Related Formula's `where` compares them (#148).
- */
-const ownElement = (attributes: NodeAttribute[], resolved: Map<string, ResolvedReference>): FormulaElement => {
-  const self: GraphElement = {
-    id: "self",
-    name: "",
-    type: "",
-    attributes: attributes.map(withRelatedAsValue) as unknown as GraphAttribute[],
-  };
-  let calculator: RelatedCalculator | null = null;
-  return {
-    meets: (condition) => (calculator ??= new RelatedCalculator({ elements: [self], relationships: [] })).meets(self, condition, true, self),
-    chosen: (name) => {
-      const { attribute, displayName } = resolved.get(name)!;
-      if (attribute.type !== "multiselect") {
-        throw new Error(`count([${displayName}]) counts the options chosen in a multiselect attribute; "${displayName}" is not one.`);
-      }
-      return parseMultiselectValue(attribute.value).length;
-    },
-  };
 };
 
 /** A calculated value as it is shown and stored: a number without float noise, a text, a date. */

@@ -156,7 +156,7 @@ test("Validate: outcomes that cannot be read, overlap, leave a case open or are 
   const undecided = issuesOf((graph) => {
     graph.elements.find((element) => element.id === "flight")!.attributes[0].value = "";
   });
-  assert.match(undecided.join("\n"), /landing go cannot be decided \("\[remaining\] >= 3970"\): "budget" of flight has no value yet/);
+  assert.match(undecided.join("\n"), /landing go cannot be decided \("\[remaining\] >= 3970"\): .*"budget" of flight has no value yet/);
 });
 
 test("own [attribute] in an outcome reads the decision's own value", () => {

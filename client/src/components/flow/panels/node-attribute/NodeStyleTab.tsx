@@ -15,6 +15,7 @@ import {
   elementShapes,
   type ElementStyle,
 } from "@/lib/element-style";
+import { elementInk, elementTint, onSolidText, withAlpha } from "@/lib/element-colors";
 import { nodeColors } from "./style-presets";
 
 export interface NodeStyleTabProps {
@@ -43,30 +44,34 @@ function StylePreview({ style, color, typeLabel }: { style: ElementStyle; color:
   return (
     <div className="flex items-center justify-center rounded-lg border border-dashed bg-muted/30 p-4" data-testid="style-preview">
       <div
-        className="w-[200px] bg-card px-4 py-3 shadow-sm"
+        className="w-[200px] bg-node px-4 py-3 shadow-sm"
         style={{
           borderWidth: look.borderWidth,
           borderStyle: look.borderStyle,
-          borderColor: `${color}B0`,
+          borderColor: withAlpha(color, 0.69),
           borderRadius: look.borderRadius,
           backgroundColor: look.backgroundColor,
           ...(look.borderRadius > 100 ? { paddingLeft: 28, paddingRight: 28 } : {}),
-        }}
+          ...(look.onSolid ? { "--on-solid": onSolidText(color) } : {}),
+        } as React.CSSProperties}
       >
-        <div className={cn("mb-2 flex items-center justify-between gap-3 border-b pb-2", look.onSolid ? "border-white/25" : "border-border/50")}>
+        <div className={cn("mb-2 flex items-center justify-between gap-3 border-b pb-2", look.onSolid ? "border-on-solid/25" : "border-border/50")}>
           <div
             className="rounded p-1.5"
-            style={{ backgroundColor: look.onSolid ? "rgba(255,255,255,0.22)" : `${color}25`, color: look.onSolid ? "#fff" : color }}
+            style={{
+              backgroundColor: look.onSolid ? "rgb(var(--on-solid) / 0.18)" : elementTint(color),
+              color: look.onSolid ? "rgb(var(--on-solid))" : elementInk(color),
+            }}
           >
             <ElementIcon name={style.icon} className="h-4 w-4" />
           </div>
           {look.showTypeLabel ? (
-            <span className={cn("truncate font-mono text-xs uppercase tracking-wider", look.onSolid ? "text-white/80" : "text-muted-foreground")}>
+            <span className={cn("truncate font-mono text-xs uppercase tracking-wider", look.onSolid ? "text-on-solid/80" : "text-muted-foreground")}>
               {typeLabel}
             </span>
           ) : null}
         </div>
-        <div className={cn("text-lg font-semibold leading-tight", look.onSolid ? "text-white" : "text-foreground")}>Preview</div>
+        <div className={cn("text-lg font-semibold leading-tight", look.onSolid ? "text-on-solid" : "text-foreground")}>Preview</div>
       </div>
     </div>
   );

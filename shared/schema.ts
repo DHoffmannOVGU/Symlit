@@ -1,4 +1,3 @@
-import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations, sql } from "drizzle-orm";
 import { pgTable, text, integer, serial, jsonb, timestamp, primaryKey, index, type AnyPgColumn } from "drizzle-orm/pg-core";
@@ -10,6 +9,7 @@ import {
 } from "./contracts";
 import type { TimelineOp } from "./timeline";
 import type { ProjectSymbol } from "./symbols";
+import type { Sheet } from "./sheets";
 
 export * from "./contracts";
 
@@ -34,6 +34,13 @@ export const projects = pgTable("projects", {
   metamodelSetup: jsonb("metamodel_setup").$type<MetamodelSetup | null>().default(sql`'null'::jsonb`),
   /** Custom symbols the project's elements can show (shared/symbols.ts). */
   symbols: jsonb("symbols").$type<ProjectSymbol[]>().notNull().default(sql`'[]'::jsonb`),
+  /** Sheets: tables such as an FMEA form that the project defines (shared/sheets.ts). */
+  sheets: jsonb("sheets").$type<Sheet[]>().notNull().default(sql`'[]'::jsonb`),
+  /**
+   * Set while the owner shares the project by a public link (hosted edition):
+   * anyone with `/s/<shareToken>` can look at it and copy it.
+   */
+  shareToken: text("share_token").unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   /** Last change to the project, its diagrams or their content. */
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
@@ -182,17 +189,10 @@ export const edgeRelations = relations(edges, ({ one }) => ({
   }),
 }));
 
-// === BASE SCHEMAS ===
-
-export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
-export const insertNodeSchema = createInsertSchema(nodes).omit({ createdAt: true });
-export const insertNodeViewSchema = createInsertSchema(nodeViews).omit({ createdAt: true });
-export const insertEdgeSchema = createInsertSchema(edges).omit({ createdAt: true });
-
 // === EXPLICIT API CONTRACT TYPES ===
 
 export type User = typeof users.$inferSelect;
-export type InsertUser = z.infer<typeof insertUserSchema>;
+export type InsertUser = Omit<typeof users.$inferInsert, "id" | "createdAt">;
 
 export type Project = typeof projects.$inferSelect;
 export type InsertProject = z.infer<typeof insertProjectSchema>;
@@ -201,14 +201,14 @@ export type View = typeof views.$inferSelect;
 export type InsertView = z.infer<typeof insertViewSchema>;
 
 export type FlowNode = typeof nodes.$inferSelect;
-export type InsertFlowNode = z.infer<typeof insertNodeSchema>;
+export type InsertFlowNode = Omit<typeof nodes.$inferInsert, "createdAt">;
 export type FlowNodeWithPosition = FlowNode & { position: { x: number; y: number }; parentId?: string | null };
 export type InsertFlowNodeWithPosition = Omit<FlowNodeWithPosition, "createdAt">;
 export type NodeView = typeof nodeViews.$inferSelect;
-export type InsertNodeView = z.infer<typeof insertNodeViewSchema>;
+export type InsertNodeView = Omit<typeof nodeViews.$inferInsert, "createdAt">;
 
 export type FlowEdge = typeof edges.$inferSelect;
-export type InsertFlowEdge = z.infer<typeof insertEdgeSchema>;
+export type InsertFlowEdge = Omit<typeof edges.$inferInsert, "createdAt">;
 
 export type TimelineGroupRow = typeof timelineGroups.$inferSelect;
 export type TimelineStepRow = typeof timelineSteps.$inferSelect;

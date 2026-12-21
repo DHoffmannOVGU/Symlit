@@ -11,7 +11,7 @@ shared/   Database schema, API contract and domain logic used by both sides
 ## Stack
 
 - **Client:** React 18, Vite, wouter (routing), TanStack Query (server state),
-  Tailwind CSS + shadcn/ui + Radix, `@xyflow/react` (diagram canvas), Framer Motion.
+  Tailwind CSS + shadcn/ui + Radix, `@xyflow/react` (diagram canvas).
 - **Server:** Express 4, Drizzle ORM, PostgreSQL. The `pg` driver is used with `DATABASE_URL`,
   otherwise embedded PGlite.
 - **Shared:** Zod schemas for validation and typed contracts. `shared/contracts.ts` holds the parts
@@ -89,7 +89,13 @@ stored data never stops a diagram from opening; migration 0005 cleaned existing 
 
 Calculated attributes: a Derived Formula calculates from its own element's attributes, a Related Formula
 over the elements its element is related to, one step along the relationships of all the project's diagrams
-(`sum([mass] of "consists of" where [status] = "released")`; `shared/formula.ts`, `shared/related-formula.ts`).
+(`sum([mass] of "consists of" where [status] = "released")`). Formulas, the conditions after `where`, after
+`has` and in `if(…)`, and model rules are one language: `shared/expression.ts` reads every one of them into one
+tree (`Expr`; `readFormula`, `readCondition`, `printExpression`) and checks afterwards what a place needs (a
+formula gives a value, a rule yes or no, a Derived Formula reads only its own element).
+`shared/formula.ts` holds the values, functions and `evaluateFormula`, and `RelatedCalculator`
+(`shared/related-formula.ts`) calculates the tree over a model: `[x]` reads the element being looked at,
+`own [x]` the element the formula or rule belongs to (`docs/decisions/expression-language.md`).
 The editor calculates them live over the saved project and the open diagram (`RelatedCalculationProvider`), the
 server for exports and `GET /api/projects/:id/graph`. Calculated values are left out of the unsaved-changes
 signature and of the diagram revision, so they never count as an edit or a conflict. Formulas store references
@@ -109,11 +115,13 @@ rules and validation match relationships by it, and saving a renamed metamodel r
 model relationships that record it in the same transaction (`syncFlow`).
 
 Model rules are stored per diagram (`views.model_rules`, `modelRuleSchema` in `shared/contracts.ts`). A
-rule's condition is text (`expression`) in the rule language of `shared/rule-text.ts`, which builds on the
-formula language of `shared/formula.ts` (one `formulaReader` reads both): parsing, printing, the rules
+rule's condition is text (`expression`) in the one expression language (`readCondition` in
+`shared/expression.ts`). `shared/rule-text.ts` holds what is particular to rules: the rules
 panel's lists (`builderFromRule` / `ruleFromBuilder`) and storing names as ids (`storeRuleCondition` /
 `displayRuleCondition`). `shared/rule-evaluation.ts` evaluates a condition over a `RelatedGraph` with the
-Related Formula calculator, so rules and formulas see the same relationships. Rules saved with the older
+same `RelatedCalculator` (`meets`), so rules and formulas see the same relationships and compare the same
+way. One difference is kept on purpose: an empty value compared by size leaves a formula *not calculated
+yet*, while in a rule the comparison does not hold. Rules saved with the older
 `condition` structure are converted on reading.
 
 Same as (`equivalence`, `shared/equivalence.ts`) links two metamodel concepts that mean the same thing,

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { api } from "@shared/routes";
 import { originOf, syncedOrigin, type PatternChange, type PatternInsertionReview } from "@shared/pattern-updates";
 import type { FlowData } from "@/components/layout/sidebar-parts/types";
@@ -22,8 +22,6 @@ export interface PatternUpdateReview extends PatternInsertionReview {
 export function usePatternUpdateFlow() {
   const { viewId, projectType, isPatternView } = useDiagramModel();
   const diagramStore = useDiagramStoreApi();
-  const nodes = useDiagramStore((state) => state.nodes);
-  const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
@@ -32,13 +30,11 @@ export function usePatternUpdateFlow() {
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
 
-  const hasCopies = useMemo(
-    () =>
-      projectType === "instance" &&
-      !isPatternView &&
-      (nodes.some((node) => originOf(node.data)) || edges.some((edge) => originOf(edge.data))),
-    [edges, isPatternView, nodes, projectType],
+  // A boolean selector: the canvas re-renders when copies come or go, not on every edit.
+  const diagramHasCopies = useDiagramStore(
+    (state) => state.nodes.some((node) => originOf(node.data)) || state.edges.some((edge) => originOf(edge.data)),
   );
+  const hasCopies = projectType === "instance" && !isPatternView && diagramHasCopies;
 
   const start = useCallback(async () => {
     const { nodes: current, edges: currentEdges } = diagramStore.getState();

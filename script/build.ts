@@ -5,10 +5,9 @@ import { rm, readFile } from "fs/promises";
 // Server dependencies bundled into dist/index.cjs; everything else is
 // resolved from node_modules at runtime.
 const allowlist = [
-  "date-fns",
   "drizzle-orm",
-  "drizzle-zod",
   "express",
+  "openid-client",
   "pg",
   "zod",
 ];

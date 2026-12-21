@@ -25,12 +25,19 @@ const WORKSPACE_ROUTES = new Set([
   "POST /api/projects/import-ecore",
   "GET /api/project-templates",
   "POST /api/project-templates/:templateId/projects",
+  "GET /api/metamodel-library",
+  "POST /api/metamodel-library/:libraryId/copies",
   "POST /api/tutorial",
   "DELETE /api/tutorial",
   "POST /api/tutorial/:tutorial",
   "DELETE /api/tutorial/:tutorial",
   // Added by the workspace backup (#205); listed ahead so that whichever lands second stays green.
   "GET /api/workspace/backup",
+  // Public share links: no account, read only, answer only for a shared project (shares.test.ts).
+  "GET /api/shares/:token",
+  "GET /api/shares/:token/file",
+  "GET /api/shares/:token/project",
+  "GET /api/shares/:token/views/:viewId/flow",
 ]);
 
 const OWNED_PREFIX = /^\/api\/(projects|views|nodes)\/:[A-Za-z]+(\/|$)/;

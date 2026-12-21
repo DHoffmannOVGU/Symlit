@@ -1,7 +1,8 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   EQUIVALENCE_EDGE_TYPE,
   conceptRelationshipsOf,
+  conceptSideOf,
   correspondencesFrom,
   counterpartOf,
   equivalencePairsOf,
@@ -21,15 +22,6 @@ import { db } from "../db";
 
 const recordOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-
-const attributesOf = (data: unknown) => {
-  const raw = recordOf(data).attributes;
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((attribute) => {
-    const { id, name } = recordOf(attribute);
-    return typeof id === "string" && typeof name === "string" && name.trim() ? [{ id, name: name.trim() }] : [];
-  });
-};
 
 export async function findEquivalents(nodeId: string, userId: number): Promise<EquivalentConcept[]> {
   const rows = await db
@@ -61,7 +53,7 @@ export async function findEquivalents(nodeId: string, userId: number): Promise<E
       // A relationship from a concept to itself says nothing.
       if (!other || other.node.id === nodeId) return [];
       const label = recordOf(edge.data).label;
-      const otherLabel = recordOf(other.node.data).label;
+      const side = conceptSideOf(other.node, other.node.id);
       return [
         {
           edgeId: edge.id,
@@ -72,10 +64,10 @@ export async function findEquivalents(nodeId: string, userId: number): Promise<E
           ...(typeof label === "string" && label.trim() ? { label: label.trim() } : {}),
           counterpart: {
             id: other.node.id,
-            label: typeof otherLabel === "string" && otherLabel.trim() ? otherLabel : other.node.id,
+            label: side.label,
             projectId: other.project.id,
             projectName: other.project.name,
-            attributes: attributesOf(other.node.data),
+            attributes: side.attributes,
           },
           correspondences: correspondencesFrom(edge, nodeId),
           relationCorrespondences: relationCorrespondencesFrom(edge, nodeId),
@@ -93,18 +85,33 @@ export async function findEquivalents(nodeId: string, userId: number): Promise<E
  */
 export async function findConceptRelationships(nodeId: string, userId: number): Promise<ConceptRelationships> {
   const metamodel = and(eq(projects.userId, userId), eq(projects.projectType, "metamodel"));
+  // Every element and relationship of every metamodel of the user is read, so
+  // only what conceptRelationshipsOf looks at is fetched: not whole `data`
+  // (attributes, styles, uploaded symbols), which is most of a row.
   const [edgeRows, nodeRows] = await Promise.all([
     db
-      .select({ edge: edges })
+      .select({
+        id: edges.id,
+        source: edges.source,
+        target: edges.target,
+        edgeType: edges.edgeType,
+        viewId: edges.viewId,
+        label: sql<unknown>`${edges.data} -> 'label'`,
+      })
       .from(edges)
       .innerJoin(views, eq(edges.viewId, views.id))
       .innerJoin(projects, eq(views.projectId, projects.id))
       .where(and(metamodel, eq(views.viewType, "view"))),
-    db.select({ node: nodes }).from(nodes).innerJoin(projects, eq(nodes.projectId, projects.id)).where(metamodel),
+    db
+      .select({ id: nodes.id, label: sql<unknown>`${nodes.data} -> 'label'`, typeId: sql<unknown>`${nodes.data} -> 'typeId'` })
+      .from(nodes)
+      .innerJoin(projects, eq(nodes.projectId, projects.id))
+      .where(metamodel),
   ]);
-  const allEdges = edgeRows.map(({ edge }) => edge);
+  const allEdges = edgeRows.map(({ label, ...edge }) => ({ ...edge, data: { label } }));
+  const allNodes = nodeRows.map(({ id, label, typeId }) => ({ id, data: { label, typeId } }));
   return {
-    relationships: conceptRelationshipsOf(nodeId, nodeRows.map(({ node }) => node), allEdges),
+    relationships: conceptRelationshipsOf(nodeId, allNodes, allEdges),
     sameAs: equivalencePairsOf(allEdges),
   };
 }

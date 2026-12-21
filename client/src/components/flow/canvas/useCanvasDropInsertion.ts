@@ -2,6 +2,7 @@ import { useReactFlow } from "@xyflow/react";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useCallback, useEffect, type DragEvent } from "react";
 import type { NodeData } from "../types";
+import type { AddElementOptions } from "../hooks/useAddElement";
 import { supportsModelRules } from "../rules/model-rules";
 import { subscribeDiagramEvent } from "@/lib/diagram-events";
 import {
@@ -11,7 +12,7 @@ import {
 } from "./diagramCanvasTypes";
 
 export interface UseCanvasDropInsertionParams {
-  handleAddNode: (options?: { nodeType?: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef" | "measuredef"; typeId?: string; typeLabel?: string; icon?: string; color?: string; position?: { x: number; y: number; }; }) => void;
+  handleAddNode: (options?: AddElementOptions) => void;
   insertNodeIntoView: (nodeId: string, position?: { x: number; y: number; }) => Promise<void>;
   toggleModelRules: () => void;
   clearDragPreview: () => void;
@@ -82,23 +83,8 @@ export function useCanvasDropInsertion({
         handleAddNode({
           nodeType: detail.nodeType,
           typeId: detail.parentTypeId,
-          typeLabel:
-            detail.typeLabel ??
-            (detail.nodeType === "actiondef"
-              ? "Behavior"
-              : detail.nodeType === "concerndef"
-                ? "Concern"
-                : detail.nodeType === "agentdef"
-                  ? "Performer"
-                  : detail.nodeType === "requirementdef"
-                    ? "Need"
-                    : detail.nodeType === "eventdef"
-                      ? "Event"
-                      : detail.nodeType === "capabilitydef"
-                        ? "Capability"
-                        : detail.nodeType === "measuredef"
-                          ? "Measure"
-                          : "Object"),
+          // Without a name of its own, the element is named after its kind.
+          typeLabel: detail.typeLabel,
           icon: detail.icon,
           color: detail.color,
         });
@@ -139,23 +125,8 @@ export function useCanvasDropInsertion({
           handleAddNode({
             nodeType: payload.nodeType,
             typeId: payload.parentTypeId,
-            typeLabel:
-              payload.typeLabel ??
-              (payload.nodeType === "actiondef"
-                ? "Behavior"
-                : payload.nodeType === "concerndef"
-                  ? "Concern"
-                  : payload.nodeType === "agentdef"
-                    ? "Performer"
-                    : payload.nodeType === "requirementdef"
-                      ? "Need"
-                    : payload.nodeType === "eventdef"
-                      ? "Event"
-                      : payload.nodeType === "capabilitydef"
-                        ? "Capability"
-                        : payload.nodeType === "measuredef"
-                          ? "Measure"
-                          : "Object"),
+            // Without a name of its own, the element is named after its kind.
+            typeLabel: payload.typeLabel,
             icon: payload.icon,
             color: payload.color,
             position,

@@ -1,16 +1,15 @@
 import React, { memo } from "react";
 import { type NodeProps } from "@xyflow/react";
 import BasePartNode, { type BasePartNodeConfig } from "./BasePartNode";
-
-export const MEASUREDEF_DEFAULT_ACCENT_COLOR = "#ea580c";
+import { ELEMENT_KIND_COLORS } from "./element-kinds";
 
 const config: BasePartNodeConfig = {
   defaultTypeLabel: "Measure",
-  defaultAccentColor: MEASUREDEF_DEFAULT_ACCENT_COLOR,
+  defaultAccentColor: ELEMENT_KIND_COLORS.measuredef,
   defaultIconBg: "rgba(234, 88, 12, 0.12)",
   hoverBorderClass: "group-hover:!border-orange-600",
   containerClassName: `
-    px-4 py-3 shadow-xl rounded-xl bg-card border-2 transition-all duration-200 h-full w-full min-w-[180px] group
+    px-4 py-3 shadow-md rounded-xl bg-node border-2 transition-all duration-200 h-full w-full min-w-[180px] group
   `,
   selectedClassName: "shadow-lg translate-y-[-2px]",
 };

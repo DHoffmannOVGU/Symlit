@@ -48,7 +48,6 @@ export function relationOptions(relations: PartDefEdge[], typeMetaById: Map<stri
     return {
       id: relation.id,
       edgeType: relation.edgeType,
-      flowType: relation.flowType,
       label: relation.label,
       attributes: relation.attributes,
       displayLabel: relation.label?.trim() || `${sourceLabel} → ${targetLabel} (${relation.edgeType})`,
@@ -65,7 +64,6 @@ export function newRelationshipEdge(input: {
   targetHandle: HandleSide;
   edgeType: CustomEdgeData["edgeType"];
   label?: string;
-  flowType?: CustomEdgeData["flowType"];
   /** The metamodel relationship it is made from (its id as the editor knows it). */
   relationId?: string;
   /** Its attributes, copied from that metamodel relationship. */
@@ -74,7 +72,6 @@ export function newRelationshipEdge(input: {
   const { data, markerStart, markerEnd } = getEdgeMarkers({
     edgeType: input.edgeType,
     label: input.label,
-    flowType: input.flowType,
     ...(input.relationId ? { relationId: metaRelationIdOf(input.relationId) } : {}),
     ...(input.attributes?.length ? { attributes: input.attributes } : {}),
   });

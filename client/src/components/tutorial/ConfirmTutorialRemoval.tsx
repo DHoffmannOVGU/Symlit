@@ -11,12 +11,9 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 
-/** A project removing a tutorial deletes. */
-export interface RemovedProject {
-  name: string;
-  /** The learner made it (a copy of the tutorial's model), not the tutorial. */
-  yours: boolean;
-}
+import type { RemovedProject } from "@/lib/tutorial-projects";
+
+export type { RemovedProject };
 
 /** The projects that go, the learner's own marked as such. */
 export function RemovedProjectsList({ projects }: { projects: RemovedProject[] }) {
@@ -26,7 +23,7 @@ export function RemovedProjectsList({ projects }: { projects: RemovedProject[] }
       {projects.map((project, index) => (
         <li key={`${project.name}-${index}`}>
           {project.name}
-          {project.yours && <span className="font-medium text-amber-700 dark:text-amber-300"> (made by you)</span>}
+          {project.yours && <span className="font-medium text-amber-700"> (made by you)</span>}
         </li>
       ))}
     </ul>

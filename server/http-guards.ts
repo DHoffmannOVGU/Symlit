@@ -45,7 +45,7 @@ export function catchAsyncRouteErrors(app: Express) {
  */
 export function sendError(res: Response, err: unknown, fallback = "Internal Server Error") {
   if (err instanceof z.ZodError) {
-    return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid request" });
+    return res.status(400).json({ message: err.issues[0]?.message ?? "Invalid request" });
   }
   const status = (err as { status?: unknown } | null)?.status;
   if (typeof status === "number" && status >= 400 && status < 500) {

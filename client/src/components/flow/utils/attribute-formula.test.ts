@@ -91,7 +91,7 @@ test("mistakes in a formula are errors, and say what is wrong", () => {
   assert.match(message("(1 + 2"), /parentheses/);
   assert.match(message("[mass] % 2"), /Unexpected token/);
   assert.match(message("power([mass], 2)"), /Unknown function "power"/);
-  assert.match(message("mass * 2"), /Unknown function "mass".*square brackets/);
+  assert.match(message("mass * 2"), /"mass": attributes go in square brackets \(\[mass\]\), texts in quotes/);
   assert.match(message("max"), /parentheses/);
   assert.match(message("round([mass], 1, 2)"), /round takes/);
   assert.match(message("min()"), /min takes/);
@@ -259,4 +259,11 @@ test("if() on a Related Formula reads its calculated value, and waits while it h
   // Not calculated over the model (yet): not the else branch's 0.
   assert.throws(() => calc(formula, step("")), (error) => isFormulaPending(error));
   assert.throws(() => calc("[load] / [capacity]", step("")), (error) => isFormulaPending(error));
+});
+
+test("lowest() and highest() read the range of a Number in the element panel", () => {
+  const consumption: NodeAttribute = { ...number("c", "consumption", "12"), range: { min: "8", max: "20" } };
+  assert.equal(calc("round(900 / highest([consumption]))", [consumption]), 45);
+  assert.equal(calc("900 / lowest([consumption])", [consumption]), 112.5);
+  assert.throws(() => calc("lowest([consumption])", [number("c", "consumption", "12")]), (error: unknown) => isFormulaPending(error));
 });

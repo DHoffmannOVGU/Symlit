@@ -1,6 +1,7 @@
 import { storage } from "../storage";
 import { buildProjectExport } from "./project-export";
-import { importProjectFile, ProjectFileError } from "./project-import";
+import { NotFoundError } from "../errors";
+import { importProjectFile } from "./project-import";
 
 /**
  * Duplicates a project: its diagrams, elements, relationships, rules and
@@ -10,7 +11,7 @@ import { importProjectFile, ProjectFileError } from "./project-import";
 export async function duplicateProject(projectId: number, userId: number, name?: string) {
   const source = await storage.getProject(projectId);
   if (!source || source.userId !== userId) {
-    throw Object.assign(new ProjectFileError("Project not found"), { status: 404 });
+    throw new NotFoundError("Project not found");
   }
   const file = await buildProjectExport(
     projectId,
