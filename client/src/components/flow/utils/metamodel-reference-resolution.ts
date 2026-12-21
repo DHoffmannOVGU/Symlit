@@ -1,17 +1,7 @@
+import { isMagicNodeType } from "@shared/metamodel-setup";
 import { withRelationshipAttributes } from "@/lib/type-attributes";
 import type { NodeAttribute } from "../types";
 import type { CustomEdgeData } from "../edges/CustomEdges";
-
-export const METAMODEL_NODE_TYPES = new Set([
-  "partdef",
-  "actiondef",
-  "concerndef",
-  "agentdef",
-  "requirementdef",
-  "eventdef",
-  "capabilitydef",
-  "measuredef",
-]);
 
 export type ReferencedFlowNode = {
   id: string;
@@ -58,7 +48,7 @@ export type ResolvedReferencedFlow = {
 const isSupportedMetamodelNode = (
   node: ReferencedFlowNode,
 ): node is ReferencedFlowNode & { type: string } =>
-  typeof node.type === "string" && METAMODEL_NODE_TYPES.has(node.type);
+  isMagicNodeType(node.type);
 
 const getEdgeType = (value: unknown): CustomEdgeData["edgeType"] =>
   typeof value === "string" && value.length > 0 ? (value as CustomEdgeData["edgeType"]) : "association";

@@ -1,7 +1,7 @@
 import { duplicateValueIssues } from "@shared/unique-values";
 import { outOfRangeIssues, type RangeCheckAttribute } from "@shared/attribute-range";
 import { storage } from "../storage";
-import { isTypeLevelRelationType } from "@shared/metamodel-setup";
+import { isMagicNodeType, isTypeLevelRelationType, magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import {
@@ -54,36 +54,17 @@ async function symbolIdsOf(project: Pick<Project, "symbols" | "referencedMetamod
   return ids;
 }
 
-// Mirrors client/src/components/flow/hooks/useMetamodelParts.ts's node-type
-// filter and default-type fallback for "instance" projects with no
-// referenced metamodel.
-export const METAMODEL_NODE_TYPES = new Set([
-  "partdef",
-  "actiondef",
-  "concerndef",
-  "agentdef",
-  "requirementdef",
-  "eventdef",
-  "capabilitydef",
-  "measuredef",
-]);
-
-const DEFAULT_INSTANCE_TYPE_NODES: ValidationTypeNode[] = [
-  { id: "__default_part__", label: "Object" },
-  { id: "__default_action__", label: "Behavior" },
-  { id: "__default_concern__", label: "Concern" },
-  { id: "__default_agent__", label: "Performer" },
-  { id: "__default_requirement__", label: "Need" },
-  { id: "__default_event__", label: "Event" },
-  { id: "__default_capability__", label: "Capability" },
-  { id: "__default_measure__", label: "Measure" },
-];
+/** The built-in types (one per kind) that a model without a metamodel can use, as the editor offers them. */
+const DEFAULT_INSTANCE_TYPE_NODES: ValidationTypeNode[] = magicNodeTypeCatalog.map((kind) => ({
+  id: kind.builtInTypeId,
+  label: kind.label,
+}));
 
 const attributesOf = (data: Record<string, unknown>): ValidationAttribute[] =>
   Array.isArray(data.attributes) ? (data.attributes as ValidationAttribute[]) : [];
 
 function nodeTypeNodesAndParents(nodes: FlowNodeWithPosition[]) {
-  const partDefNodes = nodes.filter((n) => METAMODEL_NODE_TYPES.has(n.type));
+  const partDefNodes = nodes.filter((n) => isMagicNodeType(n.type));
   const typeNodes: ValidationTypeNode[] = [];
   const typeParents: { id: string; data?: { typeId?: string | null } }[] = [];
   partDefNodes.forEach((n) => {
@@ -205,7 +186,7 @@ export async function resolveMetamodel(
       const nodeProjectIdByRawId = new Map<string, number>();
 
       const mmPartDefs = flow.nodes
-        .filter((n) => METAMODEL_NODE_TYPES.has(n.type))
+        .filter((n) => isMagicNodeType(n.type))
         .map((n) => {
           const ownerProjectId =
             typeof n.projectId === "number" ? n.projectId : mmId;

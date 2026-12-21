@@ -13,6 +13,10 @@ export const magicNodeTypeEnum = [
 
 export type MagicNodeType = (typeof magicNodeTypeEnum)[number];
 
+/** Whether a node type is one of the built-in kinds, i.e. a metamodel type (not e.g. a model's `part`). */
+export const isMagicNodeType = (value: unknown): value is MagicNodeType =>
+  (magicNodeTypeEnum as readonly unknown[]).includes(value);
+
 /**
  * Built-in kinds that were renamed, old name -> current name. Stored
  * diagrams keep the old name until they are saved again.
@@ -95,54 +99,67 @@ export const magicNodeTypeCatalog: Array<{
   label: string;
   description: string;
   iconName: string;
+  /**
+   * Id of the kind's built-in type, which models without a metamodel use.
+   * Stored in project files: never change one.
+   */
+  builtInTypeId: string;
 }> = [
   {
     id: "partdef",
     label: "Object",
     description: "A structural element or system part.",
     iconName: "Box",
+    builtInTypeId: "__default_part__",
   },
   {
     id: "actiondef",
     label: "Behavior",
     description: "An action, function, or behavior.",
     iconName: "Zap",
+    builtInTypeId: "__default_action__",
   },
   {
     id: "concerndef",
     label: "Concern",
     description: "A concern, quality, or cross-cutting topic.",
     iconName: "Shield",
+    builtInTypeId: "__default_concern__",
   },
   {
     id: "agentdef",
     label: "Performer",
     description: "A person, team, or agent that performs work.",
     iconName: "Bot",
+    builtInTypeId: "__default_agent__",
   },
   {
     id: "requirementdef",
     label: "Need",
     description: "A need, requirement, or constraint someone has.",
     iconName: "BadgeCheck",
+    builtInTypeId: "__default_requirement__",
   },
   {
     id: "eventdef",
     label: "Event",
     description: "A happening that triggers or changes the system.",
     iconName: "Radio",
+    builtInTypeId: "__default_event__",
   },
   {
     id: "capabilitydef",
     label: "Capability",
     description: "An ability the system or an element provides.",
     iconName: "Gem",
+    builtInTypeId: "__default_capability__",
   },
   {
     id: "measuredef",
     label: "Measure",
     description: "A quantity that is measured or assessed, e.g. a cost or a performance indicator.",
     iconName: "Gauge",
+    builtInTypeId: "__default_measure__",
   },
 ];
 
