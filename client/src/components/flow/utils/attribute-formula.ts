@@ -1,14 +1,11 @@
-import { parseMultiselectValue } from "@shared/attribute-values";
-import { rangeBound } from "@shared/attribute-range";
 import {
   RelatedCalculator,
   resolveAttributeReference,
-  storedFormulaValue,
   type GraphAttribute,
   type GraphElement,
 } from "@shared/related-formula";
 import { formulaReferenceNames, readFormula } from "@shared/expression";
-import { evaluateFormula, formatFormulaValue, type FormulaValue, FormulaPendingError } from "@shared/formula";
+import { formatFormulaValue, type FormulaValue } from "@shared/formula";
 import type { NodeAttribute } from "../types";
 
 const ATTRIBUTE_REFERENCE_PREFIX = "attr:";
@@ -144,73 +141,30 @@ export const extractFormulaReferences = (
   return references;
 };
 
-export const evaluateDerivedAttribute = (
-  attribute: NodeAttribute,
-  attributes: NodeAttribute[],
-  stack: string[] = [],
-): EvaluatedAttributeResult => {
+/**
+ * The element alone, as the one calculator sees it: its attributes, with no
+ * relationships. `changed` stands in for the attribute of the same id (a
+ * formula being typed).
+ */
+const elementAlone = (attributes: NodeAttribute[], changed?: NodeAttribute): GraphElement => {
+  const all = changed ? (attributes.some((entry) => entry.id === changed.id) ? attributes.map((entry) => (entry.id === changed.id ? changed : entry)) : [...attributes, changed]) : attributes;
+  return { id: "self", name: "this element", type: "", attributes: all.map(withRelatedAsValue) as unknown as GraphAttribute[] };
+};
+
+/**
+ * A Derived Formula's value and the attributes it reads. It is calculated by
+ * the calculator everything else uses (#269), so the panel, the table,
+ * Validate and exports agree. Throws what the calculator throws.
+ */
+export const evaluateDerivedAttribute = (attribute: NodeAttribute, attributes: NodeAttribute[]): EvaluatedAttributeResult => {
   const formula = attribute.formula?.trim();
   if (!formula) {
     throw new Error("Formula is required.");
   }
-
-  if (stack.includes(attribute.id)) {
-    throw new Error("Circular formula reference detected.");
-  }
-
-  const parsed = readFormula(formula);
-  // Every reference is resolved before anything is calculated, so a mistake
-  // (an unknown attribute) is reported even when another input is still empty.
-  const resolved = new Map(
-    formulaReferenceNames(parsed).map((name) => [name, resolveReference(name, attributes, attribute.id)] as const),
-  );
-  // What if(…) compares: the element's own attributes, compared as a Related
-  // Formula's `where` compares them (#148).
-  const self: GraphElement = {
-    id: "self",
-    name: "",
-    type: "",
-    attributes: attributes.map(withRelatedAsValue) as unknown as GraphAttribute[],
-  };
-  let calculator: RelatedCalculator | null = null;
-  const value = evaluateFormula(parsed, {
-    value: ({ name }) => {
-      const { attribute: referenced, displayName } = resolved.get(name)!;
-      let nextValue: FormulaValue;
-      if (referenced.type === "derived") {
-        nextValue = evaluateDerivedAttribute(referenced, attributes, [...stack, attribute.id]).value;
-      } else {
-        const raw = String(referenced.value ?? "").trim();
-        // An empty input is "not known yet", not zero.
-        if (raw === "") {
-          throw new FormulaPendingError(`"${displayName}" has no value yet.`);
-        }
-        // A date reads as a date (days in a calculation), so that the difference of two dates is a duration.
-        nextValue = storedFormulaValue(raw, referenced.type);
-      }
-      if (typeof nextValue === "number" && !Number.isFinite(nextValue)) {
-        throw new Error(`Attribute "${displayName}" is not numeric.`);
-      }
-      return nextValue;
-    },
-    holds: (condition) => (calculator ??= new RelatedCalculator({ elements: [self], relationships: [] })).meets(self, condition, true),
-    chosen: ({ name }) => {
-      const { attribute: counted, displayName } = resolved.get(name)!;
-      if (counted.type !== "multiselect") {
-        throw new Error(`count([${displayName}]) counts the options chosen in a multiselect attribute; "${displayName}" is not one.`);
-      }
-      return parseMultiselectValue(counted.value).length;
-    },
-    bound: ({ name }, which) => {
-      const { attribute: ranged, displayName } = resolved.get(name)!;
-      return rangeBound(ranged, which, displayName);
-    },
-  });
-
-  return {
-    value,
-    references: Array.from(new Set(Array.from(resolved.values(), (entry) => entry.displayName))),
-  };
+  // A mistake (a formula that does not read, an unknown attribute) is reported even when an input is still empty.
+  const names = formulaReferenceNames(readFormula(formula)).map((name) => resolveReference(name, attributes, attribute.id).displayName);
+  const calculator = new RelatedCalculator({ elements: [elementAlone(attributes, attribute)], relationships: [] });
+  return { value: calculator.value("self", attribute.id), references: Array.from(new Set(names)) };
 };
 
 /**
@@ -239,15 +193,12 @@ export const formatDerivedValue = (value: FormulaValue) => formatFormulaValue(va
  * the table, model rules and exports read the stored value.
  */
 export const recalculateDerivedAttributes = (attributes: NodeAttribute[]): NodeAttribute[] => {
+  if (!attributes.some((attribute) => attribute.type === "derived")) return attributes;
+  const values = new RelatedCalculator({ elements: [elementAlone(attributes)], relationships: [] }).calculatedValues("self");
   let changed = false;
   const next = attributes.map((attribute) => {
     if (attribute.type !== "derived") return attribute;
-    let value = "";
-    try {
-      value = formatDerivedValue(evaluateDerivedAttribute(attribute, attributes).value);
-    } catch {
-      value = "";
-    }
+    const value = values.get(attribute.id) ?? "";
     if (value === String(attribute.value ?? "")) return attribute;
     changed = true;
     return { ...attribute, value };

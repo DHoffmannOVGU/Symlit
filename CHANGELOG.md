@@ -287,6 +287,12 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- Derived Formulas are calculated in the editor by the same calculator as
+  everywhere else (the panel, the table and new elements from a type had
+  their own). A loop of Derived Formulas that settles now shows its value in
+  the panel, as Validate and exports already calculated it, and messages are
+  the same in both places: `"capacity" of this element holds "78 Ah", which
+  is not a number.` (#269)
 - Fewer dependencies: `framer-motion`, `react-hook-form`, `@hookform/resolvers`,
   `date-fns`, `drizzle-zod`, `@tailwindcss/vite` and `@tailwindcss/typography`
   are gone (70 packages in the lockfile, among them an unused native SQLite
