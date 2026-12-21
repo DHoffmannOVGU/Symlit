@@ -307,6 +307,12 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Identical relationships count each (#426):** two relationships with the
+  same ends, name and values in one diagram (two checks that both read
+  61 °C, two equal parts fitted in parallel) were counted once by every
+  Related Formula, without a word. Each now counts. A linked copy in another
+  diagram still counts once with its original, and so does the same
+  relationship drawn anew in another diagram (from before linked copies).
 - **Dates plus months or years (#403):** a formula that adds a value in
   months, years, weeks or hours to a date (`[works began] + [published
   duration]` with the duration in months) counts it as days, as before, but
