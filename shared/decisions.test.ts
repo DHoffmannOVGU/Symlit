@@ -193,5 +193,6 @@ test("the editor's data: decision on the element, outcome on the relationship", 
   assert.equal(graphRelationshipOf({ id: "e", source: "a", target: "b", data: { label: "followed by", outcome: " otherwise " } }).outcome, "otherwise");
   assert.equal(parseOutcome("Otherwise"), "otherwise");
   assert.ok(parseOutcome("[x] > 1 and [y] = \"go\"") instanceof Error === false);
+  assert.match((parseOutcome("sum([x] of \"next\") > 3") as Error).message, /cannot read related elements/);
   assert.ok(parseOutcome("[x] > 1 2") instanceof Error);
 });

@@ -17,6 +17,7 @@ import {
   literalValue,
   namedSelectors,
   printExpression,
+  pathExpressions,
   readCondition,
   readFormula,
   scopedReferences,
@@ -694,8 +695,13 @@ export function parseOutcome(text: string): Expr | "otherwise" | Error {
   const trimmed = text.trim();
   if (["otherwise", "else"].includes(trimmed.toLowerCase())) return "otherwise";
   try {
+    const condition = readCondition(trimmed);
+    if (!condition) return new Error("An outcome is a condition, or otherwise.");
     // On the decision's own values: what leads on from it cannot decide it.
-    return readCondition(trimmed, { related: false }) ?? new Error("An outcome is a condition, or otherwise.");
+    if (pathExpressions(condition).length > 0) {
+      return new Error("An outcome compares the decision's own values; it cannot read related elements. Put the value in an attribute of the decision.");
+    }
+    return condition;
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error));
   }

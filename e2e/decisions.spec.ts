@@ -67,7 +67,7 @@ test("a decision's outcome decides which steps are reached", async ({ page, requ
     await expect(panel).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 10_000 });
   await panel.getByTestId("input-edge-outcome").fill("[remaining] >=");
-  await expect(panel.getByTestId("text-edge-outcome-help")).toContainText("A condition compares with");
+  await expect(panel.getByTestId("text-edge-outcome-help")).toContainText("The condition is incomplete");
   await panel.getByTestId("input-edge-outcome").fill("[remaining] >= 3970");
   await panel.getByTestId("button-save-edge").click();
   await expect(page.getByTestId("edge-outcome-label").filter({ hasText: "[remaining] >= 3970" })).toBeVisible();
