@@ -337,6 +337,41 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
+  recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
+  reported as not settling, leaving half its values empty. Repeating the loop
+  now jumps ahead every three steadily shrinking rounds (Aitken's Δ²), so such
+  a loop settles in a few rounds (the ammonia loop of modelling run 40 at
+  1.5-0.8 % purge: all values, matching an independent calculation, 1 s
+  instead of 2 min). A loop still closing in after 1,000 rounds is said to be
+  still settling, with how much it changes per round, instead of being told
+  to be broken; a loop taken for settled must also have nearly nothing left to change.
+- **Identical relationships count each (#426):** two relationships with the
+  same ends, name and values in one diagram (two checks that both read
+  61 °C, two equal parts fitted in parallel) were counted once by every
+  Related Formula, without a word. Each now counts. A linked copy in another
+  diagram still counts once with its original, and so does the same
+  relationship drawn anew in another diagram (from before linked copies).
+- **Dates plus months or years (#403):** a formula that adds a value in
+  months, years, weeks or hours to a date (`[works began] + [published
+  duration]` with the duration in months) counts it as days, as before, but
+  Validate now says so: "it adds a value in months to a date, which counts
+  it as days: multiply by 30.4375 to convert". Adding something that is not a
+  time at all (metres, euros) to a date is reported too.
+- **Rules after an Ecore import** (#387): a rule imported from an Ecore
+  file now names its type as a rule made in the metamodel does
+  (`node:<type id>`). Before, a rule about a type whose name is its Ecore
+  class name was given a bare id, matched no element and Validate said
+  nothing: 9 of 14 rules of the airport model did nothing after a round trip.
+  A rule about a type that is no class of the file is now named in the
+  import's notes.
+- **Update from pattern with different options** (#378): a diagram with
+  inserts of one pattern made with different options now gets one review per
+  insert. Before, each insert's own shared element made it show up again in
+  the pass for every other configuration, compared with the wrong options:
+  elements of other options were offered ticked as "New in the pattern"
+  (216 wrong elements in an 18-storey tower). Reviewing one insert now
+  reviews that insert only.
 - Patterns: renaming a pattern in its settings shows the new name in the
   sidebar's pattern list at once; before, only after a reload.
 - Canvas toolbar: **Align** is available only with two or more elements

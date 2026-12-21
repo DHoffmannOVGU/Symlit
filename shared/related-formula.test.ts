@@ -397,6 +397,56 @@ test("a loop weighted by shares below 1 settles on its value; one that is not st
   assert.throws(() => new RelatedCalculator(waiting).value("Arrive", "total"), isFormulaPending);
 });
 
+test("a loop that settles slowly (a recycle with a small purge) still gets its value (#436)", () => {
+  // Mix → React → Split; the splitter sends nearly everything back to Mix and purges the rest.
+  const flow = related("flow", '[feed] + sum([share] * [flow] of "from")');
+  const graph = (back: string, purge: string): RelatedGraph => ({
+    elements: [
+      element("Mix", "Unit", [number("feed", "10"), flow]),
+      element("React", "Unit", [number("feed", "0"), flow]),
+      element("Split", "Unit", [number("feed", "0"), flow]),
+      element("Purge", "Unit", [number("feed", "0"), flow, derived("tonnes per day", "[flow] * 24")]),
+    ],
+    relationships: [
+      { source: "React", target: "Mix", name: "from", attributes: [number("share", "1")] },
+      { source: "Split", target: "React", name: "from", attributes: [number("share", "1")] },
+      { source: "Mix", target: "Split", name: "from", attributes: [number("share", back)] },
+      { source: "Purge", target: "Split", name: "from", attributes: [number("share", purge)] },
+    ],
+  });
+  const close = (actual: number, expected: number) =>
+    assert.ok(Math.abs(actual - expected) <= 1e-7 * Math.abs(expected), `${actual} ≠ ${expected}`);
+  // What goes round is 10 / purge; what leaves by the purge is the feed. Plain
+  // repetition would need about 4,000 rounds at 0.5 % and 200,000 at 0.01 %.
+  for (const purge of [0.019, 0.008, 0.005, 0.0001]) {
+    const calculator = new RelatedCalculator(graph(String(1 - purge), String(purge)));
+    close(calculator.value("Mix", "flow"), 10 / purge);
+    close(calculator.value("Split", "flow"), 10 / purge);
+    close(calculator.value("Purge", "flow"), 10);
+    close(calculator.value("Purge", "tonnes per day"), 240);
+    assert.deepEqual(calculator.formulaLoopProblems(["Mix", "React", "Split", "Purge"]), []);
+  }
+  // Nothing purged: it grows for ever and stays reported, as before.
+  const closed = new RelatedCalculator(graph("1", "0"));
+  assert.throws(() => closed.value("Mix", "flow"), /does not settle on a value/);
+  // More than everything goes round: no jump to a value that does not hold.
+  const growing = new RelatedCalculator(graph("1.01", "0"));
+  assert.throws(() => growing.value("Mix", "flow"), /does not settle on a value/);
+  // A loop that closes in ever more slowly (its gain is 1 right at its value)
+  // has no value after the rounds, and is said to be still settling, not to grow.
+  const crawling: RelatedGraph = {
+    elements: [
+      element("A", "Unit", [related("x", 'sum([x] + 0.5 * (1 - [x]) * (1 - [x]) * (1 - [x]) of "from")')]),
+      element("B", "Unit", [related("x", 'sum([x] of "from")')]),
+    ],
+    relationships: [link("A", "B", "from"), link("B", "A", "from")],
+  };
+  assert.throws(
+    () => new RelatedCalculator(crawling).value("A", "x"),
+    /This loop is still settling: after 1,000 rounds its values still change by [\d.]+ % of their size per round\. Weight what goes round further below 1/,
+  );
+});
+
 test("a date reads as days in a formula, so two dates give a duration (#50)", async () => {
   const { ruleHolds } = await import("./rule-evaluation");
   const { parseRuleCondition } = await import("./rule-text");

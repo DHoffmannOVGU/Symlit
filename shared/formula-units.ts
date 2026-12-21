@@ -100,6 +100,26 @@ function times(left: InferredUnit, right: InferredUnit, power: 1 | -1): Inferred
   return { kind: "unit", unit: unitProduct(a, b, power), factor };
 }
 
+const DAYS = parseUnit("d")!;
+
+/**
+ * A value added to or taken from a date counts as days (#403). One in
+ * another time unit (months, years, hours) without a factor in the formula
+ * is reported with the factor that converts it, and one that is not a time
+ * at all (a length, a sum of money) is reported too.
+ */
+function dateStep(step: InferredUnit, doing: "adds" | "subtracts", warn: (message: string) => void): void {
+  if (step.kind !== "unit" || !sameScale(step.factor, 1)) return;
+  const to = doing === "adds" ? "to" : "from";
+  if (!sameDimension(step.unit, DAYS)) {
+    warn(`it ${doing} ${step.unit.text} ${to} a date, but only a time (in days) can be added to or taken from a date (${step.unit.text} is ${describeDimension(step.unit)})`);
+  } else if (!sameScale(step.unit.scale, DAYS.scale)) {
+    warn(
+      `it ${doing} a value in ${step.unit.text} ${to} a date, which counts it as days: multiply by ${formatFactor(conversionFactor(step.unit, DAYS))} to convert`,
+    );
+  }
+}
+
 const SAME_UNIT_FUNCTIONS = new Set(["min", "max", "sum", "avg", "ifempty"]);
 const FIRST_ARGUMENT_FUNCTIONS = new Set(["round", "floor", "ceil", "abs"]);
 const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg"]);
@@ -122,7 +142,10 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
         if (left.kind === "date" && right.kind === "date" && node.operator === "-") {
           return { kind: "unit", unit: parseUnit("d")!, factor: 1 };
         }
-        if (left.kind === "date" || right.kind === "date") return { kind: "date" };
+        if (left.kind === "date" || right.kind === "date") {
+          if (left.kind !== right.kind) dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
+          return { kind: "date" };
+        }
         return agree(left, right, node.operator === "+" ? "adds" : "subtracts", warn);
       }
       if (node.operator === "*") return times(left, right, 1);

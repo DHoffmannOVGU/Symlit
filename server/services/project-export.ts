@@ -9,7 +9,9 @@ import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile }
 import type { ProjectFileInput } from "@shared/project-file";
 
 /** An export that cannot be made from this project, such as a model as XMI without a metamodel. */
-export class ProjectExportError extends Error {}
+export class ProjectExportError extends Error {
+  readonly status = 400;
+}
 
 /**
  * The metamodels behind `ids`, each once, the ones named first: a metamodel

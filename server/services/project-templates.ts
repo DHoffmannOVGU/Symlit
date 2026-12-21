@@ -10,7 +10,8 @@ import tutorialClassify from "../templates/tutorial-classify.json";
 import tutorialPpr from "../templates/tutorial-ppr.json";
 import tutorialReuse from "../templates/tutorial-reuse.json";
 import tutorialStructure from "../templates/tutorial-structure.json";
-import { importProjectFile, ProjectFileError } from "./project-import";
+import { NotFoundError } from "../errors";
+import { importProjectFile } from "./project-import";
 
 /*
  * Built-in project templates: project files (the export format) shipped in
@@ -52,6 +53,6 @@ export async function createProjectFromTemplate(
   main?: { name?: string; description?: string; metamodelSetup?: MetamodelSetup | null },
 ) {
   const file = getProjectTemplateFile(id);
-  if (!file) throw Object.assign(new ProjectFileError("Project template not found"), { status: 404 });
+  if (!file) throw new NotFoundError("Project template not found");
   return importProjectFile(file, { userId, templateId: id, main });
 }

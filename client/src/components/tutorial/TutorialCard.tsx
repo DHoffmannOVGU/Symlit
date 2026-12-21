@@ -1,12 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Loader2, Trash2 } from "lucide-react";
 import { api } from "@shared/routes";
 import type { Project, View } from "@shared/schema";
 import {
-  isTutorialTemplate,
-  projectsRemovedWithTutorial,
   TUTORIALS,
   tutorialSteps,
   type TutorialDefinition,
@@ -23,9 +21,11 @@ import {
   loadTutorialProgress,
   pendingRecap,
   skippedSteps,
+  storedTutorialProgressVersion,
+  subscribeStoredTutorialProgress,
   wasTutorialFinished,
 } from "@/lib/tutorial-progress";
-import { latestTutorialRun } from "@/lib/tutorial-projects";
+import { continuesOnProjectList, latestTutorialRun, removedWithTutorial, resumeScope } from "@/lib/tutorial-projects";
 import { ConfirmTutorialRemoval } from "./ConfirmTutorialRemoval";
 
 const HIDDEN_KEY = "symlit_tutorials_hidden";
@@ -37,6 +37,16 @@ const readHidden = () => {
     return false;
   }
 };
+
+/**
+ * Renders the component again when tutorial progress is stored. Whatever
+ * reads progress from storage (tutorialOverview, the cards) calls it: the
+ * coach on the same page stores a step after it ticked it off, so a render
+ * caused by the coach alone would still read the progress before.
+ */
+export function useStoredTutorialProgress() {
+  useSyncExternalStore(subscribeStoredTutorialProgress, storedTutorialProgressVersion);
+}
 
 /** Where the user stands with the tutorials, as far as the project list arranges itself by it. */
 export function tutorialOverview(projects: Project[] | undefined) {
@@ -63,6 +73,7 @@ export function tutorialOverview(projects: Project[] | undefined) {
  */
 export function TutorialCards({ projects, featuredId }: { projects: Project[] | undefined; featuredId?: string }) {
   const [hidden, setHidden] = useState(readHidden);
+  useStoredTutorialProgress();
   const { finished, newcomer } = tutorialOverview(projects);
 
   const toggle = () => {
@@ -142,15 +153,9 @@ export function TutorialCard({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
+  useStoredTutorialProgress();
   const run = useMemo(() => latestTutorialRun(tutorial, projects), [tutorial, projects]);
-  const removedProjects = useMemo(
-    () =>
-      projectsRemovedWithTutorial(projects ?? [], tutorial).map((project) => ({
-        name: project.name,
-        yours: !isTutorialTemplate(project.templateId),
-      })),
-    [tutorial, projects],
-  );
+  const removedProjects = useMemo(() => removedWithTutorial(projects, tutorial), [tutorial, projects]);
   const progress = run ? loadTutorialProgress(tutorial, run.metamodel.id) : null;
   const total = tutorialSteps(tutorial).length;
   const done = progress ? countDone(tutorial, progress) : 0;
@@ -199,17 +204,15 @@ export function TutorialCard({
     }
   };
 
-  const resumeScope = next?.scope ?? recap?.steps[recap.steps.length - 1].scope;
-  // A step on the project list is continued right here, and so is a step in
-  // a copy of the model while there is none: the copy is made here.
-  const continuesHere = resumeScope === "projects" || (resumeScope === "variant" && !run?.variants.length);
+  const continuesHere = !!run && !!progress && continuesOnProjectList(run, progress);
   const resume = () => {
-    if (!run || continuesHere) return;
-    if (resumeScope === "variant") {
+    if (!run || !progress || continuesHere) return;
+    const where = resumeScope(tutorial, progress);
+    if (where === "variant") {
       void open(run.variants[0]);
       return;
     }
-    void open(resumeScope === "instance" && run.instance ? run.instance : run.metamodel);
+    void open(where === "instance" && run.instance ? run.instance : run.metamodel);
   };
 
   return (

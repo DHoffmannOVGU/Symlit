@@ -1,10 +1,50 @@
 import { z } from "zod";
-import { magicRelationTypeEnum } from "./metamodel-setup";
+import { magicRelationTypeEnum, type MagicNodeType } from "./metamodel-setup";
 
 export const aiMetamodelNodeKindEnum = [
   "object", "behavior", "concern", "performer", "requirement", "event", "capability", "measure",
 ] as const;
 export type AiMetamodelNodeKind = (typeof aiMetamodelNodeKindEnum)[number];
+
+/** The built-in metamodel kind (canvas node type) each AI element kind stands for. */
+export const aiMetamodelNodeTypes: Record<AiMetamodelNodeKind, MagicNodeType> = {
+  object: "partdef",
+  behavior: "actiondef",
+  concern: "concerndef",
+  performer: "agentdef",
+  requirement: "requirementdef",
+  event: "eventdef",
+  capability: "capabilitydef",
+  measure: "measuredef",
+};
+
+const aiKindsByNodeType = new Map(
+  Object.entries(aiMetamodelNodeTypes).map(([kind, nodeType]) => [nodeType as string, kind as AiMetamodelNodeKind]),
+);
+
+/** The AI element kind of a canvas node type, if it is one of the built-in metamodel kinds. */
+export const aiKindForNodeType = (nodeType: string | null | undefined): AiMetamodelNodeKind | undefined =>
+  aiKindsByNodeType.get(nodeType ?? "");
+
+/**
+ * How much of the current metamodel one request may carry. The client cuts its
+ * description of the canvas to these limits (see describeMetamodelForAi), so a
+ * large metamodel is still accepted.
+ */
+export const aiCurrentMetamodelLimits = {
+  nodes: 100,
+  edges: 200,
+  attributesPerNode: 20,
+  id: 120,
+  name: 100,
+  kind: 60,
+  description: 500,
+  attributeName: 80,
+  attributeType: 30,
+  unit: 30,
+  relation: 40,
+  label: 100,
+} as const;
 
 export const aiMetamodelAttributeSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -43,17 +83,25 @@ export const aiMetamodelProposalSchema = z.object({
   });
 });
 
+const limits = aiCurrentMetamodelLimits;
 export const aiCurrentMetamodelSchema = z.object({
   nodes: z.array(z.object({
-    id: z.string().max(120),
-    name: z.string().max(100),
-    kind: z.string().max(60),
-    description: z.string().max(500).default(""),
-    attributes: z.array(z.object({ name: z.string().max(80), type: z.string().max(30), unit: z.string().max(30).default("") })).max(20).default([]),
-  })).max(100),
+    id: z.string().max(limits.id),
+    name: z.string().max(limits.name),
+    kind: z.string().max(limits.kind),
+    description: z.string().max(limits.description).default(""),
+    attributes: z.array(z.object({
+      name: z.string().max(limits.attributeName),
+      type: z.string().max(limits.attributeType),
+      unit: z.string().max(limits.unit).default(""),
+    })).max(limits.attributesPerNode).default([]),
+  })).max(limits.nodes),
   edges: z.array(z.object({
-    source: z.string().max(120), target: z.string().max(120), relation: z.string().max(40), label: z.string().max(100).default(""),
-  })).max(200),
+    source: z.string().max(limits.id),
+    target: z.string().max(limits.id),
+    relation: z.string().max(limits.relation),
+    label: z.string().max(limits.label).default(""),
+  })).max(limits.edges),
 });
 
 export type AiCurrentMetamodel = z.infer<typeof aiCurrentMetamodelSchema>;

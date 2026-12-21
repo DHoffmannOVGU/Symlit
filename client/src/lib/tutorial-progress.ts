@@ -297,6 +297,31 @@ export function totalHelpUsed(progress: TutorialProgress, kind: "hints" | "showM
 
 // --- persistence -----------------------------------------------------------
 
+/*
+ * The coach keeps a run's progress in React state and stores every change;
+ * the tutorial cards and the project list read it back from storage. They
+ * subscribe here, so that they show a step the coach just ticked off on the
+ * same page instead of what was stored when they last rendered.
+ */
+const progressListeners = new Set<() => void>();
+let storedProgressVersion = 0;
+
+const storedProgressChanged = () => {
+  storedProgressVersion += 1;
+  for (const listener of progressListeners) listener();
+};
+
+/** For useSyncExternalStore: called whenever stored progress, or that a tutorial was finished, changes. */
+export function subscribeStoredTutorialProgress(listener: () => void) {
+  progressListeners.add(listener);
+  return () => {
+    progressListeners.delete(listener);
+  };
+}
+
+/** Changes whenever stored progress changes; a snapshot for useSyncExternalStore. */
+export const storedTutorialProgressVersion = () => storedProgressVersion;
+
 /** Progress belongs to one tutorial run, identified by its metamodel project. */
 export const tutorialStorageKey = (metamodelProjectId: number) =>
   `symlit_tutorial:${metamodelProjectId}`;
@@ -358,6 +383,7 @@ export function saveTutorialProgress(metamodelProjectId: number, progress: Tutor
   } catch {
     // Storage may be unavailable (private mode); progress then lasts for the session.
   }
+  storedProgressChanged();
 }
 
 export function clearTutorialProgress(metamodelProjectId: number) {
@@ -366,6 +392,7 @@ export function clearTutorialProgress(metamodelProjectId: number) {
   } catch {
     // Nothing stored, nothing to clear.
   }
+  storedProgressChanged();
 }
 
 // --- finished tutorials ------------------------------------------------------
@@ -377,6 +404,7 @@ export function rememberTutorialFinished(tutorialId: string, finishedAt: number)
   try {
     if (!window.localStorage.getItem(doneKey(tutorialId))) {
       window.localStorage.setItem(doneKey(tutorialId), String(finishedAt));
+      storedProgressChanged();
     }
   } catch {
     // Without storage it is simply not remembered.

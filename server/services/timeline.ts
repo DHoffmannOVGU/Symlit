@@ -30,10 +30,12 @@ import {
   type TimelineView,
 } from "@shared/timeline";
 import { db } from "../db";
+import { chunks } from "./chunks";
 import { type FlowLike, graphFromFlows, isCalculatedAttribute, linkRelationships, RelatedCalculator } from "@shared/related-formula";
 import { metamodelKnowledge } from "./relationship-links";
 import {
   applyOps,
+  copyProjectState,
   describeStep,
   diffView,
   emptyProjectState,
@@ -42,6 +44,7 @@ import {
   labelOfData,
   MERGEABLE_STEP_KINDS,
   mergeOps,
+  netOps,
   type LabelLookup,
   type ProjectState,
   type StepDraft,
@@ -572,68 +575,122 @@ async function calculatedValuesOf(
   return result;
 }
 
-async function writeOps(tx: Transaction, projectId: number, ops: TimelineOp[]) {
+type OpOf<K extends TimelineOp["op"]> = Extract<TimelineOp, { op: K }>;
+
+/** Neighbouring operations of the same kind: one statement (per chunk) writes each run. */
+function runsOf(ops: TimelineOp[]): TimelineOp[][] {
+  const runs: TimelineOp[][] = [];
   for (const op of ops) {
-    switch (op.op) {
+    const last = runs[runs.length - 1];
+    if (last && last[0].op === op.op) last.push(op);
+    else runs.push([op]);
+  }
+  return runs;
+}
+
+/** Operations by the diagram they are in, for deleting a diagram's rows together. */
+function byView<T extends { viewId: number }>(ops: T[]): T[][] {
+  const groups = new Map<number, T[]>();
+  for (const op of ops) groups.set(op.viewId, [...(groups.get(op.viewId) ?? []), op]);
+  return Array.from(groups.values()).flatMap((group) => chunks(group));
+}
+
+/**
+ * Writes the operations `applyOps` took to the database, in their order.
+ * Creations and deletions of one kind that follow each other are one
+ * statement per chunk: a restore that brings back a large diagram writes
+ * thousands of rows. Changes (`*-update`, `placement-move`) are one each.
+ */
+async function writeOps(tx: Transaction, projectId: number, ops: TimelineOp[]) {
+  for (const run of runsOf(ops)) {
+    switch (run[0].op) {
       case "node-create":
-        await tx.insert(nodes).values({ id: op.node.id, projectId, type: op.node.type, data: op.node.data });
+        for (const chunk of chunks(run as OpOf<"node-create">[])) {
+          await tx.insert(nodes).values(chunk.map(({ node }) => ({ id: node.id, projectId, type: node.type, data: node.data })));
+        }
         break;
       case "node-delete":
-        await tx.delete(nodes).where(and(eq(nodes.id, op.node.id), eq(nodes.projectId, projectId)));
-        break;
-      case "node-update":
-        await tx
-          .update(nodes)
-          .set({ type: op.after.type, data: op.after.data })
-          .where(and(eq(nodes.id, op.id), eq(nodes.projectId, projectId)));
+        for (const chunk of chunks(run as OpOf<"node-delete">[])) {
+          await tx.delete(nodes).where(and(inArray(nodes.id, chunk.map(({ node }) => node.id)), eq(nodes.projectId, projectId)));
+        }
         break;
       case "placement-add":
-        await tx.insert(nodeViews).values({ nodeId: op.nodeId, viewId: op.viewId, position: op.placement.position, parentId: op.placement.parentId });
+        for (const chunk of chunks(run as OpOf<"placement-add">[])) {
+          await tx
+            .insert(nodeViews)
+            .values(chunk.map((op) => ({ nodeId: op.nodeId, viewId: op.viewId, position: op.placement.position, parentId: op.placement.parentId })));
+        }
         break;
       case "placement-remove":
-        await tx.delete(nodeViews).where(and(eq(nodeViews.nodeId, op.nodeId), eq(nodeViews.viewId, op.viewId)));
-        break;
-      case "placement-move":
-        await tx
-          .update(nodeViews)
-          .set({ position: op.after.position, parentId: op.after.parentId })
-          .where(and(eq(nodeViews.nodeId, op.nodeId), eq(nodeViews.viewId, op.viewId)));
+        for (const chunk of byView(run as OpOf<"placement-remove">[])) {
+          await tx
+            .delete(nodeViews)
+            .where(and(eq(nodeViews.viewId, chunk[0].viewId), inArray(nodeViews.nodeId, chunk.map((op) => op.nodeId))));
+        }
         break;
       case "edge-add":
-        await tx.insert(edges).values({ ...op.edge, viewId: op.viewId });
+        for (const chunk of chunks(run as OpOf<"edge-add">[])) {
+          await tx.insert(edges).values(chunk.map((op) => ({ ...op.edge, viewId: op.viewId })));
+        }
         break;
       case "edge-remove":
-        await tx.delete(edges).where(and(eq(edges.id, op.edge.id), eq(edges.viewId, op.viewId)));
-        break;
-      case "edge-update":
-        await tx
-          .update(edges)
-          .set({
-            source: op.after.source,
-            target: op.after.target,
-            edgeType: op.after.edgeType,
-            sourceHandle: op.after.sourceHandle,
-            targetHandle: op.after.targetHandle,
-            data: op.after.data,
-          })
-          .where(and(eq(edges.id, op.after.id), eq(edges.viewId, op.viewId)));
+        for (const chunk of byView(run as OpOf<"edge-remove">[])) {
+          await tx.delete(edges).where(and(eq(edges.viewId, chunk[0].viewId), inArray(edges.id, chunk.map((op) => op.edge.id))));
+        }
         break;
       case "view-create":
-        // With its old id: earlier steps name the diagram by it.
-        await tx.insert(views).values({
-          id: op.view.id,
-          projectId,
-          name: op.view.name,
-          description: op.view.description,
-          viewType: op.view.viewType,
-          modelRules: op.view.modelRules as View["modelRules"],
-          createdAt: op.view.createdAt ? new Date(op.view.createdAt) : null,
-        });
+        // With their old ids: earlier steps name the diagrams by them.
+        await tx.insert(views).values(
+          (run as OpOf<"view-create">[]).map(({ view }) => ({
+            id: view.id,
+            projectId,
+            name: view.name,
+            description: view.description,
+            viewType: view.viewType,
+            modelRules: view.modelRules as View["modelRules"],
+            createdAt: view.createdAt ? new Date(view.createdAt) : null,
+          })),
+        );
         break;
       case "view-delete":
-        await tx.delete(views).where(and(eq(views.id, op.view.id), eq(views.projectId, projectId)));
+        await tx
+          .delete(views)
+          .where(and(inArray(views.id, (run as OpOf<"view-delete">[]).map(({ view }) => view.id)), eq(views.projectId, projectId)));
         break;
+      default:
+        for (const op of run) await writeChange(tx, projectId, op as OpOf<"node-update" | "placement-move" | "edge-update">);
     }
+  }
+}
+
+/** A change to a row that stays: each has values of its own, so one statement each. */
+async function writeChange(tx: Transaction, projectId: number, op: OpOf<"node-update" | "placement-move" | "edge-update">) {
+  switch (op.op) {
+    case "node-update":
+      await tx
+        .update(nodes)
+        .set({ type: op.after.type, data: op.after.data })
+        .where(and(eq(nodes.id, op.id), eq(nodes.projectId, projectId)));
+      break;
+    case "placement-move":
+      await tx
+        .update(nodeViews)
+        .set({ position: op.after.position, parentId: op.after.parentId })
+        .where(and(eq(nodeViews.nodeId, op.nodeId), eq(nodeViews.viewId, op.viewId)));
+      break;
+    case "edge-update":
+      await tx
+        .update(edges)
+        .set({
+          source: op.after.source,
+          target: op.after.target,
+          edgeType: op.after.edgeType,
+          sourceHandle: op.after.sourceHandle,
+          targetHandle: op.after.targetHandle,
+          data: op.after.data,
+        })
+        .where(and(eq(edges.id, op.after.id), eq(edges.viewId, op.viewId)));
+      break;
   }
 }
 
@@ -649,7 +706,10 @@ export async function restoreTimeline(projectId: number, target: number): Promis
     if (undoneSteps === 0) throw new TimelineError("This is the latest step: there is nothing to restore.", 409);
 
     const { state } = await loadProjectState(tx, project, introducedIds(ops));
-    const applied = applyOps(state, ops);
+    const before = copyProjectState(state);
+    applyOps(state, ops);
+    // Only what differs is written and recorded, not every change of the undone steps (see netOps).
+    const applied = netOps(before, state);
     if (applied.length === 0) throw new TimelineError("The model already is as it was at this step.", 409);
     await writeOps(tx, projectId, applied);
     await tx.update(projects).set({ updatedAt: timelineClock.now() }).where(eq(projects.id, projectId));

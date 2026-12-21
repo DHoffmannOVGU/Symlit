@@ -1,6 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { z } from "zod";
 import type { Project, View } from "@shared/schema";
+import type { MagicNodeType } from "@shared/metamodel-setup";
 import type { flowResponseSchema } from "@shared/routes";
 import type { SidebarNodeInsertMode } from "../sidebar/SidebarConstants";
 
@@ -29,7 +30,7 @@ export type ReferencedViewGroup = { project: Project; views: View[]; isLoading: 
 export type ViewDropTarget = { id: number; position: "before" | "after" };
 
 export type MetamodelNodeTypeOption = {
-  type: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef" | "measuredef";
+  type: MagicNodeType;
   label: string;
   description: string;
   iconName: string;

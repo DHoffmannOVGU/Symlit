@@ -110,9 +110,15 @@ export function NodeAttributePanel({
   const [inheritDialogOpen, setInheritDialogOpen] = useState(false);
   const [selectedParentId, setSelectedParentId] = useState<string>("");
   const [selectedInherited, setSelectedInherited] = useState<Set<string>>(new Set());
+  // The types this element can be of: never itself (a type in a metamodel is
+  // in the diagram's own types, and must not be offered as its own type).
+  const typeChoices = useMemo(
+    () => availablePartDefs.filter((def) => def.id !== node?.id),
+    [availablePartDefs, node?.id],
+  );
   // Instance projects also receive the built-in types in availablePartDefs;
   // they are listed above as "(Default)" already.
-  const metamodelTypes = availablePartDefs.filter((def) => !def.id.startsWith("__default_"));
+  const metamodelTypes = typeChoices.filter((def) => !def.id.startsWith("__default_"));
   const attributeValueLabel = node?.type === "part" ? "Value" : "Default value";
 
   const { preview: previewRelated, formulaContext } = useRelatedCalculation();
@@ -183,11 +189,11 @@ export function NodeAttributePanel({
 
   useEffect(() => {
     if (nodeTypeId || kindNamed(nodeTypeLabel)) return;
-    const match = availablePartDefs.find((def) => def.label === nodeTypeLabel);
+    const match = typeChoices.find((def) => def.label === nodeTypeLabel);
     if (match) {
       setNodeTypeId(match.id);
     }
-  }, [availablePartDefs, nodeTypeId, nodeTypeLabel]);
+  }, [typeChoices, nodeTypeId, nodeTypeLabel]);
 
   const parentOptions = useMemo(() => {
     if (nodeTypeId) {
@@ -455,7 +461,7 @@ export function NodeAttributePanel({
                   value={
                     nodeTypeId ||
                     kindNamed(nodeTypeLabel)?.builtInTypeId ||
-                    availablePartDefs.find((def) => def.label === nodeTypeLabel)?.id ||
+                    typeChoices.find((def) => def.label === nodeTypeLabel)?.id ||
                     DEFAULT_KIND.builtInTypeId
                   }
                   onValueChange={(value) => {
@@ -466,7 +472,7 @@ export function NodeAttributePanel({
                       setInheritStyle(false);
                       return;
                     }
-                    const match = availablePartDefs.find((def) => def.id === value);
+                    const match = typeChoices.find((def) => def.id === value);
                     setNodeTypeLabel(match?.label || DEFAULT_KIND.label);
                     setNodeTypeId(match?.id);
                     setInheritStyle(true);
