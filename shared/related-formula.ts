@@ -546,6 +546,38 @@ interface LoopProbe {
   loops: Array<{ places: FormulaPlace[]; labels: string[] }>;
 }
 
+/**
+ * Aitken's Δ² over three rounds of a loop (#436): where each value goes when
+ * its change shrinks by the same ratio every round. Null unless every value
+ * that still moves closes in steadily (a ratio between -1 and 1), so a loop
+ * that grows or swings is left to the plain rounds.
+ */
+function accelerated([first, second, third]: Array<Map<string, number>>): Map<string, number> | null {
+  const jumped = new Map<string, number>();
+  for (const [key, last] of Array.from(third)) {
+    const a = first.get(key);
+    const b = second.get(key);
+    if (a === undefined || b === undefined) return null;
+    const step = b - a;
+    const next = last - b;
+    if (Math.abs(step) <= 1e-12 * Math.max(1, Math.abs(last))) {
+      jumped.set(key, last);
+      continue;
+    }
+    const ratio = next / step;
+    if (!(ratio > -1 && ratio < 1)) return null;
+    const value = last + (next * ratio) / (1 - ratio);
+    if (!Number.isFinite(value)) return null;
+    jumped.set(key, value);
+  }
+  return jumped;
+}
+
+/** A percentage with two significant digits: 0.15, 0.0021, 3.4. */
+function formatPercent(percent: number) {
+  return percent.toLocaleString("en", { maximumSignificantDigits: 2, maximumFractionDigits: 20 });
+}
+
 /** Calculates the Derived and Related Formulas of a graph's elements. */
 export class RelatedCalculator {
   private readonly elements = new Map<string, GraphElement>();
@@ -904,6 +936,9 @@ export class RelatedCalculator {
       if (error instanceof CircularFormulaError && !this.solving && this.startsLoop(error, element, attribute)) {
         const solved = this.solveLoop(element, attribute, key, error);
         if (solved !== null) return solved;
+        // Not solved: the loop's error as solveLoop worded it (still settling, #436).
+        const unsolved = this.memo.get(key);
+        if (unsolved && "error" in unsolved) throw unsolved.error;
       }
       this.remember(key, { error });
       throw error;
@@ -932,6 +967,13 @@ export class RelatedCalculator {
    * loop settles when what goes round is weighted by less than 1 (a share);
    * one that grows or swings for ever has no value: null, and the loop is
    * reported as before. Runs inside attributeValue's frame for the attribute.
+   *
+   * A loop whose gain is close to 1 (a recycle with a small purge) settles
+   * only after thousands of rounds (#436). Every three rounds that all shrink
+   * by a steady ratio, the values jump to where that ratio leads (Aitken's
+   * Δ², as flowsheet simulators accelerate tear streams); a linear loop lands
+   * on its value at once. The plain rounds afterwards still decide whether it
+   * settled, so a jump never makes up a value.
    */
   private solveLoop(element: GraphElement, attribute: GraphAttribute, key: string, loop: CircularFormulaError): FormulaValue | null {
     const ROUNDS = 1000;
@@ -975,14 +1017,42 @@ export class RelatedCalculator {
     };
     const distance = (a: Map<string, number>, b: Map<string, number>) =>
       Math.max(...Array.from(a, ([guessed, value]) => Math.abs(value - (b.get(guessed) ?? 0))));
+    const scale = (values: Map<string, number>) => Math.max(1, ...Array.from(values.values(), Math.abs));
+    /** The last plain rounds since the last jump, and how much the last two rounds changed the values. */
+    let recent: Array<Map<string, number>> = [];
+    let change = Infinity;
+    let changeBefore = Infinity;
+    let earlyChange = 0;
+    let stillSettling: string | null = null;
     try {
       for (let count = 0; count < ROUNDS; count += 1) {
         const before = new Map(guesses);
         const next = round();
         if (!next) break;
         next.forEach((value, guessed) => guesses.set(guessed, value));
-        const settled = count > 0 && distance(next, before) <= 1e-9 * Math.max(1, ...Array.from(next.values(), Math.abs));
-        if (!settled) continue;
+        changeBefore = change;
+        change = count > 0 ? distance(next, before) : Infinity;
+        // Settled when what is still left to change is small: a round's change
+        // over (1 - the ratio it shrinks by), so that a loop closing in very
+        // slowly is not taken for settled (#436). Two plain rounds since the last jump tell the ratio.
+        const ratio = recent.length > 0 ? change / changeBefore : Infinity;
+        const settled =
+          count > 0 &&
+          (change <= 1e-12 * scale(next) || (ratio < 1 && change / (1 - ratio) <= 1e-9 * scale(next)));
+        if (count === 10) earlyChange = change;
+        // Still closing in at the end: the last change well below the early ones.
+        if (count === ROUNDS - 1 && !settled && change < earlyChange / 10) {
+          const percent = (100 * change) / scale(next);
+          stillSettling = `after ${ROUNDS.toLocaleString("en")} rounds its values still change by ${formatPercent(percent)} % of their size per round`;
+        }
+        if (!settled) {
+          recent.push(next);
+          if (recent.length === 3) {
+            accelerated(recent)?.forEach((value, guessed) => guesses.set(guessed, value));
+            recent = [];
+          }
+          continue;
+        }
         // Settled. A loop that only passes its value on (x = x) settles anywhere and has no value:
         // moved off by 1, the values must come back towards where they settled.
         const settledAt = new Map(guesses);
@@ -1002,8 +1072,15 @@ export class RelatedCalculator {
       if (!(error instanceof CircularFormulaError)) throw error;
     }
     // It does not settle: every attribute in it has the loop's error, without trying again.
+    // One still closing in at the end is not said to grow (#436).
+    const error = stillSettling
+      ? new CircularFormulaError(
+          loop.message.replace(/This loop does not settle on a value[^.]*;[^.]*\.$/, `This loop is still settling: ${stillSettling}. Weight what goes round further below 1 (a larger share leaving the loop), or break it.`),
+          loop.loop,
+        )
+      : loop;
     for (const stale of written) this.memo.delete(stale);
-    for (const guessed of Array.from(guesses.keys())) this.memo.set(guessed, { error: loop });
+    for (const guessed of Array.from(guesses.keys())) this.memo.set(guessed, { error });
     return null;
   }
 
