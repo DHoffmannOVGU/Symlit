@@ -46,6 +46,8 @@ interface RelatedCalculation {
     attributes: NodeAttribute[],
     attributeId: string,
   ) => (CalculationResult & { units: { unit: string; problems: string[] } }) | null;
+  /** Why a calculated attribute of a saved element is empty (an input with no value, #214), or null. */
+  pendingReason: (nodeId: string, attributeId: string) => string | null;
   /** The named relationships an element takes part in. */
   relationshipsOf: (nodeId: string) => RelationshipSummary[];
   /**
@@ -67,6 +69,7 @@ interface RelatedCalculation {
 
 const RelatedCalculationContext = createContext<RelatedCalculation>({
   preview: () => null,
+  pendingReason: () => null,
   relationshipsOf: () => [],
   formulaContext: (nodeId, attributes, attributeId) => relatedFormulaContext(null, nodeId, attributes, attributeId),
   ruleGraph: null,
@@ -269,10 +272,15 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     [calculates, graph, knownAttributes, nodes, parentMap, relationEdges, wanted],
   );
 
+  const pendingReason = useCallback(
+    (nodeId: string, attributeId: string) => (calculator && calculates ? calculator.pendingReason(nodeId, attributeId) : null),
+    [calculates, calculator],
+  );
+
   const requestGraph = useCallback(() => setWanted(true), []);
   const value = useMemo(
-    () => ({ preview, relationshipsOf, formulaContext, ruleGraph, requestGraph }),
-    [formulaContext, preview, relationshipsOf, requestGraph, ruleGraph],
+    () => ({ preview, pendingReason, relationshipsOf, formulaContext, ruleGraph, requestGraph }),
+    [formulaContext, pendingReason, preview, relationshipsOf, requestGraph, ruleGraph],
   );
   return <RelatedCalculationContext.Provider value={value}>{children}</RelatedCalculationContext.Provider>;
 }

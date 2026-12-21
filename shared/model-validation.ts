@@ -17,6 +17,11 @@ export interface ValidationIssue {
   id: string;
   message: string;
   relatedNodeIds?: string[];
+  /**
+   * "hint": worth knowing, not a mistake (a value that waits for an input
+   * with no value yet, #214). Without it, an issue.
+   */
+  severity?: "hint";
 }
 
 /** An attribute as validation reads it, of a type or of an element. */
@@ -692,7 +697,13 @@ export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Ite
   const others: ValidationIssue[] = [];
   const causes = new Map<string, typeof problems>();
   const waitingLoops = new Map<number, typeof problems>();
+  const waitingInputs = new Map<string, typeof problems>();
   for (const problem of problems) {
+    if (problem.waitsForInput) {
+      const key = `${problem.waitsForInput.elementId}\u0000${problem.waitsForInput.attributeId}`;
+      waitingInputs.set(key, [...(waitingInputs.get(key) ?? []), problem]);
+      continue;
+    }
     if (problem.waitingLoop) {
       waitingLoops.set(problem.waitingLoop.id, [...(waitingLoops.get(problem.waitingLoop.id) ?? []), problem]);
       continue;
@@ -763,8 +774,31 @@ export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Ite
       relatedNodeIds: unique(members.map((problem) => problem.elementId)),
     });
   }
-  // The root causes (a text in a number) first.
-  return [...others, ...issues];
+  // Values an empty input keeps empty (#214): a hint per input, naming it and what waits for it.
+  const hints: ValidationIssue[] = [];
+  for (const members of Array.from(waitingInputs.values())) {
+    const input = members[0].waitsForInput!;
+    // Only where the empty input empties values of other elements (a roll-up): an element's
+    // own formulas waiting for its own empty input show why in its panel, and would make a
+    // hint for every element that leaves an inherited input empty.
+    if (members.every((problem) => problem.elementId === input.elementId)) continue;
+    const LISTED = 5;
+    const listed = members.slice(0, LISTED).map((problem) => `"${problem.attributeName}" of ${nameOf(problem.elementId)}`);
+    const more = members.length - listed.length;
+    const advice = `An empty value is not taken as 0: enter one (0 if that is meant), or leave elements without it out of a sum with "where [${input.attributeName}] is set".`;
+    hints.push({
+      type: "node",
+      id: input.elementId,
+      severity: "hint",
+      message:
+        members.length === 1
+          ? `${listed[0]} is not calculated yet: it waits for ${input.label}, which has no value. ${advice}`
+          : `${members.length} values are not calculated yet: they wait for ${input.label}, which has no value. They are ${listed.join(", ")}${more > 0 ? ` and ${more} more` : ""}. ${advice}`,
+      relatedNodeIds: unique([input.elementId, ...members.map((problem) => problem.elementId)]),
+    });
+  }
+  // The root causes (a text in a number) first, hints last.
+  return [...others, ...issues, ...hints];
 }
 
 /**

@@ -39,6 +39,7 @@ import {
   FormulaDate,
   FormulaGapError,
   FormulaPendingError,
+  type EmptyInput,
   type FormulaScope,
   type FormulaValue,
   isFormulaPending,
@@ -550,6 +551,8 @@ export interface FormulaLoopProblem extends FormulaPlace {
    * the same for its values), what it waits for, and the loop as text.
    */
   waitingLoop?: { id: number; waitsFor: string[]; path: string };
+  /** A value left empty only because an input has no value yet: that input (#214). */
+  waitsForInput?: EmptyInput;
 }
 
 /**
@@ -797,11 +800,12 @@ export class RelatedCalculator {
    * number attribute holding text ("78 Ah") keeps from being calculated, and
    * such number attributes themselves. Validate reports them, since the value
    * is otherwise just empty and rules on it silently stop firing.
-   * Values that wait for an input (no value yet) are not reported.
+   * Values that wait for an input with no value yet are reported with that
+   * input (`waitsForInput`), for a hint rather than an issue (#214).
    */
   formulaLoopProblems(elementIds: Iterable<string>): FormulaLoopProblem[] {
     const problems: FormulaLoopProblem[] = [];
-    const waiting: Array<{ elementId: string; attribute: GraphAttribute }> = [];
+    const waiting: Array<{ elementId: string; attribute: GraphAttribute; error: FormulaPendingError }> = [];
     for (const elementId of elementIds) {
       const element = this.elements.get(elementId);
       for (const attribute of element?.attributes ?? []) {
@@ -822,7 +826,7 @@ export class RelatedCalculator {
           this.attributeValue(element!, attribute);
         } catch (error) {
           if (isFormulaPending(error)) {
-            waiting.push({ elementId, attribute });
+            waiting.push({ elementId, attribute, error });
             continue;
           }
           if (error instanceof NotANumberError || error instanceof DifferingValuesError) {
@@ -849,7 +853,21 @@ export class RelatedCalculator {
         }
       }
     }
-    problems.push(...this.waitingLoopProblems(waiting));
+    const inLoops = this.waitingLoopProblems(waiting);
+    problems.push(...inLoops);
+    // The other waiting values that an input with no value keeps empty, with that input (#214).
+    const looped = new Set(inLoops.map((problem) => this.key(problem.elementId, problem.attributeId)));
+    for (const { elementId, attribute, error } of waiting) {
+      if (!error.emptyInput || looped.has(this.key(elementId, attribute.id))) continue;
+      problems.push({
+        elementId,
+        attributeId: attribute.id,
+        attributeName: attribute.name,
+        inLoop: false,
+        message: `"${attribute.name}" is not calculated yet: ${error.emptyInput.label} has no value.`,
+        waitsForInput: error.emptyInput,
+      });
+    }
     return problems;
   }
 
@@ -909,6 +927,16 @@ export class RelatedCalculator {
     });
   }
 
+  /** Why a calculated attribute is not calculated yet (an input with no value, #214); null when it has a value or a mistake. */
+  pendingReason(elementId: string, attributeId: string): string | null {
+    try {
+      this.value(elementId, attributeId);
+      return null;
+    } catch (error) {
+      return isFormulaPending(error) ? error.message : null;
+    }
+  }
+
   /** Whether an attribute has a value: an entered one, or one that can be calculated now. */
   hasValue(element: GraphElement, attribute: GraphAttribute): boolean {
     if (!isCalculatedAttribute(attribute)) return true;
@@ -963,7 +991,7 @@ export class RelatedCalculator {
         this.probe.waits.push(`"${attribute.name}" of ${element.name || "an element"} (no value yet)`);
         return 0;
       }
-      if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${element.name || "an element"} has no value yet.`);
+      if (raw === "") throw noValueYet(element, attribute, "an element");
       // A date reads as days, so that the difference of two dates is a duration.
       const number = formulaNumberOf(raw, attribute.type);
       if (!Number.isFinite(number)) {
@@ -1487,7 +1515,7 @@ export class RelatedCalculator {
     // list and only take a text as it is entered (a supplier's country) (#182).
     if (frame.reads === "text" && !isCalculatedAttribute(attribute) && attribute.type !== "date" && attribute.type !== "number") {
       const raw = attribute.value == null ? "" : String(attribute.value).trim();
-      if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "an element"} has no value yet.`);
+      if (raw === "") throw noValueYet(owner, attribute, "an element");
       return raw;
     }
     if (!isCalculatedAttribute(attribute)) return this.attributeValue(owner, attribute);
@@ -1496,7 +1524,10 @@ export class RelatedCalculator {
     } catch (error) {
       // A related value that cannot be calculated is a gap, not "nothing to take" (#279).
       if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
-      throw new FormulaGapError(`"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`);
+      throw new FormulaGapError(
+        `"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`,
+        error.emptyInput,
+      );
     }
   }
 
@@ -1688,7 +1719,7 @@ export class RelatedCalculator {
       current = strict ? formatCalculatedValue(this.attributeValue(owner, attribute)) : this.currentValue(owner, attribute);
     } else if (strict && SIZE_OPERATORS.has(effective) && String(current ?? "").trim() === "") {
       // A number compared with nothing is not known yet.
-      throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);
+      throw noValueYet(owner, attribute, "a related element");
     } else if (strict && !operatorTakesNoValue(effective)) {
       // A text in a number attribute ("8 °C") is not a number: the condition cannot be decided,
       // so `if()` is not calculated rather than taking its else branch (#133).
@@ -1727,8 +1758,19 @@ export class RelatedCalculator {
     if (raw.trim() !== "") return raw;
     if (!strict) return null;
     const whose = frame.top || reference.scope === "own" ? "this element" : "a related element";
-    throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || whose} has no value yet.`);
+    throw noValueYet(owner, attribute, whose);
   }
+}
+
+/** "Not calculated yet" for an attribute with no value, naming it (#214). */
+function noValueYet(owner: GraphElement, attribute: GraphAttribute, unnamed: string): FormulaPendingError {
+  const label = `"${attribute.name}" of ${owner.name || unnamed}`;
+  return new FormulaPendingError(`${label} has no value yet.`, {
+    elementId: owner.id,
+    attributeId: attribute.id,
+    attributeName: attribute.name,
+    label,
+  });
 }
 
 /** A diagram as stored: its elements (with their data) and its relationships. */

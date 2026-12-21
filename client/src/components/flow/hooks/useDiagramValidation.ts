@@ -105,6 +105,8 @@ export function useDiagramValidation({
         });
         return;
       }
+      // Only hints (values waiting for an input, #214): the model passes, and the hints are listed.
+      if (issues.every((issue) => issue.severity === "hint")) emitTutorialSignal("validation-passed");
       setValidationOpen(true);
       setHighlightIssues(true);
       applyIssueHighlights(true, issues);

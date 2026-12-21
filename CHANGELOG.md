@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- A calculated value that stays empty because an input has no value says
+  why: the element panel shows "Not calculated yet: "mass" of Instrument unit
+  has no value yet." under the value, the table shows it on hovering the cell,
+  and Validate lists a **hint** per empty input that empties other elements'
+  values (a roll-up), naming what waits for it. Empty is still not taken as 0;
+  the hint suggests entering 0 or `where [mass] is set`. Hints are counted
+  apart from issues, and the API's issues carry `severity: "hint"`. (#214)
 - **Metamodel library**: verified metamodels every user can copy and own,
   under **Library** on the project list and from the New project dialog:
   PPR (product, process, resource), Requirements and Process FMEA. Each
