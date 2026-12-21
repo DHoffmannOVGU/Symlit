@@ -8,6 +8,7 @@ import { registerFlowRoutes } from "./flow";
 import { registerPatternRoutes } from "./patterns";
 import { registerProjectRoutes } from "./projects";
 import { registerProjectTemplateRoutes } from "./project-templates";
+import { registerRelationMatrixRoutes } from "./relation-matrix";
 import { registerSessionRoutes } from "./session";
 import { registerShareRoutes } from "./shares";
 import { registerTimelineRoutes } from "./timeline";
@@ -59,6 +60,8 @@ export async function registerRoutes(
   registerFlowRoutes(app);
   registerTimelineRoutes(app);
   registerShareRoutes(app, config);
+  // Experiment: who relates to whom, as a matrix.
+  registerRelationMatrixRoutes(app);
 
   // Terminal handler for /api/*: must be registered after every real route
   // above and before the SPA/vite catch-all (server/index.ts), so unmatched
