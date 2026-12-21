@@ -11,6 +11,7 @@ import type { CustomEdgeData } from "../edges/CustomEdges";
 import { modelRuleSchema, type ModelRule, type ProjectType } from "@shared/contracts";
 import {
   getConfiguredMagicRelationTypes,
+  isMagicNodeType,
   isMagicRelationType,
   normalizeMetamodelSetup,
   type MagicRelationType,
@@ -19,7 +20,6 @@ import {
 import { canonicalizeReferencedModelRule } from "../rules/model-rules";
 import { useEdgeContent, useNodeContent } from "../state/node-content";
 import {
-  METAMODEL_NODE_TYPES,
   resolveReferencedMetamodelFlow,
 } from "../utils/metamodel-reference-resolution";
 
@@ -249,7 +249,7 @@ export function useMetamodelParts({
   // The open diagram's own types (in a metamodel). A type's panel leaves the
   // type itself out of its choices (NodeAttributePanel), not this list.
   const internal = useMemo(() => {
-    const internalPartDefNodes = nodes.filter((n) => METAMODEL_NODE_TYPES.has(n.type || ""));
+    const internalPartDefNodes = nodes.filter((n) => isMagicNodeType(n.type));
     if (internalPartDefNodes.length === 0) return NO_INTERNAL_TYPES;
     const partDefNodeIds = new Set(internalPartDefNodes.map((n) => n.id));
     const internalPartDefs = internalPartDefNodes
