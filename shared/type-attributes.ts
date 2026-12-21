@@ -50,6 +50,33 @@ export function missingTypeAttributeCopies(
   return copies;
 }
 
+/**
+ * What a type inherits: gives, for a type and its own attributes, those of
+ * the types it specializes that it does not have itself, nearest first. A
+ * type's formula reads them too, as its elements have them all (#358).
+ *
+ * A type shown from a metamodel this one builds on is in the diagram under
+ * its plain id, and again as `mm:<project>:<id>` with that metamodel's
+ * types: what it inherits there counts.
+ */
+export function inheritedAttributes(
+  types: ReadonlyArray<{ id: string; attributes?: unknown }>,
+  parentMap: ReadonlyMap<string, ReadonlySet<string>>,
+): (typeId: string, own: unknown) => StoredAttribute[] {
+  const attributesByType = new Map<string, unknown>(types.map((type) => [type.id, type.attributes]));
+  const parents = new Map(Array.from(parentMap, ([id, above]) => [id, new Set(above)] as const));
+  for (const { id } of types) {
+    const shownAs = /^mm:\d+:(.+)$/.exec(id)?.[1];
+    if (!shownAs || !attributesByType.has(shownAs)) continue;
+    parents.set(shownAs, new Set([...Array.from(parents.get(shownAs) ?? []), id]));
+  }
+  return (typeId, own) => {
+    const others = new Map(attributesByType);
+    others.delete(typeId); // Its own are given: they may be being edited.
+    return missingTypeAttributeCopies(own, typeId, others, parents);
+  };
+}
+
 const isCalculated = (attribute: StoredAttribute) => attribute.type === "derived" || attribute.type === "related";
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const storedAttributes = (data: unknown): StoredAttribute[] => {

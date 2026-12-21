@@ -435,7 +435,7 @@ function checkMultiplicities(
  * rather than one issue per value each repeating the loop.
  */
 /** One problem of one element's calculated attribute, as the formula checks find it. */
-interface FormulaProblem {
+export interface FormulaProblem {
   attribute: string;
   formula: string;
   problem: string;
@@ -450,7 +450,7 @@ interface FormulaProblem {
  * them all; `message` gets where it is ("of Pump 1", or "of 7 elements (Pump
  * 1, … and 2 more)").
  */
-function groupedFormulaIssues(
+export function groupedFormulaIssues(
   problems: Iterable<FormulaProblem>,
   message: (group: { attribute: string; formula: string; problem: string; where: string }) => string,
 ): ValidationIssue[] {
@@ -481,6 +481,8 @@ export interface FormulaHolder {
   id: string;
   name?: string;
   attributes?: Array<{ id?: string; name?: string; type?: string; formula?: string }>;
+  /** On a type: the attributes it inherits, which its formulas can read too (#358). */
+  inherited?: Array<{ id?: unknown; name?: unknown }>;
 }
 
 /**
@@ -498,6 +500,7 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
       (attribute): attribute is { id: string; name: string; type?: string; formula?: string } =>
         typeof attribute?.id === "string" && typeof attribute.name === "string",
     );
+    const readable = [...attributes, ...((holder.inherited ?? []) as typeof attributes)];
     for (const attribute of attributes) {
       if (!isCalculatedAttribute(attribute)) continue;
       const formula = typeof attribute.formula === "string" ? attribute.formula.trim() : "";
@@ -505,7 +508,7 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
       let error: string | null = null;
       try {
         const node = parseFormula(formula, { aggregates: attribute.type === "related" });
-        for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, attributes, attribute.id);
+        for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, readable, attribute.id);
       } catch (caught) {
         error = (caught instanceof Error ? caught.message : String(caught)).trim() || "The formula cannot be read.";
       }

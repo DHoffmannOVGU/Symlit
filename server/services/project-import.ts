@@ -1,3 +1,4 @@
+import { withKnownAttributeKinds } from "@shared/attribute-kinds";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-setup";
@@ -119,6 +120,11 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   const elementRecord = new Map<string, { type: string; data: Record<string, unknown> }>();
   const recordedFromOwner = new Set<string>();
   const diagramsOf = (entry: Bundled) => [...entry.views, ...(entry.patterns ?? [])];
+  // A kind written in other words ("text") is the one it means (#196).
+  for (const view of bundle.flatMap(diagramsOf)) {
+    for (const node of view.nodes) node.data = withKnownAttributeKinds(node.data);
+    for (const edge of view.edges) edge.data = withKnownAttributeKinds(edge.data);
+  }
   for (const entry of bundle) {
     for (const view of diagramsOf(entry)) {
       for (const node of view.nodes) {
@@ -273,6 +279,9 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       }
       return elementIds.get(value) ?? value;
     };
+    // A file may give a target's type by its bare id: as `node:<id>` a model finds it in its metamodel too.
+    const remapTarget = (value: unknown): unknown =>
+      typeof value === "string" && elementIds.has(value) ? remapType(`node:${value}`) : remapType(value);
     /**
      * Rule targets (`targetType`, also inside conditions) are type
      * references too, and so are the types a rule's text names; its
@@ -283,7 +292,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         if (Array.isArray(value)) return value.map(walk);
         if (!value || typeof value !== "object") return value;
         return Object.fromEntries(
-          Object.entries(value).map(([key, inner]) => [key, key === "targetType" ? remapType(inner) : walk(inner)]),
+          Object.entries(value).map(([key, inner]) => [key, key === "targetType" ? remapTarget(inner) : walk(inner)]),
         );
       };
       const remapped = walk(rule) as ModelRule;

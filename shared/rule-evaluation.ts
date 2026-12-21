@@ -350,7 +350,7 @@ function editDistance(a: string, b: string): number {
 }
 
 /** The known name closest to a misspelt one, when it is close enough to be a typo. */
-function closestName(name: string, known: Iterable<string>): string | null {
+export function closestName(name: string, known: Iterable<string>): string | null {
   const key = attributeKey(name);
   let best: { name: string; distance: number } | null = null;
   for (const candidate of Array.from(known)) {

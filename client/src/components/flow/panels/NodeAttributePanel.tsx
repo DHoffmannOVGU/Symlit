@@ -89,7 +89,7 @@ export function NodeAttributePanel({
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
   /** In a pattern: whether the element is a slot, and what the slot stands for. */
-  const { isPatternView, projectType } = useDiagramModel();
+  const { isPatternView, projectType, inheritedBy } = useDiagramModel();
   const [isSlot, setIsSlot] = useState(false);
   /** In a pattern: one element per model, linked from every insert (catalog content). */
   const [isShared, setIsShared] = useState(false);
@@ -157,7 +157,13 @@ export function NodeAttributePanel({
       node ? storeRelatedFormula(draft, formulaContext(node.id, attributes, attributeId)) : draft,
     [formulaContext, node],
   );
-  const attributeList = useAttributeList({ relatedState, storeRelated });
+  // A type's formulas read what it inherits too; an element has all of it itself (#358).
+  const typeId = projectType === "metamodel" && node?.type !== "part" ? node?.id : undefined;
+  const inheritedOf = useMemo(
+    () => (typeId ? (own: NodeAttribute[]) => inheritedBy(typeId, own) : undefined),
+    [inheritedBy, typeId],
+  );
+  const attributeList = useAttributeList({ relatedState, storeRelated, inheritedOf });
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const getAttributeKey = (attr: NodeAttribute) => attr.id;
 
