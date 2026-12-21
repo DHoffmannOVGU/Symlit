@@ -17,7 +17,7 @@ import {
   type MetamodelSetup,
 } from "@shared/metamodel-setup";
 import { canonicalizeReferencedModelRule } from "../rules/model-rules";
-import { useNodeContent } from "../state/node-content";
+import { useEdgeContent, useNodeContent } from "../state/node-content";
 import {
   METAMODEL_NODE_TYPES,
   resolveReferencedMetamodelFlow,
@@ -78,6 +78,13 @@ const NO_REFERENCED_PARTS: ReferencedParts = {
   partDefEdges: [],
   modelRules: [],
   relationTypes: [],
+};
+
+/** A diagram without types of its own (every model diagram): one constant, so lists built on it keep their identity. */
+const NO_INTERNAL_TYPES: { partDefNodes: Node[]; partDefs: PartDefSummary[]; edges: PartDefEdge[] } = {
+  partDefNodes: [],
+  partDefs: [],
+  edges: [],
 };
 
 type ReferencedFlow = {
@@ -173,11 +180,10 @@ async function loadReferencedParts(
 
 export function useMetamodelParts({
   nodes: liveNodes,
-  edges,
+  edges: liveEdges,
   projectType,
   referencedMetamodelIds,
   referencedMetamodels,
-  selectedNodeId,
 }: {
 	  nodes: Node[];
 	  edges: MetamodelEdgeLike[];
@@ -188,10 +194,12 @@ export function useMetamodelParts({
     name: string;
     metamodelSetup?: MetamodelSetup | null;
   }>;
-  selectedNodeId: string | null;
 }) {
-  // The types depend on what the elements are, not where: moving one changes nothing here.
+  // The types depend on what the elements and relationships are, not where
+  // they are or whether they are selected: moving or clicking one changes
+  // nothing here, so the diagram model keeps its identity (#260).
   const nodes = useNodeContent(liveNodes);
+  const edges = useEdgeContent(liveEdges);
   const hasReferences = referencedMetamodelIds.length > 0;
   const referencesKey = `${projectType}:${referencedMetamodelIds.join(",")}`;
   const latestReferencedMetamodels = useRef(referencedMetamodels);
@@ -238,34 +246,32 @@ export function useMetamodelParts({
   }, [referencesKey, hasReferences, reloads]);
   const referencedParts = referenced.key === referencesKey ? referenced.parts : NO_REFERENCED_PARTS;
 
-  // The open diagram's own types (in a metamodel), except the selected one.
+  // The open diagram's own types (in a metamodel). A type's panel leaves the
+  // type itself out of its choices (NodeAttributePanel), not this list.
   const internal = useMemo(() => {
-    const internalPartDefNodes = nodes.filter(
-      (n) => METAMODEL_NODE_TYPES.has(n.type || "") && n.id !== selectedNodeId,
-    );
+    const internalPartDefNodes = nodes.filter((n) => METAMODEL_NODE_TYPES.has(n.type || ""));
+    if (internalPartDefNodes.length === 0) return NO_INTERNAL_TYPES;
     const partDefNodeIds = new Set(internalPartDefNodes.map((n) => n.id));
     const internalPartDefs = internalPartDefNodes
       .map((n) => ({ id: n.id, label: n.data.label }))
       .filter((def): def is { id: string; label: string } => !!def.label);
-    const internalMetaEdges: PartDefEdge[] = internalPartDefNodes.length === 0
-      ? []
-      : edges
-          .filter((edge) => partDefNodeIds.has(edge.source) && partDefNodeIds.has(edge.target))
-          .map((edge) => {
-            const data = edge.data as CustomEdgeData | undefined;
-            const edgeType = getEdgeType(edge.edgeType || edge.type || data?.edgeType);
-            return {
-              id: edge.id,
-              edgeType,
-              label: data?.label,
-              multiplicity: data?.multiplicity,
-              sourceTypeId: edge.source,
-              targetTypeId: edge.target,
-              ...withRelationshipAttributes(data),
-            };
-          });
+    const internalMetaEdges: PartDefEdge[] = edges
+      .filter((edge) => partDefNodeIds.has(edge.source) && partDefNodeIds.has(edge.target))
+      .map((edge) => {
+        const data = edge.data as CustomEdgeData | undefined;
+        const edgeType = getEdgeType(edge.edgeType || edge.type || data?.edgeType);
+        return {
+          id: edge.id,
+          edgeType,
+          label: data?.label,
+          multiplicity: data?.multiplicity,
+          sourceTypeId: edge.source,
+          targetTypeId: edge.target,
+          ...withRelationshipAttributes(data),
+        };
+      });
     return { partDefNodes: internalPartDefNodes, partDefs: internalPartDefs, edges: internalMetaEdges };
-  }, [edges, nodes, selectedNodeId]);
+  }, [edges, nodes]);
 
   const availablePartDefs = useMemo<PartDefSummary[]>(() => {
     if (!hasReferences) {
