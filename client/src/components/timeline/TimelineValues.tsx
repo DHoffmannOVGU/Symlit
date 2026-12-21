@@ -10,10 +10,18 @@ import { cellOf, valueColumns, type EarlierElement } from "./timeline-values";
  * description and every value, calculated ones as they were then. Nothing
  * here can be changed.
  */
-export function TimelineElementDetails({ element, onClose }: { element: EarlierElement; onClose: () => void }) {
+export function TimelineElementDetails({
+  element,
+  onClose,
+  note = "As it was at this point. Go back to now to change it.",
+}: {
+  element: EarlierElement;
+  onClose: () => void;
+  note?: string;
+}) {
   return (
     <aside
-      className="absolute bottom-3 right-3 top-14 z-20 flex w-80 max-w-[90%] flex-col overflow-hidden rounded-lg border bg-white shadow-xl"
+      className="absolute bottom-3 right-3 top-14 z-20 flex w-80 max-w-[90%] flex-col overflow-hidden rounded-lg border bg-card shadow-xl"
       aria-label={`${element.name || "Element"} as it was`}
       data-testid="timeline-element-details"
     >
@@ -49,7 +57,7 @@ export function TimelineElementDetails({ element, onClose }: { element: EarlierE
           </dl>
         )}
       </div>
-      <p className="border-t px-4 py-2 text-xs text-muted-foreground">As it was at this point. Go back to now to change it.</p>
+      <p className="border-t px-4 py-2 text-xs text-muted-foreground">{note}</p>
     </aside>
   );
 }
@@ -72,7 +80,7 @@ export function TimelineValuesTable({
     return elements.filter((element) => `${element.name} ${element.type}`.toLowerCase().includes(key));
   }, [elements, filter]);
   return (
-    <div className="absolute inset-0 top-12 z-20 flex flex-col bg-white" data-testid="timeline-values-table">
+    <div className="absolute inset-0 top-12 z-20 flex flex-col bg-card" data-testid="timeline-values-table">
       <div className="flex items-center gap-2 border-b px-4 py-2">
         <TableProperties className="h-4 w-4 text-muted-foreground" />
         <span className="text-sm font-medium">Values as they were</span>

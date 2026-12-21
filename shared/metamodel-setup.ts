@@ -13,11 +13,15 @@ export const magicNodeTypeEnum = [
 
 export type MagicNodeType = (typeof magicNodeTypeEnum)[number];
 
+/** Whether a node type is one of the built-in kinds, i.e. a metamodel type (not e.g. a model's `part`). */
+export const isMagicNodeType = (value: unknown): value is MagicNodeType =>
+  (magicNodeTypeEnum as readonly unknown[]).includes(value);
+
 /**
  * Built-in kinds that were renamed, old name -> current name. Stored
  * diagrams keep the old name until they are saved again.
  */
-const RENAMED_KINDS: Record<string, { label: string; nodeType: string }> = {
+const RENAMED_KINDS: Record<string, { label: string; nodeType: MagicNodeType }> = {
   Part: { label: "Object", nodeType: "partdef" },
   Action: { label: "Behavior", nodeType: "actiondef" },
   Agent: { label: "Performer", nodeType: "agentdef" },
@@ -42,6 +46,12 @@ export function currentKindLabel(
   if (element.typeId) return typeLabel;
   const isBuiltInKind = element.nodeType === renamed.nodeType || element.nodeType === "part" || !element.nodeType;
   return isBuiltInKind ? renamed.label : typeLabel;
+}
+
+/** The built-in kind a type name stands for, also under its old name (Part, Action, ...). */
+export function magicNodeTypeNamed(typeLabel: unknown): MagicNodeType | undefined {
+  if (typeof typeLabel !== "string") return undefined;
+  return magicNodeTypeCatalog.find((kind) => kind.label === typeLabel)?.id ?? RENAMED_KINDS[typeLabel]?.nodeType;
 }
 
 /** Whether a stored type name means the built-in Need kind (also under its old name). */
@@ -89,54 +99,67 @@ export const magicNodeTypeCatalog: Array<{
   label: string;
   description: string;
   iconName: string;
+  /**
+   * Id of the kind's built-in type, which models without a metamodel use.
+   * Stored in project files: never change one.
+   */
+  builtInTypeId: string;
 }> = [
   {
     id: "partdef",
     label: "Object",
     description: "A structural element or system part.",
     iconName: "Box",
+    builtInTypeId: "__default_part__",
   },
   {
     id: "actiondef",
     label: "Behavior",
     description: "An action, function, or behavior.",
     iconName: "Zap",
+    builtInTypeId: "__default_action__",
   },
   {
     id: "concerndef",
     label: "Concern",
     description: "A concern, quality, or cross-cutting topic.",
     iconName: "Shield",
+    builtInTypeId: "__default_concern__",
   },
   {
     id: "agentdef",
     label: "Performer",
     description: "A person, team, or agent that performs work.",
     iconName: "Bot",
+    builtInTypeId: "__default_agent__",
   },
   {
     id: "requirementdef",
     label: "Need",
     description: "A need, requirement, or constraint someone has.",
     iconName: "BadgeCheck",
+    builtInTypeId: "__default_requirement__",
   },
   {
     id: "eventdef",
     label: "Event",
     description: "A happening that triggers or changes the system.",
     iconName: "Radio",
+    builtInTypeId: "__default_event__",
   },
   {
     id: "capabilitydef",
     label: "Capability",
     description: "An ability the system or an element provides.",
     iconName: "Gem",
+    builtInTypeId: "__default_capability__",
   },
   {
     id: "measuredef",
     label: "Measure",
     description: "A quantity that is measured or assessed, e.g. a cost or a performance indicator.",
     iconName: "Gauge",
+    builtInTypeId: "__default_measure__",
   },
 ];
 

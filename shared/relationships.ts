@@ -62,7 +62,6 @@ const relationshipAttributeSchema = z
 export const relationshipDataSchema = z
   .object({
     edgeType: z.enum(magicRelationTypeEnum).optional(),
-    flowType: z.enum(["partflow", "actionflow", "informationflow"]).optional(),
     label: z.string().optional(),
     description: z.string().optional(),
     multiplicity: z.string().optional(),
@@ -131,12 +130,15 @@ export function normalizeRelationship<T extends RelationshipLike>(edge: T) {
   const edgeType: MagicRelationType = (magicRelationTypeEnum as readonly unknown[]).includes(candidate)
     ? (candidate as MagicRelationType)
     : "association";
+  // The flow type (object, behaviour or information flow) went with flow mode;
+  // older diagrams and files may still carry it.
+  const { flowType: _retiredFlowType, ...rest } = data;
   return {
     ...edge,
     edgeType,
     sourceHandle: normalizeHandleId("source", edge.sourceHandle),
     targetHandle: normalizeHandleId("target", edge.targetHandle),
-    data: { ...data, edgeType },
+    data: { ...rest, edgeType },
   };
 }
 

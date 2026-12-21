@@ -17,8 +17,7 @@
  * attribute without a unit fits anything. Nothing here changes a value: the
  * findings are warnings Validate shows.
  */
-import type { AggregateNode, ConditionNode, FormulaNode } from "./formula";
-import { parseFormula } from "./formula";
+import { literalValue, readFormula, type AggregateExpr, type Expr, type ReferenceExpr, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
   resolveAttributeReference,
@@ -60,9 +59,11 @@ const plain = (factor = 1): InferredUnit => ({ kind: "plain", factor });
 
 /** Where a formula's references and aggregates get their units from. */
 export interface UnitSources {
+  /** The unit of `[name]`: an attribute of the element the formula looks at. */
   reference(name: string): InferredUnit;
-  aggregate(node: AggregateNode, warn: (message: string) => void): InferredUnit;
-  /** For `if(…)` conditions: the unit of the element's own attribute. */
+  /** The unit of a value over related elements: an aggregate, or a share of routes. */
+  related(node: AggregateExpr | ShareExpr, warn: (message: string) => void): InferredUnit;
+  /** The unit of `own [name]`: an attribute of the element the formula belongs to. */
   own(name: string): InferredUnit;
 }
 
@@ -99,21 +100,38 @@ function times(left: InferredUnit, right: InferredUnit, power: 1 | -1): Inferred
   return { kind: "unit", unit: unitProduct(a, b, power), factor };
 }
 
+const DAYS = parseUnit("d")!;
+
+/**
+ * A value added to or taken from a date counts as days (#403). One in
+ * another time unit (months, years, hours) without a factor in the formula
+ * is reported with the factor that converts it, and one that is not a time
+ * at all (a length, a sum of money) is reported too.
+ */
+function dateStep(step: InferredUnit, doing: "adds" | "subtracts", warn: (message: string) => void): void {
+  if (step.kind !== "unit" || !sameScale(step.factor, 1)) return;
+  const to = doing === "adds" ? "to" : "from";
+  if (!sameDimension(step.unit, DAYS)) {
+    warn(`it ${doing} ${step.unit.text} ${to} a date, but only a time (in days) can be added to or taken from a date (${step.unit.text} is ${describeDimension(step.unit)})`);
+  } else if (!sameScale(step.unit.scale, DAYS.scale)) {
+    warn(
+      `it ${doing} a value in ${step.unit.text} ${to} a date, which counts it as days: multiply by ${formatFactor(conversionFactor(step.unit, DAYS))} to convert`,
+    );
+  }
+}
+
 const SAME_UNIT_FUNCTIONS = new Set(["min", "max", "sum", "avg", "ifempty"]);
 const FIRST_ARGUMENT_FUNCTIONS = new Set(["round", "floor", "ceil", "abs"]);
 const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg"]);
 
-export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (message: string) => void): InferredUnit {
-  const infer = (child: FormulaNode) => inferUnit(child, sources, warn);
+export function inferUnit(node: Expr, sources: UnitSources, warn: (message: string) => void): InferredUnit {
+  const infer = (child: Expr) => inferUnit(child, sources, warn);
+  const unitOf = (reference: ReferenceExpr) => (reference.scope === "own" ? sources.own(reference.name) : sources.reference(reference.name));
   switch (node.kind) {
     case "number":
       return plain(node.value);
-    case "text":
-      return UNKNOWN;
     case "reference":
-      return sources.reference(node.name);
-    case "chosen":
-      return plain();
+      return unitOf(node);
     case "negate":
       return infer(node.operand);
     case "binary": {
@@ -124,7 +142,10 @@ export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (messag
         if (left.kind === "date" && right.kind === "date" && node.operator === "-") {
           return { kind: "unit", unit: parseUnit("d")!, factor: 1 };
         }
-        if (left.kind === "date" || right.kind === "date") return { kind: "date" };
+        if (left.kind === "date" || right.kind === "date") {
+          if (left.kind !== right.kind) dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
+          return { kind: "date" };
+        }
         return agree(left, right, node.operator === "+" ? "adds" : "subtracts", warn);
       }
       if (node.operator === "*") return times(left, right, 1);
@@ -139,6 +160,10 @@ export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (messag
       const name = node.name.toLowerCase();
       if (name === "today") return { kind: "date" };
       if (name === "pi") return plain(Math.PI);
+      // count([zones]) is a plain number; a bound of a range is in the attribute's own unit.
+      const [first] = node.args;
+      if (name === "count") return plain();
+      if (name === "lowest" || name === "highest") return first?.kind === "reference" ? unitOf(first) : UNKNOWN;
       const args = node.args.map(infer);
       if (SAME_UNIT_FUNCTIONS.has(name) && args.length > 0) {
         return args.slice(1).reduce((result, arg) => agree(result, arg, `takes ${name} of`, warn), args[0]);
@@ -155,28 +180,40 @@ export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (messag
       return UNKNOWN;
     }
     case "if": {
-      checkCondition(node.condition, (field) => sources.own(field), sources.own, warn);
+      checkCondition(node.condition, sources, warn);
       return agree(infer(node.then), infer(node.otherwise), "gives either", warn);
     }
     case "aggregate":
-      return sources.aggregate(node, warn);
+    case "share":
+      return sources.related(node, warn);
+    default:
+      // A text, a name, yes or no: no unit to tell.
+      return UNKNOWN;
   }
 }
 
-/** Comparisons with `own [attribute]` compare two units. */
-export function checkCondition(
-  condition: ConditionNode,
-  field: (name: string) => InferredUnit,
-  own: (name: string) => InferredUnit,
-  warn: (message: string) => void,
-) {
-  if (condition.kind === "and" || condition.kind === "or") {
-    checkCondition(condition.left, field, own, warn);
-    checkCondition(condition.right, field, own, warn);
-    return;
+/**
+ * A comparison of two values that are read or calculated compares two units:
+ * `[max voltage] < own [voltage]`. A number or text written in the condition
+ * fits any unit.
+ */
+export function checkCondition(condition: Expr, sources: UnitSources, warn: (message: string) => void): void {
+  switch (condition.kind) {
+    case "and":
+    case "or":
+      checkCondition(condition.left, sources, warn);
+      checkCondition(condition.right, sources, warn);
+      return;
+    case "not":
+      checkCondition(condition.operand, sources, warn);
+      return;
+    case "compare":
+      if (!condition.right || literalValue(condition.left) !== null || literalValue(condition.right) !== null) return;
+      agree(inferUnit(condition.left, sources, warn), inferUnit(condition.right, sources, warn), "compares", warn);
+      return;
+    default:
+      return;
   }
-  if (condition.kind !== "compare" || !condition.own || condition.field.kind !== "attribute") return;
-  agree(field(condition.field.name), own(condition.own.name), "compares", warn);
 }
 
 /**
@@ -241,9 +278,9 @@ export class FormulaUnits {
     const problems: string[] = [];
     const formula = typeof attribute.formula === "string" ? attribute.formula.trim() : "";
     if (!formula || this.busy.has(key)) return { result: UNKNOWN, problems };
-    let node: FormulaNode;
+    let node: Expr;
     try {
-      node = parseFormula(formula, { aggregates: attribute.type === "related" });
+      node = readFormula(formula, { related: attribute.type === "related" });
     } catch {
       return { result: UNKNOWN, problems };
     }
@@ -259,11 +296,7 @@ export class FormulaUnits {
           return UNKNOWN;
         }
       };
-      const result = inferUnit(
-        node,
-        { reference: own, own, aggregate: (aggregate, warnAggregate) => this.aggregate(owner, aggregate, own, warnAggregate) },
-        warn,
-      );
+      const result = inferUnit(node, { reference: own, own, related: (path, warnPath) => this.related(owner, path, own, warnPath) }, warn);
       this.memo.set(key, { result, problems });
       return { result, problems };
     } finally {
@@ -271,13 +304,14 @@ export class FormulaUnits {
     }
   }
 
-  private aggregate(
+  private related(
     owner: GraphElement,
-    node: AggregateNode,
+    node: AggregateExpr | ShareExpr,
     own: (name: string) => InferredUnit,
     warn: (message: string) => void,
   ): InferredUnit {
-    const related: RelatedElement[] = this.calculator.related(owner.id, node.selector);
+    const [step] = node.path;
+    const related: RelatedElement[] = this.calculator.related(owner.id, step.selector);
     const ofCandidate = (candidate: RelatedElement) => (name: string): InferredUnit => {
       try {
         const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate);
@@ -286,11 +320,13 @@ export class FormulaUnits {
         return UNKNOWN;
       }
     };
-    if (node.where) for (const candidate of related) checkCondition(node.where, ofCandidate(candidate), own, warn);
+    if (node.kind === "share") return this.share(owner, node, ofCandidate, own, warn);
+    if (step.where) {
+      for (const candidate of related) checkCondition(step.where, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn);
+    }
     if (node.fn === "count") return plain();
-    if (node.fn === "share") return this.share(owner, node, ofCandidate, own, warn);
     if (node.fn === "list" || !node.value) return UNKNOWN;
-    return this.summed(node, related, ofCandidate, own, warn);
+    return this.summed(node.fn, node.value, related, ofCandidate, own, warn);
   }
 
   /**
@@ -301,32 +337,32 @@ export class FormulaUnits {
    */
   private share(
     owner: GraphElement,
-    node: AggregateNode,
+    node: ShareExpr,
     ofCandidate: (candidate: RelatedElement) => (name: string) => InferredUnit,
     own: (name: string) => InferredUnit,
     warn: (message: string) => void,
   ): InferredUnit {
-    const route = node.route;
-    if (node.value && route) {
-      const onRoutes: RelatedElement[] = [owner];
-      const seen = new Set([owner.id]);
-      for (let index = 0; index < onRoutes.length && onRoutes.length < 1000; index += 1) {
-        for (const next of this.calculator.related(onRoutes[index].id, node.selector)) {
-          if (seen.has(next.id)) continue;
-          seen.add(next.id);
-          onRoutes.push(next);
-        }
+    const [step] = node.path;
+    const onRoutes: RelatedElement[] = [owner];
+    const seen = new Set([owner.id]);
+    for (let index = 0; index < onRoutes.length && onRoutes.length < 1000; index += 1) {
+      for (const next of this.calculator.related(onRoutes[index].id, step.selector)) {
+        if (seen.has(next.id)) continue;
+        seen.add(next.id);
+        onRoutes.push(next);
       }
-      const total = this.summed(node, onRoutes, ofCandidate, own, warn);
-      if (route.own) agree(total, own(route.own.name), "compares a route's total in", warn);
     }
+    const total = this.summed("share", node.value, onRoutes, ofCandidate, own, warn);
+    // The limit is this element's: own [budget].
+    if (node.limit.kind === "reference") agree(total, own(node.limit.name), "compares a route's total in", warn);
     const percent = parseUnit("%");
     return percent ? { kind: "unit", unit: percent, factor: 1 } : plain();
   }
 
   /** The unit of `value` added up over these elements, which must agree. */
   private summed(
-    node: AggregateNode,
+    fn: string,
+    value: Expr,
     related: RelatedElement[],
     ofCandidate: (candidate: RelatedElement) => (name: string) => InferredUnit,
     own: (name: string) => InferredUnit,
@@ -335,7 +371,7 @@ export class FormulaUnits {
     // Each related element's value, in its units; they must agree to be added up.
     const values = related.map((candidate) => ({
       candidate,
-      unit: inferUnit(node.value!, { reference: ofCandidate(candidate), own, aggregate: () => UNKNOWN }, warn),
+      unit: inferUnit(value, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn),
     }));
     const withUnit = values.filter((value): value is { candidate: RelatedElement; unit: InferredUnit & { kind: "unit" } } => value.unit.kind === "unit");
     if (withUnit.length === 0) return values.some((value) => value.unit.kind === "plain") ? plain(values[0].unit.kind === "plain" ? values[0].unit.factor : 1) : UNKNOWN;
@@ -345,7 +381,7 @@ export class FormulaUnits {
       const b = other.unit.unit;
       if (sameDimension(a, b) && sameScale(a.scale, b.scale)) continue;
       warn(
-        `it takes ${node.fn} over values in ${a.text} (${first.candidate.name || "an element"}) and ${b.text} (${other.candidate.name || "an element"})` +
+        `it takes ${fn} over values in ${a.text} (${first.candidate.name || "an element"}) and ${b.text} (${other.candidate.name || "an element"})` +
           (sameDimension(a, b) ? ` without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})` : ", which measure different things"),
       );
       break;

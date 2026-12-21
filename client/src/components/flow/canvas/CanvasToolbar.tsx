@@ -87,7 +87,7 @@ export function CanvasToolbar({
       canStraightenEdge={Boolean(
         (selectedEdge?.data as CustomEdgeData | undefined)?.pathType === "straight",
       )}
-      canLayoutSelection={selectedNodeIds.length > 0}
+      canLayoutSelection={selectedNodeIds.length > 1}
       canAutoLayout={nodes.length > 0}
       canSavePattern={canSavePattern}
       onSavePattern={onSavePattern}

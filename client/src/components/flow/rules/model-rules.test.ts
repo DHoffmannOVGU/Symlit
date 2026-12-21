@@ -42,6 +42,8 @@ const edges = [{ id: "edge-1", source: "object-1", target: "concern-1" }] as Edg
 test("makes the shared rules workspace available to metamodel and instance editors", () => {
   assert.equal(supportsModelRules("metamodel"), true);
   assert.equal(supportsModelRules("instance"), true);
+  // Not before the project is loaded: the rules panel and the rule results wait for it.
+  assert.equal(supportsModelRules(undefined), false);
 });
 
 test("classifies an object from a numeric attribute", () => {

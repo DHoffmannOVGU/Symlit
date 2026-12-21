@@ -51,7 +51,6 @@ function useDiagramModelValue({
 }: DiagramModelInput) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const selectedNodeId = useDiagramStore((state) => state.selectedNodeId);
   const flowQuery = useFlow(viewId);
   const viewQuery = useView(viewId);
 
@@ -75,7 +74,6 @@ function useDiagramModelValue({
     projectType,
     referencedMetamodelIds,
     referencedMetamodels,
-    selectedNodeId,
   });
   const { availablePartDefNodes, availablePartDefEdges, referencedModelRules, referencedRelationTypes } =
     metamodelParts;

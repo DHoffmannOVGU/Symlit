@@ -5,6 +5,7 @@ import { withTestDatabase } from "../testing/test-db";
 import { ecoreToProjectFile } from "@shared/ecore-import";
 import { duplicateProject } from "./project-duplicate";
 import { importProjectFile } from "./project-import";
+import { createPattern } from "./patterns";
 import { buildProjectExport, csvCell, ProjectExportError, toCsv } from "./project-export";
 
 withTestDatabase();
@@ -71,6 +72,61 @@ test("JSON export includes selected content and readable referenced metamodels",
     (await buildProjectExport(instance.id, { ...defaults, includeReferencedMetamodels: true }, async () => false)).body,
   );
   assert.deepEqual(hidden.referencedMetamodels, [], "unreadable metamodels are left out");
+});
+
+test("each JSON export option leaves out what it names, and only that", async () => {
+  const { metamodel, instance } = await seedProjectWithReference();
+  await storage.updateProject(instance.id, { description: "Three drones over the harbour" });
+  await createPattern(instance.id, {
+    name: "Pair",
+    nodes: [{ nodeId: "p1", type: "part", position: { x: 0, y: 0 }, data: { label: "Half", type: "Object" } }],
+    edges: [],
+  });
+  const everything = { ...defaults, includePatterns: true, includeReferencedMetamodels: true };
+  const fileWith = async (options: Partial<typeof everything>) =>
+    JSON.parse((await buildProjectExport(instance.id, { ...everything, ...options }, async () => true)).body);
+  /** What a file holds, by part. Dates are left out: they are not content. */
+  const partsOf = (file: Record<string, any>) => ({
+    project: file.project,
+    elements: [file, ...(file.referencedMetamodels ?? [])].flatMap((entry) =>
+      [...entry.views, ...(entry.patterns ?? [])].map((view: Record<string, unknown>) => view.nodes),
+    ),
+    relationships: [file, ...(file.referencedMetamodels ?? [])].flatMap((entry) =>
+      [...entry.views, ...(entry.patterns ?? [])].map((view: Record<string, unknown>) => view.edges),
+    ),
+    diagrams: file.views.map((view: Record<string, unknown>) => view.name),
+    patterns: file.patterns?.map((pattern: Record<string, unknown>) => pattern.name),
+    metamodels: file.referencedMetamodels?.map((entry: Record<string, any>) => entry.project.id),
+  });
+
+  const full = partsOf(await fileWith({}));
+  assert.equal(full.project.description, "Three drones over the harbour");
+  assert.deepEqual(full.elements.map((nodes: unknown[]) => nodes.length), [2, 1, 1], "diagram, pattern, metamodel diagram");
+  assert.deepEqual(full.relationships.map((edges: unknown[]) => edges.length), [1, 0, 0]);
+  assert.deepEqual(full.diagrams, ["Ops"]);
+  assert.deepEqual(full.patterns, ["Pair"]);
+  assert.deepEqual(full.metamodels, [metamodel.id]);
+
+  const blank = full.elements.map(() => undefined);
+  assert.deepEqual(partsOf(await fileWith({ includeElements: false })), { ...full, elements: blank });
+  assert.deepEqual(partsOf(await fileWith({ includeRelationships: false })), { ...full, relationships: blank });
+  assert.deepEqual(partsOf(await fileWith({ includePatterns: false })), {
+    ...full,
+    elements: [full.elements[0], full.elements[2]],
+    relationships: [full.relationships[0], full.relationships[2]],
+    patterns: undefined,
+  });
+  assert.deepEqual(partsOf(await fileWith({ includeReferencedMetamodels: false })), {
+    ...full,
+    elements: full.elements.slice(0, 2),
+    relationships: full.relationships.slice(0, 2),
+    metamodels: undefined,
+  });
+  // Without project details the file still says which project it is, and no more.
+  assert.deepEqual(partsOf(await fileWith({ includeProjectDetails: false })), {
+    ...full,
+    project: { id: instance.id, name: "Fleet / 2026", projectType: "instance" },
+  });
 });
 
 test("custom symbols survive the project file, with or without project details, and Ecore", async () => {
@@ -171,4 +227,33 @@ test("an Ecore export leaves out metamodels the user cannot read; XMI needs a me
     ProjectExportError,
   );
   await assert.rejects(buildProjectExport(metamodel.id, { ...defaults, format: "xmi" }, async () => true), ProjectExportError);
+});
+
+test("the retired flow type is dropped when saving, importing an older file and exporting CSV", async () => {
+  const { instance, view } = await seedProjectWithReference();
+  const nodes = [
+    { id: `fa-${instance.id}`, type: "part", position: { x: 0, y: 0 }, data: { label: "Mill" } },
+    { id: `fb-${instance.id}`, type: "part", position: { x: 200, y: 0 }, data: { label: "Silo" } },
+  ];
+  const edge = { id: `fe-${instance.id}`, source: nodes[0].id, target: nodes[1].id, edgeType: "association", data: { label: "fills", flowType: "actionflow" } };
+  await storage.syncFlow(view.id, nodes, [edge]);
+  const saved = (await storage.getFlow(view.id)).edges.find((candidate) => candidate.id === edge.id)!;
+  assert.equal((saved.data as Record<string, unknown>).flowType, undefined);
+  assert.equal((saved.data as Record<string, unknown>).label, "fills");
+
+  // A file exported before the flow type was removed still imports, without it.
+  const file = JSON.parse(
+    (await buildProjectExport(instance.id, { ...defaults, includeReferencedMetamodels: true }, async () => true)).body,
+  );
+  const fileEdges = file.views.flatMap((fileView: { edges: Array<{ data: Record<string, unknown> }> }) => fileView.edges);
+  assert.ok(fileEdges.length > 0);
+  for (const fileEdge of fileEdges) fileEdge.data.flowType = "informationflow";
+  const imported = await importProjectFile(file, { userId: instance.userId });
+  const importedFlow = await storage.getFlow(imported.firstViewId!);
+  assert.ok(importedFlow.edges.length > 0);
+  for (const importedEdge of importedFlow.edges) assert.equal((importedEdge.data as Record<string, unknown>).flowType, undefined);
+
+  const csv = (await buildProjectExport(instance.id, { ...defaults, format: "relationships-csv" }, async () => true)).body;
+  const [header] = csv.split("\n");
+  assert.equal(header, '"view_id","view_name","relationship_id","source_id","target_id","label","relationship_type","description","multiplicity","variability","attributes"');
 });

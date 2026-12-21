@@ -880,8 +880,16 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   // Relationships -> references (by the metamodel relationship they were made from, else by label and types).
   const linkByEdge = new Map(plan.links.map((link) => [link.edgeId, link]));
   const linkValues: Array<{ id: string; link: LinkPlan; source: string; target: string; values: unknown[] }> = [];
+  /** Per element, per reference name: the elements it points to, and the parts it contains. */
   const refs = new Map<string, Map<string, string[]>>();
-  const contained = new Map<string, string[]>();
+  const contained = new Map<string, Map<string, string[]>>();
+  const add = (index: Map<string, Map<string, string[]>>, owner: string, name: string, target: string) => {
+    let byName = index.get(owner);
+    if (!byName) index.set(owner, (byName = new Map()));
+    const targets = byName.get(name);
+    if (targets) targets.push(target);
+    else byName.set(name, [target]);
+  };
   const containerOf = new Map<string, string>();
   const seen = new Set<string>();
   for (const view of model.views) {
@@ -923,13 +931,10 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
           continue;
         }
         containerOf.set(edge.target, edge.source);
-        const key = `${edge.source}\u0000${reference.name}`;
-        contained.set(key, [...(contained.get(key) ?? []), edge.target]);
+        add(contained, edge.source, reference.name, edge.target);
         continue;
       }
-      const bySource = refs.get(edge.source) ?? new Map<string, string[]>();
-      bySource.set(reference.name, [...(bySource.get(reference.name) ?? []), edge.target]);
-      refs.set(edge.source, bySource);
+      add(refs, edge.source, reference.name, edge.target);
     }
   }
   // A containment cycle would nest an element inside itself: break it.
@@ -938,8 +943,10 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     let current = containerOf.get(start);
     while (current) {
       if (path.has(current)) {
+        // Only its own whole lists it as a part.
+        const partsOfWhole = contained.get(containerOf.get(start)!)!;
+        for (const [name, parts] of partsOfWhole) partsOfWhole.set(name, parts.filter((part) => part !== start));
         containerOf.delete(start);
-        for (const [key, children] of contained) contained.set(key, children.filter((child) => child !== start));
         skipped.containers += 1;
         break;
       }
@@ -1005,11 +1012,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     }
     const referenceAttrs: Record<string, string> = {};
     for (const [name, targets] of refs.get(id) ?? []) referenceAttrs[name] = targets.map(xmiId).join(" ");
-    for (const [key, parts] of contained) {
-      const [owner, name] = key.split("\u0000");
-      if (owner !== id) continue;
-      for (const part of parts) children.push(write(part, name));
-    }
+    for (const [name, parts] of contained.get(id) ?? []) for (const part of parts) children.push(write(part, name));
     // A root element's tag names its class already; a contained one names its feature.
     const typeDeclaration = tag === typeAttr ? "" : ` xsi:type="${typeAttr}"`;
     const open = `<${tag}${typeDeclaration} xmi:id="${xmlEscape(xmiId(id))}"${attrs(scalar)}${attrs(referenceAttrs)}`;
@@ -1064,8 +1067,9 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
 
 /** Indents the XML written above: one element per line. Text content stays on its line. */
 function prettyPrint(raw: string): string {
-  // An element with nothing inside is written as an empty-element tag.
-  const xml = raw.replace(/<([\w:.-]+)((?:\s[^<>]*)?)><\/\1>/g, "<$1$2/>");
+  // An element with nothing inside is written as an empty-element tag. The tag
+  // must not already be one (`<a …/></a>` closes a parent of the same name).
+  const xml = raw.replace(/<([\w:.-]+)((?:\s[^<>]*)?)(?<!\/)><\/\1>/g, "<$1$2/>");
   const lines: string[] = [];
   let depth = 0;
   const tokens = xml.match(/<[^>]+>[^<]*/g) ?? [];

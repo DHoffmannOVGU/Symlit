@@ -48,7 +48,8 @@ test("a self relationship is one relationship, whichever way it is read", () => 
 
 test("the same relationship drawn in two diagrams still counts once; different values make two", () => {
   const graph = organ();
-  graph.relationships.push(coupler("I Choir", "I Choir", "-1"));
+  // Drawn again in a second diagram, before linked copies (#130): counts once.
+  graph.relationships.push({ ...coupler("I Choir", "I Choir", "-1"), viewId: 2 } as GraphRelationship);
   assert.equal(calc(graph, "I Choir", 'count(of outgoing "couples to")'), 4);
   const plain = (): RelatedGraph => ({
     elements: [division("A"), division("B")],

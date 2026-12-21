@@ -80,6 +80,10 @@ export function registerProjectRoutes(app: Express) {
   app.get(api.projects.get.path, async (req, res) => {
     const project = await storage.getProject(Number(req.params.id));
     if (!project) return res.status(404).json({ message: "Project not found" });
+    if (req.shareView) {
+      // A visitor of a share link reads the project, not its owner's links.
+      return res.json({ ...project, shareToken: null });
+    }
     res.json(project);
   });
 

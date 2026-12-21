@@ -32,7 +32,15 @@ export function canonical(value: unknown): unknown {
   );
 }
 
-const sameValue = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+/**
+ * Whether two stored values are equal. Two reads of an unchanged value
+ * serialise the same, so the plain comparison settles most of them; only
+ * values that differ, or hold their keys in another order, need the
+ * canonical one. Every save compares every element, placement and
+ * relationship of the diagram this way.
+ */
+const sameValue = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b) || JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 const recordOf = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -298,6 +306,94 @@ export function applyOps(state: ProjectState, ops: TimelineOp[]): TimelineOp[] {
     }
   }
   return applied;
+}
+
+/** A copy of a model in memory that `applyOps` can change without changing the original. */
+export function copyProjectState(state: ProjectState): ProjectState {
+  const views = new Map<number, StateView>();
+  for (const [id, entry] of Array.from(state.views)) {
+    views.set(id, { view: entry.view, placements: new Map(entry.placements), edges: new Map(entry.edges) });
+  }
+  return { ...state, nodes: new Map(state.nodes), views };
+}
+
+/**
+ * The operations that turn the model `before` into `after`, one per thing
+ * that differs: what a restore records. Recording the operations a restore
+ * went through instead keeps every change of every step it undid, and
+ * undoing that restore keeps them all again, so steps grew threefold with
+ * each restore that went back past an earlier one.
+ *
+ * The order keeps the model valid both ways, so the list can be applied and
+ * its inverse too: removals first (relationships, placements, elements,
+ * diagrams), then additions (diagrams, elements, placements, relationships),
+ * then changes, which only touch what is there before and after. A
+ * relationship that connects other elements now is removed and added again,
+ * since a change could not be undone before its old ends are back.
+ */
+export function netOps(before: ProjectState, after: ProjectState): TimelineOp[] {
+  const removed: TimelineOp[] = [];
+  const removedPlacements: TimelineOp[] = [];
+  const removedNodes: TimelineOp[] = [];
+  const removedViews: TimelineOp[] = [];
+  const addedViews: TimelineOp[] = [];
+  const addedNodes: TimelineOp[] = [];
+  const addedPlacements: TimelineOp[] = [];
+  const added: TimelineOp[] = [];
+  const changed: TimelineOp[] = [];
+
+  const viewIds = new Set([...Array.from(before.views.keys()), ...Array.from(after.views.keys())]);
+  for (const viewId of Array.from(viewIds)) {
+    const was = before.views.get(viewId);
+    const is = after.views.get(viewId);
+    // A diagram that differs (deleted and made again) is removed and added whole, like one that came or went.
+    const same = !!was && !!is && sameValue(was.view, is.view);
+    if (was && !same) {
+      for (const edge of Array.from(was.edges.values())) removed.push({ op: "edge-remove", viewId, edge });
+      for (const [nodeId, placement] of Array.from(was.placements)) removedPlacements.push({ op: "placement-remove", viewId, nodeId, placement });
+      removedViews.push({ op: "view-delete", view: was.view });
+    }
+    if (is && !same) {
+      addedViews.push({ op: "view-create", view: is.view });
+      for (const [nodeId, placement] of Array.from(is.placements)) addedPlacements.push({ op: "placement-add", viewId, nodeId, placement });
+      for (const edge of Array.from(is.edges.values())) added.push({ op: "edge-add", viewId, edge });
+    }
+    if (!was || !is || !same) continue;
+
+    for (const [id, edge] of Array.from(was.edges)) {
+      const next = is.edges.get(id);
+      if (next && next.source === edge.source && next.target === edge.target) {
+        if (!sameValue(edge, next)) changed.push({ op: "edge-update", viewId, before: edge, after: next });
+      } else {
+        removed.push({ op: "edge-remove", viewId, edge });
+      }
+    }
+    for (const [id, edge] of Array.from(is.edges)) {
+      const old = was.edges.get(id);
+      if (!old || old.source !== edge.source || old.target !== edge.target) added.push({ op: "edge-add", viewId, edge });
+    }
+    for (const [nodeId, placement] of Array.from(was.placements)) {
+      const next = is.placements.get(nodeId);
+      if (!next) removedPlacements.push({ op: "placement-remove", viewId, nodeId, placement });
+      else if (!sameValue(placement, next)) changed.push({ op: "placement-move", viewId, nodeId, before: placement, after: next });
+    }
+    for (const [nodeId, placement] of Array.from(is.placements)) {
+      if (!was.placements.has(nodeId)) addedPlacements.push({ op: "placement-add", viewId, nodeId, placement });
+    }
+  }
+
+  for (const [id, node] of Array.from(before.nodes)) {
+    const next = after.nodes.get(id);
+    if (!next) removedNodes.push({ op: "node-delete", node });
+    else if (!sameValue({ type: node.type, data: node.data }, { type: next.type, data: next.data })) {
+      changed.push({ op: "node-update", id, before: { type: node.type, data: node.data }, after: { type: next.type, data: next.data } });
+    }
+  }
+  for (const [id, node] of Array.from(after.nodes)) {
+    if (!before.nodes.has(id)) addedNodes.push({ op: "node-create", node });
+  }
+
+  return [...removed, ...removedPlacements, ...removedNodes, ...removedViews, ...addedViews, ...addedNodes, ...addedPlacements, ...added, ...changed];
 }
 
 /** The ids an operation list may bring (back) into the model: what has to be checked against other projects. */

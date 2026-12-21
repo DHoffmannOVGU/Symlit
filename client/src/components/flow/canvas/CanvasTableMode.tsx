@@ -5,7 +5,8 @@ import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useElementSelection } from "../state/useElementSelection";
 import { useCanvasTableRows } from "./useCanvasTableRows";
-import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
+import { sameTableRowProps } from "./table-row-equality";
+import { memo, useCallback, useLayoutEffect, useRef } from "react";
 import {
   Card,
   CardContent,
@@ -36,6 +37,8 @@ import { cn } from "@/lib/utils";
 import type { ProjectType } from "@shared/schema";
 import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
+import { elementInk, elementTint, withAlpha } from "@/lib/element-colors";
+import { canHaveRange, rangeProblem, rangeText } from "@shared/attribute-range";
 
 export type NodeTableRow = {
   id: string;
@@ -71,8 +74,11 @@ export interface CanvasTableModeProps {
   nodeTableRows: NodeTableRow[];
   /** Attribute names that get a column each. */
   attributeColumns: string[];
-  /** Called when a cell is focused, before its first change (one undo step per edit). */
-  onBeginAttributeEdit: () => void;
+  /**
+   * Called when a field is focused (a dropdown of options opened): its changes from then on,
+   * until another field is focused, are one undo step.
+   */
+  onBeginEdit: () => void;
   onAttributeValueChange: (nodeId: string, attributeId: string, value: string) => void;
   filteredNodeTableRows: NodeTableRow[];
   nodeTableFilter: string;
@@ -104,19 +110,16 @@ export interface CanvasTableModeProps {
 /** One attribute value in the elements table, editable in place where that makes sense. */
 function AttributeCell({
   attribute,
-  elementId,
   disabled,
   onBegin,
   onChange,
 }: {
   attribute: NodeAttribute | undefined;
-  elementId: string;
   disabled: boolean;
   onBegin: () => void;
   onChange: (attributeId: string, value: string) => void;
 }) {
   // The element does not have this attribute.
-  const { pendingReason } = useRelatedCalculation();
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
   const unit =
     attribute.type === "number" || attribute.type === "derived" || attribute.type === "related" ? attribute.unit?.trim() : "";
@@ -126,19 +129,10 @@ function AttributeCell({
   let field: React.ReactNode;
   if (attribute.type === "derived" || attribute.type === "related") {
     // Calculated from other attributes, or from related elements: shown, not edited.
-    // Empty, it says what it waits for (#214).
-    const pending = attribute.value ? null : pendingReason(elementId, attribute.id);
     field = (
       <span
         className="px-2 text-sm"
-        title={
-          pending
-            ? `Not calculated yet: ${pending}`
-            : attribute.type === "related"
-              ? "Calculated over related elements"
-              : "Calculated by a formula"
-        }
-        data-pending={pending ? "true" : undefined}
+        title={attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
       >
         {attribute.value || "–"}
       </span>
@@ -196,11 +190,23 @@ function AttributeCell({
   }
   // A value the attribute cannot hold (an option that does not exist, an impossible date): shown as it is stored.
   const invalid = invalidAttributeValue(attribute);
+  // A Number's range, and whether its value lies outside it.
+  const range = canHaveRange(attribute.type) ? rangeText(attribute.range) : "";
+  const outOfRange = range ? rangeProblem(attribute) : null;
   return (
     <TableCell data-testid={`table-attribute-${attribute.name}`}>
       <div className="flex items-center gap-1">
         {field}
         {unit ? <span className="whitespace-nowrap text-xs text-muted-foreground">{unit}</span> : null}
+        {range ? (
+          <span
+            className={cn("whitespace-nowrap text-xs", outOfRange ? "text-amber-700" : "text-muted-foreground")}
+            title={outOfRange ? `"${attribute.name}": ${outOfRange}.` : `Range: ${rangeText(attribute.range, unit)}`}
+            data-testid={`table-range-${attribute.name}`}
+          >
+            {outOfRange ? "⚠ " : ""}({range})
+          </span>
+        ) : null}
         {invalid ? (
           <span
             className="whitespace-nowrap text-xs text-destructive"
@@ -223,13 +229,315 @@ function AttributeCell({
   );
 }
 
+type ElementRowProps = Pick<
+  CanvasTableModeProps,
+  | "projectType"
+  | "attributeColumns"
+  | "onBeginEdit"
+  | "onAttributeValueChange"
+  | "onSelectNode"
+  | "onOpenNodePanel"
+  | "onInlineNodeFieldChange"
+> & {
+  row: NodeTableRow;
+  isSelected: boolean;
+  showTags: boolean;
+  nodeTypeOptions: Array<{ value: string; label: string }>;
+};
+
+/**
+ * One element's row. Memoised: typing in one cell re-renders that row, not the whole table
+ * (every row has a type dropdown, and re-rendering all of them cost about 0.5 s per key with
+ * 300 elements). Rows are rebuilt for every edit, so props are compared by what they hold.
+ */
+const ElementRow = memo(function ElementRow({
+  row,
+  isSelected,
+  showTags,
+  projectType,
+  nodeTypeOptions,
+  attributeColumns,
+  onBeginEdit,
+  onAttributeValueChange,
+  onSelectNode,
+  onOpenNodePanel,
+  onInlineNodeFieldChange,
+}: ElementRowProps) {
+  const isReadOnly = row.isReadOnly;
+  const nodeTypeValue =
+    projectType === "instance"
+      ? row.typeId || "untyped"
+      : row.type || "Object";
+  return (
+    <TableRow
+      data-state={isSelected ? "selected" : undefined}
+      data-testid="table-element-row"
+      data-element-name={row.name}
+      className={cn(
+        "cursor-pointer",
+        isSelected && "bg-sky-50 hover:bg-sky-50",
+      )}
+      onClick={() => onSelectNode(row.id)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelectNode(row.id);
+        }
+      }}
+      tabIndex={0}
+    >
+      <TableCell className="font-medium">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-md border"
+            style={{
+              color: row.color ? elementInk(row.color) : "hsl(var(--muted-foreground))",
+              backgroundColor: row.color ? elementTint(row.color) : "hsl(var(--muted))",
+              borderColor: row.color ? withAlpha(row.color, 0.24) : "hsl(var(--border))",
+            }}
+          >
+            <ElementIcon name={row.icon} className="h-4 w-4" />
+          </div>
+          <Input
+            value={row.name}
+            onFocus={onBeginEdit}
+            disabled={isReadOnly}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+            onChange={(event) =>
+              onInlineNodeFieldChange(
+                row.id,
+                "name",
+                event.target.value,
+              )
+            }
+            className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
+          />
+        </div>
+      </TableCell>
+      <TableCell>
+        <Select
+          value={nodeTypeValue}
+          disabled={isReadOnly}
+          onValueChange={(value) =>
+            onInlineNodeFieldChange(row.id, "type", value)
+          }
+        >
+          <SelectTrigger
+            className="h-8 min-w-[120px] border-transparent bg-transparent px-2 shadow-none focus:ring-1 focus:ring-slate-300"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <SelectValue placeholder="Type" />
+          </SelectTrigger>
+          <SelectContent>
+            {projectType === "instance" && (
+              <SelectItem value="untyped">
+                Unmapped
+              </SelectItem>
+            )}
+            {nodeTypeOptions.map((option) => (
+              <SelectItem
+                key={option.value}
+                value={option.value}
+              >
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </TableCell>
+      <TableCell className="max-w-[380px]">
+        <Input
+          value={row.description}
+          onFocus={onBeginEdit}
+          disabled={isReadOnly}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onChange={(event) =>
+            onInlineNodeFieldChange(
+              row.id,
+              "description",
+              event.target.value,
+            )
+          }
+          className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
+        />
+      </TableCell>
+      {showTags ? (
+        <TableCell data-testid="table-tags">
+          <div className="flex flex-wrap gap-1">
+            {row.tags.map((tag) => (
+              <span
+                key={tag.label}
+                className="whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium"
+                style={tag.color ? { borderColor: tag.color, color: tag.color } : undefined}
+              >
+                {tag.label}
+              </span>
+            ))}
+          </div>
+        </TableCell>
+      ) : null}
+      {attributeColumns.map((name) => (
+        <AttributeCell
+          key={name}
+          attribute={row.attributes.find((attr) => attr.name.trim().toLowerCase() === name.toLowerCase())}
+          disabled={isReadOnly}
+          onBegin={onBeginEdit}
+          onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}
+        />
+      ))}
+      <TableCell className="text-right">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-8 px-2"
+          disabled={isReadOnly}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenNodePanel(row.id);
+          }}
+        >
+          {isReadOnly ? "Read only" : "Edit"}
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+}, sameTableRowProps);
+
+type RelationshipRowProps = Pick<
+  CanvasTableModeProps,
+  "onBeginEdit" | "onSelectEdge" | "onOpenEdgePanel" | "onInlineEdgeFieldChange"
+> & {
+  row: EdgeTableRow;
+  isSelected: boolean;
+};
+
+/** One relationship's row, memoised like {@link ElementRow}. */
+const RelationshipRow = memo(function RelationshipRow({
+  row,
+  isSelected,
+  onBeginEdit,
+  onSelectEdge,
+  onOpenEdgePanel,
+  onInlineEdgeFieldChange,
+}: RelationshipRowProps) {
+  const EdgeIcon =
+    row.type === "aggregation"
+      ? DiamondIcon
+      : row.type === "composition"
+        ? BoxesIcon
+        : row.type === "generalization" ||
+            row.type === "realization"
+          ? GitBranchPlusIcon
+          : row.type === "dependency"
+            ? ArrowDownRightIcon
+            : row.type === "equivalence"
+              ? EqualIcon
+        : Link2Icon;
+  return (
+    <TableRow
+      data-state={isSelected ? "selected" : undefined}
+      className={cn(
+        "cursor-pointer",
+        isSelected && "bg-sky-50 hover:bg-sky-50",
+      )}
+      onClick={() => onSelectEdge(row.id)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelectEdge(row.id);
+        }
+      }}
+      tabIndex={0}
+    >
+      <TableCell className="font-medium">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-600">
+            <EdgeIcon className="h-4 w-4" />
+          </div>
+          <Input
+            value={row.name}
+            onFocus={onBeginEdit}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+            onChange={(event) =>
+              onInlineEdgeFieldChange(
+                row.id,
+                "name",
+                event.target.value,
+              )
+            }
+            className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
+          />
+        </div>
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-sm">{row.sourceName}</TableCell>
+      <TableCell>
+        <Select
+          value={row.type || "association"}
+          onValueChange={(value) =>
+            onInlineEdgeFieldChange(row.id, "type", value)
+          }
+        >
+          <SelectTrigger
+            className="h-8 min-w-[120px] border-transparent bg-transparent px-2 shadow-none focus:ring-1 focus:ring-slate-300"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <SelectValue placeholder="Type" />
+          </SelectTrigger>
+          <SelectContent>
+            {magicRelationTypeCatalog.map((relation) => (
+              <SelectItem key={relation.id} value={relation.id}>
+                {relation.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-sm">{row.targetName}</TableCell>
+      <TableCell className="max-w-[380px]">
+        <Input
+          value={row.description}
+          onFocus={onBeginEdit}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onChange={(event) =>
+            onInlineEdgeFieldChange(
+              row.id,
+              "description",
+              event.target.value,
+            )
+          }
+          className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
+        />
+      </TableCell>
+      <TableCell className="text-right">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-8 px-2"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenEdgePanel(row.id);
+          }}
+        >
+          Edit
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+}, sameTableRowProps);
+
 export function CanvasTableMode({
   projectType,
   displayMode,
   onDisplayModeChange,
   nodeTableRows,
   attributeColumns,
-  onBeginAttributeEdit,
+  onBeginEdit,
   onAttributeValueChange,
   filteredNodeTableRows,
   nodeTableFilter,
@@ -306,7 +614,7 @@ export function CanvasTableMode({
                 data-testid="input-node-table-filter"
               />
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white">
+            <div className="rounded-lg border border-slate-200 bg-card">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50">
@@ -337,158 +645,22 @@ export function CanvasTableMode({
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredNodeTableRows.map((row) => {
-                      const isSelected = selectedNodeId === row.id;
-                      const isReadOnly = row.isReadOnly;
-                      const nodeTypeValue =
-                        projectType === "instance"
-                          ? row.typeId || "untyped"
-                          : row.type || "Object";
-                      const nodeTypeOptions =
-                        projectType === "instance"
-                          ? instanceNodeTypeOptions
-                          : metamodelNodeTypeOptions;
-                      return (
-                        <TableRow
-                          key={row.id}
-                          data-state={isSelected ? "selected" : undefined}
-                          data-testid="table-element-row"
-                          data-element-name={row.name}
-                          className={cn(
-                            "cursor-pointer",
-                            isSelected && "bg-sky-50 hover:bg-sky-50",
-                          )}
-                          onClick={() => onSelectNode(row.id)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              onSelectNode(row.id);
-                            }
-                          }}
-                          tabIndex={0}
-                        >
-                          <TableCell className="font-medium">
-                            <div className="flex items-center gap-3">
-                              <div
-                                className="flex h-8 w-8 items-center justify-center rounded-md border"
-                                style={{
-                                  color: row.color || "#475569",
-                                  backgroundColor: row.color
-                                    ? `${row.color}18`
-                                    : "#f8fafc",
-                                  borderColor: row.color
-                                    ? `${row.color}3d`
-                                    : "#cbd5e1",
-                                }}
-                              >
-                                <ElementIcon name={row.icon} className="h-4 w-4" />
-                              </div>
-                              <Input
-                                value={row.name}
-                                disabled={isReadOnly}
-                                onClick={(event) => event.stopPropagation()}
-                                onKeyDown={(event) => event.stopPropagation()}
-                                onChange={(event) =>
-                                  onInlineNodeFieldChange(
-                                    row.id,
-                                    "name",
-                                    event.target.value,
-                                  )
-                                }
-                                className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
-                              />
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Select
-                              value={nodeTypeValue}
-                              disabled={isReadOnly}
-                              onValueChange={(value) =>
-                                onInlineNodeFieldChange(row.id, "type", value)
-                              }
-                            >
-                              <SelectTrigger
-                                className="h-8 min-w-[120px] border-transparent bg-transparent px-2 shadow-none focus:ring-1 focus:ring-slate-300"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <SelectValue placeholder="Type" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {projectType === "instance" && (
-                                  <SelectItem value="untyped">
-                                    Unmapped
-                                  </SelectItem>
-                                )}
-                                {nodeTypeOptions.map((option) => (
-                                  <SelectItem
-                                    key={option.value}
-                                    value={option.value}
-                                  >
-                                    {option.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </TableCell>
-                          <TableCell className="max-w-[380px]">
-                            <Input
-                              value={row.description}
-                              disabled={isReadOnly}
-                              onClick={(event) => event.stopPropagation()}
-                              onKeyDown={(event) => event.stopPropagation()}
-                              onChange={(event) =>
-                                onInlineNodeFieldChange(
-                                  row.id,
-                                  "description",
-                                  event.target.value,
-                                )
-                              }
-                              className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
-                            />
-                          </TableCell>
-                          {showTags ? (
-                            <TableCell data-testid="table-tags">
-                              <div className="flex flex-wrap gap-1">
-                                {row.tags.map((tag) => (
-                                  <span
-                                    key={tag.label}
-                                    className="whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium"
-                                    style={tag.color ? { borderColor: tag.color, color: tag.color } : undefined}
-                                  >
-                                    {tag.label}
-                                  </span>
-                                ))}
-                              </div>
-                            </TableCell>
-                          ) : null}
-                          {attributeColumns.map((name) => (
-                            <AttributeCell
-                              key={name}
-                              attribute={row.attributes.find((attr) => attr.name.trim().toLowerCase() === name.toLowerCase())}
-                              elementId={row.id}
-                              disabled={isReadOnly}
-                              onBegin={onBeginAttributeEdit}
-                              onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}
-                            />
-                          ))}
-                          <TableCell className="text-right">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-8 px-2"
-                              disabled={isReadOnly}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onOpenNodePanel(row.id);
-                              }}
-                            >
-                              {isReadOnly ? "Read only" : "Edit"}
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
+                    filteredNodeTableRows.map((row) => (
+                      <ElementRow
+                        key={row.id}
+                        row={row}
+                        isSelected={selectedNodeId === row.id}
+                        showTags={showTags}
+                        projectType={projectType}
+                        nodeTypeOptions={projectType === "instance" ? instanceNodeTypeOptions : metamodelNodeTypeOptions}
+                        attributeColumns={attributeColumns}
+                        onBeginEdit={onBeginEdit}
+                        onAttributeValueChange={onAttributeValueChange}
+                        onSelectNode={onSelectNode}
+                        onOpenNodePanel={onOpenNodePanel}
+                        onInlineNodeFieldChange={onInlineNodeFieldChange}
+                      />
+                    ))
                   )}
                 </TableBody>
               </Table>
@@ -513,7 +685,7 @@ export function CanvasTableMode({
                 data-testid="input-edge-table-filter"
               />
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white">
+            <div className="rounded-lg border border-slate-200 bg-card">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50">
@@ -540,114 +712,17 @@ export function CanvasTableMode({
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredEdgeTableRows.map((row) => {
-                      const EdgeIcon =
-                        row.type === "aggregation"
-                          ? DiamondIcon
-                          : row.type === "composition"
-                            ? BoxesIcon
-                            : row.type === "generalization" ||
-                                row.type === "realization"
-                              ? GitBranchPlusIcon
-                              : row.type === "dependency"
-                                ? ArrowDownRightIcon
-                                : row.type === "equivalence"
-                                  ? EqualIcon
-                            : Link2Icon;
-                      const isSelected = selectedEdgeId === row.id;
-                      return (
-                        <TableRow
-                          key={row.id}
-                          data-state={isSelected ? "selected" : undefined}
-                          className={cn(
-                            "cursor-pointer",
-                            isSelected && "bg-sky-50 hover:bg-sky-50",
-                          )}
-                          onClick={() => onSelectEdge(row.id)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              onSelectEdge(row.id);
-                            }
-                          }}
-                          tabIndex={0}
-                        >
-                          <TableCell className="font-medium">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-600">
-                                <EdgeIcon className="h-4 w-4" />
-                              </div>
-                              <Input
-                                value={row.name}
-                                onClick={(event) => event.stopPropagation()}
-                                onKeyDown={(event) => event.stopPropagation()}
-                                onChange={(event) =>
-                                  onInlineEdgeFieldChange(
-                                    row.id,
-                                    "name",
-                                    event.target.value,
-                                  )
-                                }
-                                className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
-                              />
-                            </div>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-sm">{row.sourceName}</TableCell>
-                          <TableCell>
-                            <Select
-                              value={row.type || "association"}
-                              onValueChange={(value) =>
-                                onInlineEdgeFieldChange(row.id, "type", value)
-                              }
-                            >
-                              <SelectTrigger
-                                className="h-8 min-w-[120px] border-transparent bg-transparent px-2 shadow-none focus:ring-1 focus:ring-slate-300"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <SelectValue placeholder="Type" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {magicRelationTypeCatalog.map((relation) => (
-                                  <SelectItem key={relation.id} value={relation.id}>
-                                    {relation.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-sm">{row.targetName}</TableCell>
-                          <TableCell className="max-w-[380px]">
-                            <Input
-                              value={row.description}
-                              onClick={(event) => event.stopPropagation()}
-                              onKeyDown={(event) => event.stopPropagation()}
-                              onChange={(event) =>
-                                onInlineEdgeFieldChange(
-                                  row.id,
-                                  "description",
-                                  event.target.value,
-                                )
-                              }
-                              className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
-                            />
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-8 px-2"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onOpenEdgePanel(row.id);
-                              }}
-                            >
-                              Edit
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
+                    filteredEdgeTableRows.map((row) => (
+                      <RelationshipRow
+                        key={row.id}
+                        row={row}
+                        isSelected={selectedEdgeId === row.id}
+                        onBeginEdit={onBeginEdit}
+                        onSelectEdge={onSelectEdge}
+                        onOpenEdgePanel={onOpenEdgePanel}
+                        onInlineEdgeFieldChange={onInlineEdgeFieldChange}
+                      />
+                    ))
                   )}
                 </TableBody>
               </Table>
@@ -682,7 +757,41 @@ export function ConnectedCanvasTableMode(
   const rows = useCanvasTableRows({ nodeTableFilter, edgeTableFilter });
   const setNodes = useDiagramStore((state) => state.setNodes);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
-  const changeAttributeValue = (nodeId: string, attributeId: string, value: string) =>
+  // Rows re-render only when their props change, so the handlers they get must keep their
+  // identity. The inline-edit handlers passed in are new after every edit (they close over the
+  // elements): rows call the latest one through a stable wrapper.
+  const inlineHandlers = useRef({ node: props.onInlineNodeFieldChange, edge: props.onInlineEdgeFieldChange });
+  useLayoutEffect(() => {
+    inlineHandlers.current = { node: props.onInlineNodeFieldChange, edge: props.onInlineEdgeFieldChange };
+  });
+  // One undo step per edit, not per keystroke: the state before a field's first change since
+  // it was focused. Focusing alone adds no step.
+  const editStarted = useRef(false);
+  const beginEdit = useCallback(() => {
+    editStarted.current = false;
+  }, []);
+  const snapshotOnFirstChange = useCallback(() => {
+    if (editStarted.current) return;
+    editStarted.current = true;
+    takeSnapshot();
+  }, [takeSnapshot]);
+  const onInlineNodeFieldChange = useCallback<CanvasTableModeProps["onInlineNodeFieldChange"]>(
+    (id, field, value) => {
+      // A new type is one choice: the handler takes its own undo step.
+      if (field !== "type") snapshotOnFirstChange();
+      inlineHandlers.current.node(id, field, value);
+    },
+    [snapshotOnFirstChange],
+  );
+  const onInlineEdgeFieldChange = useCallback<CanvasTableModeProps["onInlineEdgeFieldChange"]>(
+    (id, field, value) => {
+      if (field !== "type") snapshotOnFirstChange();
+      inlineHandlers.current.edge(id, field, value);
+    },
+    [snapshotOnFirstChange],
+  );
+  const changeAttributeValue = useCallback((nodeId: string, attributeId: string, value: string) => {
+    snapshotOnFirstChange();
     setNodes((current) =>
       current.map((node) =>
         node.id === nodeId
@@ -702,6 +811,7 @@ export function ConnectedCanvasTableMode(
           : node,
       ),
     );
+  }, [setNodes, snapshotOnFirstChange]);
   return (
     <CanvasTableMode
       {...props}
@@ -713,7 +823,9 @@ export function ConnectedCanvasTableMode(
       onEdgeTableFilterChange={setEdgeTableFilter}
       selectedNodeId={selectedNodeId}
       selectedEdgeId={selectedEdgeId}
-      onBeginAttributeEdit={() => takeSnapshot()}
+      onInlineNodeFieldChange={onInlineNodeFieldChange}
+      onInlineEdgeFieldChange={onInlineEdgeFieldChange}
+      onBeginEdit={beginEdit}
       onAttributeValueChange={changeAttributeValue}
       onSelectNode={selectNode}
       onSelectEdge={selectEdge}

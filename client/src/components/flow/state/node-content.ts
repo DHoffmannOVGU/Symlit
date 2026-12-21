@@ -33,3 +33,42 @@ export function useNodeContent<T extends ContentNode>(nodes: T[]): T[] {
   if (!sameNodeContent(kept.current, nodes)) kept.current = nodes;
   return kept.current;
 }
+
+type ContentEdge = { id: string; type?: string; edgeType?: string | null; source: string; target: string; data?: unknown };
+
+/**
+ * Whether two lists of relationships say the same about the model: the same
+ * relationships in the same order, each with the same ends, kind and data
+ * (by reference). Selection, hover and routing do not count.
+ */
+export function sameEdgeContent(previous: readonly ContentEdge[], next: readonly ContentEdge[]): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  for (let index = 0; index < next.length; index += 1) {
+    const a = previous[index];
+    const b = next[index];
+    if (a === b) continue;
+    if (
+      a.id !== b.id ||
+      a.type !== b.type ||
+      a.edgeType !== b.edgeType ||
+      a.source !== b.source ||
+      a.target !== b.target ||
+      a.data !== b.data
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The relationships, kept as the same list while only their selection
+ * changes: `useNodeContent` for relationships. Read only `id`, `type`,
+ * `edgeType`, `source`, `target` and `data` from it.
+ */
+export function useEdgeContent<T extends ContentEdge>(edges: T[]): T[] {
+  const kept = useRef(edges);
+  if (!sameEdgeContent(kept.current, edges)) kept.current = edges;
+  return kept.current;
+}

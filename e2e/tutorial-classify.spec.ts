@@ -121,8 +121,9 @@ test("Classify and review: rules that tag, combined, for every model, reviewed i
     match: "any",
   });
   await expectNotDone(page, "tag-second-source");
-  const lists = rulesPanel(page).getByRole("combobox");
-  await lists.nth((await lists.count()) - 8).click();
+  // The rule's second list is "all"/"any". Count within the rule: a value field with suggestions
+  // (a List attribute's options) is a combobox too.
+  await rulesPanel(page).getByTestId("model-rule").last().getByRole("combobox").nth(1).click();
   await page.getByRole("option", { name: "all", exact: true }).click();
   await page.getByTestId("button-save-rules").click();
   await expectDone(page, "tag-second-source");

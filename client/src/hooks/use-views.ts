@@ -52,6 +52,10 @@ export function useUpdateView() {
       queryClient.invalidateQueries({
         queryKey: [api.views.get.path, variables.id],
       });
+      // A pattern is a diagram too: the sidebar's pattern list shows its name.
+      queryClient.invalidateQueries({
+        queryKey: [api.patterns.list.path, variables.projectId],
+      });
       // The timeline names each step's diagram.
       queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
     },

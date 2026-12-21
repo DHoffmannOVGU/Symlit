@@ -17,79 +17,135 @@
 }
 
 :root {
-  /* Professional, clean technical palette - Blue/Gray theme */
+  /* Slate theme, light and dark (designs: Figma "Symlit – Light & dark themes",
+     direction A). Values are HSL triplets for hsl(var(--x) / alpha). */
   --font-sans: 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
-
-  --background: 210 20% 98%;
-  --foreground: 222 47% 11%;
-
-  --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
-
-  --popover: 0 0% 100%;
-  --popover-foreground: 222 47% 11%;
-
-  --primary: 221 83% 53%;
-  --primary-foreground: 210 40% 98%;
-
-  --secondary: 210 40% 96.1%;
-  --secondary-foreground: 222 47% 11.2%;
-
-  --muted: 210 40% 96.1%;
-  --muted-foreground: 215.4 16.3% 46.9%;
-
-  --accent: 210 40% 96.1%;
-  --accent-foreground: 222 47% 11.2%;
-
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 210 40% 98%;
-
-  --border: 214.3 31.8% 91.4%;
-  --input: 214.3 31.8% 91.4%;
-  --ring: 221 83% 53%;
-
   --radius: 0.5rem;
 
-  /* Sidebar specific variables */
-  --sidebar-background: 222 47% 11%;
-  --sidebar-foreground: 210 40% 98%;
-  --sidebar-primary: 221 83% 53%;
-  --sidebar-primary-foreground: 210 40% 98%;
-  --sidebar-accent: 217 33% 17%;
-  --sidebar-accent-foreground: 210 40% 98%;
-  --sidebar-border: 217 33% 17%;
-  --sidebar-ring: 221 83% 53%;
+  --background: 210 33.3% 97.6%;
+  --foreground: 222.2 47.4% 11.2%;
+  --card: 0 0% 100%;
+  --card-foreground: 222.2 47.4% 11.2%;
+  --card-border: 214.3 31.8% 91.4%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222.2 47.4% 11.2%;
+  --popover-border: 214.3 31.8% 91.4%;
+  --primary: 221.2 83.2% 53.3%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 210 30.8% 94.9%;
+  --secondary-foreground: 222.2 47.4% 11.2%;
+  --muted: 210 30.8% 94.9%;
+  --muted-foreground: 215.3 19.3% 34.5%;
+  --accent: 210 30.8% 94.9%;
+  --accent-foreground: 222.2 47.4% 11.2%;
+  --destructive: 0 72.2% 50.6%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 214.3 31.8% 91.4%;
+  --input: 212.7 26.8% 83.9%;
+  --ring: 221.2 83.2% 53.3%;
+
+  /* Additions of the Slate theme */
+  --subtle-foreground: 215 20.2% 65.1%;
+  --accent-text: 224.3 76.3% 48%;
+  --accent-subtle: 221.2 100% 96.9%;
+  --success: 142.1 76.2% 36.3%;
+  --warning: 32.1 94.6% 43.7%;
+  --danger-subtle: 0 85.7% 97.3%;
+  --raised: 0 0% 100%;
+
+  /* Diagram canvas */
+  --canvas: 210 33.3% 96.5%;
+  --canvas-grid: 213.8 23.5% 86.7%;
+  --node: 0 0% 100%;
+  --node-border: 214.3 31.8% 91.4%;
+  --edge: 215.4 16.3% 46.9%;
+  --edge-label: 0 0% 100%;
+  /* Element colours: icons and labels are the colour mixed toward black (light)
+     or white (dark); tints are the colour over the card. See lib/element-colors.ts. */
+  --element-ink-toward: #000000;
+  --element-ink-amount: 28%;
+  --element-tint-amount: 14%;
+
+  /* The sidebar follows the theme */
+  --sidebar: 0 0% 100%;
+  --sidebar-foreground: 222.2 47.4% 11.2%;
+  --sidebar-primary: 221.2 83.2% 53.3%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 210 30.8% 94.9%;
+  --sidebar-accent-foreground: 222.2 47.4% 11.2%;
+  --sidebar-border: 214.3 31.8% 91.4%;
+  --sidebar-ring: 221.2 83.2% 53.3%;
+
+  /* Borders of outline buttons/badges and solid buttons */
+  --button-outline: hsl(212.7 26.8% 83.9%);
+  --badge-outline: hsl(214.3 31.8% 91.4%);
+  --primary-border: hsl(221.2 83.2% 48%);
+  --secondary-border: hsl(214.3 31.8% 91.4%);
+  --destructive-border: hsl(0 72.2% 45%);
+  --sidebar-primary-border: hsl(221.2 83.2% 48%);
+
+  color-scheme: light;
 }
 
 .dark {
-  --background: 222.2 84% 4.9%;
-  --foreground: 210 40% 98%;
+  --background: 222.9 48.8% 8.4%;
+  --foreground: 220 42.9% 93.1%;
+  --card: 221.4 46% 12.4%;
+  --card-foreground: 220 42.9% 93.1%;
+  --card-border: 222.2 37.4% 19.4%;
+  --popover: 221.1 43.2% 15.9%;
+  --popover-foreground: 220 42.9% 93.1%;
+  --popover-border: 222.2 37.4% 19.4%;
+  --primary: 219.9 86.4% 56.7%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 222.6 42.2% 17.6%;
+  --secondary-foreground: 220 42.9% 93.1%;
+  --muted: 222.6 42.2% 17.6%;
+  --muted-foreground: 219.4 23.5% 70.8%;
+  --accent: 222.6 42.2% 17.6%;
+  --accent-foreground: 220 42.9% 93.1%;
+  --destructive: 0 84.2% 60.2%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 222.2 37.4% 19.4%;
+  --input: 222.3 32.4% 26.7%;
+  --ring: 219.9 86.4% 56.7%;
 
-  --card: 222.2 84% 4.9%;
-  --card-foreground: 210 40% 98%;
+  --subtle-foreground: 220.5 16.3% 48.2%;
+  --accent-text: 220.2 100% 77.5%;
+  --accent-subtle: 221.5 55.6% 19.4%;
+  --success: 141.9 69.2% 58%;
+  --warning: 43.3 96.4% 56.3%;
+  --danger-subtle: 343.3 45% 15.7%;
+  --raised: 221.1 43.2% 15.9%;
 
-  --popover: 222.2 84% 4.9%;
-  --popover-foreground: 210 40% 98%;
+  --canvas: 221.7 46.9% 9.6%;
+  --canvas-grid: 222.6 40.4% 18.4%;
+  --node: 220.6 43.7% 13.9%;
+  --node-border: 222.4 35% 22.9%;
+  --edge: 219.5 18.7% 57.1%;
+  --edge-label: 221.4 46% 12.4%;
+  --element-ink-toward: #ffffff;
+  --element-ink-amount: 20%;
+  --element-tint-amount: 22%;
 
-  --primary: 217.2 91.2% 59.8%;
-  --primary-foreground: 222.2 47.4% 11.2%;
+  --sidebar: 222.2 47.4% 11.2%;
+  --sidebar-foreground: 220 42.9% 93.1%;
+  --sidebar-primary: 219.9 86.4% 56.7%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 222.6 42.2% 17.6%;
+  --sidebar-accent-foreground: 220 42.9% 93.1%;
+  --sidebar-border: 222.2 37.4% 19.4%;
+  --sidebar-ring: 219.9 86.4% 56.7%;
 
-  --secondary: 217.2 32.6% 17.5%;
-  --secondary-foreground: 210 40% 98%;
+  --button-outline: hsl(222.3 32.4% 26.7%);
+  --badge-outline: hsl(222.2 37.4% 19.4%);
+  --primary-border: hsl(219.9 86.4% 62%);
+  --secondary-border: hsl(222.2 37.4% 19.4%);
+  --destructive-border: hsl(0 84.2% 65%);
+  --sidebar-primary-border: hsl(219.9 86.4% 62%);
 
-  --muted: 217.2 32.6% 17.5%;
-  --muted-foreground: 215 20.2% 65.1%;
-
-  --accent: 217.2 32.6% 17.5%;
-  --accent-foreground: 210 40% 98%;
-
-  --destructive: 0 62.8% 30.6%;
-  --destructive-foreground: 210 40% 98%;
-
-  --border: 217.2 32.6% 17.5%;
-  --input: 217.2 32.6% 17.5%;
-  --ring: 224.3 76.3% 48%;
+  color-scheme: dark;
 }
 
 @layer base {

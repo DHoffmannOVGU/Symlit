@@ -2,6 +2,7 @@ import type { Edge, Node } from "@xyflow/react";
 import type { MagicRelationType } from "@shared/metamodel-setup";
 import type { EdgeRoute } from "@shared/edge-route";
 import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
+import type { AttributeRange } from "@shared/attribute-range";
 
 export type AnchorSide = "top" | "right" | "bottom" | "left";
 
@@ -24,6 +25,8 @@ export interface NodeAttribute {
   options?: string[];
   /** Where the value comes from, who entered it, …: key/value texts (#54, shared/attribute-metadata.ts). */
   metadata?: AttributeMetadataEntry[];
+  /** On a Number: the lowest and highest value it may take; formulas use `value` (shared/attribute-range.ts). */
+  range?: AttributeRange;
   inheritedFrom?: {
     nodeId: string;
     attrId: string;
@@ -68,7 +71,6 @@ export interface CustomEdgeData {
   // Keep this open for relationships created by older/custom metamodels.
   // Known magic relationship types are described in shared/metamodel-setup.
   edgeType: MagicRelationType | (string & {});
-  flowType?: "partflow" | "actionflow" | "informationflow";
   label?: string;
   multiplicity?: string;
   /** Role names of the source and target ends. */

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Project } from "@shared/schema";
 import { MetamodelSetupFields, type MetamodelSetupDraft } from "./MetamodelSetupFields";
+import { ProjectShareSection } from "./ProjectShareSection";
 
 export interface ProjectEditDialogProps {
   project: Project | null;
@@ -77,10 +78,10 @@ export function ProjectEditDialog({
             <MetamodelSetupFields
               value={metamodelSetup}
               onChange={onMetamodelSetupChange}
-              hint="Choosing a purpose suggests kinds and relationship types again; customize them below."
               customizeOpen
             />
           )}
+          {project ? <ProjectShareSection key={project.id} project={project} /> : null}
           <DialogFooter>
             <Button
               type="button"

@@ -35,6 +35,9 @@ const edgeKey = (
   relation: string,
 ) => `${source}::${target}::${relation}`;
 
+const reviewStatus = (problems: string[], overlaps: boolean): AiProposalReviewStatus =>
+  problems.length ? "invalid" : overlaps ? "overlap" : "new";
+
 export function reviewAiMetamodelProposal(
   proposal: AiMetamodelProposal,
   currentModel: AiCurrentMetamodel,
@@ -55,47 +58,35 @@ export function reviewAiMetamodelProposal(
   const warnings = [...(proposal.warnings ?? [])];
 
   const nodes: AiProposalNodeReview[] = proposal.nodes.map((node) => {
-    const itemWarnings: string[] = [];
-    const normalizedName = normalize(node.name);
-    const normalizedKind = normalize(node.kind);
-    const nameKey = `${normalizedName}::${normalizedKind}`;
+    // Problems make an item invalid; an overlap with the canvas only unchecks it.
+    const problems: string[] = [];
+    const nameKey = `${normalize(node.name)}::${normalize(node.kind)}`;
 
     if (!allowedNodes.has(node.kind)) {
-      itemWarnings.push(`Type "${node.kind}" is not enabled in this metamodel.`);
+      problems.push(`Type "${node.kind}" is not enabled in this metamodel.`);
     }
     if (proposedNodeIds.has(node.id)) {
-      itemWarnings.push(`Duplicate proposal identifier "${node.id}".`);
+      problems.push(`Duplicate proposal identifier "${node.id}".`);
     }
     if (currentNodeIds.has(node.id)) {
-      itemWarnings.push(
+      problems.push(
         `Identifier "${node.id}" already exists in the current model.`,
       );
     }
     if (proposedNodeNames.has(nameKey)) {
-      itemWarnings.push(`Another proposed element has the same name and type.`);
+      problems.push(`Another proposed element has the same name and type.`);
     }
     const existingMatch = currentNodeNames.get(nameKey);
-    if (existingMatch) {
-      itemWarnings.push(
-        `Overlaps the existing "${existingMatch.name}" element.`,
-      );
-    }
+    const overlap = existingMatch
+      ? `Overlaps the existing "${existingMatch.name}" element.`
+      : undefined;
 
     proposedNodeIds.add(node.id);
     proposedNodeNames.add(nameKey);
     return {
       itemId: node.id,
-      status: (itemWarnings.some((warning) =>
-        warning.includes("not enabled") ||
-        warning.includes("Duplicate") ||
-        warning.includes("already exists") ||
-        warning.includes("same name"),
-      )
-        ? "invalid"
-        : existingMatch
-          ? "overlap"
-          : "new") as AiProposalReviewStatus,
-      warnings: itemWarnings,
+      status: reviewStatus(problems, Boolean(overlap)),
+      warnings: overlap ? [...problems, overlap] : problems,
     };
   });
 
@@ -108,44 +99,34 @@ export function reviewAiMetamodelProposal(
   );
   const proposedEdges = new Set<string>();
   const edges: AiProposalEdgeReview[] = proposal.edges.map((edge, index) => {
-    const itemWarnings: string[] = [];
+    const problems: string[] = [];
     const relationKey = edgeKey(edge.source, edge.target, edge.relation);
     if (!allowedRelations.has(edge.relation)) {
-      itemWarnings.push(
+      problems.push(
         `Relationship "${edge.relation}" is not enabled in this metamodel.`,
       );
     }
     if (!knownNodeIds.has(edge.source)) {
-      itemWarnings.push(`Source "${edge.source}" is not in the current proposal or model.`);
+      problems.push(`Source "${edge.source}" is not in the current proposal or model.`);
     }
     if (!knownNodeIds.has(edge.target)) {
-      itemWarnings.push(`Target "${edge.target}" is not in the current proposal or model.`);
+      problems.push(`Target "${edge.target}" is not in the current proposal or model.`);
     }
     if (edge.source === edge.target) {
-      itemWarnings.push("A relationship cannot connect an element to itself.");
+      problems.push("A relationship cannot connect an element to itself.");
     }
     if (proposedEdges.has(relationKey)) {
-      itemWarnings.push("Duplicate proposed relationship.");
+      problems.push("Duplicate proposed relationship.");
     }
-    if (existingEdges.has(relationKey)) {
-      itemWarnings.push("Overlaps an existing relationship.");
-    }
+    const overlap = existingEdges.has(relationKey)
+      ? "Overlaps an existing relationship."
+      : undefined;
 
     proposedEdges.add(relationKey);
-    const isInvalid = itemWarnings.some((warning) =>
-      warning.includes("not enabled") ||
-      warning.includes("not in the current") ||
-      warning.includes("cannot connect") ||
-      warning.includes("Duplicate proposed"),
-    );
     return {
       itemId: `${index}`,
-      status: (isInvalid
-        ? "invalid"
-        : existingEdges.has(relationKey)
-          ? "overlap"
-          : "new") as AiProposalReviewStatus,
-      warnings: itemWarnings,
+      status: reviewStatus(problems, Boolean(overlap)),
+      warnings: overlap ? [...problems, overlap] : problems,
     };
   });
 

@@ -9,6 +9,8 @@
  * adding doses to vials is caught while doses per vial still divides.
  */
 
+import { numberLiteral } from "./formula";
+
 /** Base quantities and their powers, e.g. { length: 1, time: -1 } for a speed. */
 export type Dimension = Record<string, number>;
 
@@ -214,10 +216,20 @@ export function unitPower(unit: Unit, power: number): Unit {
 /** The factor that turns a value in `from` into one in `to` (MWh to kWh: 1000). */
 export const conversionFactor = (from: Unit, to: Unit) => from.scale / to.scale;
 
-/** A factor as a message writes it: 1000, 0.001, 24, 0.0417. */
+/**
+ * A factor as a message writes it, in a form a formula reads as it stands,
+ * because a unit warning says "multiply by …" and people type it in: 1000,
+ * 0.001, 0.000000001, 1/24, 1/3.6. Never with a thousands separator or an
+ * exponent (1,000 and 1e-9 do not read), and a factor that has no short
+ * decimal but a short reciprocal is written as one divided by it, so that it
+ * is exact (1/24, not 0.0417). Others are rounded: 39.3701, 0.278.
+ */
 export function formatFactor(factor: number): string {
-  if (factor >= 1) return Number(factor.toPrecision(6)).toLocaleString("en-US", { maximumFractionDigits: 6 });
-  return String(Number(factor.toPrecision(3)));
+  const short = Number(factor.toPrecision(6));
+  if (sameScale(short, factor)) return numberLiteral(short);
+  const reciprocal = Number((1 / factor).toPrecision(6));
+  if (sameScale(1 / reciprocal, factor)) return `1/${numberLiteral(reciprocal)}`;
+  return numberLiteral(Number(factor.toPrecision(factor >= 1 ? 6 : 3)));
 }
 
 /** The quantity a dimension measures, when it is a common one, for messages ("an energy"). */

@@ -68,7 +68,7 @@ describe("sendError", () => {
   }
 
   test("invalid input is answered with 400 and the first problem", () => {
-    const parsed = z.object({ name: z.string({ required_error: "Name is required" }) }).safeParse({});
+    const parsed = z.object({ name: z.string({ error: "Name is required" }) }).safeParse({});
     assert.ok(!parsed.success);
     assert.deepEqual(answer(parsed.error), { status: 400, body: { message: "Name is required" } });
   });

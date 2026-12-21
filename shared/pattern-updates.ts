@@ -46,14 +46,21 @@ export const patternOriginSchema = z
     name: z.string().optional(),
     fingerprint: z.string().optional(),
     members: z.array(z.string()).optional(),
-    bound: z.record(z.string()).optional(),
+    bound: z.record(z.string(), z.string()).optional(),
     shared: z.boolean().optional(),
     configuration: z.array(z.string()).optional(),
   })
   .passthrough();
 
+/**
+ * Where an element or relationship was copied from; null when it is not a
+ * copy. Most elements are not, so those return before the schema check: the
+ * editor asks this of every element after each change.
+ */
 export function originOf(data: unknown): PatternOrigin | null {
-  const parsed = patternOriginSchema.safeParse((data as { pattern?: unknown } | null | undefined)?.pattern);
+  const pattern = (data as { pattern?: unknown } | null | undefined)?.pattern;
+  if (typeof pattern !== "object" || pattern === null) return null;
+  const parsed = patternOriginSchema.safeParse(pattern);
   return parsed.success ? (parsed.data as PatternOrigin) : null;
 }
 
@@ -72,7 +79,6 @@ const RELATIONSHIP_CONTENT_KEYS = [
   "sourceRole",
   "targetRole",
   "variability",
-  "flowType",
   "attributes",
 ] as const;
 
@@ -224,7 +230,7 @@ export const patternInsertionReviewSchema = z.object({
    */
   sync: z.object({
     members: z.array(z.string()),
-    fingerprints: z.record(z.string()),
+    fingerprints: z.record(z.string(), z.string()),
   }),
 });
 export type PatternInsertionReview = z.infer<typeof patternInsertionReviewSchema>;
