@@ -12,7 +12,9 @@ import {
   type TypeNames,
   type TypeParents,
 } from "./related-formula";
+import { magicNodeTypeCatalog } from "./metamodel-setup";
 import {
+  closestName,
   ruleBlockerDetails,
   ruleConditionOf,
   ruleHolds,
@@ -292,6 +294,41 @@ export function modelRuleIssues(
   }
   issues.push(...misspeltRuleIssues(rules, nodes, edges, graph, prefix));
   return issues;
+}
+
+/**
+ * Rules whose target is no element type (#400): a relationship's name, a
+ * misspelt type, a type that was deleted. Such a rule looks at nothing and
+ * reports nothing, as if all were well. A type of the metamodels that has no
+ * elements yet is fine. One issue per rule, on the first element.
+ */
+export function unknownRuleTargetIssues(
+  rules: ModelRule[],
+  graph: RelatedGraph,
+  options: { firstNodeId?: string; relationNames?: Iterable<string | undefined> },
+): Array<{ type: "node"; id: string; message: string }> {
+  const { firstNodeId } = options;
+  // Without a metamodel's types there is nothing to compare with.
+  if (firstNodeId === undefined || !graph.typeNames || graph.typeNames.size === 0) return [];
+  const lower = (name: string | undefined) => (name ?? "").trim().toLowerCase();
+  const kinds = new Set(magicNodeTypeCatalog.flatMap((kind) => [kind.id, kind.label, kind.builtInTypeId].map(lower)));
+  const typeNames = new Set(Array.from(graph.typeNames.values(), lower));
+  const relationNames = new Set([...Array.from(options.relationNames ?? []), ...graph.relationships.map((relationship) => relationship.name)].map(lower));
+  return rules.flatMap((rule) => {
+    const target = rule.targetType?.trim();
+    if (!rule.enabled || !target || target === "all") return [];
+    const byId = target.startsWith(NODE_TARGET_PREFIX);
+    const id = byId ? target.slice(NODE_TARGET_PREFIX.length) : target;
+    if (graph.typeNames!.has(id) || kinds.has(lower(id)) || (!byId && typeNames.has(lower(id)))) return [];
+    if (graph.elements.some((element) => isOfTargetType(element, target, graph.typeParents, graph.typeNames))) return [];
+    const suggestion = byId ? null : closestName(id, graph.typeNames!.values());
+    const why = byId
+      ? "looks at a type that no longer exists: it checks nothing. Choose its type again."
+      : relationNames.has(lower(id))
+        ? `is for "${id}", which is a relationship: it checks nothing. A rule is about elements: put it on the type at one end, and count or read the relationships there.`
+        : `is for "${id}", which is no type of the metamodel${suggestion ? ` (did you mean "${suggestion}"?)` : ""}: it checks nothing.`;
+    return [{ type: "node" as const, id: firstNodeId, message: `Rule "${rule.name}" ${why}` }];
+  });
 }
 
 /**
