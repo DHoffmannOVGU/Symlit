@@ -7,7 +7,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  reporter: process.env.CI ? [["line"], ["html", { open: "never" }]] : "line",
+  // In CI a test that only passed on a retry still shows: the "github" reporter puts each
+  // failed attempt and a run summary ("2 flaky") on the workflow run's page.
+  reporter: process.env.CI ? [["line"], ["github"], ["html", { open: "never" }]] : "line",
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     trace: "retain-on-failure",

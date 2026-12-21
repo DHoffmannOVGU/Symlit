@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateFormula, formatFormulaValue, FormulaDate, parseFormula, type FormulaValue } from "./formula";
+import { evaluateFormula, formatFormulaValue, FormulaDate, type FormulaValue } from "./formula";
+import { readFormula } from "./expression";
 
 const calc = (formula: string, values: Record<string, FormulaValue> = {}) =>
-  formatFormulaValue(evaluateFormula(parseFormula(formula), (name) => values[name]));
+  formatFormulaValue(evaluateFormula(readFormula(formula), { value: ({ name }) => values[name] }));
 const message = (formula: string) => {
   try {
     return calc(formula);
@@ -38,7 +39,7 @@ test("today() is today's date, and a date in quotes calculates as a date (#175)"
   const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   assert.equal(calc("today()"), iso);
   assert.equal(calc("today"), iso);
-  assert.ok(evaluateFormula(parseFormula("today()"), () => 0) instanceof FormulaDate);
+  assert.ok(evaluateFormula(readFormula("today()"), { value: () => 0 }) instanceof FormulaDate);
   // The issue's age of a satellite: ("2026-12-13" - [launch date]) / 365.25.
   const launch = new FormulaDate(Date.UTC(2016, 10, 17) / 86_400_000);
   assert.equal(calc('round(("2026-12-13" - [launch date]) / 365.25, 2)', { "launch date": launch }), "10.07");
@@ -50,10 +51,10 @@ test("today() is today's date, and a date in quotes calculates as a date (#175)"
   assert.match(message('"soft" * 2'), /Text in quotes cannot be calculated with/);
 });
 
-test("unsupported forms are refused with a message that says what to write instead (#183)", () => {
+test("a path of two relationships is refused with a message that says what to write instead; a condition that calculates reads (#183)", () => {
   const refusal = (formula: string) => {
     try {
-      parseFormula(formula, { aggregates: true });
+      readFormula(formula, { related: true });
       return "accepted";
     } catch (error) {
       return (error as Error).message;
@@ -61,11 +62,9 @@ test("unsupported forms are refused with a message that says what to write inste
   };
   assert.match(refusal('sum([living wage bonus] of "made by" of "contains")'), /one relationship only, not "of … of …".*Related Formula/);
   assert.match(refusal('count(of "made by" of "contains")'), /one relationship only/);
-  assert.match(
-    refusal('if(count(of "made by" where [country] = "China") > 0, [production CO2], 0)'),
-    /cannot calculate with count\(…\)\. Calculate it in its own attribute/,
-  );
-  assert.match(refusal("if(round([mass]) > 2, 1, 0)"), /cannot calculate with round\(…\)/);
-  assert.match(refusal('sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'), /own \[attribute\] goes on the right/);
+  // Since the one reader, a condition calculates on both sides and own stands on either (expression-calculation.test.ts).
+  assert.equal(refusal('if(count(of "made by" where [country] = "China") > 0, [production CO2], 0)'), "accepted");
+  assert.equal(refusal("if(round([mass]) > 2, 1, 0)"), "accepted");
+  assert.equal(refusal('sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'), "accepted");
   assert.equal(refusal('sum([grist mass] of incoming "includes step" where [kind] = own [kind])'), "accepted");
 });

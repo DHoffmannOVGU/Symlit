@@ -1,0 +1,284 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import processFmea from "../server/templates/process-fmea.json";
+import requirementsFulfilment from "../server/templates/requirements-fulfilment.json";
+import { projectFileSchema } from "./project-file";
+import { graphFromFlows, withCalculatedValues, type GraphElement, type RelatedGraph } from "./related-formula";
+import { buildSheetTable, readProjectSheets, sheetSchema, sheetTableRows, type Sheet } from "./sheets";
+
+const element = (id: string, type: string, name: string, values: Record<string, string | number> = {}): GraphElement => ({
+  id,
+  name,
+  type,
+  attributes: Object.entries(values).map(([key, value]) => ({
+    id: `${id}-${key}`,
+    name: key,
+    type: typeof value === "number" ? "number" : "text",
+    value: String(value),
+  })),
+});
+const link = (source: string, name: string, target: string) => ({ source, target, name });
+
+const sheet = (levels: Sheet["levels"]): Sheet => sheetSchema.parse({ id: "test", name: "Test", levels });
+
+const graph: RelatedGraph = {
+  elements: [
+    element("s1", "Step", "10 Screw"),
+    element("s2", "Step", "2 Place"),
+    element("f1", "Failure", "Torque low"),
+    element("f2", "Failure", "Screw missing"),
+    element("c1", "Cause", "Worn bit", { occurrence: 4, owner: "Maintenance" }),
+    element("c2", "Cause", "Wrong program", { occurrence: 2 }),
+    element("e1", "Effect", "Cover loosens", { severity: 9 }),
+    element("e2", "Effect", "Rework", { severity: 4 }),
+  ],
+  relationships: [
+    link("s1", "can fail as", "f1"),
+    link("s1", "can fail as", "f2"),
+    link("f1", "caused by", "c1"),
+    link("f1", "caused by", "c2"),
+    link("f1", "leads to", "e1"),
+    link("f1", "leads to", "e2"),
+  ],
+};
+
+const fmea = sheet([
+  { type: "Step", columns: [{ header: "Step", value: "name" }] },
+  {
+    type: "Failure",
+    relationship: "can fail as",
+    columns: [
+      { header: "Failure", value: "name" },
+      { header: "Effects", value: 'list([name] of "leads to")' },
+      { header: "S", value: 'max([severity] of "leads to")' },
+    ],
+  },
+  {
+    type: "Cause",
+    relationship: "caused by",
+    columns: [
+      { header: "Cause", value: "name" },
+      { header: "O", value: "[occurrence]" },
+      { header: "Owner", value: "[owner]" },
+    ],
+  },
+]);
+
+test("a sheet has one row per end of the spine, with what lies beside it as lists and totals", () => {
+  const table = buildSheetTable(fmea, graph);
+  assert.deepEqual(table.columns.map((column) => column.header), ["Step", "Failure", "Effects", "S", "Cause", "O", "Owner"]);
+  assert.deepEqual(sheetTableRows(table), [
+    // Names sort as people read them: 2 before 10.
+    ["2 Place", "", "", "", "", "", ""],
+    ["10 Screw", "Screw missing", "", "", "", "", ""],
+    ["10 Screw", "Torque low", "Cover loosens, Rework", "9", "Worn bit", "4", "Maintenance"],
+    ["10 Screw", "Torque low", "Cover loosens, Rework", "9", "Wrong program", "2", ""],
+  ]);
+  assert.deepEqual(table.problems, []);
+});
+
+test("the cells of a level are merged over the rows below it", () => {
+  const table = buildSheetTable(fmea, graph);
+  const spans = table.rows.map((row) => row.map((cell) => cell?.rowSpan ?? 0));
+  assert.deepEqual(spans, [
+    [1, 1, 1, 1, 1, 1, 1],
+    [3, 1, 1, 1, 1, 1, 1],
+    [0, 2, 2, 2, 1, 1, 1],
+    [0, 0, 0, 0, 1, 1, 1],
+  ]);
+  // Numbers stay numbers for the spreadsheet; a text does not become one.
+  assert.equal(table.rows[2][3]?.number, 9);
+  assert.equal(table.rows[2][5]?.number, 4);
+  assert.equal(table.rows[2][6]?.number, undefined);
+  assert.equal(table.rows[2][4]?.elementId, "c1");
+});
+
+test("an element reached on two paths is shown on each, and not merged across them", () => {
+  const shared: RelatedGraph = {
+    elements: [...graph.elements],
+    relationships: [...graph.relationships, link("f2", "caused by", "c1")],
+  };
+  const table = buildSheetTable(fmea, shared);
+  assert.deepEqual(
+    sheetTableRows(table).map((row) => [row[1], row[4]]),
+    [["", ""], ["Screw missing", "Worn bit"], ["Torque low", "Worn bit"], ["Torque low", "Wrong program"]],
+  );
+  assert.deepEqual(table.rows.map((row) => row[4]?.rowSpan), [1, 1, 1, 1]);
+});
+
+test("a level can be reached against the relationship's direction, and a loop ends", () => {
+  const steps: RelatedGraph = {
+    elements: [element("a", "Step", "A"), element("b", "Step", "B")],
+    relationships: [link("a", "next", "b"), link("b", "next", "a")],
+  };
+  const forward = sheet([
+    { type: "Step", columns: [{ header: "Step", value: "name" }] },
+    { type: "Step", relationship: "next", columns: [{ header: "Then", value: "name" }] },
+    { type: "Step", relationship: "next", columns: [{ header: "Then again", value: "name" }] },
+  ]);
+  assert.deepEqual(sheetTableRows(buildSheetTable(forward, steps)), [["A", "B", ""], ["B", "A", ""]]);
+  const back = sheet([
+    { type: "Cause", columns: [{ header: "Cause", value: "name" }] },
+    { type: "Failure", relationship: "caused by", direction: "incoming", columns: [{ header: "Causes", value: "name" }] },
+  ]);
+  assert.deepEqual(sheetTableRows(buildSheetTable(back, graph)), [["Worn bit", "Torque low"], ["Wrong program", "Torque low"]]);
+});
+
+test("what cannot be shown as defined is said once per column", () => {
+  const broken = sheet([
+    {
+      type: "Cause",
+      columns: [
+        { header: "Cause", value: "name" },
+        { header: "Twice", value: "[occurence] * 2" },
+        { header: "Bad", value: "sum(" },
+      ],
+    },
+    { type: "Remedy", relationship: "fixed by", columns: [{ header: "Remedy", value: "name" }] },
+  ]);
+  const table = buildSheetTable(broken, graph);
+  assert.deepEqual(sheetTableRows(table), [["Worn bit", "", "", ""], ["Wrong program", "", "", ""]]);
+  assert.equal(table.problems.length, 3);
+  assert.match(table.problems[0], /^Column "Bad": /);
+  assert.match(table.problems[1], /no elements of the type "Remedy"/);
+  assert.match(table.problems[2], /^Column "Twice" for Worn bit \(and 1 more\): Unknown attribute "occurence"/);
+});
+
+test("a sheet needs a relationship for every level after the first, and a column", () => {
+  const levels = [
+    { type: "Step", columns: [{ header: "Step", value: "name" }] },
+    { type: "Failure", columns: [] },
+  ];
+  const result = sheetSchema.safeParse({ id: "test", name: "Test", levels });
+  assert.equal(result.success, false);
+  assert.match(result.error!.issues[0].message, /Level 2 \(Failure\) needs the relationship/);
+  assert.equal(sheetSchema.safeParse({ id: "test", name: "Test", levels: [{ type: "Step", columns: [] }] }).success, false);
+  // A file with an unusable sheet keeps the others.
+  assert.deepEqual(readProjectSheets([{ id: "x" }, fmea, fmea]).map((entry) => entry.id), ["test"]);
+});
+
+test("the Process FMEA template's sheet shows the RPN of every cause", () => {
+  const file = projectFileSchema.parse(processFmea);
+  const [definition] = readProjectSheets((file.referencedMetamodels![0].project as { sheets?: unknown }).sheets);
+  assert.equal(definition.name, "Process FMEA");
+  const table = buildSheetTable(definition, graphFromFlows(withCalculatedValues(file.views)));
+  assert.deepEqual(table.problems, []);
+  const rows = sheetTableRows(table);
+  const header = table.columns.map((column) => column.header);
+  const read = (row: string[], name: string) => row[header.indexOf(name)];
+  assert.equal(rows.length, 11);
+  const worn = rows.find((row) => read(row, "Cause") === "Worn bit")!;
+  assert.deepEqual(["S", "O", "D", "RPN"].map((name) => read(worn, name)), ["9", "4", "3", "108"]);
+  // Severity is the worst effect's; detection the best control's.
+  const twisted = rows.find((row) => read(row, "Failure mode") === "Gasket twisted")!;
+  assert.equal(read(twisted, "Effects"), "Housing leaks, Rework after leak test");
+  assert.equal(read(twisted, "S"), "8");
+  const program = rows.find((row) => read(row, "Cause") === "Wrong screwing program")!;
+  assert.equal(read(program, "D"), "2");
+  // Nothing detects it: detection counts as 10. Its two actions are two rows.
+  const stripped = rows.filter((row) => read(row, "Cause") === "Screw starts cross-threaded");
+  assert.deepEqual(stripped.map((row) => [read(row, "D"), read(row, "RPN"), read(row, "Status")]), [["10", "240", "open"], ["10", "240", "open"]]);
+  // A failure mode without a cause still has its row.
+  const rejected = rows.find((row) => read(row, "Failure mode") === "Good unit rejected")!;
+  assert.deepEqual([read(rejected, "S"), read(rejected, "Cause"), read(rejected, "RPN")], ["3", "", ""]);
+});
+
+test("a level is ordered by a value, numbers as numbers, and an element without it comes last", () => {
+  const parts: RelatedGraph = {
+    elements: [
+      element("a", "Part", "Axle", { position: 10 }),
+      element("b", "Part", "Bolt", { position: 9 }),
+      element("c", "Part", "Clip"),
+      element("d", "Part", "Disc", { position: 9 }),
+    ],
+    relationships: [],
+  };
+  const ordered = sheet([{ type: "Part", sortBy: "[position]", columns: [{ header: "Part", value: "name" }] }]);
+  assert.deepEqual(sheetTableRows(buildSheetTable(ordered, parts)).flat(), ["Bolt", "Disc", "Axle", "Clip"]);
+  const broken = buildSheetTable(sheet([{ type: "Part", sortBy: "sum(", columns: [{ header: "Part", value: "name" }] }]), parts);
+  assert.match(broken.problems[0], /^Level 1 is sorted by a value that does not read/);
+  assert.deepEqual(sheetTableRows(broken).flat(), ["Axle", "Bolt", "Clip", "Disc"]);
+});
+
+test("a column reads the relationship that leads to the element when the element has no such attribute", () => {
+  const allocation: RelatedGraph = {
+    elements: [element("m", "Element", "Motor"), element("r1", "Requirement", "Range"), element("r2", "Requirement", "Power")],
+    relationships: [
+      { ...link("r1", "satisfied by", "m"), attributes: [{ id: "c", name: "contribution", type: "text", value: "12 Wh/km" }] },
+      { ...link("r2", "satisfied by", "m"), attributes: [{ id: "c", name: "contribution", type: "text", value: "250 W" }] },
+    ],
+  };
+  const byElement = sheet([
+    { type: "Element", columns: [{ header: "Element", value: "name" }] },
+    {
+      type: "Requirement",
+      relationship: "satisfied by",
+      direction: "incoming",
+      columns: [
+        { header: "Requirement", value: "name" },
+        { header: "Contribution", value: "[contribution]" },
+      ],
+    },
+  ]);
+  const table = buildSheetTable(byElement, allocation);
+  assert.deepEqual(sheetTableRows(table), [["Motor", "Power", "250 W"], ["Motor", "Range", "12 Wh/km"]]);
+  // The element is one cell over both rows although each row reaches it over its own relationship.
+  assert.equal(table.rows[0][0]?.rowSpan, 2);
+});
+
+test("a formula of the type that gives nothing is said, not left as an empty cell", () => {
+  const stuck: RelatedGraph = {
+    elements: [
+      {
+        ...element("r", "Requirement", "Range", { passed: 1, checks: 1 }),
+        attributes: [
+          { id: "p", name: "passed", type: "number", value: "1" },
+          { id: "c", name: "checks", type: "number", value: "1" },
+          { id: "s", name: "status", type: "related", formula: 'if([passed] = [checks], "verified", "open")' },
+          { id: "d", name: "deep", type: "related", formula: 'count(of "verified by" of "runs on")' },
+        ],
+      },
+    ],
+    relationships: [],
+  };
+  const columns = [
+    { header: "Status", value: "[status]" },
+    { header: "Deep", value: "[deep]" },
+  ];
+  const table = buildSheetTable(sheet([{ type: "Requirement", columns }]), stuck);
+  // Two attributes compared in if(…) read since the one expression language (#216).
+  assert.deepEqual(sheetTableRows(table), [["verified", ""]]);
+  assert.equal(table.problems.length, 1);
+  assert.match(table.problems[0], /^Column "Deep" for Range: An aggregate follows one relationship only/);
+});
+
+test("the Requirements fulfilment template's sheets say where every requirement stands", () => {
+  const file = projectFileSchema.parse(requirementsFulfilment);
+  const sheets = readProjectSheets((file.referencedMetamodels![0].project as { sheets?: unknown }).sheets);
+  assert.deepEqual(sheets.map((entry) => entry.name), ["Requirements fulfilment", "Allocation by element"]);
+  const graph = graphFromFlows(withCalculatedValues(file.views));
+  const fulfilment = buildSheetTable(sheets[0], graph);
+  assert.deepEqual(fulfilment.problems, []);
+  const header = fulfilment.columns.map((column) => column.header);
+  const rows = sheetTableRows(fulfilment);
+  const read = (row: string[], name: string) => row[header.indexOf(name)];
+  // Requirements in the order of their ids under each need; a requirement with two verifications has two rows.
+  assert.deepEqual(rows.map((row) => read(row, "ID")), ["SR-01", "SR-02", "SR-02", "SR-05", "SR-06", "SR-07", "SR-08", "", "SR-03", "SR-04"]);
+  assert.deepEqual(
+    Object.fromEntries(rows.map((row) => [read(row, "ID"), read(row, "Status")])),
+    {
+      "SR-01": "verified", "SR-02": "in verification", "SR-03": "failed", "SR-04": "not verified",
+      "SR-05": "verified", "SR-06": "verified", "SR-07": "not allocated", "SR-08": "in verification", "": "",
+    },
+  );
+  const legal = rows.find((row) => read(row, "Stakeholder need") === "Legal on public roads as a pedelec")!;
+  assert.deepEqual([read(legal, "Stated by"), read(legal, "Fulfilled %")], ["Regulator", "67"]);
+
+  const allocation = buildSheetTable(sheets[1], graph);
+  assert.deepEqual(allocation.problems, []);
+  const motor = sheetTableRows(allocation).filter((row) => row[0] === "Mid-drive motor");
+  assert.deepEqual(motor.map((row) => [row[1], row[3], row[4]]), [
+    ["SR-03", "Consumption of about 12 Wh/km loaded", "failed"],
+    ["SR-06", "250 W continuous rated power", "verified"],
+  ]);
+});

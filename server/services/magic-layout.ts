@@ -715,6 +715,23 @@ function loopRoutes(rect: Rect, loops: LayoutEdgeInput[], direction: LayoutDirec
 
 const elk = new ELK();
 
+/**
+ * ELK's answers within one Magic layout, by the graph asked about. ELK is
+ * deterministic, and some tries hand it the same graph again (the fans drawn
+ * as buses change only what happens after ELK): those reuse the answer.
+ */
+type ElkAnswers = Map<string, Promise<ElkNode>>;
+
+function layoutWithElk(graph: ElkNode, answers: ElkAnswers): Promise<ElkNode> {
+  const key = JSON.stringify(graph);
+  let answer = answers.get(key);
+  if (!answer) {
+    answer = elk.layout(graph);
+    answers.set(key, answer);
+  }
+  return answer;
+}
+
 async function layoutOnce(
   nodes: LayoutNodeInput[],
   edges: LayoutEdgeInput[],
@@ -730,6 +747,8 @@ async function layoutOnce(
   fans: Fan[] = [],
   /** Leave the fans' lines out of placing the elements (but one per fan): the rest of the diagram decides. */
   detach = false,
+  /** ELK's earlier answers in this Magic layout. */
+  elkAnswers: ElkAnswers = new Map(),
 ) {
   const gridOf = new Map<string, Grid>();
   grids.forEach((grid) => grid.members.forEach((member) => gridOf.set(member.id, grid)));
@@ -945,7 +964,7 @@ async function layoutOnce(
     children,
     edges: elkEdges,
   };
-  const laidOut = await elk.layout(graph);
+  const laidOut = await layoutWithElk(graph, elkAnswers);
 
   const positions = new Map<string, RoutePoint>();
   const rects = new Map<string, Rect>();
@@ -1250,9 +1269,10 @@ export async function magicLayout(
   const large = nodes.length > 400;
   let best: Awaited<ReturnType<typeof layoutOnce>> | undefined;
   let bestSetup: { direction: LayoutDirection; wrap: boolean; stacked: boolean } | undefined;
+  const elkAnswers: ElkAnswers = new Map();
   const run = async (direction: LayoutDirection, wrap: boolean, stacked: boolean, withFans: Fan[], detach: boolean) => {
-    let candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacked ? stacks : [], undefined, flows, withFans, detach);
-    if (stacked) candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacks, candidate.portCoords, flows, withFans, detach);
+    let candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacked ? stacks : [], undefined, flows, withFans, detach, elkAnswers);
+    if (stacked) candidate = await layoutOnce(nodes, usable, grids, direction, wrap, stacks, candidate.portCoords, flows, withFans, detach, elkAnswers);
     return candidate;
   };
   for (const direction of directions) {

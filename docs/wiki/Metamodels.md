@@ -14,9 +14,11 @@ performance indicator, rather than an attribute of something else. Give it a Num
 a unit for its value; formulas and rules use it like any other type's attributes, and a Related
 Formula on, say, a Process can sum the measures linked to it.
 
-When you create the metamodel you choose its purpose, which decides the kinds and
-relationships offered in the palette. To change them later, use **Edit** on the metamodel's card
-in the project list: nothing already drawn is removed, only what the palette offers changes.
+A new metamodel offers every kind and every relationship type in the palette. To offer fewer,
+open *Kinds and relationship types it offers* when you create it, or use **Edit** on the
+metamodel's card in the project list later; a preset ticks a typical choice (a system context, a
+requirements language, and so on). Nothing already drawn is removed, only what the palette offers
+changes.
 
 A metamodel can **build on other metamodels**: choose them with *Build on metamodels* in the
 editor header. Their types then appear in the palette, to use and to specialize. A metamodel
@@ -26,6 +28,11 @@ Double-click a type to edit it:
 
 - **Attribute metadata:** the tag button beside an attribute records where its value comes from
   and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
+- **Range:** the arrows button beside a Number attribute records the lowest and highest value it may
+  take (a battery of 400 to 750 Wh, a tolerance), on a type as the default for new elements or on
+  an element. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
+  the range is shown under it and in the table, and Validate says when the value lies outside it.
+  `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
@@ -37,8 +44,13 @@ Double-click a type to edit it:
   lists it but does not place it, and Validate reports an element that has it as its type.
 
 A new element of the type gets copies of its attributes and follows its style. Later changes to
-the type's attributes do not reach existing elements; their editor offers to add attributes the
-type gained. Later changes to the style reach every element that still matches its type.
+the type's attributes mostly do not reach existing elements; their editor offers to add attributes
+the type gained. A changed **formula or unit of a calculated attribute** does reach them: saving the
+type gives every element whose formula (or unit) is still the type's previous one the new one, and
+recalculates its values, in every model. An element whose formula differs was changed on purpose
+and keeps it; its editor says so and offers **Use the type's**. An element that lacks an attribute
+the new formula reads keeps its formula too, until that attribute is added. Later changes to the
+style reach every element that still matches its type.
 
 ## Calculated attributes
 
@@ -57,12 +69,19 @@ element:
 - other attributes in square brackets, by name: `[print time] * [machine rate]`. Typing `[`
   offers them. A formula can use another calculated attribute, but not itself.
 - `if(condition, a, b)`: `a` when the element meets the condition, else `b`. The condition is
-  written as after `where` and is about the element itself: `if([shape] = "ring", 1, 2)`,
-  `if([electrified] is true and [length] > 10, 1.2, 1)`. A List, Yes/No or Multiselect value is
+  written as after `where` and as in a model rule, and is about the element itself:
+  `if([shape] = "ring", 1, 2)`, `if([electrified] is true and [length] > 10, 1.2, 1)`,
+  `if([measured] >= [target] * 0.9, 1, 0)`, `if(not [refrigerated], 20, 4)`. A Yes/No attribute alone
+  is a condition. A List, Yes/No or Multiselect value is
   tested this way (`[zones] = "1"` holds when zone 1 is chosen). Only the value taken is
   calculated. The condition compares as `where` does: an empty number compared by size (`<`, `>`)
   makes the result *not calculated yet*.
 - `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
+- `lowest([consumption])` and `highest([consumption])`: the lowest and highest value of a Number's
+  **range**, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
+  aggregate they read the related element's range: `sum(highest([mass]) of "consists of")`. A bound
+  that is not set leaves the result *not calculated yet* (`ifempty(lowest([payload]), 0)` falls
+  back); on an attribute that is not a Number they are a mistake.
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
   A date plus or minus days is a date: `[brew date] + [lead time] / 24` gives `2027-01-03T12:00`,
@@ -117,17 +136,22 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   outgoing`, `of all incoming`). Names are matched in any case.
 - Inside the parentheses, attributes are those of the related element; outside, those of this
   one. What is added up can be calculated: `sum([mass] * [quantity] of "consists of")`.
-- `where` keeps some related elements: an attribute, `type` or `name` compared with a number, a
-  text in quotes or yes/no, with `=`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `is set` and `is not
-  set`, combined with `and`, `or` and parentheses. It compares as a model rule does.
-- `own [attribute]` in a `where` is this element's value, not the related element's:
-  `count(of "includes" where [voltage rating] < own [max voltage])`.
-- One step only. For a total over several levels, the related elements read their own Related
-  Formula, as in the last example.
+- `where` keeps some related elements. Its condition is written as in a model rule: an attribute,
+  `type`, `name` or a calculation compared with another value, a number, a text in quotes or yes/no,
+  with `=`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `is set` and `is not set`, combined with `and`,
+  `or`, `not` and parentheses.
+- `own [attribute]` is this element's value, not the related element's, on either side of a
+  comparison and in what is added up:
+  `count(of "includes" where [voltage rating] < own [max voltage])`,
+  `sum(if([level] < own [top level], 1, 0) of "stops at")`. `own name` is this element's name.
+- One relationship per aggregate. For a second step, write one aggregate inside the other; the inner
+  one is taken on each related element: `sum(count(of "contains") of "consists of")`. For a total
+  over several levels, the related elements read their own Related Formula, as in the last example.
 - A loop (a rework path back to an earlier step) has a value when what goes round is weighted below 1,
   for example `[time] + sum([share] * [total] of "next")` with a 5 % share back: it is repeated until it
-  settles. A loop that never settles (everything goes round again, or a value just passed on) is
-  reported and stays empty.
+  settles; a loop that settles slowly (a recycle with a 1 % purge) is sped up, so it also gets its
+  value. A loop that never settles (everything goes round again, or a value just passed on) is
+  reported and stays empty; one still closing in after 1,000 rounds is reported as still settling.
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.

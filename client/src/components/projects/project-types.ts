@@ -21,7 +21,7 @@ export function getProjectTypeMeta(
     };
   }
   return {
-    label: "Instance",
+    label: "Model",
     icon: Box,
     iconClassName:
       "bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400",

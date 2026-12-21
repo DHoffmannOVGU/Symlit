@@ -177,10 +177,10 @@ test("a Derived Formula cannot aggregate; mistakes say what is wrong", () => {
 });
 
 test("the phrase reads as it means, and mistakes say what is wrong", async () => {
-  const { parseFormula } = await import("./formula");
+  const { readFormula } = await import("./expression");
   const message = (formula: string, aggregates = true) => {
     try {
-      parseFormula(formula, { aggregates });
+      readFormula(formula, { related: aggregates });
       return "ok";
     } catch (error) {
       return (error as Error).message;
@@ -191,7 +191,8 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.equal(message("count(of all incoming)"), "ok");
   assert.equal(message("sum(1, 2)"), "ok", "the function sum is still there");
   assert.match(message('sum([mass] of "x")', false), /Related Formula/);
-  assert.match(message('sum(count(of "a") of "b")'), /one step only/);
+  assert.equal(message('sum(count(of "a") of "b")'), "ok", "an aggregate inside another takes its step on each related element");
+  assert.match(message('sum([mass] of "a" of "b")'), /one relationship only/);
   assert.match(message("count([x] + 1)"), /count\(of "relationship"\)/);
   assert.equal(message("count([x])"), "ok", "the options chosen in a multiselect (#148)");
   assert.match(message('sum(of "x")'), /needs a value before "of"/);
@@ -199,7 +200,7 @@ test("the phrase reads as it means, and mistakes say what is wrong", async () =>
   assert.match(message('sum([a] of "x", 2)'), /one value/);
   assert.match(message("[a] = 3"), /only in a condition: after where, or in if\(…\)/);
   assert.match(message('count(of "x" where [a] ~ 3)'), /Unexpected token/);
-  assert.match(message('count(of "x" where [a] = )'), /number, a text in quotes, yes\/no, or own \[attribute\]/);
+  assert.match(message('count(of "x" where [a] = )'), /incomplete: something is missing after "="/);
   assert.match(message('count(of "x" where [a] is)'), /is set/);
 });
 
@@ -396,6 +397,56 @@ test("a loop weighted by shares below 1 settles on its value; one that is not st
   assert.throws(() => new RelatedCalculator(waiting).value("Arrive", "total"), isFormulaPending);
 });
 
+test("a loop that settles slowly (a recycle with a small purge) still gets its value (#436)", () => {
+  // Mix → React → Split; the splitter sends nearly everything back to Mix and purges the rest.
+  const flow = related("flow", '[feed] + sum([share] * [flow] of "from")');
+  const graph = (back: string, purge: string): RelatedGraph => ({
+    elements: [
+      element("Mix", "Unit", [number("feed", "10"), flow]),
+      element("React", "Unit", [number("feed", "0"), flow]),
+      element("Split", "Unit", [number("feed", "0"), flow]),
+      element("Purge", "Unit", [number("feed", "0"), flow, derived("tonnes per day", "[flow] * 24")]),
+    ],
+    relationships: [
+      { source: "React", target: "Mix", name: "from", attributes: [number("share", "1")] },
+      { source: "Split", target: "React", name: "from", attributes: [number("share", "1")] },
+      { source: "Mix", target: "Split", name: "from", attributes: [number("share", back)] },
+      { source: "Purge", target: "Split", name: "from", attributes: [number("share", purge)] },
+    ],
+  });
+  const close = (actual: number, expected: number) =>
+    assert.ok(Math.abs(actual - expected) <= 1e-7 * Math.abs(expected), `${actual} ≠ ${expected}`);
+  // What goes round is 10 / purge; what leaves by the purge is the feed. Plain
+  // repetition would need about 4,000 rounds at 0.5 % and 200,000 at 0.01 %.
+  for (const purge of [0.019, 0.008, 0.005, 0.0001]) {
+    const calculator = new RelatedCalculator(graph(String(1 - purge), String(purge)));
+    close(calculator.value("Mix", "flow"), 10 / purge);
+    close(calculator.value("Split", "flow"), 10 / purge);
+    close(calculator.value("Purge", "flow"), 10);
+    close(calculator.value("Purge", "tonnes per day"), 240);
+    assert.deepEqual(calculator.formulaLoopProblems(["Mix", "React", "Split", "Purge"]), []);
+  }
+  // Nothing purged: it grows for ever and stays reported, as before.
+  const closed = new RelatedCalculator(graph("1", "0"));
+  assert.throws(() => closed.value("Mix", "flow"), /does not settle on a value/);
+  // More than everything goes round: no jump to a value that does not hold.
+  const growing = new RelatedCalculator(graph("1.01", "0"));
+  assert.throws(() => growing.value("Mix", "flow"), /does not settle on a value/);
+  // A loop that closes in ever more slowly (its gain is 1 right at its value)
+  // has no value after the rounds, and is said to be still settling, not to grow.
+  const crawling: RelatedGraph = {
+    elements: [
+      element("A", "Unit", [related("x", 'sum([x] + 0.5 * (1 - [x]) * (1 - [x]) * (1 - [x]) of "from")')]),
+      element("B", "Unit", [related("x", 'sum([x] of "from")')]),
+    ],
+    relationships: [link("A", "B", "from"), link("B", "A", "from")],
+  };
+  assert.throws(
+    () => new RelatedCalculator(crawling).value("A", "x"),
+    /This loop is still settling: after 1,000 rounds its values still change by [\d.]+ % of their size per round\. Weight what goes round further below 1/,
+  );
+});
+
 test("a date reads as days in a formula, so two dates give a duration (#50)", async () => {
   const { ruleHolds } = await import("./rule-evaluation");
   const { parseRuleCondition } = await import("./rule-text");
@@ -537,7 +588,7 @@ test("a loop that an empty value keeps from being calculated is reported, with w
 });
 
 test("if(…) picks a value by a condition on the element, and count([…]) counts chosen options (#148)", async () => {
-  const { parseFormula, printFormula } = await import("./formula");
+  const { readFormula: parseFormula, printExpression: printFormula } = await import("./expression");
   const list = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "list", value });
   const multi = (name: string, value: string): GraphAttribute => ({ id: name, name, type: "multiselect", value });
   const line = (id: string, shape: string, zones: string) =>
@@ -622,14 +673,14 @@ test("Validate names formulas that can never give a value (#162)", () => {
   const holders = [
     element("Mash-in", "Step", [
       number("kind", "1"),
-      related("volume", 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'),
+      related("volume", 'sum([grist mass] of incoming "includes step" of "has batch")'),
       derived("double", "[kind] * 2"),
       derived("missing", "[nothing] * 2"),
       derived("empty", ""),
     ]),
     element("Boil", "Step", [
       number("kind", "2"),
-      related("volume", 'sum([grist mass] of incoming "includes step" where own [kind] = "lautering")'),
+      related("volume", 'sum([grist mass] of incoming "includes step" of "has batch")'),
     ]),
   ];
   const issues = invalidFormulaIssues(holders);
@@ -642,11 +693,13 @@ test("Validate names formulas that can never give a value (#162)", () => {
   );
   assert.match(issues[0].message, /^"volume" of 2 elements \(Mash-in, Boil\) has an invalid formula and stays empty, with every value and rule that reads it: .+\. Formula: sum\(/);
   assert.match(issues[1].message, /^"missing" of Mash-in has an invalid formula .*Unknown attribute "nothing"/);
-  // A formula that reads, and a related formula with the operands the right way round, are not reported.
-  assert.deepEqual(
-    invalidFormulaIssues([element("Lautering", "Step", [number("kind", "1"), related("v", 'sum([m] of incoming "includes step" where [kind] = own [kind])')])]),
-    [],
-  );
+  // A formula that reads is not reported, with own on either side of a comparison.
+  for (const where of ["[kind] = own [kind]", 'own [kind] = "lautering"']) {
+    assert.deepEqual(
+      invalidFormulaIssues([element("Lautering", "Step", [number("kind", "1"), related("v", `sum([m] of incoming "includes step" where ${where})`)])]),
+      [],
+    );
+  }
 });
 
 test("a formula can give a date: shown and stored as one, compared as one in rules (#165)", async () => {

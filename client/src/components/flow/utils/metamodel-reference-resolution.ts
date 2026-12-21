@@ -1,17 +1,7 @@
+import { isMagicNodeType } from "@shared/metamodel-setup";
 import { withRelationshipAttributes } from "@/lib/type-attributes";
 import type { NodeAttribute } from "../types";
 import type { CustomEdgeData } from "../edges/CustomEdges";
-
-export const METAMODEL_NODE_TYPES = new Set([
-  "partdef",
-  "actiondef",
-  "concerndef",
-  "agentdef",
-  "requirementdef",
-  "eventdef",
-  "capabilitydef",
-  "measuredef",
-]);
 
 export type ReferencedFlowNode = {
   id: string;
@@ -47,7 +37,6 @@ export type ResolvedReferencedFlow = {
   partDefEdges: Array<{
     id: string;
     edgeType: CustomEdgeData["edgeType"];
-    flowType?: CustomEdgeData["flowType"];
     label?: string;
     multiplicity?: string;
     sourceTypeId: string;
@@ -59,7 +48,7 @@ export type ResolvedReferencedFlow = {
 const isSupportedMetamodelNode = (
   node: ReferencedFlowNode,
 ): node is ReferencedFlowNode & { type: string } =>
-  typeof node.type === "string" && METAMODEL_NODE_TYPES.has(node.type);
+  isMagicNodeType(node.type);
 
 const getEdgeType = (value: unknown): CustomEdgeData["edgeType"] =>
   typeof value === "string" && value.length > 0 ? (value as CustomEdgeData["edgeType"]) : "association";
@@ -132,7 +121,6 @@ export function resolveReferencedMetamodelFlow({
       return {
         id: `mm:${metamodelId}:${viewId}:${edge.id}`,
         edgeType,
-        flowType: data?.flowType as CustomEdgeData["flowType"] | undefined,
         label: typeof data?.label === "string" ? data.label : undefined,
         ...(typeof data?.multiplicity === "string" ? { multiplicity: data.multiplicity } : {}),
         sourceTypeId: `mm:${sourceProjectId}:${edge.source}`,

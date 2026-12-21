@@ -30,7 +30,7 @@ test("rejects malformed flow records before persistence", () => {
         ],
         [],
       ),
-    /Expected number, received nan/,
+    /expected number, received nan/i,
   );
 
   assert.throws(
@@ -144,7 +144,7 @@ test("recovers a corrupted saved view without losing valid nodes or relationship
 
     await assert.rejects(
       () => getFlow(view.id),
-      /Expected number, received string/,
+      /expected number, received string/,
     );
 
     const recovery = await getFlowRecovery(view.id);

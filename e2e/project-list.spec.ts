@@ -153,3 +153,34 @@ test("a metamodel builds on another from the editor header, but not on one that 
   await expect(page.getByRole("option", { name: /Builds: base/ })).toHaveCount(0);
   await expect(page.getByRole("option", { name: /Builds: derived/ })).toHaveCount(0);
 });
+
+test("a new metamodel needs only a name and offers every kind; a preset narrows them", async ({ page, request }) => {
+  await page.goto("/projects");
+  await page.getByTestId("button-new-project").click();
+  const dialog = page.getByRole("dialog");
+  // One step: the dialog opens on a metamodel, with the name ready to type.
+  await expect(dialog.getByTestId("select-template-blank-metamodel")).toHaveAttribute("aria-checked", "true");
+  const plain = `Plain types ${Date.now()}`;
+  await dialog.getByTestId("input-project-name").fill(plain);
+  await dialog.getByTestId("button-create-project").click();
+  await expect(page).toHaveURL(/\/project\/\d+\/view\/\d+$/);
+  // The empty diagram says how to begin.
+  await expect(page.getByTestId("empty-diagram-hint")).toContainText("define your first type");
+
+  const projects = (await (await request.get("/api/projects")).json()) as Array<{
+    name: string;
+    metamodelSetup: { nodeTypes: string[]; relationTypes: string[] };
+  }>;
+  const created = projects.find((project) => project.name === plain)!;
+  expect(created.metamodelSetup.nodeTypes).toHaveLength(8);
+  expect(created.metamodelSetup.relationTypes).toHaveLength(6);
+
+  // Narrowing is optional: a preset ticks a typical choice.
+  await page.goto("/projects");
+  await page.getByTestId("button-new-project").click();
+  await dialog.getByTestId("button-adjust-vocabulary").click();
+  await dialog.getByTestId("select-metamodel-preset").click();
+  await page.getByTestId("option-metamodel-preset-requirements").click();
+  await expect(dialog.getByTestId("checkbox-metamodel-node-requirementdef")).toBeChecked();
+  await expect(dialog.getByTestId("checkbox-metamodel-node-eventdef")).not.toBeChecked();
+});

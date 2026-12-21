@@ -6,6 +6,8 @@ import { createApp } from "./app";
 import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
 import { importProjectFile } from "./services/project-import";
+import { projectContent, storedProject } from "./testing/project-content";
+import { readXlsx } from "./testing/read-xlsx";
 import { createTestDatabase } from "./testing/test-db";
 
 /*
@@ -32,11 +34,11 @@ let userId: number;
 
 before(async () => {
   database = await createTestDatabase();
-  const { httpServer, resolveLocalUser } = await createApp(config, { requestLogging: false });
+  const { httpServer, auth } = await createApp(config, { requestLogging: false });
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   closeServer = () => new Promise((resolve) => httpServer.close(() => resolve()));
-  userId = (await resolveLocalUser()).id;
+  userId = (await auth.resolveSeedOwner!()).id;
 });
 
 after(async () => {
@@ -82,12 +84,44 @@ function bundleFile(): ProjectFileInput {
         id: 200,
         name: "Overview",
         nodes: [
-          { id: "drone", type: "part", position: { x: 0, y: 0 }, data: { label: "Courier", typeId: "mm:10:t-drone" } },
+          {
+            id: "drone",
+            type: "part",
+            position: { x: 0, y: 0 },
+            // What a copy has to keep: a description, a style, a size, attributes with value, unit and metadata.
+            data: {
+              label: "Courier",
+              typeId: "mm:10:t-drone",
+              description: "Carries parcels up to 2 kg",
+              color: "#0369a1",
+              icon: "Plane",
+              _nodeStyle: { width: 260, height: 140 },
+              attributes: [
+                { id: "a-range", name: "range", type: "number", value: "12", unit: "km", metadata: [{ key: "Source", value: "data sheet" }] },
+                { id: "a-reach", name: "reach", type: "derived", formula: "[attr:a-range] / 2", value: "6", unit: "km" },
+              ],
+            },
+          },
           { id: "battery", type: "part", position: { x: 300, y: 0 }, data: { label: "Pack", typeId: "mm:10:t-battery" } },
           // A metamodel element placed in the model's diagram.
           { id: "t-drone", projectId: 10, type: "partdef", position: { x: 0, y: 200 }, data: { label: "Drone" } },
         ],
-        edges: [{ id: "e1", source: "drone", target: "battery", edgeType: "composition", sourceHandle: "right", targetHandle: "left" }],
+        edges: [
+          {
+            id: "e1",
+            source: "drone",
+            target: "battery",
+            edgeType: "composition",
+            sourceHandle: "right",
+            targetHandle: "left",
+            data: {
+              edgeType: "composition",
+              label: "carries",
+              multiplicity: "1..2",
+              attributes: [{ id: "q", name: "quantity", type: "number", value: "2" }],
+            },
+          },
+        ],
         modelRules: [
           {
             id: "r1",
@@ -138,7 +172,7 @@ describe("built-in project templates", () => {
   test("T1: listed templates are offered with what they create; the tutorial's is not listed", async () => {
     const templates = (await ok("GET", "/api/project-templates")) as Json[];
     const ids = templates.map((t) => t.id);
-    assert.deepEqual(ids, ["system-context", "requirements-baseline"]);
+    assert.deepEqual(ids, ["system-context", "requirements-baseline", "requirements-fulfilment", "process-fmea"]);
     const systemContext = templates.find((t) => t.id === "system-context");
     assert.equal(systemContext.projectType, "instance");
     assert.equal(systemContext.projectName, "System Context");
@@ -305,15 +339,18 @@ describe("importing a project file", () => {
       includeReferencedMetamodels: true,
       includePatterns: true,
     });
+    // The import kept what the file says about an element and a relationship, word for word.
+    const fileView = bundleFile().views[0];
+    const overview = await flowOf(original.firstViewId!);
+    const courier = overview.nodes.find((n: Json) => n.data.label === "Courier");
+    assert.deepEqual({ ...courier.data, typeId: "mm:10:t-drone" }, fileView.nodes[0].data);
+    assert.deepEqual(courier.position, fileView.nodes[0].position);
+    assert.deepEqual(overview.edges[0].data, fileView.edges[0].data);
     const copy = await importProjectFile(exported, { userId });
-    const summary = async (projectId: number) =>
-      Promise.all(
-        (await viewsOf(projectId)).map(async (view) => {
-          const flow = await flowOf(view.id);
-          return [view.name, flow.nodes.length, flow.edges.length];
-        }),
-      );
-    assert.deepEqual(await summary(copy.project.id), await summary(original.project.id));
+    // The copy holds what the original holds, in the model and in its metamodel: every element, value,
+    // relationship, rule and pattern.
+    const stored = (projectId: number) => storedProject((path) => ok("GET", path), projectId, { withMetamodels: true });
+    assert.deepEqual(projectContent(await stored(copy.project.id)), projectContent(await stored(original.project.id)));
     assert.equal(copy.projects.size, 2);
     assert.deepEqual((await patternsOf(copy.project.id)).map((p) => p.name), ["Drone kit"]);
     const { issues } = await ok("POST", `/api/views/${copy.firstViewId}/validate`);
@@ -338,14 +375,10 @@ describe("duplicating a project", () => {
     assert.equal(copy.project.templateId, null, "a copy is not linked to the template");
     assert.deepEqual(copy.project.referencedMetamodels, [metamodel.id]);
 
-    const summary = async (projectId: number) =>
-      Promise.all(
-        (await viewsOf(projectId)).map(async (view) => {
-          const flow = await flowOf(view.id);
-          return [view.name, flow.nodes.length, flow.edges.length, view.modelRules.length];
-        }),
-      );
-    assert.deepEqual(await summary(copy.project.id), await summary(original.project.id));
+    // The copy holds what the original holds (its name aside): every element, value, relationship, rule and pattern.
+    const contentOf = async (projectId: number) =>
+      projectContent(await storedProject((path) => ok("GET", path), projectId), { names: false });
+    assert.deepEqual(await contentOf(copy.project.id), await contentOf(original.project.id));
 
     const originalFlow = await flowOf(original.firstViewId!);
     const copyFlow = await flowOf(copy.firstViewId);
@@ -366,5 +399,62 @@ describe("duplicating a project", () => {
 
   test("D2: a project that does not exist cannot be duplicated", async () => {
     assert.equal((await request("POST", "/api/projects/999999/duplicate", {})).status, 404);
+  });
+});
+
+describe("sheets", () => {
+  test("S1: a model shows the sheets of its metamodel, filled in over all its diagrams, also as Excel", async () => {
+    const created = await ok("POST", "/api/project-templates/process-fmea/projects", {});
+    const modelId = created.project.id as number;
+    const sheets = (await ok("GET", `/api/projects/${modelId}/sheets`)) as Json[];
+    assert.deepEqual(sheets.map((sheet) => [sheet.name, sheet.projectName, sheet.own]), [["Process FMEA", "Process FMEA types", false]]);
+
+    const table = await ok("GET", `/api/projects/${modelId}/sheets/${sheets[0].id}`);
+    assert.deepEqual(table.problems, []);
+    assert.equal(table.rows.length, 11);
+    const column = (name: string) => table.columns.findIndex((entry: Json) => entry.header === name);
+    // Three diagrams, one sheet: every process step has its rows.
+    assert.deepEqual(
+      table.rows.flatMap((row: Json[]) => (row[column("Process step")] ? [[row[column("Process step")].text, row[column("Process step")].rowSpan]] : [])),
+      [["10 Place gasket", 3], ["20 Screw cover", 5], ["30 Leak test", 3]],
+    );
+    const worn = table.rows.find((row: Json[]) => row[column("Cause")]?.text === "Worn bit");
+    assert.equal(worn[column("RPN")].number, 108);
+
+    const response = await fetch(`${baseUrl}/api/projects/${modelId}/sheets/${sheets[0].id}/xlsx`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-disposition") ?? "", /cover-assembly-process-fmea-process-fmea\.xlsx/);
+    const worksheet = readXlsx(await response.arrayBuffer());
+    assert.equal(worksheet.name, "Process FMEA");
+    assert.equal(worksheet.rowCount, 12);
+    assert.equal(worksheet.cells.get("A1"), "Process step");
+    assert.equal(worksheet.cells.get("A2"), "10 Place gasket");
+    // The step's cell covers its three rows; the RPN is a number.
+    assert.ok(worksheet.merges.includes("A2:A4"));
+    assert.equal(worksheet.cells.has("A4"), false);
+    const rpnCell = [...worksheet.cells].find(([, value]) => value === "RPN")![0];
+    assert.equal(typeof worksheet.cells.get(rpnCell.replace(/1$/, "2")), "number");
+
+    assert.equal((await request("GET", `/api/projects/${modelId}/sheets/nope`)).status, 404);
+  });
+
+  test("S2: sheets are saved with the project and come along in a project file", async () => {
+    const metamodel = await ok("POST", "/api/projects", { name: "Sheet types", projectType: "metamodel" });
+    const sheet = {
+      id: "parts1",
+      name: "Parts",
+      levels: [{ type: "Part", columns: [{ header: "Part", value: "name" }] }],
+    };
+    const updated = await ok("PATCH", `/api/projects/${metamodel.id}`, { sheets: [sheet] });
+    assert.equal(updated.sheets[0].name, "Parts");
+    // A level after the first needs its relationship.
+    const refused = await request("PATCH", `/api/projects/${metamodel.id}`, {
+      sheets: [{ ...sheet, levels: [...sheet.levels, { type: "Part", columns: [] }] }],
+    });
+    assert.equal(refused.status, 400);
+
+    const exported = await ok("POST", `/api/projects/${metamodel.id}/export`, {});
+    const copy = await importProjectFile(exported, { userId });
+    assert.deepEqual((await ok("GET", `/api/projects/${copy.project.id}/sheets`)).map((entry: Json) => entry.name), ["Parts"]);
   });
 });

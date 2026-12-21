@@ -1,12 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Loader2, Trash2 } from "lucide-react";
 import { api } from "@shared/routes";
 import type { Project, View } from "@shared/schema";
 import {
-  isTutorialTemplate,
-  projectsRemovedWithTutorial,
   TUTORIALS,
   tutorialSteps,
   type TutorialDefinition,
@@ -23,9 +21,11 @@ import {
   loadTutorialProgress,
   pendingRecap,
   skippedSteps,
+  storedTutorialProgressVersion,
+  subscribeStoredTutorialProgress,
   wasTutorialFinished,
 } from "@/lib/tutorial-progress";
-import { latestTutorialRun } from "@/lib/tutorial-projects";
+import { continuesOnProjectList, latestTutorialRun, removedWithTutorial, resumeScope } from "@/lib/tutorial-projects";
 import { ConfirmTutorialRemoval } from "./ConfirmTutorialRemoval";
 
 const HIDDEN_KEY = "symlit_tutorials_hidden";
@@ -39,15 +39,42 @@ const readHidden = () => {
 };
 
 /**
+ * Renders the component again when tutorial progress is stored. Whatever
+ * reads progress from storage (tutorialOverview, the cards) calls it: the
+ * coach on the same page stores a step after it ticked it off, so a render
+ * caused by the coach alone would still read the progress before.
+ */
+export function useStoredTutorialProgress() {
+  useSyncExternalStore(subscribeStoredTutorialProgress, storedTutorialProgressVersion);
+}
+
+/** Where the user stands with the tutorials, as far as the project list arranges itself by it. */
+export function tutorialOverview(projects: Project[] | undefined) {
+  const finished = TUTORIALS.filter((tutorial) => wasTutorialFinished(tutorial.id)).length;
+  const runs = TUTORIALS.map((tutorial) => ({ tutorial, run: latestTutorialRun(tutorial, projects) }));
+  return {
+    finished,
+    /** Never finished one, and none has projects: the first tutorial is pointed out. */
+    newcomer: finished === 0 && !runs.some(({ run }) => run),
+    /** A tutorial is under way. */
+    running: runs.some(
+      ({ tutorial, run }) => !!run && !isTutorialFinished(tutorial, loadTutorialProgress(tutorial, run.metamodel.id)),
+    ),
+    /** The tutorial to suggest next: the first one not done and not begun. */
+    next: runs.find(({ tutorial, run }) => !run && !wasTutorialFinished(tutorial.id))?.tutorial ?? null,
+  };
+}
+
+/**
  * The guided tutorials on the project list, in the order they build on each
  * other. One compact card each, so that six of them leave room for the
- * projects; the whole section can be folded away.
+ * projects; the whole section can be folded away. A tutorial the page
+ * features elsewhere (`featuredId`) is left out here.
  */
-export function TutorialCards({ projects }: { projects: Project[] | undefined }) {
+export function TutorialCards({ projects, featuredId }: { projects: Project[] | undefined; featuredId?: string }) {
   const [hidden, setHidden] = useState(readHidden);
-  const finished = TUTORIALS.filter((tutorial) => wasTutorialFinished(tutorial.id)).length;
-  // A newcomer is pointed at the first tutorial; later nothing is singled out.
-  const newcomer = finished === 0 && !TUTORIALS.some((tutorial) => latestTutorialRun(tutorial, projects));
+  useStoredTutorialProgress();
+  const { finished, newcomer } = tutorialOverview(projects);
 
   const toggle = () => {
     const next = !hidden;
@@ -60,48 +87,43 @@ export function TutorialCards({ projects }: { projects: Project[] | undefined })
   };
 
   return (
-    <section
-      aria-labelledby="tutorials-heading"
-      className="rounded-3xl border border-primary/15 bg-gradient-to-r from-primary/[0.05] via-card to-card p-4 sm:p-5"
-      data-testid="tutorial-cards"
-    >
-      <div className="flex items-center gap-3">
-        <div className="rounded-xl bg-primary/10 p-2 text-primary">
-          <GraduationCap className="h-5 w-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h2 id="tutorials-heading" className="text-sm font-semibold tracking-tight">
-            Guided tutorials
-          </h2>
-          <p className="text-xs text-muted-foreground" data-testid="tutorials-summary">
-            {newcomer
-              ? "New to Symlit? Each tutorial builds a small model with you and answers one question with it."
-              : `${finished} of ${TUTORIALS.length} completed. Each builds a small model with you and answers one question with it.`}
-          </p>
-        </div>
+    <section aria-labelledby="tutorials-heading" className="space-y-3" data-testid="tutorial-cards">
+      <div className="flex items-center gap-2">
+        <GraduationCap className="h-4 w-4 shrink-0 text-primary" />
+        <h2 id="tutorials-heading" className="text-sm font-semibold tracking-tight">
+          {featuredId ? "More tutorials" : "Guided tutorials"}
+        </h2>
+        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-testid="tutorials-summary">
+          {newcomer
+            ? "Each builds a small model with you and answers one question with it."
+            : `${finished} of ${TUTORIALS.length} completed`}
+        </p>
         <Button
           variant="ghost"
           size="sm"
+          className="h-7 px-2 text-xs text-muted-foreground"
           onClick={toggle}
           aria-expanded={!hidden}
           aria-controls="tutorials-list"
           data-testid="button-tutorials-toggle"
         >
           {hidden ? "Show" : "Hide"}
-          {hidden ? <ChevronDown className="ml-1 h-4 w-4" /> : <ChevronUp className="ml-1 h-4 w-4" />}
+          {hidden ? <ChevronDown className="ml-1 h-3.5 w-3.5" /> : <ChevronUp className="ml-1 h-3.5 w-3.5" />}
         </Button>
       </div>
       {!hidden && (
-        <div id="tutorials-list" className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {TUTORIALS.map((tutorial, index) => (
-            <TutorialCard
-              key={tutorial.id}
-              tutorial={tutorial}
-              number={index + 1}
-              projects={projects}
-              startHere={newcomer && index === 0}
-            />
-          ))}
+        <div id="tutorials-list" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {TUTORIALS.map((tutorial, index) =>
+            tutorial.id === featuredId ? null : (
+              <TutorialCard
+                key={tutorial.id}
+                tutorial={tutorial}
+                number={index + 1}
+                projects={projects}
+                startHere={newcomer && index === 0}
+              />
+            ),
+          )}
         </div>
       )}
     </section>
@@ -112,31 +134,28 @@ export function TutorialCards({ projects }: { projects: Project[] | undefined })
  * Entry point to one guided tutorial: start it, continue where you left off,
  * or clean it up once finished.
  */
-function TutorialCard({
+export function TutorialCard({
   tutorial,
   number,
   projects,
   startHere,
+  featured = false,
 }: {
   tutorial: TutorialDefinition;
   number: number;
   projects: Project[] | undefined;
   /** The tutorial a newcomer should begin with. */
   startHere: boolean;
+  /** Shown large, with its summary: the one tutorial the start of the page suggests. */
+  featured?: boolean;
 }) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
+  useStoredTutorialProgress();
   const run = useMemo(() => latestTutorialRun(tutorial, projects), [tutorial, projects]);
-  const removedProjects = useMemo(
-    () =>
-      projectsRemovedWithTutorial(projects ?? [], tutorial).map((project) => ({
-        name: project.name,
-        yours: !isTutorialTemplate(project.templateId),
-      })),
-    [tutorial, projects],
-  );
+  const removedProjects = useMemo(() => removedWithTutorial(projects, tutorial), [tutorial, projects]);
   const progress = run ? loadTutorialProgress(tutorial, run.metamodel.id) : null;
   const total = tutorialSteps(tutorial).length;
   const done = progress ? countDone(tutorial, progress) : 0;
@@ -185,35 +204,40 @@ function TutorialCard({
     }
   };
 
-  const resumeScope = next?.scope ?? recap?.steps[recap.steps.length - 1].scope;
-  // A step on the project list is continued right here, and so is a step in
-  // a copy of the model while there is none: the copy is made here.
-  const continuesHere = resumeScope === "projects" || (resumeScope === "variant" && !run?.variants.length);
+  const continuesHere = !!run && !!progress && continuesOnProjectList(run, progress);
   const resume = () => {
-    if (!run || continuesHere) return;
-    if (resumeScope === "variant") {
+    if (!run || !progress || continuesHere) return;
+    const where = resumeScope(tutorial, progress);
+    if (where === "variant") {
       void open(run.variants[0]);
       return;
     }
-    void open(resumeScope === "instance" && run.instance ? run.instance : run.metamodel);
+    void open(where === "instance" && run.instance ? run.instance : run.metamodel);
   };
 
   return (
     <article
       aria-label={`Tutorial: ${tutorial.title}`}
       className={cn(
-        "flex flex-col rounded-2xl border bg-card p-4",
-        startHere && "border-primary/50 ring-1 ring-primary/20",
+        "flex flex-col rounded-2xl border bg-card",
+        featured ? "h-full border-primary/40 bg-gradient-to-br from-primary/[0.06] to-card p-5 sm:p-6" : "p-3.5",
+        startHere && !featured && "border-primary/50 ring-1 ring-primary/20",
       )}
+      title={featured || state === "running" ? undefined : tutorial.summary}
       data-testid={`tutorial-card-${tutorial.id}`}
       data-state={state}
     >
+      {featured && (
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+          {startHere ? "New to Symlit? Start here" : "Next tutorial"}
+        </p>
+      )}
       <div className="flex items-start gap-2.5">
         <span
           className={cn(
             "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
             state === "finished" || state === "completed"
-              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+              ? "bg-emerald-100 text-emerald-700"
               : "bg-primary/10 text-primary",
           )}
           aria-hidden
@@ -231,14 +255,14 @@ function TutorialCard({
                   : "Completed"
                 : state === "completed"
                   ? "Completed"
-                  : startHere
-                    ? "Start here"
-                    : `${tutorial.lessons.length} lessons · about ${tutorial.minutes} min`}
+                  : `${tutorial.lessons.length} lessons · about ${tutorial.minutes} min`}
           </p>
         </div>
       </div>
 
-      <p className="mt-2.5 text-sm font-medium leading-snug">{tutorial.question}</p>
+      <p className={cn("mt-2.5 font-medium leading-snug", featured ? "text-lg tracking-tight" : "text-sm")}>
+        {tutorial.question}
+      </p>
       {state === "running" ? (
         <>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
@@ -263,18 +287,13 @@ function TutorialCard({
             <div className="h-full rounded-full bg-primary" style={{ width: `${(done / total) * 100}%` }} />
           </div>
         </>
-      ) : (
-        <p className="mt-1 line-clamp-3 text-xs leading-5 text-muted-foreground" title={tutorial.summary}>
-          {state === "finished" && skipped > 0
-            ? "Open one of its projects to go back to the skipped steps."
-            : tutorial.summary}
+      ) : featured ? (
+        <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">{tutorial.summary}</p>
+      ) : state === "finished" && skipped > 0 ? (
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          Open one of its projects to go back to the skipped steps.
         </p>
-      )}
-      {state === "new" && (
-        <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">
-          {startHere ? `${tutorial.lessons.length} lessons · about ${tutorial.minutes} min` : tutorial.prerequisite}
-        </p>
-      )}
+      ) : null}
 
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
         {state === "running" ? (
@@ -290,15 +309,15 @@ function TutorialCard({
           )
         ) : (
           <Button
-            size="sm"
-            variant={startHere ? "default" : "outline"}
+            size={featured ? "default" : "sm"}
+            variant={startHere || featured ? "default" : "outline"}
             onClick={start}
             disabled={busy || state === "finished"}
             className={cn(state === "finished" && "hidden")}
             data-testid={`button-tutorial-start-${tutorial.id}`}
           >
             {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-            {state === "completed" ? "Do it again" : "Start"}
+            {state === "completed" ? "Do it again" : featured ? "Start the tutorial" : "Start"}
             <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
           </Button>
         )}

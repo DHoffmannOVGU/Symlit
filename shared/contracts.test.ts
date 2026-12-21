@@ -1,63 +1,73 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createInsertSchema } from "drizzle-zod";
+import { getTableColumns, type Table } from "drizzle-orm";
 import { z } from "zod";
 import { projects, views } from "./schema";
-import { insertProjectSchema, insertViewSchema, modelRuleSchema, projectTypeEnum } from "./contracts";
-import { metamodelSetupSchema } from "./metamodel-setup";
-import { projectSymbolsSchema } from "./symbols";
+import { insertProjectSchema, insertViewSchema } from "./contracts";
 
 // The input schemas in contracts.ts are written by hand so the browser bundle
 // does not include drizzle. These checks keep them in line with the tables.
 
-// What the schemas used to be: generated from the tables, with the JSON
-// columns narrowed.
-const generatedProject = createInsertSchema(projects)
-  .omit({ id: true, createdAt: true, updatedAt: true })
-  .extend({
-    projectType: z.enum(projectTypeEnum).optional(),
-    referencedMetamodels: z.array(z.number()).optional(),
-    metamodelSetup: metamodelSetupSchema.optional().nullable(),
-    symbols: projectSymbolsSchema.optional(),
-  });
-const generatedView = createInsertSchema(views)
-  .omit({ id: true, createdAt: true, viewType: true })
-  .extend({ modelRules: z.array(modelRuleSchema).optional() });
+/**
+ * What a table takes on insert, read from its columns: a column must be
+ * given when it is not null and has no default, and may be null when the
+ * table allows it.
+ */
+function insertable(table: Table, omitted: string[], narrowed: Record<string, { nullable: boolean }> = {}) {
+  return Object.entries(getTableColumns(table))
+    .filter(([key]) => !omitted.includes(key))
+    .map(([key, column]) => ({
+      key,
+      optional: !column.notNull || column.hasDefault,
+      nullable: !column.notNull,
+      ...narrowed[key],
+    }));
+}
+
+// The JSON columns and the project type are narrower in the input than in
+// the table: of these only the metamodel setup may be sent as null.
+const projectColumns = insertable(projects, ["id", "createdAt", "updatedAt", "shareToken"], {
+  projectType: { nullable: false },
+  referencedMetamodels: { nullable: false },
+  metamodelSetup: { nullable: true },
+  symbols: { nullable: false },
+  sheets: { nullable: false },
+});
+const viewColumns = insertable(views, ["id", "createdAt", "viewType"], { modelRules: { nullable: false } });
 
 test("project input covers exactly the insertable project columns", () => {
-  assert.deepEqual(Object.keys(insertProjectSchema.shape).sort(), Object.keys(generatedProject.shape).sort());
+  assert.deepEqual(Object.keys(insertProjectSchema.shape).sort(), projectColumns.map((column) => column.key).sort());
 });
 
 test("view input covers exactly the insertable view columns", () => {
-  assert.deepEqual(Object.keys(insertViewSchema.shape).sort(), Object.keys(generatedView.shape).sort());
+  assert.deepEqual(Object.keys(insertViewSchema.shape).sort(), viewColumns.map((column) => column.key).sort());
 });
 
-test("both accept and reject the same inputs", () => {
-  const cases: Array<[z.ZodTypeAny, z.ZodTypeAny, unknown]> = [
-    [insertProjectSchema, generatedProject, { userId: 1, name: "P" }],
-    [insertProjectSchema, generatedProject, { userId: 1, name: "P", description: null, templateId: null, metamodelSetup: null }],
-    [insertProjectSchema, generatedProject, { userId: 1.5, name: "P" }],
-    [insertProjectSchema, generatedProject, { userId: 1 }],
-    [insertProjectSchema, generatedProject, { userId: 1, name: "P", projectType: "other" }],
-    [insertViewSchema, generatedView, { projectId: 1, name: "V", modelRules: [] }],
-    [insertViewSchema, generatedView, { projectId: 1, name: 5 }],
+test("inputs are accepted and refused as the tables would", () => {
+  const cases: Array<[z.ZodTypeAny, unknown, boolean]> = [
+    [insertProjectSchema, { userId: 1, name: "P" }, true],
+    [insertProjectSchema, { userId: 1, name: "P", description: null, templateId: null, metamodelSetup: null }, true],
+    [insertProjectSchema, { userId: 1.5, name: "P" }, false],
+    [insertProjectSchema, { userId: 1 }, false],
+    [insertProjectSchema, { userId: 1, name: "P", projectType: "other" }, false],
+    [insertViewSchema, { projectId: 1, name: "V", modelRules: [] }, true],
+    [insertViewSchema, { projectId: 1, name: 5 }, false],
   ];
-  for (const [manual, generated, input] of cases) {
-    assert.equal(manual.safeParse(input).success, generated.safeParse(input).success, JSON.stringify(input));
+  for (const [schema, input, accepted] of cases) {
+    assert.equal(schema.safeParse(input).success, accepted, JSON.stringify(input));
   }
 });
 
-test("hand-written and generated schemas agree on required, optional and nullable columns", () => {
-  const pairs: Array<[z.ZodObject<z.ZodRawShape>, z.ZodObject<z.ZodRawShape>]> = [
-    [insertProjectSchema, generatedProject],
-    [insertViewSchema, generatedView],
+test("hand-written schemas agree with the tables on required, optional and nullable columns", () => {
+  const pairs: Array<[z.ZodObject<z.ZodRawShape>, typeof projectColumns]> = [
+    [insertProjectSchema, projectColumns],
+    [insertViewSchema, viewColumns],
   ];
-  for (const [manual, generated] of pairs) {
-    for (const key of Object.keys(generated.shape)) {
-      const a = manual.shape[key];
-      const b = generated.shape[key];
-      assert.equal(a.isOptional(), b.isOptional(), `${key}: optional`);
-      assert.equal(a.isNullable(), b.isNullable(), `${key}: nullable`);
+  for (const [manual, columns] of pairs) {
+    for (const column of columns) {
+      const field = manual.shape[column.key];
+      assert.equal(field.isOptional(), column.optional, `${column.key}: optional`);
+      assert.equal(field.isNullable(), column.nullable, `${column.key}: nullable`);
     }
   }
 });

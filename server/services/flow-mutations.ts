@@ -24,7 +24,11 @@ import {
   flowSyncInputSchema,
 } from "@shared/routes";
 import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
+import { changedCalculatedAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
+import { isMagicNodeType } from "@shared/metamodel-setup";
 import { canonical } from "./timeline-engine";
+import { chunks } from "./chunks";
+import { setNodesData } from "./node-data";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
 /**
@@ -167,14 +171,14 @@ const appendSchemaIssues = (
   type: FlowRecoveryIssue["type"],
   id: string,
   index: number,
-  result: { success: false; error: { issues: Array<{ path: (string | number)[]; message: string }> } },
+  result: { success: false; error: { issues: Array<{ path: PropertyKey[]; message: string }> } },
 ) => {
   for (const issue of result.error.issues) {
     issues.push({
       type,
       id,
       index,
-      field: issue.path.length > 0 ? issue.path.join(".") : "record",
+      field: issue.path.length > 0 ? issue.path.map(String).join(".") : "record",
       message: issue.message,
     });
   }
@@ -347,20 +351,63 @@ async function relabelModelRelationships(
   return relabeled;
 }
 
-/** Rows per insert: PostgreSQL takes at most 65535 parameters per statement. */
-const INSERT_CHUNK = 1000;
-export const chunks = <T>(rows: T[]): T[][] => {
-  const result: T[][] = [];
-  for (let index = 0; index < rows.length; index += INSERT_CHUNK) result.push(rows.slice(index, index + INSERT_CHUNK));
-  return result;
-};
+/** Elements in models that took over a type's changed formula or unit, by project. */
+export type FollowedTypeChanges = Map<number, string[]>;
+
+/**
+ * Gives the elements made from a type the formulas and units a metamodel save
+ * changed on it (#280), where they still have the type's previous one; an
+ * element whose formula differs was changed on purpose and keeps its own.
+ * A subtype that took over the change passes it on in turn, to its own
+ * subtypes and to the elements made from it. Only model elements are
+ * reported: the subtypes are types, not elements in models.
+ */
+async function followTypeChanges(
+  tx: Transaction,
+  changes: TypeAttributeChange[],
+): Promise<FollowedTypeChanges> {
+  // Each element's attributes as changed so far: a later round reads these, not the stored ones.
+  const changed = new Map<string, { projectId: number; type: string; data: Record<string, unknown> }>();
+  let pending = changes;
+  while (pending.length > 0) {
+    const passedOn: TypeAttributeChange[] = [];
+    for (const attrId of Array.from(new Set(pending.map((change) => change.attrId)))) {
+      const rows = await tx
+        .select({ id: nodes.id, projectId: nodes.projectId, type: nodes.type, data: nodes.data })
+        .from(nodes)
+        .where(sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`);
+      for (const row of rows) {
+        const data = changed.get(row.id)?.data ?? ((row.data ?? {}) as Record<string, unknown>);
+        const attributes = followTypeAttributeChanges(data.attributes, pending);
+        if (!attributes) continue;
+        const next = { ...data, attributes };
+        changed.set(row.id, { projectId: row.projectId, type: row.type, data: next });
+        // A subtype passes the change on. Each round only changes formulas
+        // that still have a change's previous text, so this ends.
+        if (isMagicNodeType(row.type)) passedOn.push(...changedCalculatedAttributes(row.projectId, row.id, data, next));
+      }
+    }
+    pending = passedOn;
+  }
+  const followed: FollowedTypeChanges = new Map();
+  const updates: Array<{ id: string; data: unknown }> = [];
+  for (const [id, { projectId, type, data }] of Array.from(changed)) {
+    updates.push({ id, data });
+    if (isMagicNodeType(type)) continue;
+    const ids = followed.get(projectId) ?? [];
+    ids.push(id);
+    followed.set(projectId, ids);
+  }
+  await setNodesData(tx, updates);
+  return followed;
+}
 
 export async function syncFlow(
   viewId: number,
   newNodes: SyncFlowNodeInput[],
   newEdges: FlowEdgeInput[],
   options: { baseRevision?: string } = {},
-): Promise<{ revision: string | null; relabeled: number }> {
+): Promise<{ revision: string | null; relabeled: number; followed: FollowedTypeChanges }> {
   validateFlowRecords(newNodes, newEdges);
 
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
@@ -401,6 +448,7 @@ export async function syncFlow(
   );
 
   let relabeled = 0;
+  let followed: FollowedTypeChanges = new Map();
   let revision: string | null = null;
   await db.transaction(async (tx) => {
     // Saves of one diagram take turns from here (#74): two saves based on the
@@ -422,6 +470,16 @@ export async function syncFlow(
             newEdges,
           )
         : new Map<string, string>();
+    // In a metamodel, a type's changed formula or unit reaches the elements made from it (#280).
+    const typeChanges: TypeAttributeChange[] = [];
+    if (project.projectType === "metamodel" && nodeIds.length > 0) {
+      const saved = new Map(newNodes.map((node) => [node.id, node.data]));
+      const stored = await tx
+        .select({ id: nodes.id, data: nodes.data })
+        .from(nodes)
+        .where(and(inArray(nodes.id, nodeIds), eq(nodes.projectId, view.projectId)));
+      for (const row of stored) typeChanges.push(...changedCalculatedAttributes(view.projectId, row.id, row.data, saved.get(row.id)));
+    }
     const previouslyPlaced = await tx
       .select({ nodeId: nodeViews.nodeId })
       .from(nodeViews)
@@ -498,6 +556,7 @@ export async function syncFlow(
     );
     await tx.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, view.projectId));
     if (renamed.size > 0) relabeled = await relabelModelRelationships(tx, renamed);
+    if (typeChanges.length > 0) followed = await followTypeChanges(tx, typeChanges);
     if (before) {
       const touched = [...previouslyPlaced.map((row) => row.nodeId), ...nodeIds];
       await recordViewChanges(tx, view, before, await readViewSnapshot(tx, view, touched, labels), labels);
@@ -506,7 +565,7 @@ export async function syncFlow(
     // not be part of the revision this save hands back.
     revision = await currentRevision(viewId, tx);
   });
-  return { revision, relabeled };
+  return { revision, relabeled, followed };
 }
 
 /**

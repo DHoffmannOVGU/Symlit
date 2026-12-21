@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { numberLiteral, parseFormula, printCondition, printFormula, type ConditionNode, formulaReader, tokenizeFormula } from "./formula";
+import { numberLiteral } from "./formula";
+import { printExpression, readCondition, readFormula } from "./expression";
 import { builderFromRule, parseRuleCondition, printRuleCondition, ruleFromBuilder } from "./rule-text";
 
 test("numberLiteral writes decimals without an exponent, and only as many digits as read back", () => {
@@ -20,17 +21,16 @@ test("numberLiteral writes decimals without an exponent, and only as many digits
 
 test("a formula with a very small or very large number prints so that it reads back", () => {
   for (const formula of ["[a] * 0.0000001", "[a] + 1000000000000000000000", "[a] / 0.00000000025"]) {
-    const printed = printFormula(parseFormula(formula));
+    const printed = printExpression(readFormula(formula));
     assert.equal(printed, formula);
-    assert.equal(printFormula(parseFormula(printed)), formula);
+    assert.equal(printExpression(readFormula(printed)), formula);
   }
 });
 
 test("a condition's small number stays a number, not a text in quotes", () => {
-  const reader = formulaReader(tokenizeFormula("[tolerance] < 0.0000001"));
-  const condition: ConditionNode = reader.condition();
-  assert.equal(condition.kind === "compare" && condition.value, "0.0000001");
-  assert.equal(printCondition(condition), "[tolerance] < 0.0000001");
+  const condition = readCondition("[tolerance] < 0.0000001")!;
+  assert.deepEqual(condition.kind === "compare" && condition.right, { kind: "number", value: 0.0000001 });
+  assert.equal(printExpression(condition), "[tolerance] < 0.0000001");
 });
 
 test("a rule with a very small number prints back the same, also from the list view", () => {

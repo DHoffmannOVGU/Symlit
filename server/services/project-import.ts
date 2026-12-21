@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-setup";
 import { isWorkspaceBackup, projectFileSchema, workspaceBackupSchema, type ProjectFile } from "@shared/project-file";
 import { readProjectSymbols } from "@shared/symbols";
+import { readProjectSheets } from "@shared/sheets";
 import { normalizeRelationship } from "@shared/relationships";
 import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
@@ -11,7 +12,7 @@ import { remapRuleIds } from "@shared/rule-text";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { missingTypeAttributeCopies } from "@shared/type-attributes";
 import { db } from "../db";
-import { chunks } from "./flow-mutations";
+import { chunks } from "./chunks";
 
 /*
  * Imports a Symlit project file (docs/decisions/project-templates.md):
@@ -76,7 +77,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   const isBackup = isWorkspaceBackup(raw);
   const parsed = isBackup ? workspaceBackupSchema.safeParse(raw) : projectFileSchema.safeParse(raw);
   if (!parsed.success) {
-    const issue = parsed.error.errors[0];
+    const issue = parsed.error.issues[0];
     throw new ProjectFileError(`Not a valid ${isBackup ? "workspace backup" : "project file"}: ${issue.path.join(".")} ${issue.message}`);
   }
   let bundle: Bundled[];
@@ -240,6 +241,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
                   ? normalizeMetamodelSetup(source.metamodelSetup)
                   : null,
           symbols: readProjectSymbols(source.symbols),
+          sheets: readProjectSheets(source.sheets),
         })
         .returning();
       created.set(source.id, project);
@@ -249,10 +251,12 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     for (const { project } of bundle) {
       const refs = project.referencedMetamodels ?? [];
       if (refs.length === 0) continue;
-      await tx
+      const [updated] = await tx
         .update(projects)
         .set({ referencedMetamodels: refs.map(newProjectId) })
-        .where(eq(projects.id, newProjectId(project.id)));
+        .where(eq(projects.id, newProjectId(project.id)))
+        .returning();
+      created.set(project.id, updated);
     }
 
     /**
@@ -306,39 +310,120 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
           }
         : data;
 
+    // Diagrams and patterns first: an element made from a pattern names it
+    // by its new id. Created in file order, each project's views first.
+    const viewIds = new Map<number, number>();
+    const firstViewIds = new Map<number, number | null>();
+    const diagrams: Array<{ view: FileView; id: number }> = [];
+    for (const entry of bundle) {
+      const projectId = newProjectId(entry.project.id);
+      let first: number | null = null;
+      const own = [
+        ...entry.views.map((view) => ({ view, viewType: "view" as const })),
+        ...(entry.patterns ?? []).map((view) => ({ view, viewType: "pattern" as const })),
+      ];
+      for (const { view, viewType } of own) {
+        const [createdView] = await tx
+          .insert(views)
+          .values({
+            projectId,
+            name: view.name,
+            description: view.description ?? null,
+            viewType,
+            modelRules: (view.modelRules ?? []).map(remapRule),
+          })
+          .returning();
+        if (view.id !== undefined) viewIds.set(view.id, createdView.id);
+        if (viewType === "view") first ??= createdView.id;
+        diagrams.push({ view, id: createdView.id });
+      }
+      firstViewIds.set(entry.project.id, first);
+    }
+
+    // Copies made from a pattern in the file keep pointing at it; origins
+    // pointing outside the file are dropped (the copies stay). A copy placed
+    // in several diagrams takes the origin of its last placement that has one.
+    // What an origin names by id follows the new ids, or a pattern update
+    // takes every pattern element for new and a bound slot for missing:
+    // `members` (the pattern's elements and relationships when inserted) and
+    // `bound` (slot to the model element that took its place).
+    const remapId = (id: string) => elementIds.get(id) ?? relationshipIds.get(id) ?? id;
+    const remapOriginLinks = (origin: Record<string, unknown>) => ({
+      ...(Array.isArray(origin.members)
+        ? { members: origin.members.map((id) => (typeof id === "string" ? remapId(id) : id)) }
+        : {}),
+      ...(origin.bound && typeof origin.bound === "object" && !Array.isArray(origin.bound)
+        ? {
+            bound: Object.fromEntries(
+              Object.entries(origin.bound as Record<string, unknown>).map(([slotId, nodeId]) => [
+                remapId(slotId),
+                typeof nodeId === "string" ? remapId(nodeId) : nodeId,
+              ]),
+            ),
+          }
+        : {}),
+    });
+    /** A metamodel type's companions name patterns of the file (K1 in docs/decisions/patterns.md). */
+    const remapCompanions = (data: Record<string, unknown>): Record<string, unknown> =>
+      Array.isArray(data.companions)
+        ? {
+            ...data,
+            companions: data.companions.map((companion: Record<string, unknown>) =>
+              typeof companion?.patternId === "number" && viewIds.has(companion.patternId)
+                ? { ...companion, patternId: viewIds.get(companion.patternId) }
+                : companion,
+            ),
+          }
+        : data;
+    /** The origin with the new ids, or undefined when it points outside the file. */
+    const rewiredOrigin = (origin: unknown): Record<string, unknown> | undefined => {
+      if (!origin || typeof origin !== "object") return undefined;
+      const { patternId: filePatternId, projectId: fileProjectId, elementId } = origin as Record<string, unknown>;
+      const patternId = viewIds.get(Number(filePatternId));
+      const projectId = created.get(Number(fileProjectId))?.id;
+      if (patternId === undefined || projectId === undefined) return undefined;
+      return {
+        ...origin,
+        patternId,
+        projectId,
+        elementId: typeof elementId === "string" ? remapId(elementId) : elementId,
+        ...remapOriginLinks(origin as Record<string, unknown>),
+      };
+    };
+    const origins = new Map<string, Record<string, unknown>>();
+    for (const { view } of diagrams) {
+      const placed = new Set<string>();
+      for (const node of view.nodes) {
+        if (placed.has(node.id)) continue;
+        placed.add(node.id);
+        const origin = rewiredOrigin(node.data?.pattern);
+        if (origin) origins.set(node.id, origin);
+      }
+    }
+
     // Elements, once each, in the project that owns them.
     const elementRows: Array<typeof nodes.$inferInsert> = [];
     for (const [fileId, newId] of Array.from(elementIds)) {
       if (existing.has(elementOwner.get(fileId)!)) continue;
       const record = elementRecord.get(fileId)!;
       const { typeId, pattern: _origin, ...data } = record.data;
+      const origin = origins.get(fileId);
       elementRows.push({
         id: newId,
         projectId: newProjectId(elementOwner.get(fileId)!),
         type: record.type,
-        data: { ...remapFormulas(remapInheritedFrom(data)), ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}) },
+        data: {
+          ...remapCompanions(remapFormulas(remapInheritedFrom(data))),
+          ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}),
+          ...(origin ? { pattern: origin } : {}),
+        },
       });
     }
     // In chunks, not one statement per element: large files took seconds.
     for (const chunk of chunks(elementRows)) await tx.insert(nodes).values(chunk);
 
-    // Diagrams and patterns. Pattern origins are rewired once all exist.
-    const viewIds = new Map<number, number>();
-    const firstViewIds = new Map<number, number | null>();
-    const origins: Array<{ elementId: string; origin: Record<string, unknown> }> = [];
-    const createDiagram = async (entry: Bundled, view: FileView, viewType: "view" | "pattern") => {
-      const projectId = newProjectId(entry.project.id);
-      const [createdView] = await tx
-        .insert(views)
-        .values({
-          projectId,
-          name: view.name,
-          description: view.description ?? null,
-          viewType,
-          modelRules: (view.modelRules ?? []).map(remapRule),
-        })
-        .returning();
-      if (view.id !== undefined) viewIds.set(view.id, createdView.id);
+    // Where each diagram shows its elements, and its relationships.
+    for (const { view, id: viewId } of diagrams) {
       const inDiagram = new Set(view.nodes.map((node) => node.id));
       const placed = new Set<string>();
       const placements: Array<typeof nodeViews.$inferInsert> = [];
@@ -350,14 +435,10 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         }
         placements.push({
           nodeId: elementIds.get(node.id)!,
-          viewId: createdView.id,
+          viewId,
           position: node.position,
           parentId: node.parentId ? elementIds.get(node.parentId)! : null,
         });
-        const origin = node.data?.pattern;
-        if (origin && typeof origin === "object") {
-          origins.push({ elementId: elementIds.get(node.id)!, origin: origin as Record<string, unknown> });
-        }
       }
       for (const chunk of chunks(placements)) await tx.insert(nodeViews).values(chunk);
       if (view.edges.length > 0) {
@@ -367,9 +448,14 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
                 `Relationship ${edge.id ?? ""} in "${view.name}" connects elements outside the diagram`.replace("  ", " "),
               );
             }
-            const { pattern: _origin, ...stored } = (edge.data ?? {}) as Record<string, unknown>;
+            const { pattern: fileOrigin, ...stored } = (edge.data ?? {}) as Record<string, unknown>;
+            // A relationship copied from a pattern of the file keeps pointing at it, as elements do.
+            const origin = rewiredOrigin(fileOrigin);
+            const withOrigin = origin ? { ...stored, pattern: origin } : stored;
             const related =
-              typeof stored.relationId === "string" ? { ...stored, relationId: remapRelationship(stored.relationId) } : stored;
+              typeof withOrigin.relationId === "string"
+                ? { ...withOrigin, relationId: remapRelationship(withOrigin.relationId) }
+                : withOrigin;
             // Linked copies of a relationship name it by id, and it gets a new id here (#130).
             const linked =
               typeof related.copyOf === "string" ? { ...related, copyOf: remapRelationship(related.copyOf) } : related;
@@ -387,55 +473,17 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
             return {
               ...normalizeRelationship({ ...edge, edgeType: edge.edgeType ?? undefined, data }),
               id: (edge.id && relationshipIds.get(edge.id)) || `edge_${randomUUID()}`,
-              viewId: createdView.id,
+              viewId,
               source: elementIds.get(edge.source)!,
               target: elementIds.get(edge.target)!,
             };
           });
         for (const chunk of chunks(relationshipRows)) await tx.insert(edges).values(chunk);
       }
-      return createdView.id;
-    };
-    for (const entry of bundle) {
-      let first: number | null = null;
-      for (const view of entry.views) {
-        const id = await createDiagram(entry, view, "view");
-        first ??= id;
-      }
-      for (const pattern of entry.patterns ?? []) await createDiagram(entry, pattern, "pattern");
-      firstViewIds.set(entry.project.id, first);
     }
 
-    // Copies made from a pattern in the file keep pointing at it; origins
-    // pointing outside the file are dropped (the copies stay).
-    for (const { elementId, origin } of origins) {
-      const patternId = viewIds.get(Number(origin.patternId));
-      const projectId = created.get(Number(origin.projectId))?.id;
-      if (patternId === undefined || projectId === undefined) continue;
-      const [row] = await tx.select({ data: nodes.data }).from(nodes).where(eq(nodes.id, elementId));
-      await tx
-        .update(nodes)
-        .set({
-          data: {
-            ...(row.data as Record<string, unknown>),
-            pattern: {
-              ...origin,
-              patternId,
-              projectId,
-              elementId: elementIds.get(String(origin.elementId)) ?? origin.elementId,
-            },
-          },
-        })
-        .where(eq(nodes.id, elementId));
-    }
-
-    const [main] = await tx.select().from(projects).where(eq(projects.id, newProjectId(file.project.id)));
-    for (const [fileId, project] of Array.from(created)) {
-      const [current] = await tx.select().from(projects).where(eq(projects.id, project.id));
-      created.set(fileId, current);
-    }
     return {
-      project: main,
+      project: created.get(file.project.id)!,
       firstViewId: firstViewIds.get(file.project.id) ?? null,
       projects: created,
       firstViewIds,

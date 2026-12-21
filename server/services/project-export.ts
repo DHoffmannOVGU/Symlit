@@ -9,7 +9,9 @@ import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile }
 import type { ProjectFileInput } from "@shared/project-file";
 
 /** An export that cannot be made from this project, such as a model as XMI without a metamodel. */
-export class ProjectExportError extends Error {}
+export class ProjectExportError extends Error {
+  readonly status = 400;
+}
 
 /**
  * The metamodels behind `ids`, each once, the ones named first: a metamodel
@@ -65,6 +67,13 @@ export interface ProjectExportFile {
  * Builds a project export as JSON or CSV. `canRead` decides whether a
  * referenced metamodel may be included; inaccessible ones are left out.
  */
+/** A file can be passed on: it must not carry the project's public link. */
+function withoutShareToken(project: Project): Omit<Project, "shareToken"> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { shareToken, ...rest } = project;
+  return rest;
+}
+
 export async function buildProjectExport(
   projectId: number,
   options: ProjectExportOptions,
@@ -170,7 +179,6 @@ export async function buildProjectExport(
           edge.target,
           data.label,
           data.edgeType ?? edge.edgeType,
-          data.flowType,
           data.description,
           data.multiplicity,
           data.variability,
@@ -188,7 +196,6 @@ export async function buildProjectExport(
         "target_id",
         "label",
         "relationship_type",
-        "flow_type",
         "description",
         "multiplicity",
         "variability",
@@ -226,7 +233,7 @@ export async function buildProjectExport(
   const collectReferencedMetamodels = async () => {
     const visited = new Set<number>([projectId]);
     const collected: Array<{
-      project: Project;
+      project: Omit<Project, "shareToken">;
       views: ReturnType<typeof serializeViews>;
       patterns?: ReturnType<typeof serializeViews>;
     }> = [];
@@ -240,7 +247,7 @@ export async function buildProjectExport(
       const metamodel = await storage.getProjectExportData(metamodelId);
       const metamodelPatterns = await patternsOf(metamodelId);
       collected.push({
-        project: metamodel.project,
+        project: withoutShareToken(metamodel.project),
         views: serializeViews(metamodel.views),
         ...(metamodelPatterns ? { patterns: metamodelPatterns } : {}),
       });
@@ -260,13 +267,15 @@ export async function buildProjectExport(
         kind: modelKind,
       },
       project: options.includeProjectDetails
-        ? exportData.project
+        ? withoutShareToken(exportData.project)
         : {
             id: exportData.project.id,
             name: exportData.project.name,
             projectType: exportData.project.projectType,
             // Elements refer to symbols by id, so they go wherever the elements go.
             ...(exportData.project.symbols.length > 0 ? { symbols: exportData.project.symbols } : {}),
+            // Sheets are part of what the project defines, like its rules.
+            ...(exportData.project.sheets.length > 0 ? { sheets: exportData.project.sheets } : {}),
           },
       views: serializeViews(selectedViews),
       ...(patterns ? { patterns } : {}),

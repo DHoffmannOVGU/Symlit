@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateFormula, isFormulaOutOfRange, parseFormula } from "./formula";
+import { readFormula } from "./expression";
+import { evaluateFormula, isFormulaOutOfRange } from "./formula";
 import { FormulaUnits, resultUnitProblem } from "./formula-units";
 import { formulaLoopIssues, formulaUnitIssues } from "./model-validation";
 import { RelatedCalculator, type GraphAttribute, type GraphElement } from "./related-formula";
@@ -30,7 +31,7 @@ const lift = (id: string, length: string, height: string, more: GraphAttribute[]
 
 const thrown = (formula: string, values: Record<string, number> = {}) => {
   try {
-    evaluateFormula(parseFormula(formula), (name) => values[name]);
+    evaluateFormula(readFormula(formula), { value: ({ name }) => values[name] });
   } catch (error) {
     return error;
   }

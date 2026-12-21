@@ -2,6 +2,8 @@ import { Pencil, Trash2 } from "lucide-react";
 import { displayAttributeValue } from "@shared/attribute-values";
 import { MultiselectValue } from "./MultiselectValue";
 import { AttributeMetadataButton } from "./AttributeMetadataButton";
+import { AttributeRangeButton } from "./AttributeRangeButton";
+import { canHaveRange, rangeProblem, rangeText, type AttributeRange } from "@shared/attribute-range";
 import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +19,7 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string; outOfRange?: string; calculatedUnit?: string; unitProblems?: string[] };
+  derived?: { value?: string; error?: string; cannotCalculate?: string; calculatedUnit?: string; unitProblems?: string[] };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
   onValueChange: (value: string) => void;
@@ -25,13 +27,15 @@ interface AttributeSummaryRowProps {
   onRemove: () => void;
   /** Sets the attribute's metadata (#54). */
   onMetadataChange: (metadata: AttributeMetadataEntry[]) => void;
+  /** Sets a Number attribute's range: its lowest and highest value. */
+  onRangeChange: (range: AttributeRange | undefined) => void;
 }
 
 const typeLabel = (type: NodeAttribute["type"]) =>
   attributeTypes.find((candidate) => candidate.value === type)?.label ?? type;
 
 /** Shown value of an attribute, as text. */
-function formatValue(attr: NodeAttribute, derived?: { value?: string; error?: string; outOfRange?: string }) {
+function formatValue(attr: NodeAttribute, derived?: { value?: string; error?: string; cannotCalculate?: string }) {
   if (attr.type === "derived" || attr.type === "related") return derived?.error ? "Invalid formula" : derived?.value || "–";
   if (attr.type === "boolean") return attr.value === "true" ? "Yes" : "No";
   return displayAttributeValue(attr).trim() || "–";
@@ -51,12 +55,16 @@ export function AttributeSummaryRow({
   onEdit,
   onRemove,
   onMetadataChange,
+  onRangeChange,
 }: AttributeSummaryRowProps) {
   const calculated = attr.type === "derived" || attr.type === "related";
   // A calculated attribute without a unit of its own shows the one its formula works out (#56).
   const unit = attr.type === "number" || calculated ? attr.unit.trim() || (calculated ? derived?.calculatedUnit ?? "" : "") : "";
   const options = sanitizeAttributeOptions(attr.options);
   const description = attr.description?.trim();
+  const ranged = canHaveRange(attr.type);
+  const range = ranged ? rangeText(attr.range, unit) : "";
+  const outOfRange = ranged ? rangeProblem(attr) : null;
 
   const valueField = () => {
     if (attr.type === "boolean") {
@@ -147,9 +155,19 @@ export function AttributeSummaryRow({
             {unit && formatValue(attr, derived) !== "–" ? ` ${unit}` : ""}
           </p>
         ) : null}
-        {calculated && derived?.outOfRange && !derived.error ? (
+        {calculated && derived?.cannotCalculate && !derived.error ? (
           <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid={`attribute-out-of-range-${index}`}>
-            Cannot be calculated: {derived.outOfRange}
+            Cannot be calculated: {derived.cannotCalculate}
+          </p>
+        ) : null}
+        {range ? (
+          <p className="mt-1 text-xs text-muted-foreground" data-testid={`attribute-range-text-${index}`}>
+            Range: {range}
+          </p>
+        ) : null}
+        {outOfRange ? (
+          <p className="mt-1 text-xs text-amber-700" data-testid={`attribute-range-warning-${index}`}>
+            {outOfRange[0].toUpperCase() + outOfRange.slice(1)}.
           </p>
         ) : null}
         {calculated && derived?.unitProblems?.length ? (
@@ -160,6 +178,9 @@ export function AttributeSummaryRow({
       </button>
       {valueEditable && !calculated ? <div className="shrink-0 pt-0.5">{valueField()}</div> : null}
       <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
+        {ranged ? (
+          <AttributeRangeButton attributeName={attr.name} range={attr.range} unit={unit} index={index} onChange={onRangeChange} />
+        ) : null}
         <AttributeMetadataButton attributeName={attr.name} metadata={attr.metadata} index={index} onChange={onMetadataChange} />
         <Button
           type="button"

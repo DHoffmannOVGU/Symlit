@@ -162,7 +162,7 @@ export function RelationCorrespondenceEditor({
                   </Button>
                 </div>
                 {issues.length > 0 && (
-                  <p className="flex items-start gap-1 text-[11px] text-amber-700 dark:text-amber-400" data-testid="relation-correspondence-issues">
+                  <p className="flex items-start gap-1 text-[11px] text-amber-700" data-testid="relation-correspondence-issues">
                     <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                     <span>
                       Does not line up fully: {issues.map((issue) => RELATION_PAIR_ISSUE_TEXT[issue]).join(", ")}.

@@ -257,9 +257,10 @@ test("list() and only() read a related element's name, type and description (#18
   assert.ok(!loops.some((message) => message.includes('"berth"') || message.includes('"crew"')), loops.join("\n"));
 });
 
-test("name of \"…\" without brackets says to write [name] (#189)", async () => {
-  const { parseFormula } = await import("./formula");
-  assert.throws(() => parseFormula('list(name of "at berth")', { aggregates: true }), /square brackets: list\(\[name\] of/);
+test("name of \"…\" reads with and without brackets (#189)", async () => {
+  const { readFormula, printExpression } = await import("./expression");
+  assert.equal(printExpression(readFormula('list(name of "at berth")', { related: true })), 'list(name of "at berth")');
+  assert.equal(printExpression(readFormula('list([name] of "at berth")', { related: true })), 'list([name] of "at berth")');
 });
 
 test("a rule for a type looks at elements of a type that is Same as it (#68)", async () => {

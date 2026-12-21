@@ -16,5 +16,6 @@
 
 **Running**
 - [Configuration](Configuration)
+- [Hosting and Replit](Hosting)
 - [Development](Development)
 - [FAQ](FAQ)

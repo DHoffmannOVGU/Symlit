@@ -4,14 +4,15 @@ import { useLocation } from "wouter";
 import { api, buildUrl } from "@shared/routes";
 import type { Project, View } from "@shared/schema";
 import {
+  continuesOnProjectList,
   findTutorialProjects,
   latestTutorialRun,
+  removedWithTutorial,
   tutorialWorkspaceState,
+  type RemovedProject,
   type TutorialProjects,
 } from "@/lib/tutorial-projects";
 import {
-  isTutorialTemplate,
-  projectsRemovedWithTutorial,
   same,
   TUTORIALS,
   type TutorialModelState,
@@ -22,7 +23,6 @@ import {
 import { apiCall } from "@/lib/api-client";
 import { dispatchDiagramEvent, subscribeDiagramEvent } from "@/lib/diagram-events";
 import { spotlight } from "@/lib/spotlight";
-import type { RemovedProject } from "./ConfirmTutorialRemoval";
 import {
   answerQuestion,
   applyModelState,
@@ -31,11 +31,9 @@ import {
   applyWorkspaceState,
   clearTutorialProgress,
   closeRecap,
-  currentStep,
   isTutorialFinished,
   loadTutorialProgress,
   noteHelpUsed,
-  pendingRecap,
   rememberTutorialFinished,
   returnToSkipped,
   saveTutorialProgress,
@@ -128,13 +126,7 @@ function useTutorialRun(
 
   /** What removing (or restarting) the tutorial deletes. */
   const removedProjects = useMemo<RemovedProject[]>(
-    () =>
-      definition
-        ? projectsRemovedWithTutorial(allProjects ?? [], definition).map((project) => ({
-            name: project.name,
-            yours: !isTutorialTemplate(project.templateId),
-          }))
-        : [],
+    () => (definition ? removedWithTutorial(allProjects, definition) : []),
     [allProjects, definition],
   );
 
@@ -314,13 +306,9 @@ export function useTutorialCoachOnProjectList(allProjects: Project[] | undefined
     if (chosenId && runs.some((run) => run.tutorial.id === chosenId)) return;
     // A run waits here when its next step happens here, or when a lesson that
     // ended here waits for its question.
-    const waiting = runs.find((run) => {
-      const stored = loadTutorialProgress(run.tutorial, run.metamodel.id);
-      const recap = pendingRecap(run.tutorial, stored);
-      const where = currentStep(run.tutorial, stored)?.scope ?? recap?.steps[recap.steps.length - 1].scope;
-      // A step in a copy of the model waits here while there is no copy: it is made here.
-      return where === "projects" || (where === "variant" && run.variants.length === 0);
-    });
+    const waiting = runs.find((run) =>
+      continuesOnProjectList(run, loadTutorialProgress(run.tutorial, run.metamodel.id)),
+    );
     setChosenId(waiting?.tutorial.id ?? null);
   }, [chosenId, runs]);
   const tutorial = useMemo(() => runs.find((run) => run.tutorial.id === chosenId) ?? null, [chosenId, runs]);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  aiMetamodelAttributeSchema,
   aiMetamodelNodeKindEnum,
   aiMetamodelProposalSchema,
   type AiMetamodelRequest,
@@ -20,6 +21,7 @@ export class GeminiMetamodelError extends Error {
   }
 }
 
+/** Gemini's structured-output schema; its enums come from the shared request schema. */
 const responseSchema = {
   type: "OBJECT",
   properties: {
@@ -30,7 +32,7 @@ const responseSchema = {
         type: "OBJECT",
         properties: {
           id: { type: "STRING", description: "Unique temporary id using letters, numbers, underscore or dash." },
-          kind: { type: "STRING", enum: ["object", "behavior", "concern", "performer", "requirement", "event", "capability", "measure"] },
+          kind: { type: "STRING", enum: [...aiMetamodelNodeKindEnum] },
           name: { type: "STRING" },
           description: { type: "STRING" },
           attributes: {
@@ -39,7 +41,7 @@ const responseSchema = {
               type: "OBJECT",
               properties: {
                 name: { type: "STRING" }, description: { type: "STRING" },
-                type: { type: "STRING", enum: ["string", "number", "boolean", "date", "list", "multiselect"] },
+                type: { type: "STRING", enum: [...aiMetamodelAttributeSchema.shape.type.options] },
                 unit: { type: "STRING" }, options: { type: "ARRAY", items: { type: "STRING" } },
               },
               required: ["name", "description", "type", "unit", "options"],

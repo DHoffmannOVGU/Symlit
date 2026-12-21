@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { refreshFollowedProjects } from "../services/type-formula-follow";
 import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
@@ -20,7 +21,7 @@ export function registerFlowRoutes(app: Express) {
       res.json({ ...flow, revision: flowRevision(flow) });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        console.error("Saved flow failed validation:", err.errors[0]?.message);
+        console.error("Saved flow failed validation:", err.issues[0]?.message);
         return res.status(422).json({
           message:
             "This diagram contains invalid saved data and cannot be shown as it is.",
@@ -64,10 +65,12 @@ export function registerFlowRoutes(app: Express) {
         const stored = await storage.getFlow(viewId);
         if (renamedRelationships(stored.edges, input.edges).size > 0) await recordRelationshipLinks();
       }
-      const { revision, relabeled } = await storage.syncFlow(viewId, input.nodes, input.edges, {
+      const { revision, relabeled, followed } = await storage.syncFlow(viewId, input.nodes, input.edges, {
         baseRevision: input.baseRevision,
       });
-      res.json({ success: true, revision, relabeled });
+      // Elements that took over a type's changed formula or unit get their values recalculated (#280).
+      const followedTypeChanges = followed.size > 0 ? await refreshFollowedProjects(followed) : 0;
+      res.json({ success: true, revision, relabeled, followedTypeChanges });
     } catch (err) {
       sendError(res, err, "The diagram could not be saved. Nothing was changed.");
     }
@@ -82,7 +85,7 @@ export function registerFlowRoutes(app: Express) {
     } catch (err) {
       if (err instanceof z.ZodError) {
         // Layout options are nested, so the message says which one is wrong.
-        const issue = err.errors[0];
+        const issue = err.issues[0];
         return res.status(400).json({ message: issue.path.length > 0 ? `${issue.path.join(".")}: ${issue.message}` : issue.message });
       }
       sendError(res, err, "The diagram could not be laid out. Nothing was changed.");

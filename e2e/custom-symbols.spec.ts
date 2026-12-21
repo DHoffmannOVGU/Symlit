@@ -88,7 +88,8 @@ test("a type takes any icon by search or an uploaded symbol, and its elements sh
   await expect(page.getByTestId("switch-symbol-follow-colour")).toBeChecked();
   const previewSymbol = page.getByTestId("style-preview").locator("[data-symbol]");
   await expect(previewSymbol).toBeVisible();
-  await expect(previewSymbol).toHaveCSS("background-color", "rgb(3, 105, 161)");
+  // The symbol takes the colour's ink: sky-700 mixed 28% toward black in the light theme.
+  await expect(previewSymbol).toHaveCSS("background-color", "color(srgb 0.00847059 0.296471 0.454588)");
   expect(await previewSymbol.evaluate((element) => getComputedStyle(element).maskImage)).toContain("data:image/svg+xml");
 
   const stored = (await (await request.get(`/api/projects/${meta.id}`)).json()).symbols;

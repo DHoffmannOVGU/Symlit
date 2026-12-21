@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { format } from "date-fns";
+import { formatDayAndTime } from "@/lib/dates";
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -79,7 +79,7 @@ const readCollapsed = () => {
   }
 };
 
-const when = (iso: string) => format(new Date(iso), "d MMM yyyy, HH:mm");
+const when = (iso: string) => formatDayAndTime(iso);
 
 export interface ModelingTimelineProps {
   projectId: number;
@@ -425,8 +425,8 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
                 <button
                   type="button"
                   className={cn(
-                    "flex h-6 w-6 items-center justify-center rounded-full border text-slate-500 transition-colors hover:bg-white",
-                    marker === 0 ? "border-violet-500 bg-white text-violet-700 ring-2 ring-violet-300" : "border-dashed border-slate-300",
+                    "flex h-6 w-6 items-center justify-center rounded-full border text-slate-500 transition-colors hover:bg-card",
+                    marker === 0 ? "border-violet-500 bg-card text-violet-700 ring-2 ring-violet-300" : "border-dashed border-slate-300",
                     hasEarlier && "invisible",
                   )}
                   style={{ marginRight: SLOT - 24 }}

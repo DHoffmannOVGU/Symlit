@@ -3,10 +3,78 @@
 ## Unreleased
 
 ### Added
+- **Metamodel library**: verified metamodels every user can copy and own,
+  under **Library** on the project list and from the New project dialog:
+  PPR (product, process, resource), Requirements and Process FMEA. Each
+  lists its types, relationships and rules; a copy is an ordinary metamodel
+  of the user's (with its rules, and optionally an example model built on
+  it) that records the library entry as its template and is never changed
+  by later versions. API: `GET /api/metamodel-library`,
+  `POST /api/metamodel-library/:libraryId/copies`. The entries are written by
+  `script/library/build.ts`; `server/metamodel-library.test.ts` validates
+  each with its example and checks its calculations.
+- **Sheets:** a metamodel (or a model) can define tables such as an FMEA
+  form. A sheet has a spine of types joined by relationships (Process step,
+  Failure mode, Cause, Action) with one row per end of it and the levels
+  above merged; what lies beside the spine (effects, controls) is a column
+  written as a formula (`list([name] of "leads to")`), and a column can read the relationship
+  that leads to its element. A level can be ordered by a value. **Sheets** in the
+  sidebar shows them filled in over all diagrams of the model, lets the
+  definition be edited beside the table, and downloads the table as Excel
+  (`.xlsx`, written by Symlit's own small writer, `server/services/xlsx.ts`,
+  without a spreadsheet library). Stored in `projects.sheets`; project files, duplicates and
+  backups carry them. API: `GET /api/projects/:id/sheets`,
+  `…/sheets/:sheetId`, `…/sheets/:sheetId/xlsx`, `POST …/sheets/preview`.
+- Template **Requirements fulfilment**: needs, system requirements, system
+  elements and verifications, with each requirement's status calculated, and
+  two sheets (fulfilment by need, allocation by element) for a cargo e-bike.
+- Template **Process FMEA**: a metamodel that calculates severity, detection
+  and the RPN, with rules for a high RPN without an action, its FMEA sheet,
+  and a cover assembly analysed with it.
+- Hosted edition (`SYMLIT_AUTH`): `browser` gives every browser its own workspace
+  on the server with no login (a signed cookie, 30 days after the last visit,
+  renewed on use); `oidc` signs people in through OpenID Connect (Auth0,
+  Keycloak, Google, a university's SSO), `replit` through Replit's sign-in, with
+  `SYMLIT_ALLOWED_EMAILS` to limit who may. Each person sees only their own
+  projects. A `.replit` file deploys Symlit on Replit Autoscale; see the new
+  Hosting page. The project list shows the version, the licence (AGPL-3.0) and a
+  "Source code" link (`SYMLIT_SOURCE_URL`). `server/auth-provider.ts` can still
+  return a sign-in of one's own.
+- Public share links (hosted edition): **Public link** in a project's settings
+  gives a link `/s/…` that anyone can open without a workspace. It shows the
+  project's name, description, metamodels and diagrams, and **Open a copy**
+  copies it (with its metamodels and patterns) into the visitor's own
+  workspace, made on the way when the browser has none. Nothing can be changed
+  through a link; turning it off ends it. Exported files no longer carry the
+  link. Stored as `share_token` on the project (migration 0012).
+- Share links show the diagrams live: a click on a diagram on the link's page
+  opens it view-only, drawn as in the editor (types, styles and symbols of its
+  metamodels), with each element's values on click and a Table of all of them,
+  calculated values included. It follows the owner's changes (every 30 s).
+  Through the link the server serves only the shared project and the
+  metamodels it builds on, and only what the view reads.
+- Attributes: a Number can carry a **range**, its lowest and highest value,
+  beside the value itself (a battery of 400 to 750 Wh). Set with the arrows
+  button beside the attribute, on a type as the default for new elements or
+  on an element; either bound may stay empty. Formulas and rules keep using
+  the value. The panel and the table show the range, and Validate (also the
+  API's) reports a value outside it or a range that runs backwards. Stored
+  as `range: { min, max }` on the attribute; older files read as before.
+  `lowest([x])` and `highest([x])` read the bounds in formulas and rules,
+  also of related elements in an aggregate, for a best or worst case; a
+  bound not set leaves the result not calculated yet.
+- Metamodels: a formula or unit changed on a type's calculated attribute now
+  reaches the elements made from it. Saving the type updates every element
+  whose formula (or unit) is still the type's previous one, in every model,
+  and recalculates their values; the save message says how many. An element
+  whose formula differs was changed on purpose and keeps it: its editor says
+  it is calculated differently from its type and offers **Use the type's**.
+  An element without an attribute the new formula reads keeps its formula
+  until it has that attribute. (#280)
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text
-  attribute. `name of "…"` without brackets says to write `[name]`. (#189)
+  attribute. `name of "…"` without brackets reads the same. (#189)
 - Metamodels: a type's attribute can be marked **Unique within the type**
   (part numbers, race numbers, station codes). Validate (also the API's)
   reports elements of the type and its specializations that share a value,
@@ -211,15 +279,103 @@
   structure and leaves playing it out to a simulation tool; processes are
   ordinary diagrams, with Related Formulas such as `share` over their steps.
   A project file that still carries the setting imports as before, without
-  it. A relationship's flow type stays.
+  it.
+- A relationship's flow type (Object, Behavior or Information flow), the
+  switch for associations in the relationship panel: since flow mode it
+  was stored but drawn and checked nowhere. Saving or importing drops it
+  (older project files import as before), and the relationships CSV no
+  longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- Fewer dependencies: `framer-motion`, `react-hook-form`, `@hookform/resolvers`,
+  `date-fns`, `drizzle-zod`, `@tailwindcss/vite` and `@tailwindcss/typography`
+  are gone (70 packages in the lockfile, among them an unused native SQLite
+  driver). The start page loads about 110 kB less JavaScript. Times such as
+  "Edited 2 hours ago" no longer say "about".
+- Starting out: **New project** is one small dialog (Metamodel, Model or From
+  a template, then the name) instead of two steps with a purpose to pick. A
+  new metamodel offers every kind and relationship type; narrowing them, with
+  presets, is folded away and also under Edit. While there is nothing to
+  continue, the project list leads with the first tutorial beside the ways to
+  start a project; the other tutorials are compact, and follow the projects
+  once there are some. Search, sorting and Back up all appear with the first
+  project. An empty diagram says how to begin. Project cards and the filter
+  say **Model** where they said Instance.
+- Formulas, conditions and model rules are one language now. What you can
+  write after `where`, after `has`, in `if(…)` and in a rule is the same
+  everywhere, read by one reader and calculated by one calculator
+  (`shared/expression.ts`; decision record
+  `docs/decisions/expression-language.md`). Existing formulas and rules
+  calculate as before. What one place read and another refused now reads in
+  every place:
+  - both sides of a comparison calculate, also after `where`, `has` and in
+    `if(…)`: `if([measured] >= [target], 1, 0)`, `count(of "stops at" where
+    [level] - own [base level] > 3)`,
+    `if(count(of "made by" where [country] = "China") > 0, [CO2], 0)`
+    (#181, #183, #216);
+  - `own [x]` stands on either side of a comparison and inside what an
+    aggregate adds up, also inside `if(…)`:
+    `sum(if([level] < own [top level], 1, 0) of "stops at")`. Such a sum gave
+    0 before (#287);
+  - a Yes/No attribute alone is a condition (`if([refrigerated], 4, 20)`,
+    `for Vaccine where [refrigerated] and [temperature] < 8`), and `not`
+    works wherever a condition stands (#272);
+  - `name`, `type` and `description` are values like any other:
+    `count(of "same as" where name = own name)`, `list(name of "at berth")`
+    (#271);
+  - an aggregate can stand inside another and takes its step on each related
+    element: `sum(count(of "contains") of "consists of")`. A path written as
+    `of … of …` is still refused and says how to write it;
+  - `lowest([x])`, `highest([x])` and `count([x])` read in rules and after
+    `where` as they do in a formula (#180).
+  Messages for a mistake changed with it: a bare word says
+  `"mass": attributes go in square brackets ([mass]), texts in quotes
+  ("mass").`, an unfinished formula says after what something is missing.
 - Exporting a model includes its metamodels by default, in the export dialog
   and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
 ### Fixed
+- **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
+  recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
+  reported as not settling, leaving half its values empty. Repeating the loop
+  now jumps ahead every three steadily shrinking rounds (Aitken's Δ²), so such
+  a loop settles in a few rounds (the ammonia loop of modelling run 40 at
+  1.5-0.8 % purge: all values, matching an independent calculation, 1 s
+  instead of 2 min). A loop still closing in after 1,000 rounds is said to be
+  still settling, with how much it changes per round, instead of being told
+  to be broken; a loop taken for settled must also have nearly nothing left to change.
+- **Identical relationships count each (#426):** two relationships with the
+  same ends, name and values in one diagram (two checks that both read
+  61 °C, two equal parts fitted in parallel) were counted once by every
+  Related Formula, without a word. Each now counts. A linked copy in another
+  diagram still counts once with its original, and so does the same
+  relationship drawn anew in another diagram (from before linked copies).
+- **Dates plus months or years (#403):** a formula that adds a value in
+  months, years, weeks or hours to a date (`[works began] + [published
+  duration]` with the duration in months) counts it as days, as before, but
+  Validate now says so: "it adds a value in months to a date, which counts
+  it as days: multiply by 30.4375 to convert". Adding something that is not a
+  time at all (metres, euros) to a date is reported too.
+- **Rules after an Ecore import** (#387): a rule imported from an Ecore
+  file now names its type as a rule made in the metamodel does
+  (`node:<type id>`). Before, a rule about a type whose name is its Ecore
+  class name was given a bare id, matched no element and Validate said
+  nothing: 9 of 14 rules of the airport model did nothing after a round trip.
+  A rule about a type that is no class of the file is now named in the
+  import's notes.
+- **Update from pattern with different options** (#378): a diagram with
+  inserts of one pattern made with different options now gets one review per
+  insert. Before, each insert's own shared element made it show up again in
+  the pass for every other configuration, compared with the wrong options:
+  elements of other options were offered ticked as "New in the pattern"
+  (216 wrong elements in an 18-storey tower). Reviewing one insert now
+  reviews that insert only.
+- Patterns: renaming a pattern in its settings shows the new name in the
+  sidebar's pattern list at once; before, only after a reload.
+- Canvas toolbar: **Align** is available only with two or more elements
+  selected, as its label says; with one it did nothing.
 - Formulas: `ifempty(x, default)` no longer falls back when `x` reads a
   related element's calculated value that cannot be calculated (an input
   left empty further up a chain). A running balance such as

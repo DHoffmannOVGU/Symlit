@@ -128,7 +128,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
           isFormulaPending(error)
             ? { references: [], pending: error.message }
             : isFormulaOutOfRange(error)
-              ? { references: [], outOfRange: error.message }
+              ? { references: [], cannotCalculate: error.message }
               : { references: [], error: error instanceof Error ? error.message : "Invalid formula." },
         );
       }

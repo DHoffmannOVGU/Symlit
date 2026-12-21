@@ -92,7 +92,7 @@ test("mistakes in a formula are errors, and say what is wrong", () => {
   assert.match(message("(1 + 2"), /parentheses/);
   assert.match(message("[mass] % 2"), /Unexpected token/);
   assert.match(message("power([mass], 2)"), /Unknown function "power"/);
-  assert.match(message("mass * 2"), /Unknown function "mass".*square brackets/);
+  assert.match(message("mass * 2"), /"mass": attributes go in square brackets \(\[mass\]\), texts in quotes/);
   assert.match(message("max"), /parentheses/);
   assert.match(message("round([mass], 1, 2)"), /round takes/);
   assert.match(message("min()"), /min takes/);
@@ -282,4 +282,11 @@ test("a value out of a function's range says so in the panel, also where another
   const reading = error(derived("gradient", "gradient", "tan(rad([slope angle])) * 100"));
   assert.ok(isFormulaOutOfRange(reading));
   assert.equal((reading as Error).message, '"slope angle" cannot be calculated: asin of 1.144: the value must be from -1 to 1.');
+});
+
+test("lowest() and highest() read the range of a Number in the element panel", () => {
+  const consumption: NodeAttribute = { ...number("c", "consumption", "12"), range: { min: "8", max: "20" } };
+  assert.equal(calc("round(900 / highest([consumption]))", [consumption]), 45);
+  assert.equal(calc("900 / lowest([consumption])", [consumption]), 112.5);
+  assert.throws(() => calc("lowest([consumption])", [number("c", "consumption", "12")]), (error: unknown) => isFormulaPending(error));
 });
