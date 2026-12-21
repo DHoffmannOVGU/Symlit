@@ -25,6 +25,7 @@ import {
 } from "@shared/routes";
 import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
 import { changedCalculatedAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
+import { isMagicNodeType } from "@shared/metamodel-setup";
 import { canonical } from "./timeline-engine";
 import { chunks } from "./chunks";
 import { setNodesData } from "./node-data";
@@ -350,37 +351,52 @@ async function relabelModelRelationships(
   return relabeled;
 }
 
-/** Elements in other projects that took over a type's changed formula or unit, by project. */
+/** Elements in models that took over a type's changed formula or unit, by project. */
 export type FollowedTypeChanges = Map<number, string[]>;
 
 /**
  * Gives the elements made from a type the formulas and units a metamodel save
  * changed on it (#280), where they still have the type's previous one; an
  * element whose formula differs was changed on purpose and keeps its own.
+ * A subtype that took over the change passes it on in turn, to its own
+ * subtypes and to the elements made from it. Only model elements are
+ * reported: the subtypes are types, not elements in models.
  */
 async function followTypeChanges(
   tx: Transaction,
   changes: TypeAttributeChange[],
 ): Promise<FollowedTypeChanges> {
-  const followed: FollowedTypeChanges = new Map();
-  const seen = new Set<string>();
-  const updates: Array<{ id: string; data: unknown }> = [];
-  for (const attrId of Array.from(new Set(changes.map((change) => change.attrId)))) {
-    const rows = await tx
-      .select({ id: nodes.id, projectId: nodes.projectId, data: nodes.data })
-      .from(nodes)
-      .where(sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`);
-    for (const row of rows) {
-      if (seen.has(row.id)) continue;
-      seen.add(row.id);
-      const data = (row.data ?? {}) as Record<string, unknown>;
-      const attributes = followTypeAttributeChanges(data.attributes, changes);
-      if (!attributes) continue;
-      updates.push({ id: row.id, data: { ...data, attributes } });
-      const ids = followed.get(row.projectId) ?? [];
-      ids.push(row.id);
-      followed.set(row.projectId, ids);
+  // Each element's attributes as changed so far: a later round reads these, not the stored ones.
+  const changed = new Map<string, { projectId: number; type: string; data: Record<string, unknown> }>();
+  let pending = changes;
+  while (pending.length > 0) {
+    const passedOn: TypeAttributeChange[] = [];
+    for (const attrId of Array.from(new Set(pending.map((change) => change.attrId)))) {
+      const rows = await tx
+        .select({ id: nodes.id, projectId: nodes.projectId, type: nodes.type, data: nodes.data })
+        .from(nodes)
+        .where(sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`);
+      for (const row of rows) {
+        const data = changed.get(row.id)?.data ?? ((row.data ?? {}) as Record<string, unknown>);
+        const attributes = followTypeAttributeChanges(data.attributes, pending);
+        if (!attributes) continue;
+        const next = { ...data, attributes };
+        changed.set(row.id, { projectId: row.projectId, type: row.type, data: next });
+        // A subtype passes the change on. Each round only changes formulas
+        // that still have a change's previous text, so this ends.
+        if (isMagicNodeType(row.type)) passedOn.push(...changedCalculatedAttributes(row.projectId, row.id, data, next));
+      }
     }
+    pending = passedOn;
+  }
+  const followed: FollowedTypeChanges = new Map();
+  const updates: Array<{ id: string; data: unknown }> = [];
+  for (const [id, { projectId, type, data }] of Array.from(changed)) {
+    updates.push({ id, data });
+    if (isMagicNodeType(type)) continue;
+    const ids = followed.get(projectId) ?? [];
+    ids.push(id);
+    followed.set(projectId, ids);
   }
   await setNodesData(tx, updates);
   return followed;
