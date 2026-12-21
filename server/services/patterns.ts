@@ -15,7 +15,8 @@ import {
 import { db } from "../db";
 import { edges, nodes, nodeViews, views } from "@shared/schema";
 import { storage } from "../storage";
-import { METAMODEL_NODE_TYPES, resolveMetamodel } from "./model-validation";
+import { resolveMetamodel } from "./model-validation";
+import { isMagicNodeType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import {
   companionsOf,
@@ -195,7 +196,7 @@ function assertTypesKnown(
   where: string,
 ) {
   for (const element of elements) {
-    if (element.type && METAMODEL_NODE_TYPES.has(element.type)) {
+    if (isMagicNodeType(element.type)) {
       throw new PatternError("Patterns contain model elements, not type definitions", 400);
     }
     const data = (element.data ?? {}) as { typeId?: unknown; label?: unknown };
@@ -579,7 +580,7 @@ export async function listCompanions(projectId: number): Promise<CompanionListin
   const flows = await storage.getFlows(typeViews.map((view) => view.id));
   for (const view of typeViews) {
     for (const node of flows.get(view.id)!.nodes) {
-      if (!METAMODEL_NODE_TYPES.has(node.type)) continue;
+      if (!isMagicNodeType(node.type)) continue;
       const typeId = `mm:${view.projectId}:${node.id}`;
       const typeLabel = textOf(node.data, "label");
       for (const companion of companionsOf(node.data)) {

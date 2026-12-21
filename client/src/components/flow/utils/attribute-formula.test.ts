@@ -91,7 +91,7 @@ test("mistakes in a formula are errors, and say what is wrong", () => {
   assert.match(message("(1 + 2"), /parentheses/);
   assert.match(message("[mass] % 2"), /Unexpected token/);
   assert.match(message("power([mass], 2)"), /Unknown function "power"/);
-  assert.match(message("mass * 2"), /Unknown function "mass".*square brackets/);
+  assert.match(message("mass * 2"), /"mass": attributes go in square brackets \(\[mass\]\), texts in quotes/);
   assert.match(message("max"), /parentheses/);
   assert.match(message("round([mass], 1, 2)"), /round takes/);
   assert.match(message("min()"), /min takes/);

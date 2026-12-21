@@ -1,15 +1,12 @@
 import { useEffect, useMemo, useRef } from "react";
 import { displayRelatedFormula, relatedFormulaContext } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
-import type { ConditionField, ConditionNode } from "@shared/formula";
+import { comparisons, literalValue, printExpression, type Expr } from "@shared/expression";
 import {
   displayRuleCondition,
-  literalValue,
   parseRuleCondition,
-  printOperand,
   printRuleCondition,
   ruleFromModelCondition,
-  type RuleCondition,
   type RuleTextContext,
 } from "@shared/rule-text";
 import type {
@@ -37,13 +34,19 @@ import { useRelatedCalculation } from "@/components/flow/related/RelatedCalculat
 
 type TypeName = (typeId: string | undefined) => string;
 
-const fieldOf = (field: ConditionField) => ({
-  field: field.kind,
-  attribute: field.kind === "attribute" ? field.name : "",
-});
+/**
+ * What a comparison is about: the element's name, type or description, an
+ * attribute, or a calculation, which is reported as its text with the field "value".
+ */
+const subjectOf = (left: Expr) =>
+  left.kind === "field"
+    ? { field: left.field, attribute: "" }
+    : left.kind === "reference"
+      ? { field: "attribute", attribute: left.name }
+      : { field: "value", attribute: printExpression(left) };
 
 /** A rule's comparisons, as the tutorial checks them: groups flattened, by names. */
-const describeConditions = (condition: RuleCondition | null, typeName: TypeName): TutorialRuleCondition[] => {
+const describeConditions = (condition: Expr | null, typeName: TypeName): TutorialRuleCondition[] => {
   if (!condition) return [];
   switch (condition.kind) {
     case "and":
@@ -53,45 +56,40 @@ const describeConditions = (condition: RuleCondition | null, typeName: TypeName)
       return describeConditions(condition.operand, typeName);
     case "compare": {
       const { left, right } = condition;
-      // A calculation on the left is reported as its text, with the field "value".
-      const field =
-        left.kind === "field"
-          ? { field: left.field, attribute: "" }
-          : left.kind === "value" && left.node.kind === "reference"
-            ? { field: "attribute", attribute: left.node.name }
-            : { field: "value", attribute: printOperand(left) };
-      const value = right ? (literalValue(right) ?? printOperand(right)) : "";
-      return [{ about: "self", direction: "", quantifier: "", type: "", ...field, operator: condition.operator, value }];
+      const value = right ? (literalValue(right) ?? printExpression(right)) : "";
+      return [{ about: "self", direction: "", quantifier: "", type: "", ...subjectOf(left), operator: condition.operator, value }];
     }
-    case "related": {
-      const { selector, where, has } = condition;
-      const type =
-        where?.kind === "compare" && where.field.kind === "type" && where.operator === "equals"
-          ? typeName(where.value.startsWith("type:") ? where.value.slice("type:".length) : where.value)
-          : "";
+    case "reference":
+      // An attribute alone: it holds when it is yes.
+      return [{ about: "self", direction: "", quantifier: "", type: "", field: "attribute", attribute: condition.name, operator: "is-true", value: "" }];
+    case "quantified": {
+      const [{ selector, where }] = condition.path;
+      const { has } = condition;
+      const ofType =
+        where?.kind === "compare" && where.left.kind === "field" && where.left.field === "type" && where.operator === "equals"
+          ? literalValue(where.right)
+          : null;
       const base = {
         about: "connected" as const,
         direction: selector.direction === "both" ? "any" : selector.direction,
         quantifier: condition.quantifier,
-        type,
+        type: ofType === null ? "" : typeName(ofType.startsWith("type:") ? ofType.slice("type:".length) : ofType),
       };
       if (!has) return [{ ...base, field: "", attribute: "", operator: "exists", value: "" }];
-      const comparisons: Extract<ConditionNode, { kind: "compare" }>[] = [];
-      const collect = (node: ConditionNode) => {
-        if (node.kind === "compare") comparisons.push(node);
-        else {
-          collect(node.left);
-          collect(node.right);
-        }
-      };
-      collect(has);
-      return comparisons.map((comparison) => ({ ...base, ...fieldOf(comparison.field), operator: comparison.operator, value: comparison.value }));
+      return comparisons(has).map((comparison) => ({
+        ...base,
+        ...subjectOf(comparison.left),
+        operator: comparison.operator,
+        value: literalValue(comparison.right) ?? "",
+      }));
     }
+    default:
+      return [];
   }
 };
 
 const describeRule = (rule: ModelRule, typeName: TypeName, context: RuleTextContext): TutorialRule => {
-  let condition: RuleCondition | null = null;
+  let condition: Expr | null = null;
   try {
     // By names, as the steps name attributes.
     condition = parseRuleCondition(displayRuleCondition(ruleConditionText(rule), context, { keepTypes: true }));
