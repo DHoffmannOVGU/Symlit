@@ -17,7 +17,7 @@ import {
   type RuleTextContext,
 } from "./rule-text";
 import { modelRuleSchema, type ModelRuleCondition } from "./contracts";
-import { parseFormula } from "./formula";
+import { readFormula } from "./expression";
 
 const canonical = (text: string) => printRuleCondition(parseRuleCondition(text));
 
@@ -52,7 +52,7 @@ test("where and has take one comparison; and after them is about the element aga
   const grouped = 'any of "has" where (type = "Battery" or type = "Cell") has ([capacity] < 100 and [mass] > 1)';
   assert.equal(canonical(grouped), grouped);
   const related = parseRuleCondition(grouped);
-  assert.equal(related?.kind === "related" && related.has?.kind, "and");
+  assert.equal(related?.kind === "quantified" && related.has?.kind, "and");
   assert.equal(canonical('none of "has" and [mass] > 5'), 'none of "has" and [mass] > 5');
 });
 
@@ -312,5 +312,5 @@ test("own [attribute] compares a related element's value with the element's own 
   assert.equal(builderFromRule(parseRuleCondition('any of "has" has [mass] > own [mass]')), null);
 
   // In a Related Formula's where too.
-  assert.equal(calculator.evaluateFor(graph.elements[0], parseFormula('count(of "has" where [mass] > own [mass])', { aggregates: true })), 1);
+  assert.equal(calculator.evaluateFor(graph.elements[0], readFormula('count(of "has" where [mass] > own [mass])', { related: true })), 1);
 });

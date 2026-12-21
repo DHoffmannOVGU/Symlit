@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateFormula, parseFormula } from "./formula";
+import { readFormula } from "./expression";
+import { evaluateFormula } from "./formula";
 import { resultUnitProblem } from "./formula-units";
 import { conversionFactor, formatFactor, parseUnit } from "./unit-algebra";
 
@@ -34,7 +35,7 @@ test("the factor a unit warning names converts exactly when typed in", () => {
     const problem = resultUnitProblem(result, parseUnit(to));
     const written = /multiply by (\S+) to convert$/.exec(problem ?? "")?.[1];
     assert.ok(written, `${from} → ${to}: ${problem}`);
-    const value = evaluateFormula(parseFormula(`1 * ${written}`), () => 0);
+    const value = evaluateFormula(readFormula(`1 * ${written}`), { value: () => 0 });
     const expected = conversionFactor(parseUnit(from)!, parseUnit(to)!);
     assert.ok(Math.abs(Number(value) - expected) <= 1e-9 * expected, `${from} → ${to}: ${written} gives ${String(value)}, not ${expected}`);
   }
