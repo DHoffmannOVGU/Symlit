@@ -1,4 +1,5 @@
 import type { Node } from "@xyflow/react";
+import type { MagicNodeType } from "@shared/metamodel-setup";
 
 export const METAMODEL_NODE_DRAG_MIME = "application/x-mbse-metamodel-node";
 export const DRAG_PREVIEW_NODE_ID = "__drag-preview__";
@@ -20,7 +21,7 @@ export type SidebarNodeTransfer = {
 
 export type SidebarCreateMetamodelNodeDetail = {
   viewId: number;
-  nodeType: "partdef" | "actiondef" | "concerndef" | "agentdef" | "requirementdef" | "eventdef" | "capabilitydef" | "measuredef";
+  nodeType: MagicNodeType;
   parentTypeId?: string;
   typeLabel?: string;
   icon?: string;

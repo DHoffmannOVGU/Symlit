@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateFormula, formatFormulaValue, parseFormula, type FormulaValue } from "./formula";
+import { formatFormulaValue } from "./formula";
 import { describeLookupTable, interpolateInTable, lookupInTable, parseLookupTable } from "./lookup-table";
 import { RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedGraph } from "./related-formula";
 
@@ -29,14 +29,19 @@ const COP_MAP = `source ; sink ; COP
 10 ; 35 ; 5
 10 ; 55 ; 3.4`;
 
-const calc = (formula: string, values: Record<string, FormulaValue> = {}) =>
-  formatFormulaValue(
-    evaluateFormula(parseFormula(formula), (name) => {
-      if (!(name in values)) throw new Error(`Unknown attribute ${name}`);
-      return values[name];
-    }),
-  );
-const message = (formula: string, values: Record<string, FormulaValue> = {}) => {
+/** What a formula gives on an element with these values: a text with a line break is a table, a number a number. */
+const calc = (formula: string, values: Record<string, string | number> = {}) => {
+  const attributes: GraphAttribute[] = Object.entries(values).map(([name, value]) => ({
+    id: name,
+    name,
+    type: typeof value === "number" ? "number" : value.includes("\n") ? "table" : "string",
+    value: String(value),
+  }));
+  attributes.push({ id: "result", name: "result", type: "related", formula, value: "" });
+  const graph: RelatedGraph = { elements: [{ id: "e", name: "e", type: "Element", attributes }], relationships: [] };
+  return formatFormulaValue(new RelatedCalculator(graph).value("e", "result"));
+};
+const message = (formula: string, values: Record<string, string | number> = {}) => {
   try {
     return calc(formula, values);
   } catch (error) {
@@ -109,10 +114,11 @@ test("lookup and interpolate in a formula read a Table attribute", () => {
 });
 
 test("a lookup that is written wrong says how to write it", () => {
-  assert.match(message("lookup(3, 1)"), /first value is a Table attribute in square brackets/);
+  assert.match(message("lookup(3, 1)"), /the table is not a table/);
+  assert.equal(calc('if([S] >= 9, lookup([table], [S], [O], [D]), "-")', { table: PRIORITY, S: 9, O: 5, D: 8 }), "H");
   assert.match(message("lookup([table])"), /lookup takes lookup\(\[table\], a, b, …\)/);
   assert.match(message("interpolate([curve], 1, 2, 3)"), /interpolate takes/);
-  assert.match(message("lookup([S], 1)", { S: 9 }), /\[S\] is not a Table attribute/);
+  assert.match(message("lookup([S], 1)", { S: 9 }), /\[S\] is not a table/);
   assert.match(message("lookup([table], 1, 1, 1)", { table: PRIORITY.split("\n").slice(0, 2).join("\n") }), /no row of \[table\] matches severity 1/);
 });
 
@@ -154,4 +160,39 @@ test("an FMEA line looks its priority up from the ratings of related elements", 
   // The key can be an aggregate written in the lookup itself.
   line.attributes[4].formula = 'lookup([priority table], max([severity] of "causes"), [occurrence], [detection])';
   assert.equal(new RelatedCalculator(graph).value("line", "priority"), "M");
+});
+
+test("a table held by a related element is read through only(…), also two steps away", () => {
+  const FUEL_INDEX = "fuel mass ; index\n10000 ; -3\n10500 ; -3\n13500 ; -3\n14000 ; -4";
+  const graph: RelatedGraph = {
+    elements: [
+      { id: "type", name: "A320neo", type: "Aircraft type", attributes: [attribute("fuel index table", "table", FUEL_INDEX)] },
+      {
+        id: "aircraft",
+        name: "D-AXXA",
+        type: "Aircraft",
+        attributes: [attribute("fuel index table", "related", "", 'only([fuel index table] of "is of type")')],
+      },
+      {
+        id: "flight",
+        name: "XA 9001",
+        type: "Flight",
+        attributes: [
+          attribute("landing fuel", "number", "13960"),
+          // The aircraft passes its type's table on; the flight reads it where it uses it.
+          attribute("fuel index", "related", "", 'interpolate(only([fuel index table] of "operated with"), [landing fuel])'),
+        ],
+      },
+    ],
+    relationships: [
+      { id: "r1", source: "aircraft", target: "type", name: "is of type" },
+      { id: "r2", source: "flight", target: "aircraft", name: "operated with" },
+    ],
+  };
+  assert.ok(Math.abs(Number(new RelatedCalculator(graph).value("flight", "fuel index")) + 3.92) < 1e-9);
+  // Any other aggregate is not a table, and the message names the attribute.
+  graph.elements[2].attributes[1].formula = 'interpolate(sum([fuel index table] of "operated with"), [landing fuel])';
+  assert.throws(() => new RelatedCalculator(graph).value("flight", "fuel index"));
+  graph.elements[2].attributes[1].formula = 'interpolate(count(of "operated with"), [landing fuel])';
+  assert.throws(() => new RelatedCalculator(graph).value("flight", "fuel index"), /is not a table.*only\(\[table\] of "relationship"\)/);
 });

@@ -3,6 +3,7 @@ import { Equal } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { useEquivalents, useFlow } from "@/hooks/use-flow";
 import {
+  conceptSideOf,
   correspondencesFrom,
   counterpartOf,
   describeConceptRelationship,
@@ -12,7 +13,6 @@ import {
 import { useConceptRelations } from "./useConceptRelations";
 import { useDiagramModel } from "../../state/DiagramModelProvider";
 import { useDiagramStore } from "../../state/DiagramStoreProvider";
-import { conceptSideOf } from "./CorrespondenceEditor";
 
 const edgeTypeOf = (edge: { type?: string; data?: unknown }) =>
   edge.type ?? (edge.data as { edgeType?: string } | undefined)?.edgeType;

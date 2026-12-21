@@ -1,4 +1,9 @@
-import type { AiMetamodelProposal } from "@shared/ai-metamodel";
+import {
+  aiMetamodelNodeTypes,
+  type AiMetamodelNodeKind,
+  type AiMetamodelProposal,
+} from "@shared/ai-metamodel";
+import { magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import type {
   DiagramEdge,
   DiagramNode as Node,
@@ -8,16 +13,13 @@ import type {
 import { getDefaultNodeStyle } from "@/components/layout/sidebar/SidebarConstants";
 import { getEdgeMarkers } from "./edge-utils";
 
-const kindMeta = {
-  object: { nodeType: "partdef", typeLabel: "Object" },
-  behavior: { nodeType: "actiondef", typeLabel: "Behavior" },
-  concern: { nodeType: "concerndef", typeLabel: "Concern" },
-  performer: { nodeType: "agentdef", typeLabel: "Performer" },
-  requirement: { nodeType: "requirementdef", typeLabel: "Need" },
-  event: { nodeType: "eventdef", typeLabel: "Event" },
-  capability: { nodeType: "capabilitydef", typeLabel: "Capability" },
-  measure: { nodeType: "measuredef", typeLabel: "Measure" },
-} as const;
+/** The canvas node type and type name each AI element kind becomes. */
+const kindMeta = (kind: AiMetamodelNodeKind) => {
+  const nodeType = aiMetamodelNodeTypes[kind];
+  if (!nodeType) return undefined;
+  const typeLabel = magicNodeTypeCatalog.find((item) => item.id === nodeType)?.label ?? nodeType;
+  return { nodeType, typeLabel };
+};
 
 export type MetamodelLayoutDirection = "TB" | "LR";
 
@@ -48,7 +50,7 @@ export function buildMetamodelProposalElements(
   const idMap = new Map<string, string>();
   const skipped: string[] = [];
   proposal.nodes.forEach((node, index) => {
-    if (!kindMeta[node.kind]) {
+    if (!kindMeta(node.kind)) {
       skipped.push(`Unsupported element type "${node.kind}" for "${node.name}".`);
       return;
     }
@@ -59,7 +61,7 @@ export function buildMetamodelProposalElements(
   const startY = existingNodes.length ? Math.min(...existingNodes.map((node) => node.position.y)) : 0;
   const columns = Math.max(1, Math.ceil(Math.sqrt(proposal.nodes.length)));
   const nodes: Node[] = proposal.nodes.flatMap((node, index) => {
-    const meta = kindMeta[node.kind];
+    const meta = kindMeta(node.kind);
     if (!meta) return [];
     const style = getDefaultNodeStyle(meta.nodeType, meta.typeLabel);
     const id = idMap.get(node.id)!;

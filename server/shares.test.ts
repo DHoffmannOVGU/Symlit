@@ -158,3 +158,21 @@ test("the live view reads the shared project and its metamodels, nothing else, n
   await alice("DELETE", `/api/projects/${model.id}/share`);
   assert.equal((await viewer("GET", `/api/projects/${model.id}`)).status, 404);
 });
+
+test("a link names the metamodels its project builds on, and opens those they build on too", async () => {
+  const alice = as(await newBrowser());
+  const project = (name: string, projectType: string, referencedMetamodels: number[] = []) =>
+    alice("POST", "/api/projects", { name, projectType, referencedMetamodels }).then((answer) => answer.json);
+  const base = await project("Base types", "metamodel");
+  const plant = await project("Plant types", "metamodel", [base.id]);
+  const model = await project("Plant B", "instance", [plant.id]);
+  const { shareToken } = (await alice("PUT", `/api/projects/${model.id}/share`)).json;
+
+  const summary = await as("")("GET", `/api/shares/${shareToken}`);
+  assert.deepEqual(summary.json.metamodels, ["Plant types"]);
+  const live = await as("")("GET", `/api/shares/${shareToken}/project`);
+  assert.deepEqual(live.json.referencedMetamodels, [{ id: plant.id, name: "Plant types" }]);
+  const read = (id: number) =>
+    fetch(`${baseUrl}/api/projects/${id}`, { headers: { "x-symlit-share": shareToken } }).then((r) => r.status);
+  assert.equal(await read(base.id), 200, "a metamodel further down is opened too");
+});

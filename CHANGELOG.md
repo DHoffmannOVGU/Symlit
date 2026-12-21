@@ -81,7 +81,7 @@
 - Related Formulas: `list([name] of "crewed by")` and `only([name] of
   "at berth")` read the related elements' names (also `[type]` and
   `[description]`), so a name no longer has to be copied into a text
-  attribute. `name of "…"` without brackets says to write `[name]`. (#189)
+  attribute. `name of "…"` without brackets reads the same. (#189)
 - Metamodels: a type's attribute can be marked **Unique within the type**
   (part numbers, race numbers, station codes). Validate (also the API's)
   reports elements of the type and its specializations that share a value,
@@ -308,12 +308,77 @@
   once there are some. Search, sorting and Back up all appear with the first
   project. An empty diagram says how to begin. Project cards and the filter
   say **Model** where they said Instance.
+- Formulas, conditions and model rules are one language now. What you can
+  write after `where`, after `has`, in `if(…)` and in a rule is the same
+  everywhere, read by one reader and calculated by one calculator
+  (`shared/expression.ts`; decision record
+  `docs/decisions/expression-language.md`). Existing formulas and rules
+  calculate as before. What one place read and another refused now reads in
+  every place:
+  - both sides of a comparison calculate, also after `where`, `has` and in
+    `if(…)`: `if([measured] >= [target], 1, 0)`, `count(of "stops at" where
+    [level] - own [base level] > 3)`,
+    `if(count(of "made by" where [country] = "China") > 0, [CO2], 0)`
+    (#181, #183, #216);
+  - `own [x]` stands on either side of a comparison and inside what an
+    aggregate adds up, also inside `if(…)`:
+    `sum(if([level] < own [top level], 1, 0) of "stops at")`. Such a sum gave
+    0 before (#287);
+  - a Yes/No attribute alone is a condition (`if([refrigerated], 4, 20)`,
+    `for Vaccine where [refrigerated] and [temperature] < 8`), and `not`
+    works wherever a condition stands (#272);
+  - `name`, `type` and `description` are values like any other:
+    `count(of "same as" where name = own name)`, `list(name of "at berth")`
+    (#271);
+  - an aggregate can stand inside another and takes its step on each related
+    element: `sum(count(of "contains") of "consists of")`. A path written as
+    `of … of …` is still refused and says how to write it;
+  - `lowest([x])`, `highest([x])` and `count([x])` read in rules and after
+    `where` as they do in a formula (#180).
+  Messages for a mistake changed with it: a bare word says
+  `"mass": attributes go in square brackets ([mass]), texts in quotes
+  ("mass").`, an unfinished formula says after what something is missing.
 - Exporting a model includes its metamodels by default, in the export dialog
   and in the API, so a default export can be imported again (#71).
 - License changed from Apache-2.0 to AGPL-3.0-only. v0.1.0 and earlier remain
   available under Apache-2.0.
 
 ### Fixed
+- **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
+  recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
+  reported as not settling, leaving half its values empty. Repeating the loop
+  now jumps ahead every three steadily shrinking rounds (Aitken's Δ²), so such
+  a loop settles in a few rounds (the ammonia loop of modelling run 40 at
+  1.5-0.8 % purge: all values, matching an independent calculation, 1 s
+  instead of 2 min). A loop still closing in after 1,000 rounds is said to be
+  still settling, with how much it changes per round, instead of being told
+  to be broken; a loop taken for settled must also have nearly nothing left to change.
+- **Identical relationships count each (#426):** two relationships with the
+  same ends, name and values in one diagram (two checks that both read
+  61 °C, two equal parts fitted in parallel) were counted once by every
+  Related Formula, without a word. Each now counts. A linked copy in another
+  diagram still counts once with its original, and so does the same
+  relationship drawn anew in another diagram (from before linked copies).
+- **Dates plus months or years (#403):** a formula that adds a value in
+  months, years, weeks or hours to a date (`[works began] + [published
+  duration]` with the duration in months) counts it as days, as before, but
+  Validate now says so: "it adds a value in months to a date, which counts
+  it as days: multiply by 30.4375 to convert". Adding something that is not a
+  time at all (metres, euros) to a date is reported too.
+- **Rules after an Ecore import** (#387): a rule imported from an Ecore
+  file now names its type as a rule made in the metamodel does
+  (`node:<type id>`). Before, a rule about a type whose name is its Ecore
+  class name was given a bare id, matched no element and Validate said
+  nothing: 9 of 14 rules of the airport model did nothing after a round trip.
+  A rule about a type that is no class of the file is now named in the
+  import's notes.
+- **Update from pattern with different options** (#378): a diagram with
+  inserts of one pattern made with different options now gets one review per
+  insert. Before, each insert's own shared element made it show up again in
+  the pass for every other configuration, compared with the wrong options:
+  elements of other options were offered ticked as "New in the pattern"
+  (216 wrong elements in an 18-storey tower). Reviewing one insert now
+  reviews that insert only.
 - Patterns: renaming a pattern in its settings shows the new name in the
   sidebar's pattern list at once; before, only after a reload.
 - Canvas toolbar: **Align** is available only with two or more elements

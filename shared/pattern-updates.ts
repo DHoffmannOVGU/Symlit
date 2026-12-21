@@ -52,8 +52,15 @@ export const patternOriginSchema = z
   })
   .passthrough();
 
+/**
+ * Where an element or relationship was copied from; null when it is not a
+ * copy. Most elements are not, so those return before the schema check: the
+ * editor asks this of every element after each change.
+ */
 export function originOf(data: unknown): PatternOrigin | null {
-  const parsed = patternOriginSchema.safeParse((data as { pattern?: unknown } | null | undefined)?.pattern);
+  const pattern = (data as { pattern?: unknown } | null | undefined)?.pattern;
+  if (typeof pattern !== "object" || pattern === null) return null;
+  const parsed = patternOriginSchema.safeParse(pattern);
   return parsed.success ? (parsed.data as PatternOrigin) : null;
 }
 

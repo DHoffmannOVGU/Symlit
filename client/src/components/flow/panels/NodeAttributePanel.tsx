@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, useEffect } from "react";
-import { formulaReferenceNames, parseFormula } from "@shared/formula";
+import { formulaReferenceNames, readFormula } from "@shared/expression";
 import { remapOwnReferences, resolveAttributeReference, storeRelatedFormula } from "@shared/related-formula";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
@@ -110,9 +110,15 @@ export function NodeAttributePanel({
   const [inheritDialogOpen, setInheritDialogOpen] = useState(false);
   const [selectedParentId, setSelectedParentId] = useState<string>("");
   const [selectedInherited, setSelectedInherited] = useState<Set<string>>(new Set());
+  // The types this element can be of: never itself (a type in a metamodel is
+  // in the diagram's own types, and must not be offered as its own type).
+  const typeChoices = useMemo(
+    () => availablePartDefs.filter((def) => def.id !== node?.id),
+    [availablePartDefs, node?.id],
+  );
   // Instance projects also receive the built-in types in availablePartDefs;
   // they are listed above as "(Default)" already.
-  const metamodelTypes = availablePartDefs.filter((def) => !def.id.startsWith("__default_"));
+  const metamodelTypes = typeChoices.filter((def) => !def.id.startsWith("__default_"));
   const attributeValueLabel = node?.type === "part" ? "Value" : "Default value";
 
   const { preview: previewRelated, formulaContext } = useRelatedCalculation();
@@ -121,7 +127,7 @@ export function NodeAttributePanel({
       // On a type, the formula is only checked: each element of the type calculates it.
       if (node?.type !== "part") {
         try {
-          const parsed = parseFormula(attr.formula ?? "", { aggregates: true });
+          const parsed = readFormula(attr.formula ?? "", { related: true });
           formulaReferenceNames(parsed).forEach((name) => resolveAttributeReference(name, attributes, attr.id));
           return { references: [], note: "Each element of this type calculates it over its own related elements." };
         } catch (error) {
@@ -183,11 +189,11 @@ export function NodeAttributePanel({
 
   useEffect(() => {
     if (nodeTypeId || kindNamed(nodeTypeLabel)) return;
-    const match = availablePartDefs.find((def) => def.label === nodeTypeLabel);
+    const match = typeChoices.find((def) => def.label === nodeTypeLabel);
     if (match) {
       setNodeTypeId(match.id);
     }
-  }, [availablePartDefs, nodeTypeId, nodeTypeLabel]);
+  }, [typeChoices, nodeTypeId, nodeTypeLabel]);
 
   const parentOptions = useMemo(() => {
     if (nodeTypeId) {
@@ -455,7 +461,7 @@ export function NodeAttributePanel({
                   value={
                     nodeTypeId ||
                     kindNamed(nodeTypeLabel)?.builtInTypeId ||
-                    availablePartDefs.find((def) => def.label === nodeTypeLabel)?.id ||
+                    typeChoices.find((def) => def.label === nodeTypeLabel)?.id ||
                     DEFAULT_KIND.builtInTypeId
                   }
                   onValueChange={(value) => {
@@ -466,7 +472,7 @@ export function NodeAttributePanel({
                       setInheritStyle(false);
                       return;
                     }
-                    const match = availablePartDefs.find((def) => def.id === value);
+                    const match = typeChoices.find((def) => def.id === value);
                     setNodeTypeLabel(match?.label || DEFAULT_KIND.label);
                     setNodeTypeId(match?.id);
                     setInheritStyle(true);

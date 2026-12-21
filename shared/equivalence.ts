@@ -66,6 +66,26 @@ export function readRelationCorrespondences(data: unknown): RelationCorresponden
 
 type NamedAttribute = { id: string; name: string };
 
+export type ConceptSide = {
+  label: string;
+  attributes: Array<{ id: string; name: string }>;
+};
+
+/**
+ * A concept as Same as shows it: its label (or `fallbackLabel`) and the
+ * attributes a correspondence can name (an id and a non-blank name).
+ */
+export function conceptSideOf(node: { data?: unknown } | undefined, fallbackLabel: string): ConceptSide {
+  const data = (node?.data ?? {}) as { label?: unknown; attributes?: unknown };
+  const attributes = Array.isArray(data.attributes)
+    ? data.attributes.flatMap((attribute) => {
+        const { id, name } = (attribute ?? {}) as { id?: unknown; name?: unknown };
+        return typeof id === "string" && typeof name === "string" && name.trim() ? [{ id, name: name.trim() }] : [];
+      })
+    : [];
+  return { label: typeof data.label === "string" && data.label.trim() ? data.label : fallbackLabel, attributes };
+}
+
 const normalizedName = (name: string) => name.trim().toLocaleLowerCase();
 
 /**

@@ -2,6 +2,7 @@ import { formatMultiselectValue } from "./attribute-values";
 import { ROOT_CLASS, STYLE_KEYS, SYMLIT_SOURCE } from "./ecore-export";
 import { readProjectSymbols } from "./symbols";
 import { isMagicRelationType } from "./metamodel-setup";
+import { getModelRuleNodeTarget } from "./model-rules";
 import type { ProjectFileInput } from "./project-file";
 import { parseRuleCondition } from "./rule-text";
 import { localName, parseXml, XmlError, type XmlElement } from "./xml";
@@ -17,7 +18,10 @@ import { localName, parseXml, XmlError, type XmlElement } from "./xml";
  * becomes a metamodel. Browser-safe.
  */
 
-export class EcoreImportError extends Error {}
+/** A file that cannot be read as Ecore or XMI. The server answers it with 400 (`status`). */
+export class EcoreImportError extends Error {
+  readonly status = 400;
+}
 
 const GENMODEL_SOURCE = "http://www.eclipse.org/emf/2002/GenModel";
 const DEFAULT_DIAGRAM = "Types";
@@ -532,6 +536,20 @@ function build(ecore: string): Built {
 
   // Model rules: on a class (about that type) or on a package.
   const classByName = new Map(types.map(([, info]) => [info.name, info]));
+  const classByLabel = new Map(types.map(([, info]) => [info.label.trim().toLocaleLowerCase(), info]));
+  /**
+   * A rule's target as a rule in a metamodel names one of its types,
+   * `node:<type id>` (#387): a bare id matches no element. A target that is
+   * no class of the file is kept as written (a kind, or "all") and, unless it
+   * names a type, said in the notes.
+   */
+  const targetOf = (name: string, target: string | undefined, about?: ClassInfo): string => {
+    const type = about ?? (target ? classByName.get(target) ?? classByLabel.get(target.trim().toLocaleLowerCase()) : undefined);
+    if (type) return getModelRuleNodeTarget(type.nodeId);
+    if (!target || target === "all") return "all";
+    model.notes.push(`The rule "${name}" is about "${target}", which is no class of this file; it may match nothing.`);
+    return target;
+  };
   const readRules = (holder: XmlElement, key: number, about?: ClassInfo) => {
     for (const annotation of annotationsOf(holder, SYMLIT_SOURCE.rule)) {
       const details = detailsOf(annotation);
@@ -541,7 +559,7 @@ function build(ecore: string): Built {
         id: details.id || `rule_${key}_${name}`,
         name,
         enabled: details.enabled !== "false",
-        targetType: about?.nodeId ?? (details.target && classByName.get(details.target)?.nodeId) ?? details.target ?? "all",
+        targetType: targetOf(name, details.target, about),
         outcome: outcomeOf(details.outcome),
       };
       if (condition.trim().startsWith("{")) {

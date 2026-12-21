@@ -55,6 +55,7 @@ import {
   type RelatedSelector,
   type RouteOperator,
 } from "./formula";
+import { isTableFunction } from "./lookup-table";
 
 /**
  * Whose value a reference reads: the element the expression is looking at
@@ -131,6 +132,14 @@ export type Expr =
    * related elements does not hold.
    */
   | { kind: "quantified"; quantifier: Quantifier; path: Step[]; has: Expr | null };
+
+export type FieldExpr = Extract<Expr, { kind: "field" }>;
+export type AggregateExpr = Extract<Expr, { kind: "aggregate" }>;
+export type ShareExpr = Extract<Expr, { kind: "share" }>;
+export type CompareExpr = Extract<Expr, { kind: "compare" }>;
+export type QuantifiedExpr = Extract<Expr, { kind: "quantified" }>;
+/** An expression that looks at related elements: at the end of its path, `[x]` reads them. */
+export type PathExpr = AggregateExpr | ShareExpr | QuantifiedExpr;
 
 export interface ReadOptions {
   /**
@@ -241,7 +250,7 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
       return `Give the elements in between a Related Formula that ${fn === "count" ? "counts" : "takes"} the first step, and ${fn === "count" ? "add it up" : `${fn} that`} here.`;
     }
     const inner = `${fn}(${value ? `${printExpression(value)} ` : ""}of ${printSelector(first.selector)})`;
-    return `For two steps, write one aggregate inside the other: ${fn === "count" ? "sum" : fn}(${inner} of ${printSelector(second)}). Or give the elements in between a Related Formula for the first step.`;
+    return `For two steps, write one aggregate inside the other, the inner one is taken on each element the outer one reaches: ${fn === "count" ? "sum" : fn}(${inner} of ${printSelector(second)}). Or give the elements in between a Related Formula for the first step.`;
   };
 
   /** The rest of an aggregate, from "of" to its closing parenthesis. */
@@ -584,7 +593,9 @@ function check(node: Expr, at: Position): void {
     case "call": {
       // ifempty gives one of its values as it is; every other function calculates with them.
       const inner = node.name === "ifempty" && at !== "number" ? "result" : "number";
-      node.args.forEach((arg) => check(arg, inner));
+      // lookup and interpolate take a table first, and lookup may look a text up (#222).
+      const table = isTableFunction(node.name);
+      node.args.forEach((arg, index) => check(arg, table && (index === 0 || node.name === "lookup") ? "result" : inner));
       break;
     }
     case "if":
@@ -774,3 +785,195 @@ export function printExpression(node: Expr): string {
 
 const isCondition = (node: Expr) =>
   node.kind === "compare" || node.kind === "and" || node.kind === "or" || node.kind === "not" || node.kind === "quantified";
+
+/**
+ * The value a number, a text in quotes or yes/no stands for, as text; null
+ * for anything that is read or calculated.
+ */
+export function literalValue(node: Expr | null): string | null {
+  if (!node) return null;
+  if (node.kind === "text" || node.kind === "truth") return node.value;
+  if (node.kind === "number") return numberLiteral(node.value);
+  if (node.kind === "negate" && node.operand.kind === "number") return numberLiteral(-node.operand.value);
+  return null;
+}
+
+/**
+ * The references an expression reads on the element it is calculated for,
+ * in the order they are written: those outside every aggregate, share and
+ * phrase over related elements. Inside one of those, `[x]` reads a related
+ * element.
+ */
+export function frameReferences(node: Expr): ReferenceExpr[] {
+  const found: ReferenceExpr[] = [];
+  const visit = (current: Expr): void => {
+    switch (current.kind) {
+      case "reference":
+        found.push(current);
+        return;
+      case "negate":
+      case "not":
+        visit(current.operand);
+        return;
+      case "binary":
+      case "and":
+      case "or":
+        visit(current.left);
+        visit(current.right);
+        return;
+      case "compare":
+        visit(current.left);
+        if (current.right) visit(current.right);
+        return;
+      case "call":
+        current.args.forEach(visit);
+        return;
+      case "if":
+        visit(current.condition);
+        visit(current.then);
+        visit(current.otherwise);
+        return;
+      default:
+        return;
+    }
+  };
+  visit(node);
+  return found;
+}
+
+/** The names of `frameReferences`: the attributes of its own element a formula needs to be there. */
+export const formulaReferenceNames = (node: Expr): string[] => frameReferences(node).map((reference) => reference.name);
+
+/** An aggregate, share or phrase of an expression. */
+export interface FoundPath {
+  node: PathExpr;
+  /** It stands inside another one, so it starts at a related element, not at the expression's own. */
+  nested: boolean;
+}
+
+/** A reference in an expression's text, and whose attribute it names. */
+export interface ScopedReference {
+  name: string;
+  start: number;
+  end: number;
+  /**
+   * null: an attribute of the element the expression belongs to. Otherwise
+   * the aggregate, share or phrase whose related elements have it.
+   */
+  within: PathExpr | null;
+  /** `within` stands inside another aggregate, share or phrase. */
+  nested: boolean;
+  /** It stands in what an aggregate or share takes from each related element, not in a `where` or `has`. */
+  taken: boolean;
+}
+
+/** Visits every part of an expression with the aggregate, share or phrase whose related elements it reads. */
+function walk(
+  node: Expr,
+  visitor: { reference?(reference: ReferenceExpr, within: FoundPath | null, taken: boolean): void; path?(found: FoundPath): void; compare?(node: CompareExpr): void },
+): void {
+  const visit = (current: Expr, within: FoundPath | null, taken: boolean): void => {
+    const inside = (path: PathExpr): FoundPath => {
+      const found = { node: path, nested: within !== null };
+      visitor.path?.(found);
+      return found;
+    };
+    switch (current.kind) {
+      case "reference":
+        visitor.reference?.(current, within, taken);
+        return;
+      case "negate":
+      case "not":
+        visit(current.operand, within, taken);
+        return;
+      case "binary":
+      case "and":
+      case "or":
+        visit(current.left, within, taken);
+        visit(current.right, within, taken);
+        return;
+      case "compare":
+        visitor.compare?.(current);
+        visit(current.left, within, taken);
+        if (current.right) visit(current.right, within, taken);
+        return;
+      case "call":
+        current.args.forEach((arg) => visit(arg, within, taken));
+        return;
+      case "if":
+        visit(current.condition, within, taken);
+        visit(current.then, within, taken);
+        visit(current.otherwise, within, taken);
+        return;
+      case "aggregate": {
+        const found = inside(current);
+        if (current.value) visit(current.value, found, true);
+        for (const step of current.path) if (step.where) visit(step.where, found, false);
+        return;
+      }
+      case "share": {
+        const found = inside(current);
+        visit(current.value, found, true);
+        // The limit is read where the share stands; by [share] on a branch.
+        visit(current.limit, within, taken);
+        if (current.by) visitor.reference?.(current.by, found, false);
+        return;
+      }
+      case "quantified": {
+        const found = inside(current);
+        for (const step of current.path) if (step.where) visit(step.where, found, false);
+        if (current.has) visit(current.has, found, false);
+        return;
+      }
+      default:
+        return;
+    }
+  };
+  visit(node, null, false);
+}
+
+/** Every reference of an expression with where it stands, in the order they are written. */
+export function scopedReferences(node: Expr): ScopedReference[] {
+  const found: ScopedReference[] = [];
+  walk(node, {
+    reference: (reference, within, taken) => {
+      if (reference.start === undefined || reference.end === undefined) return;
+      // `own [x]` is the attribute of the element the expression belongs to, wherever it stands.
+      const related = reference.scope === "own" ? null : within;
+      found.push({
+        name: reference.name,
+        start: reference.start,
+        end: reference.end,
+        within: related?.node ?? null,
+        nested: related?.nested ?? false,
+        taken: related !== null && taken,
+      });
+    },
+  });
+  return found.sort((a, b) => a.start - b.start);
+}
+
+/** The aggregates, shares and phrases of an expression, in the order they are written. */
+export function pathExpressions(node: Expr): FoundPath[] {
+  const found: FoundPath[] = [];
+  walk(node, { path: (path) => found.push(path) });
+  return found;
+}
+
+/** A relationship an expression names after `of` or `along`, with where its name stands. */
+export type NamedSelector = RelatedSelector & { relationship: string; start: number; end: number; nested: boolean };
+
+/** The relationships an expression names, in the order they are written. */
+export function namedSelectors(node: Expr): NamedSelector[] {
+  return pathExpressions(node)
+    .flatMap(({ node: path, nested }) => path.path.map((step) => ({ ...step.selector, nested })))
+    .filter((selector): selector is NamedSelector => selector.relationship !== null && selector.start !== undefined && selector.end !== undefined)
+    .sort((a, b) => a.start - b.start);
+}
+
+/** The comparisons of an expression, wherever they stand, in the order they are written. */
+export function comparisons(node: Expr): CompareExpr[] {
+  const found: CompareExpr[] = [];
+  walk(node, { compare: (compare) => found.push(compare) });
+  return found;
+}

@@ -3,7 +3,8 @@ import { isCalculatedAttribute } from "@shared/related-formula";
 import ppr from "../templates/library/ppr.json";
 import processFmea from "../templates/library/process-fmea.json";
 import requirements from "../templates/library/requirements.json";
-import { importProjectFile, ProjectFileError } from "./project-import";
+import { NotFoundError } from "../errors";
+import { importProjectFile } from "./project-import";
 
 /*
  * The metamodel library: verified metamodels shipped with Symlit, offered to
@@ -87,7 +88,7 @@ export function listLibraryMetamodels(): LibraryMetamodelSummary[] {
  */
 export async function copyLibraryMetamodel(id: string, userId: number, input: { name?: string; withExample?: boolean }) {
   const file = getLibraryFile(id);
-  if (!file) throw Object.assign(new ProjectFileError("This metamodel is not in the library"), { status: 404 });
+  if (!file) throw new NotFoundError("This metamodel is not in the library");
   const metamodel = metamodelOf(file);
   const named = { ...metamodel, project: { ...metamodel.project, name: input.name || metamodel.project.name } };
   if (input.withExample) {
