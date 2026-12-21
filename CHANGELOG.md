@@ -307,6 +307,15 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
+  recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
+  reported as not settling, leaving half its values empty. Repeating the loop
+  now jumps ahead every three steadily shrinking rounds (Aitken's Δ²), so such
+  a loop settles in a few rounds (the ammonia loop of modelling run 40 at
+  1.5-0.8 % purge: all values, matching an independent calculation, 1 s
+  instead of 2 min). A loop still closing in after 1,000 rounds is said to be
+  still settling, with how much it changes per round, instead of being told
+  to be broken; a loop taken for settled must also have nearly nothing left to change.
 - **Identical relationships count each (#426):** two relationships with the
   same ends, name and values in one diagram (two checks that both read
   61 °C, two equal parts fitted in parallel) were counted once by every
