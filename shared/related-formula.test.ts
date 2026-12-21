@@ -844,3 +844,36 @@ test("an aggregate reaching one element without the attribute says so in the sin
     /^"fed mass" of Tank adds up nothing: the element related by "feeds" has no attribute "weight"\./,
   );
 });
+
+test("Validate reports an aggregate that leaves out related elements lacking the attribute (#447)", () => {
+  // A cuvée blends wine lots of two subtypes; only the vins clairs have a grape cost.
+  const graph: RelatedGraph = {
+    elements: [
+      element("Cuvee", "Cuvée", [related("cost", 'sum([grape cost] of "blends")')]),
+      element("A", "Vin clair", [number("grape cost", "100"), number("volume", "10")]),
+      element("B", "Vin clair", [number("grape cost", "50"), number("volume", "10")]),
+      element("R1", "Reserve wine", [number("volume", "5")]),
+      element("R2", "Reserve wine", [number("volume", "5")]),
+    ],
+    relationships: ["A", "B", "R1", "R2"].map((target) => link("Cuvee", target, "blends")),
+  };
+  const issuesFor = (formula: string) => {
+    const model: RelatedGraph = {
+      ...graph,
+      elements: graph.elements.map((e) => (e.id === "Cuvee" ? { ...e, attributes: [related("cost", formula)] } : e)),
+    };
+    return unmatchedAggregateIssues(model, new RelatedCalculator(model), ["Cuvee"]).map((issue) => issue.message);
+  };
+  assert.deepEqual(issuesFor('sum([grape cost] of "blends")'), [
+    '"cost" of Cuvee leaves elements out: 2 of the 4 elements related by "blends" have no attribute "grape cost" (R1, R2), so they do not take part. ' +
+      'Give them the attribute, or leave them out on purpose with a where (where type = "…" or where [x] is set). Formula: sum([grape cost] of "blends")',
+  ]);
+  // Left out on purpose: nothing to report.
+  assert.deepEqual(issuesFor('sum([grape cost] of "blends" where type = "Vin clair")'), []);
+  assert.deepEqual(issuesFor('sum([grape cost] of "blends" where [grape cost] is set)'), []);
+  // All have it, or a count: nothing to report.
+  assert.deepEqual(issuesFor('sum([volume] of "blends")'), []);
+  assert.deepEqual(issuesFor('count(of "blends")'), []);
+  // None has it: the misspelling message, not this one.
+  assert.match(issuesFor('sum([grape kost] of "blends")')[0], /adds up nothing/);
+});

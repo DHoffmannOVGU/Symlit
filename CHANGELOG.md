@@ -307,6 +307,14 @@
   available under Apache-2.0.
 
 ### Fixed
+- **An aggregate that leaves out some related elements says so** (#447): a
+  relationship to a supertype reaches subtypes of which only some have the
+  attribute added up, and the others were skipped without a word, so
+  `sum([grape cost] of "blends")` gave a cuvée the cost of its vins clairs
+  only. Validate (editor and API) now warns "4 of the 10 elements related by
+  "blends" have no attribute "grape cost" (…)". Elements a `where` leaves out
+  (`where type = "Vin clair"`, `where [grape cost] is set`) are left out on
+  purpose and not reported. Values are calculated as before.
 - **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
   recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
   reported as not settling, leaving half its values empty. Repeating the loop

@@ -178,7 +178,10 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   `only([name] of "at berth")` shows a call's berth, `list([name] of "crewed by")` its crew. It
   follows a rename. An attribute called `name` on the related element comes first.
 - Over no related elements, `count` and `sum` give 0 and `avg`, `min` and `max` are *not
-  calculated yet*. Related elements without the attribute do not take part; one whose value is
+  calculated yet*. Related elements without the attribute do not take part, and Validate says
+  so when only some lack it (`4 of the 10 elements related by "blends" have no attribute "grape
+  cost"`): leave them out on purpose with `where type = "Vin clair"` or `where [grape cost] is set`
+  and the warning goes. One whose value is
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:
   the first step of a chain starts at 0 with
   `ifempty(max([end] of incoming "followed by"), 0)`. When a step before it cannot be

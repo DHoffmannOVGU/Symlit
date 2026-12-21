@@ -1367,6 +1367,23 @@ export class RelatedCalculator {
     return { value: aggregateValues(node.fn, values), explanation };
   }
 
+  /**
+   * The related elements an aggregate takes its values from: those its
+   * relationship reaches that its `where` keeps (#447). Null when the
+   * `where` cannot be decided yet, because a value it reads is missing.
+   */
+  aggregateCandidates(elementId: string, node: AggregateNode): RelatedElement[] | null {
+    const element = this.elements.get(elementId);
+    if (!element) return null;
+    const related = this.related(elementId, node.selector);
+    if (!node.where) return related;
+    try {
+      return related.filter((candidate) => this.holds(candidate, node.where!, true, element));
+    } catch {
+      return null;
+    }
+  }
+
   /** An element of the graph. */
   element(id: string): GraphElement | undefined {
     return this.elements.get(id);

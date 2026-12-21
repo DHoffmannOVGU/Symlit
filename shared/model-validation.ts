@@ -2,7 +2,7 @@ import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
 import { formulaAggregates, formulaReferenceNames, parseFormula, scopedReferences, type FormulaNode } from "./formula";
-import { ELEMENT_FIELDS, isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
+import { ELEMENT_FIELDS, isCalculatedAttribute, resolveAttributeReference, resolveRelatedAttribute, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import { FormulaUnits, resultUnitProblem } from "./formula-units";
 import { parseUnit } from "./unit-algebra";
 import {
@@ -532,10 +532,13 @@ export interface KnownNames {
  * has, or an attribute that none of the related elements has (or, when the
  * aggregate reaches no element yet, that nothing in the model or its
  * metamodels has). Such a formula gives 0 or stays empty without a message,
- * which is almost always a misspelt name. A related element that lacks the
- * attribute still just does not take part, as long as one of them has it.
- * Grouped like invalidFormulaIssues: one issue per attribute, formula and
- * problem, naming the elements.
+ * which is almost always a misspelt name. Also aggregates that leave out
+ * some of the elements they take from because those lack the attribute
+ * (#447): a relationship to a supertype reaches subtypes of which only some
+ * have it, and the sum then looks complete. Elements a `where` leaves out
+ * (`where type = "…"`, `where [x] is set`) are left out on purpose and not
+ * reported. Grouped like invalidFormulaIssues: one issue per attribute,
+ * formula and problem, naming the elements.
  */
 export function unmatchedAggregateIssues(
   graph: RelatedGraph,
@@ -555,6 +558,7 @@ export function unmatchedAggregateIssues(
     (attributes ?? []).some((attribute) => lower(attribute.name) === name);
 
   const found: FormulaProblem[] = [];
+  const partly: FormulaProblem[] = [];
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     if (!element) continue;
@@ -598,16 +602,52 @@ export function unmatchedAggregateIssues(
               : `no element has an attribute "${reference.name.trim()}"`,
           );
         }
+        if (aggregate.fn === "count" || aggregate.fn === "share" || !aggregate.value) continue;
+        // Some of the elements it takes from lack the attribute and are left out without a word (#447).
+        const candidates = calculator.aggregateCandidates(id, aggregate);
+        if (!candidates || candidates.length < 2) continue;
+        const texts = aggregate.fn === "list" || aggregate.fn === "only";
+        for (const name of Array.from(new Set(formulaReferenceNames(aggregate.value)))) {
+          if (name.trim().startsWith("attr:")) continue;
+          if (texts && (ELEMENT_FIELDS as readonly string[]).includes(lower(name))) continue;
+          const lacking = candidates.filter((candidate) => {
+            try {
+              resolveRelatedAttribute(name, candidate);
+              return false;
+            } catch {
+              return true;
+            }
+          });
+          // None has it: reported above as adding up nothing.
+          if (lacking.length === 0 || lacking.length === candidates.length) continue;
+          const LISTED = 3;
+          const names = lacking.slice(0, LISTED).map((candidate) => candidate.name?.trim() || "an element");
+          const listed = names.join(", ") + (lacking.length > LISTED ? ` and ${lacking.length - LISTED} more` : "");
+          partly.push({
+            attribute: attribute.name,
+            formula,
+            problem: `${lacking.length} of the ${candidates.length} elements related by ${over} ${lacking.length === 1 ? "has" : "have"} no attribute "${name.trim()}" (${listed})`,
+            elementId: id,
+            elementName: element.name,
+          });
+        }
       }
       for (const problem of Array.from(new Set(problems))) {
         found.push({ attribute: attribute.name, formula, problem, elementId: id, elementName: element.name });
       }
     }
   }
-  return groupedFormulaIssues(
-    found,
-    (group) => `"${group.attribute}" ${group.where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
-  );
+  return [
+    ...groupedFormulaIssues(
+      found,
+      (group) => `"${group.attribute}" ${group.where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
+    ),
+    ...groupedFormulaIssues(
+      partly,
+      (group) =>
+        `"${group.attribute}" ${group.where} leaves elements out: ${group.problem}, so they do not take part. Give them the attribute, or leave them out on purpose with a where (where type = "…" or where [x] is set). Formula: ${group.formula}`,
+    ),
+  ];
 }
 
 /**
