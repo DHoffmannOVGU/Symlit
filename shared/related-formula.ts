@@ -35,6 +35,7 @@ import {
   namedSelectors,
   type ScopedReference,
 } from "./formula";
+import { solveLinear, spectralRadius } from "./loop-solver";
 import { getTypeAncestors, typeParentMap } from "./metamodel-inheritance";
 import { isTypeLevelRelationType } from "./metamodel-setup";
 
@@ -593,6 +594,11 @@ export class RelatedCalculator {
    * round, and the stack position the loop starts at.
    */
   private solving: { guesses: Map<string, number>; from: number; written: string[] } | null = null;
+  /**
+   * The attributes of loops found to have no value, with the loop's error: a
+   * loop is tried once, not again from each attribute that reaches it (#439).
+   */
+  private readonly failedLoops = new Map<string, CircularFormulaError>();
   private readonly parsed = new Map<string, FormulaNode | Error>();
   /** Set while the attribute being explained is calculated. */
   private explaining: AggregateExplanation[] | null = null;
@@ -932,13 +938,27 @@ export class RelatedCalculator {
       this.remember(key, { value });
       return value;
     } catch (error) {
-      // A loop that starts here: solved by repeating it, when it settles.
+      // In a loop already found to have no value: that, without trying again (#439).
+      const failed = error instanceof CircularFormulaError && !this.solving ? this.failedLoops.get(key) : undefined;
+      if (failed) {
+        this.remember(key, { error: failed });
+        throw failed;
+      }
+      // A loop that starts here: solved as a set of equations, or by repeating it, when it has a value.
       if (error instanceof CircularFormulaError && !this.solving && this.startsLoop(error, element, attribute)) {
         const solved = this.solveLoop(element, attribute, key, error);
         if (solved !== null) return solved;
-        // Not solved: the loop's error as solveLoop worded it (still settling, #436).
+        // Not solved: the loop's error as solveLoop worded it (still settling, #436),
+        // remembered for every attribute of the loop, so that it is not tried again (#439).
         const unsolved = this.memo.get(key);
-        if (unsolved && "error" in unsolved) throw unsolved.error;
+        const known = unsolved && "error" in unsolved && unsolved.error instanceof CircularFormulaError ? unsolved.error : error;
+        for (const place of error.loop) {
+          const placed = this.key(place.elementId, place.attributeId);
+          this.failedLoops.set(placed, known);
+          this.memo.set(placed, { error: known });
+        }
+        this.remember(key, { error: known });
+        throw known;
       }
       this.remember(key, { error });
       throw error;
@@ -1024,8 +1044,127 @@ export class RelatedCalculator {
     let changeBefore = Infinity;
     let earlyChange = 0;
     let stillSettling: string | null = null;
+    /** Why the loop has no value, when solving it as equations shows that for certain. */
+    let refused: string | null = null;
+
+    // --- The loop as a set of equations (#441) ---------------------------------
+    // The tear values x are what the loop meets again; one round gives F(x), and
+    // the loop's value is where F(x) = x. Newton's method: nudge each tear value
+    // to see how the round answers (J), then jump to where F(x) = x would hold if
+    // the loop were made of straight lines. A loop of shares and sums is, and is
+    // solved in one jump however much comes back each round.
+    const TEARS = 60;
+    const sizeOf = (values: number[]) => Math.max(1, ...values.map(Math.abs));
+    /** One round from these tear values; null when it gives no numbers or meets a further tear value. */
+    const answer = (keys: string[], x: number[]): number[] | null => {
+      keys.forEach((guessed, index) => guesses.set(guessed, x[index]));
+      const next = round();
+      if (!next || guesses.size !== keys.length) return null;
+      return keys.map((guessed) => next.get(guessed)!);
+    };
+    /** How one round answers a nudge of each tear value. */
+    const answers = (keys: string[], x: number[], fx: number[]): number[][] | null => {
+      const n = keys.length;
+      const matrix = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+      for (let column = 0; column < n; column += 1) {
+        const nudge = 1e-6 * Math.max(1, Math.abs(x[column]));
+        const moved = [...x];
+        moved[column] += nudge;
+        const f = answer(keys, moved);
+        if (!f) return null;
+        for (let row = 0; row < n; row += 1) matrix[row][column] = (f[row] - fx[row]) / nudge;
+      }
+      return matrix;
+    };
+    const minusOne = (matrix: number[][]) => matrix.map((row, i) => row.map((value, j) => value - (i === j ? 1 : 0)));
+    /**
+     * Whether values the loop is met at are its value: the equations have one
+     * answer there (a loop that only passes its value on has any), and
+     * repeating the loop would close in on it (less than everything comes back).
+     */
+    /** The nudges are measured: a difference from 1 below this is noise. */
+    const NOISE = 1e-8;
+    const floorOf = (matrix: number[][]) => NOISE * Math.max(1, ...matrix.flat().map(Math.abs));
+    const holdsAt = (matrix: number[][]) =>
+      solveLinear(minusOne(matrix), new Array<number>(matrix.length).fill(0), floorOf(matrix)) !== null &&
+      spectralRadius(matrix) < 1 - NOISE;
+    const together = (): { keys: string[]; x: number[] } | null => {
+      // The tear values: plain rounds until one meets no new one.
+      for (let count = 0; count < 8; count += 1) {
+        const known = guesses.size;
+        const next = round();
+        if (!next) return null;
+        next.forEach((value, guessed) => guesses.set(guessed, value));
+        if (count > 0 && guesses.size === known) break;
+      }
+      const keys = Array.from(guesses.keys());
+      if (keys.length > TEARS) return null;
+      let x = keys.map((guessed) => guesses.get(guessed)!);
+      let fx = answer(keys, x);
+      if (!fx) return null;
+      const off = (at: number[], f: number[]) => Math.max(...f.map((value, index) => Math.abs(value - at[index])));
+      /** No value for certain (a loop of straight lines answers the same everywhere), or not known (null). */
+      const verdict = (matrix: number[][], singular: boolean): null => {
+        const elsewhere = x.map((value) => 1.5 * value + 1);
+        const f = answer(keys, elsewhere);
+        const there = f && answers(keys, elsewhere, f);
+        if (!there) return null;
+        const size = Math.max(1, ...matrix.flat().map(Math.abs));
+        const straight = matrix.every((row, i) => row.every((value, j) => Math.abs(value - there[i][j]) <= 1e-7 * size));
+        if (!straight) return null;
+        const left = fx!.map((value, index) => value - x[index]);
+        if (!singular) {
+          refused = `each round ${Number((100 * spectralRadius(matrix)).toPrecision(4)).toLocaleString("en")} % of what went round comes back, so it grows for ever`;
+        } else if (Math.max(...left.map(Math.abs)) <= 1e-9 * sizeOf(x)) {
+          refused = "its values only pass each other on, and nothing sets them";
+        } else if (keys.length === 1) {
+          refused = `each round adds ${Number(left[0].toPrecision(4)).toLocaleString("en")} and nothing takes it out of the loop`;
+        } else {
+          refused = "everything that goes round comes back, and nothing takes it out of the loop";
+        }
+        return null;
+      };
+      for (let step = 0; step < 40; step += 1) {
+        const matrix = answers(keys, x, fx);
+        if (!matrix) return null;
+        const move = solveLinear(minusOne(matrix), fx.map((value, index) => x[index] - value), floorOf(matrix));
+        if (!move) return verdict(matrix, true);
+        // A jump that makes things worse is halved.
+        let share = 1;
+        let next: number[] | null = null;
+        let fnext: number[] | null = null;
+        for (let halving = 0; halving < 8; halving += 1) {
+          next = x.map((value, index) => value + share * move[index]);
+          fnext = answer(keys, next);
+          if (fnext && (off(next, fnext) < off(x, fx) || off(next, fnext) <= 1e-9 * sizeOf(next))) break;
+          fnext = null;
+          share /= 2;
+        }
+        if (!next || !fnext) return null;
+        const arrived = share === 1 && Math.max(...move.map(Math.abs)) <= 1e-9 * sizeOf(next) && off(next, fnext) <= 1e-9 * sizeOf(next);
+        x = next;
+        fx = fnext;
+        if (!arrived) continue;
+        if (spectralRadius(matrix) < 1 - NOISE) return { keys, x };
+        return verdict(matrix, false);
+      }
+      return null;
+    };
+
     try {
-      for (let count = 0; count < ROUNDS; count += 1) {
+      const solved = together();
+      if (solved) {
+        solved.keys.forEach((guessed, index) => guesses.set(guessed, solved.x[index]));
+        const last = round();
+        if (last) {
+          this.memo.set(key, { value: last.get(key)! });
+          return last.get(key)!;
+        }
+      }
+      // Not solved that way (a loop with steps or kinks, or one with no value): by repeating it, from the start.
+      guesses.clear();
+      guesses.set(key, 0);
+      for (let count = 0; !refused && count < ROUNDS; count += 1) {
         const before = new Map(guesses);
         const next = round();
         if (!next) break;
@@ -1056,9 +1195,17 @@ export class RelatedCalculator {
         // Settled. A loop that only passes its value on (x = x) settles anywhere and has no value:
         // moved off by 1, the values must come back towards where they settled.
         const settledAt = new Map(guesses);
-        settledAt.forEach((value, guessed) => guesses.set(guessed, value + 1));
-        const moved = round();
-        if (!moved || distance(moved, settledAt) > 1 - 1e-6) break;
+        // Values that depend on each other can be further off after one round and still
+        // come back (#441): there, how the loop answers a nudge of each value decides.
+        const keys = Array.from(settledAt.keys());
+        const at = keys.map((guessed) => settledAt.get(guessed)!);
+        const fat = keys.length <= TEARS ? answer(keys, at) : null;
+        const matrix = fat && answers(keys, at, fat);
+        if (!(matrix && holdsAt(matrix))) {
+          settledAt.forEach((value, guessed) => guesses.set(guessed, value + 1));
+          const moved = round();
+          if (!moved || distance(moved, settledAt) > 1 - 1e-6) break;
+        }
         // The settled values are the result.
         settledAt.forEach((value, guessed) => guesses.set(guessed, value));
         const last = round();
@@ -1070,10 +1217,18 @@ export class RelatedCalculator {
       // Not calculable for another reason (an input with no value yet): that, not the loop.
       for (const stale of written) this.memo.delete(stale);
       if (!(error instanceof CircularFormulaError)) throw error;
+      // The loop is part of a larger one that leads back to an attribute asked for
+      // before this one (B → A → this loop → B): that loop is solved where it starts.
+      const head = error.loop[0];
+      const outer = head ? this.stack.findIndex((entry) => entry.key === this.key(head.elementId, head.attributeId)) : -1;
+      if (outer >= 0 && outer < from) throw error;
     }
     // It does not settle: every attribute in it has the loop's error, without trying again.
     // One still closing in at the end is not said to grow (#436).
-    const error = stillSettling
+    const wording = /This loop does not settle on a value[^.]*;[^.]*\.$/;
+    const error = refused
+      ? new CircularFormulaError(loop.message.replace(wording, `This loop does not settle on a value: ${refused}; break it to calculate these.`), loop.loop)
+      : stillSettling
       ? new CircularFormulaError(
           loop.message.replace(/This loop does not settle on a value[^.]*;[^.]*\.$/, `This loop is still settling: ${stillSettling}. Weight what goes round further below 1 (a larger share leaving the loop), or break it.`),
           loop.loop,
