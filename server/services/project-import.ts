@@ -10,7 +10,7 @@ import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/
 import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
 import { typeParentMap } from "@shared/metamodel-inheritance";
-import { missingTypeAttributeCopies } from "@shared/type-attributes";
+import { linkedToTypeAttributes, missingTypeAttributeCopies } from "@shared/type-attributes";
 import { db } from "../db";
 import { chunks } from "./chunks";
 
@@ -152,7 +152,8 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
 
   // The types of the file's metamodels, by `mm:<project>:<element>` as a
   // model's element names its type, with their attributes and supertypes:
-  // an element imported without its type's attributes gets them (#52).
+  // an element imported without its type's attributes gets them (#52), and
+  // those it has are tied to the type's (#308).
   const typeAttributes = new Map<string, unknown>();
   const typeEdges: Array<{ edgeType: string; sourceTypeId: string; targetTypeId: string }> = [];
   const typeNodes: Array<{ id: string; data: { typeId?: string | null } }> = [];
@@ -178,10 +179,10 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     if (kindOf.get(elementOwner.get(fileId)!) !== "instance") continue;
     const typeId = record.data.typeId;
     if (typeof typeId !== "string" || !typeAttributes.has(typeId)) continue;
-    const copies = missingTypeAttributeCopies(record.data.attributes, typeId, typeAttributes, typeParents);
-    if (copies.length === 0) continue;
-    const own = Array.isArray(record.data.attributes) ? record.data.attributes : [];
-    record.data = { ...record.data, attributes: [...own, ...copies] };
+    const linked = linkedToTypeAttributes(record.data.attributes, typeId, typeAttributes, typeParents);
+    const copies = missingTypeAttributeCopies(linked, typeId, typeAttributes, typeParents);
+    if (copies.length === 0 && linked === record.data.attributes) continue;
+    record.data = { ...record.data, attributes: [...(Array.isArray(linked) ? linked : []), ...copies] };
   }
 
   // Relationships get new ids too. What names one by its id (a Related

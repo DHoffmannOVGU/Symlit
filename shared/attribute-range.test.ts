@@ -20,9 +20,9 @@ test("a range reads as both bounds, or the one that is set, with the unit", () =
   assert.equal(rangeText(undefined, "Wh"), "");
 });
 
-test("only Number attributes have a range", () => {
-  assert.equal(canHaveRange("number"), true);
-  for (const type of ["string", "derived", "related", "date", "list", undefined]) assert.equal(canHaveRange(type), false);
+test("numbers have a range, entered or calculated", () => {
+  for (const type of ["number", "derived", "related"]) assert.equal(canHaveRange(type), true);
+  for (const type of ["string", "date", "list", undefined]) assert.equal(canHaveRange(type), false);
 });
 
 test("a value outside its range, or a range that runs backwards, is a problem; an empty value is not", () => {

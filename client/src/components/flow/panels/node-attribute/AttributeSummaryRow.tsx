@@ -27,7 +27,7 @@ interface AttributeSummaryRowProps {
   onRemove: () => void;
   /** Sets the attribute's metadata (#54). */
   onMetadataChange: (metadata: AttributeMetadataEntry[]) => void;
-  /** Sets a Number attribute's range: its lowest and highest value. */
+  /** Sets a number's range, entered or calculated: its lowest and highest value. */
   onRangeChange: (range: AttributeRange | undefined) => void;
 }
 
@@ -64,7 +64,7 @@ export function AttributeSummaryRow({
   const description = attr.description?.trim();
   const ranged = canHaveRange(attr.type);
   const range = ranged ? rangeText(attr.range, unit) : "";
-  const outOfRange = ranged ? rangeProblem(attr) : null;
+  const outOfRange = ranged ? rangeProblem(calculated ? { ...attr, unit, value: derived?.value } : attr) : null;
 
   const valueField = () => {
     if (attr.type === "boolean") {

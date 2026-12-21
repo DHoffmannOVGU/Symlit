@@ -28,9 +28,10 @@ Double-click a type to edit it:
 
 - **Attribute metadata:** the tag button beside an attribute records where its value comes from
   and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
-- **Range:** the arrows button beside a Number attribute records the lowest and highest value it may
-  take (a battery of 400 to 750 Wh, a tolerance), on a type as the default for new elements or on
-  an element. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
+- **Range:** the arrows button beside a Number or calculated attribute records the lowest and highest
+  value it may take (a battery of 400 to 750 Wh, a tolerance, a design limit on a result), on a type,
+  an element or a relationship. A range changed on a type reaches its elements that still have the
+  type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
@@ -45,7 +46,7 @@ Double-click a type to edit it:
 
 A new element of the type gets copies of its attributes and follows its style. Later changes to
 the type's attributes mostly do not reach existing elements; their editor offers to add attributes
-the type gained. A changed **formula or unit of a calculated attribute** does reach them: saving the
+the type gained. A changed **range**, or **formula or unit of a calculated attribute**, does reach them: saving the
 type gives every element whose formula (or unit) is still the type's previous one the new one, and
 recalculates its values, in every model. An element whose formula differs was changed on purpose
 and keeps it; its editor says so and offers **Use the type's**. An element that lacks an attribute
@@ -108,6 +109,11 @@ element:
   unit than the attribute's with no conversion in the formula (MWh on an attribute in GWh). A
   number in the formula counts as a conversion or a factor with a unit of its own (`* 24`,
   `* 8760`), so only a factor turned round (`* 1000` where `/ 1000` converts) is reported then.
+  Temperatures in K, °C and °F are not mixed without their zero point: °F on an attribute in °C
+  says to subtract 32, then multiply by 5/9. A difference of two temperatures fits K as well as °C,
+  and a value in K added to or taken from one in °C counts as a difference. Money converts between
+  €, k€, M€ and bn€ (also "Mio. €", "Mrd. €"), not between currencies. Units can be written as standards
+  write them (`W/m²K`, `kWh/m²a`, `kKh/a`); `mK` on its own is a millikelvin, within a unit metre kelvin.
   A unit word Symlit does not know ("doses", "vials") counts as a quantity of its own. Warnings
   only: values are calculated as before.
 - A formula sees only its own element. `sum` adds up values of that element; there is no sum

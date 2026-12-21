@@ -1,3 +1,4 @@
+import { cleanRange, sameRange, type AttributeRange } from "./attribute-range";
 import { formulaReferenceNames, parseFormula } from "./formula";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { resolveAttributeReference, type GraphAttribute } from "./related-formula";
@@ -58,38 +59,78 @@ const storedAttributes = (data: unknown): StoredAttribute[] => {
     : [];
 };
 
-/** A calculated attribute of a type whose formula or unit a save changed (#280). */
+/**
+ * An element's attributes, as a file gives them, tied to the attributes of
+ * its type they stand for (the same id, or the same name and kind), as an
+ * element made in the editor has them, so that they follow the type's later
+ * changes (#308). A file that writes only values leaves a range out: such an
+ * attribute takes the type's. One that says already where it comes from stays
+ * as it is. The same list when nothing changes.
+ */
+export function linkedToTypeAttributes(
+  own: unknown,
+  typeId: string,
+  attributesByType: Map<string, unknown>,
+  parentMap: Map<string, Set<string>>,
+): unknown {
+  if (!Array.isArray(own)) return own;
+  const definitions = Array.from(getTypeAncestors(typeId, parentMap)).flatMap((ancestor) =>
+    storedAttributes({ attributes: attributesByType.get(ancestor) })
+      .filter((attribute) => typeof attribute.id === "string" && nameKey(attribute) !== "")
+      .map((attribute) => ({ attribute, nodeId: ancestor })),
+  );
+  let changed = false;
+  const next = own.map((raw) => {
+    if (!raw || typeof raw !== "object" || (raw as StoredAttribute).inheritedFrom) return raw;
+    const attribute = raw as StoredAttribute;
+    const definition =
+      definitions.find((candidate) => candidate.attribute.id === attribute.id) ??
+      definitions.find((candidate) => nameKey(candidate.attribute) === nameKey(attribute));
+    if (!definition || definition.attribute.type !== attribute.type) return raw;
+    changed = true;
+    const range = "range" in attribute ? undefined : cleanRange(definition.attribute.range);
+    return { ...attribute, ...(range ? { range } : {}), inheritedFrom: { nodeId: definition.nodeId, attrId: definition.attribute.id } };
+  });
+  return changed ? next : own;
+}
+
+/** An attribute of a type whose formula, unit (#280) or range (#308) a save changed. */
 export interface TypeAttributeChange {
   /** The type's element id, and as a model's elements name it (`mm:<metamodel>:<id>`). */
   typeIds: string[];
   attrId: string;
   formula?: { before: string; after: string };
   unit?: { before: string; after: string };
+  range?: { before: AttributeRange | undefined; after: AttributeRange | undefined };
 }
 
 /**
- * The calculated attributes of a type (matched by id) whose formula or unit
- * differ between its stored and its saved data. A new or removed attribute,
- * or one that stops or starts being calculated, is not a change to follow.
+ * The attributes of a type (matched by id) whose range, or for calculated
+ * ones formula or unit, differ between its stored and its saved data. A new or
+ * removed attribute, or one of another kind than before, is not a change to
+ * follow.
  */
-export function changedCalculatedAttributes(
+export function changedTypeAttributes(
   metamodelId: number,
   typeId: string,
   stored: unknown,
   saved: unknown,
 ): TypeAttributeChange[] {
-  const before = new Map(storedAttributes(stored).filter(isCalculated).map((attribute) => [attribute.id, attribute]));
+  const before = new Map(storedAttributes(stored).map((attribute) => [attribute.id, attribute]));
   const changes: TypeAttributeChange[] = [];
   for (const attribute of storedAttributes(saved)) {
-    if (!isCalculated(attribute) || typeof attribute.id !== "string") continue;
+    if (typeof attribute.id !== "string") continue;
     const previous = before.get(attribute.id);
-    if (!previous) continue;
+    if (!previous || isCalculated(previous) !== isCalculated(attribute)) continue;
     const change: TypeAttributeChange = { typeIds: [typeId, `mm:${metamodelId}:${typeId}`], attrId: attribute.id };
+    if (!sameRange(previous.range, attribute.range)) {
+      change.range = { before: cleanRange(previous.range), after: cleanRange(attribute.range) };
+    }
     const [formerFormula, formula] = [textOf(previous.formula), textOf(attribute.formula)];
     const [formerUnit, unit] = [textOf(previous.unit), textOf(attribute.unit)];
-    if (formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
-    if (formerUnit !== unit) change.unit = { before: formerUnit, after: unit };
-    if (change.formula || change.unit) changes.push(change);
+    if (isCalculated(attribute) && formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
+    if (isCalculated(attribute) && formerUnit !== unit) change.unit = { before: formerUnit, after: unit };
+    if (change.formula || change.unit || change.range) changes.push(change);
   }
   return changes;
 }
@@ -107,9 +148,9 @@ function readsExistingAttributes(formula: string, type: unknown, attributes: Sto
 }
 
 /**
- * An element's attributes with its type's changed formulas and units taken
- * over (#280), where the element's copy still has the type's previous one.
- * A copy whose formula (or unit) differs from the type's previous one was
+ * An element's attributes with its type's changed formulas, units (#280) and
+ * ranges (#308) taken over, where the element's copy still has the type's previous one.
+ * A copy whose formula (or unit, or range) differs from the type's previous one was
  * changed on purpose and keeps it, and so does one that lacks an attribute
  * the new formula reads (added to the type later; the element panel offers
  * it). Null when nothing changes.
@@ -122,18 +163,23 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
     if (!raw || typeof raw !== "object") return raw as StoredAttribute;
     const attribute = raw as StoredAttribute;
     const from = attribute.inheritedFrom as { nodeId?: unknown; attrId?: unknown } | null | undefined;
-    if (!from || !isCalculated(attribute)) return attribute;
+    if (!from) return attribute;
     const change = changes.find((candidate) => candidate.attrId === from.attrId && candidate.typeIds.includes(String(from.nodeId)));
     if (!change) return attribute;
     let updated = attribute;
     if (
       change.formula &&
+      isCalculated(attribute) &&
       textOf(attribute.formula) === change.formula.before &&
       readsExistingAttributes(change.formula.after, attribute.type, all, attribute.id)
     ) {
       updated = { ...updated, formula: change.formula.after };
     }
-    if (change.unit && textOf(attribute.unit) === change.unit.before) {
+    if (change.range && sameRange(attribute.range, change.range.before)) {
+      const { range: _previous, ...rest } = updated;
+      updated = change.range.after ? { ...rest, range: change.range.after } : rest;
+    }
+    if (change.unit && isCalculated(attribute) && textOf(attribute.unit) === change.unit.before) {
       updated = { ...updated, unit: change.unit.after };
     }
     if (updated !== attribute) changed = true;

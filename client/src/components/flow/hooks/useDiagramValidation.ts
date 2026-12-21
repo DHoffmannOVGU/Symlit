@@ -1,6 +1,6 @@
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
-import { outOfRangeIssues } from "@shared/attribute-range";
+import { outOfRangeIssues, outOfRangeRelationshipIssues } from "@shared/attribute-range";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useCallback, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
@@ -10,7 +10,7 @@ import type { CustomEdgeData } from "../edges/CustomEdges";
 import type {
 } from "../types";
 import { formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
-import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
+import { graphElementOf, graphRelationshipOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { modelRuleIssues } from "@shared/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
@@ -177,11 +177,22 @@ export function useDiagramValidation({
     issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
     // An icon an element cannot show (a misspelt name, a missing symbol) shows the box (#57).
     issues.push(...unknownIconIssues(nodes, symbolIds()));
-    // A Number whose value lies outside the range given for it, or whose range runs backwards.
-    issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes }))));
+    // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
+    const graph = ruleGraph ?? { elements: nodes.map(graphElementOf), relationships: [] };
+    const calculator = new RelatedCalculator(graph);
+    issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes })), calculator));
+    issues.push(
+      ...outOfRangeRelationshipIssues(
+        edges.map((edge) => {
+          const { name, attributes } = graphRelationshipOf(edge);
+          return { id: edge.id, source: edge.source, target: edge.target, name, attributes };
+        }),
+        graph,
+        calculator,
+      ),
+    );
     // A loop of formulas leaves values empty: say so, rather than let them be blank.
     if (ruleGraph) {
-      const calculator = new RelatedCalculator(ruleGraph);
       // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
       issues.push(
         ...unmatchedAggregateIssues(ruleGraph, calculator, nodes.map((node) => node.id), {

@@ -1,5 +1,5 @@
 import { duplicateValueIssues } from "@shared/unique-values";
-import { outOfRangeIssues, type RangeCheckAttribute } from "@shared/attribute-range";
+import { outOfRangeIssues, outOfRangeRelationshipIssues, type RangeCheckAttribute } from "@shared/attribute-range";
 import { storage } from "../storage";
 import { isMagicNodeType, isTypeLevelRelationType, magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
@@ -23,6 +23,7 @@ import { calculatorFor, canonicalizeReferencedModelRule, modelRuleIssues } from 
 import {
   graphElementOf,
   graphFromFlows,
+  graphRelationshipOf,
   linkRelationships,
   metamodelRelationsOf,
   type RelatedGraph,
@@ -35,6 +36,15 @@ import { readProjectSymbols } from "@shared/symbols";
 const rangeCheckElementOf = (node: { id: string; data?: unknown }) => ({
   id: node.id,
   attributes: (node.data as { attributes?: RangeCheckAttribute[] } | null | undefined)?.attributes ?? [],
+});
+
+/** A relationship as the range check reads it (#353). */
+const rangeCheckRelationshipOf = (edge: FlowEdge) => ({
+  id: edge.id,
+  source: edge.source,
+  target: edge.target,
+  name: graphRelationshipOf(edge).name,
+  attributes: graphRelationshipOf(edge).attributes as RangeCheckAttribute[] | undefined,
 });
 
 /** The custom symbols a project's elements can show: its own and its metamodels' (#57). */
@@ -404,10 +414,11 @@ export async function validateView(
   );
   if (wholeModelChecks) issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
   issues.push(...unknownIconIssues(model.nodes, await context.symbolIds()));
-  // A Number whose value lies outside the range given for it, or whose range runs backwards.
-  issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf)));
   // The calculator the rules used: values calculated for them are not calculated again.
   const calculator = calculatorFor(graph);
+  // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
+  issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf), calculator));
+  issues.push(...outOfRangeRelationshipIssues(model.edges.map(rangeCheckRelationshipOf), graph, calculator));
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   if (wholeModelChecks) {
     issues.push(...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), knownNamesOf(relationEdges, typeNodes)));

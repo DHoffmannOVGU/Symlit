@@ -115,8 +115,8 @@ that diagram.
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),
 - your model rules,
-- that a Number's value lies within the range given for it (and that its lowest value is not above
-  its highest),
+- that a number, entered or calculated, of an element or a relationship, lies within the range given
+  for it (and that its lowest value is not above its highest),
 - that no two elements of a type share a value of an attribute marked **Unique within the type**
   (in the type's attribute editor, for Text, Number, Date and List attributes). Elements of the
   types that specialize it count too, in all diagrams of the model; texts compare without case and
