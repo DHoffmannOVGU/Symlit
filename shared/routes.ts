@@ -178,7 +178,7 @@ export const layoutInputSchema = z
               source: nonBlankString,
               target: nonBlankString,
               edgeType: z.string().optional(),
-              /** Only `label`, `multiplicity` and `edgeType` are read. */
+              /** Read for the kind (`edgeType`) and for what the line shows: `label`, `multiplicity` and the `quantity` attribute. */
               data: z.record(z.string(), z.unknown()).nullable().optional(),
             }),
           )
