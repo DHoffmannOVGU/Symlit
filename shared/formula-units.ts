@@ -37,6 +37,8 @@ import {
   parseUnit,
   sameDimension,
   sameScale,
+  temperatureConversion,
+  temperatureSum,
   unitPower,
   unitProduct,
   type Unit,
@@ -82,7 +84,10 @@ function agree(left: InferredUnit, right: InferredUnit, doing: string, warn: (me
   // A number in the formula may carry a unit of its own (8760 h a year, 9.81 m/s²): then only the plain cases are checked.
   const unconverted = sameScale(left.factor, 1) && sameScale(right.factor, 1);
   if (!unconverted) return { kind: "unit", unit: a, factor };
-  if (!sameDimension(a, b)) {
+  const conversion = temperatureConversion(b, a);
+  if (conversion) {
+    warn(`it ${doing} temperatures in ${a.text} and ${b.text}, which count from different zero points (${b.text} to ${a.text}: ${conversion})`);
+  } else if (!sameDimension(a, b)) {
     warn(`it ${doing} ${a.text} and ${b.text}, which measure different things (${describeDimension(a)} and ${describeDimension(b)})`);
   } else if (!sameScale(a.scale, b.scale)) {
     warn(`it ${doing} ${a.text} and ${b.text} without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})`);
@@ -97,6 +102,23 @@ function times(left: InferredUnit, right: InferredUnit, power: 1 | -1): Inferred
   const a = left.kind === "unit" ? left.unit : dimensionless();
   const b = right.kind === "unit" ? right.unit : dimensionless();
   return { kind: "unit", unit: unitProduct(a, b, power), factor };
+}
+
+/**
+ * Temperatures added or subtracted (#324): a difference, or a temperature in
+ * the scale it was in. One a plain number is added to is in no known scale any
+ * more: the number may convert it ([T] + 273.15). Undefined for anything else.
+ */
+function temperaturesTogether(left: InferredUnit, right: InferredUnit, operator: "+" | "-"): InferredUnit | undefined {
+  const [value, other] = left.kind === "unit" ? [left, right] : [right, left];
+  if (value.kind !== "unit") return undefined;
+  if (other.kind === "plain") {
+    const { temperature, ...unit } = value.unit;
+    return temperature ? { ...value, unit } : undefined;
+  }
+  if (left.kind !== "unit" || right.kind !== "unit" || !sameScale(left.factor, 1) || !sameScale(right.factor, 1)) return undefined;
+  const unit = temperatureSum(left.unit, right.unit, operator);
+  return unit ? { kind: "unit", unit, factor: 1 } : undefined;
 }
 
 const DAYS = parseUnit("d")!;
@@ -151,6 +173,8 @@ export function inferUnit(node: FormulaNode, sources: UnitSources, warn: (messag
           if (left.kind !== right.kind) dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
           return { kind: "date" };
         }
+        const temperature = temperaturesTogether(left, right, node.operator);
+        if (temperature) return temperature;
         return agree(left, right, node.operator === "+" ? "adds" : "subtracts", warn);
       }
       if (node.operator === "*") return times(left, right, 1);
@@ -207,15 +231,21 @@ export function checkCondition(
 
 /**
  * Whether the result fits the attribute's own unit. Units with a word of
- * their own ("doses") are left alone here: there is no telling whether
- * "kg CO2e" is meant to be kg.
+ * their own ("doses") are compared only when the words are the same ("kg
+ * CO2e" into "t CO2e"). Different words are left alone: there is no telling
+ * whether "kg CO2e" is meant to be kg, and the headcount (people) of the
+ * doctors' teams rightly fills an attribute in doctors.
  */
 export function resultUnitProblem(result: InferredUnit, declared: Unit | undefined): string | null {
   if (!declared || result.kind !== "unit") return null;
   const unit = result.unit;
-  if (hasOwnWords(declared) || hasOwnWords(unit)) return null;
   if (Number.isNaN(result.factor)) return null;
   const unconverted = sameScale(result.factor, 1);
+  if ((hasOwnWords(declared) || hasOwnWords(unit)) && !sameDimension(unit, declared)) return null;
+  const conversion = unconverted ? temperatureConversion(unit, declared) : null;
+  if (conversion) {
+    return `it gives a temperature in ${unit.text}, but the attribute is in ${declared.text}, which counts from another zero point: ${conversion} to convert`;
+  }
   // A number in the formula may carry a unit (8760 h a year): a quantity that differs is only reported without one.
   if (!sameDimension(unit, declared)) {
     if (!unconverted) return null;
@@ -369,10 +399,13 @@ export class FormulaUnits {
     for (const other of withUnit.slice(1)) {
       const a = first.unit.unit;
       const b = other.unit.unit;
-      if (sameDimension(a, b) && sameScale(a.scale, b.scale)) continue;
+      const conversion = temperatureConversion(b, a);
+      if (!conversion && sameDimension(a, b) && sameScale(a.scale, b.scale)) continue;
       warn(
         `it takes ${node.fn} over values in ${a.text} (${first.candidate.name || "an element"}) and ${b.text} (${other.candidate.name || "an element"})` +
-          (sameDimension(a, b) ? ` without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})` : ", which measure different things"),
+          (conversion
+            ? `, temperatures that count from different zero points (${b.text} to ${a.text}: ${conversion})`
+            : sameDimension(a, b) ? ` without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})` : ", which measure different things"),
       );
       break;
     }

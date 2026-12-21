@@ -55,10 +55,12 @@ export const UNIT_CATALOG: QuantityGroup[] = [
   { quantity: "Energy", units: [
     { symbol: "J", name: "joule" }, { symbol: "kJ", name: "kilojoule" }, { symbol: "MJ", name: "megajoule" },
     { symbol: "Wh", name: "watt-hour" }, { symbol: "kWh", name: "kilowatt-hour" }, { symbol: "MWh", name: "megawatt-hour" },
+    { symbol: "kcal", name: "kilocalorie" },
   ] },
   { quantity: "Power", units: [
     { symbol: "mW", name: "milliwatt" }, { symbol: "W", name: "watt" }, { symbol: "kW", name: "kilowatt" },
-    { symbol: "MW", name: "megawatt" },
+    { symbol: "MW", name: "megawatt" }, { symbol: "Wp", name: "watt-peak" }, { symbol: "kWp", name: "kilowatt-peak" },
+    { symbol: "MWp", name: "megawatt-peak" },
   ] },
   { quantity: "Electric", units: [
     { symbol: "V", name: "volt" }, { symbol: "mV", name: "millivolt" }, { symbol: "kV", name: "kilovolt" },
@@ -66,6 +68,7 @@ export const UNIT_CATALOG: QuantityGroup[] = [
     { symbol: "Ah", name: "ampere-hour" }, { symbol: "mAh", name: "milliampere-hour" }, { symbol: "F", name: "farad" },
   ] },
   { quantity: "Temperature", units: [{ symbol: "°C", name: "degree Celsius" }, { symbol: "K", name: "kelvin" }, { symbol: "°F", name: "degree Fahrenheit" }] },
+  { quantity: "Amount of substance", units: [{ symbol: "mmol", name: "millimole" }, { symbol: "mol", name: "mole" }, { symbol: "kmol", name: "kilomole" }] },
   { quantity: "Angle", units: [{ symbol: "°", name: "degree" }, { symbol: "rad", name: "radian" }] },
   { quantity: "Data", units: [
     { symbol: "bit", name: "bit" }, { symbol: "B", name: "byte" }, { symbol: "kB", name: "kilobyte" },
@@ -77,7 +80,7 @@ export const UNIT_CATALOG: QuantityGroup[] = [
   ] },
   { quantity: "Ratio", units: [{ symbol: "%", name: "percent" }, { symbol: "ppm", name: "parts per million" }, { symbol: "dB", name: "decibel" }] },
   { quantity: "Count", units: [{ symbol: "pcs", name: "pieces" }] },
-  { quantity: "Currency", units: [{ symbol: "€", name: "euro" }, { symbol: "$", name: "US dollar" }, { symbol: "£", name: "pound sterling" }] },
+  { quantity: "Currency", units: [{ symbol: "€", name: "euro" }, { symbol: "k€", name: "thousand euros" }, { symbol: "M€", name: "million euros" }, { symbol: "$", name: "US dollar" }, { symbol: "£", name: "pound sterling" }] },
 ];
 
 const bySymbol = new Map<string, { unit: UnitDefinition; quantity: string }>();
