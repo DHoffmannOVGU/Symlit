@@ -216,11 +216,27 @@ export async function resolveMetamodel(
           const mappedTypeId = rawTypeId ? `mm:${ownerProjectId}:${rawTypeId}` : undefined;
           const label = rawData.label as string | undefined;
           if (!label) return null;
-          return { id, label, typeId: mappedTypeId, attributes: attributesOf(rawData), nodeType: n.type };
+          return {
+            id,
+            label,
+            typeId: mappedTypeId,
+            // Models use the types that specialize an abstract type, as in the editor (#318).
+            ...(rawData.abstract === true ? { abstract: true } : {}),
+            attributes: attributesOf(rawData),
+            nodeType: n.type,
+          };
         })
         .filter((def) => def !== null);
 
-      allTypeNodes.push(...mmPartDefs.map((d) => ({ id: d.id, label: d.label, attributes: d.attributes, nodeType: d.nodeType })));
+      allTypeNodes.push(
+        ...mmPartDefs.map((d) => ({
+          id: d.id,
+          label: d.label,
+          ...(d.abstract ? { abstract: true } : {}),
+          attributes: d.attributes,
+          nodeType: d.nodeType,
+        })),
+      );
       allTypeParents.push(
         ...mmPartDefs.map((d) => ({ id: d.id, data: { typeId: d.typeId } })),
       );
