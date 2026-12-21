@@ -13,6 +13,7 @@ import {
   unmatchedAggregateIssues,
   validateInstanceModel,
   wholeModelOf,
+  type KnownNames,
   type ValidationAttribute,
   type ValidationIssue,
   type ValidationTypeNode,
@@ -293,15 +294,27 @@ export function projectValidationContext(project: Project): ProjectValidationCon
   };
 }
 
+/** The relationship and attribute names a model's metamodels know, for the aggregate check (#179). */
+const knownNamesOf = (relationEdges: ValidationRelationEdge[], typeNodes: ValidationTypeNode[]): KnownNames => ({
+  relationNames: relationEdges.filter((edge) => !isTypeLevelRelationType(edge.edgeType)).map((edge) => edge.label),
+  attributeNames: typeNodes.flatMap((type) => (type.attributes ?? []).map((attribute) => attribute.name)),
+});
+
 /**
  * What Validate reports for a diagram, as the editor does: for a model, the
  * metamodels' and its own rules, its elements and relationships against the
  * metamodels (types, relationships, multiplicities, attributes of the type),
  * and values a loop of formulas leaves empty; for a metamodel, its rules.
+ *
+ * `wholeModelChecks: false` leaves out the checks whose issues are about
+ * every element a problem touches, which validateProject runs once over the
+ * whole model instead: loops of formulas, and the formula checks that group
+ * elements ("of 3 elements (A, B, C)", #132). Per diagram, one problem
+ * would read differently in each diagram that shows other elements (#296).
  */
 export async function validateView(
   viewId: number,
-  options: { formulaLoops?: boolean; context?: ProjectValidationContext } = {},
+  options: { wholeModelChecks?: boolean; context?: ProjectValidationContext } = {},
 ): Promise<ValidationIssue[] | null> {
   const view = await storage.getView(viewId);
   if (!view) return null;
@@ -314,10 +327,11 @@ export async function validateView(
     return parsed.success ? [parsed.data] : [];
   });
 
+  const wholeModelChecks = options.wholeModelChecks !== false;
   if (project.projectType === "metamodel" && view.viewType !== "pattern") {
     // A type's formula that cannot give a value leaves it empty on every element (#162).
     const formulaIssues = [
-      ...invalidFormulaIssues(model.nodes.map(graphElementOf)),
+      ...(wholeModelChecks ? invalidFormulaIssues(model.nodes.map(graphElementOf)) : []),
       ...unknownIconIssues(model.nodes, await context.symbolIds()),
       // A type's default outside the range given for it.
       ...outOfRangeIssues(model.nodes.map(rangeCheckElementOf)),
@@ -391,32 +405,30 @@ export async function validateView(
       project.projectType === "instance" ? wholeModelOf(graph) : undefined,
     ),
   );
-  issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
+  if (wholeModelChecks) issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
   issues.push(...unknownIconIssues(model.nodes, await context.symbolIds()));
   // A Number whose value lies outside the range given for it, or whose range runs backwards.
   issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf)));
   // The calculator the rules used: values calculated for them are not calculated again.
   const calculator = calculatorFor(graph);
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
-  issues.push(
-    ...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), {
-      relationNames: nonGeneralizationEdges.map((edge) => edge.label),
-      attributeNames: typeNodes.flatMap((type) => (type.attributes ?? []).map((attribute) => attribute.name)),
-    }),
-  );
+  if (wholeModelChecks) {
+    issues.push(...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), knownNamesOf(relationEdges, typeNodes)));
+  }
   issues.push(...unevenShareIssues(calculator, model.nodes.map((node) => node.id)));
-  if (options.formulaLoops !== false) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
+  if (wholeModelChecks) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
   // A value marked unique within its type, given to several elements of it (#190).
   issues.push(...duplicateValueIssues(typeNodes, parentMap, graph.elements, model.nodes.map((node) => node.id)));
   // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
-  issues.push(...formulaUnitIssues(calculator, model.nodes.map((node) => node.id)));
+  if (wholeModelChecks) issues.push(...formulaUnitIssues(calculator, model.nodes.map((node) => node.id)));
   return issues;
 }
 
 /**
  * What Validate reports for a whole model: each of its diagrams' issues,
  * each issue once (an element shown in several diagrams gets a rule's issue
- * once), and loops of formulas once over all elements. Null when there is
+ * once), then the checks about every element a problem touches once over
+ * the elements of all its diagrams (see validateView). Null when there is
  * no such project.
  */
 export async function validateProject(projectId: number): Promise<ValidationIssue[] | null> {
@@ -428,16 +440,32 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   const issues: ValidationIssue[] = [];
   const seen = new Set<string>();
   for (const diagram of diagrams) {
-    for (const issue of (await validateView(diagram.id, { formulaLoops: false, context })) ?? []) {
+    for (const issue of (await validateView(diagram.id, { wholeModelChecks: false, context })) ?? []) {
       const key = `${issue.type}\u0000${issue.id}\u0000${issue.message}`;
       if (seen.has(key)) continue;
       seen.add(key);
       issues.push(issue);
     }
   }
+  // Each element once, in the order the diagrams show them.
+  const flows = await storage.getFlows(diagrams.map((diagram) => diagram.id));
+  const elements = new Map<string, FlowNodeWithPosition>();
+  for (const diagram of diagrams) {
+    for (const node of flows.get(diagram.id)?.nodes ?? []) if (!elements.has(node.id)) elements.set(node.id, node);
+  }
+  const nodes = Array.from(elements.values());
+  const ids = nodes.map((node) => node.id);
+  // A type's formula that cannot give a value leaves it empty on every element (#162).
+  issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
   if (project.projectType === "instance") {
     const graph = await context.graph();
-    issues.push(...formulaLoopIssues(calculatorFor(graph), graph.elements.map((element) => element.id)));
+    const calculator = calculatorFor(graph);
+    const { typeNodes, relationEdges } = await context.metamodel();
+    // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
+    issues.push(...unmatchedAggregateIssues(graph, calculator, ids, knownNamesOf(relationEdges, typeNodes)));
+    issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));
+    // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
+    issues.push(...formulaUnitIssues(calculator, ids));
   }
   return issues;
 }

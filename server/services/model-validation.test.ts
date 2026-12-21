@@ -17,7 +17,7 @@ test("a whole model is validated with its project graph and metamodels loaded on
   // What each diagram reports on its own, each issue once, as validateProject promises.
   const expected = new Map<string, unknown>();
   for (const diagram of diagrams) {
-    for (const issue of (await validateView(diagram.id, { formulaLoops: false })) ?? []) {
+    for (const issue of (await validateView(diagram.id, { wholeModelChecks: false })) ?? []) {
       expected.set(`${issue.type}\u0000${issue.id}\u0000${issue.message}`, issue);
     }
   }
