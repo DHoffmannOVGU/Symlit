@@ -576,14 +576,22 @@ export class RelatedCalculator {
     this.typeParents = graph.typeParents;
     this.typeNames = graph.typeNames;
     for (const element of graph.elements) this.elements.set(element.id, element);
-    // The same relationship drawn in several diagrams counts once: same ends,
-    // same name and same values. A relationship from an element to itself
-    // counts like any other (a coupler, a step that repeats itself, #270).
-    const seen = new Set<string>();
+    // The same relationship drawn in several diagrams counts once. Copies of
+    // one relationship share its key (#130). Before copies, the same
+    // relationship was drawn again in another diagram: same ends, same name
+    // and same values. Identical relationships in one diagram are records of
+    // their own (two equal readings, two equal parts) and each counts (#426).
+    // A relationship from an element to itself counts like any other (a
+    // coupler, a step that repeats itself, #270).
+    const seenKeys = new Set<string>();
+    const drawings = new Map<string, Map<string, number>>();
     for (const relationship of graph.relationships) {
-      const key = [relationship.source, relationship.target, relationship.name.trim().toLowerCase(), valuesSignature(relationship)].join("\u0000");
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const key = relationship.key ?? relationship.id;
+      if (key !== undefined) {
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+      }
+      if (!countsAsOwnRecord(relationship, drawings)) continue;
       const out = this.outgoing.get(relationship.source) ?? [];
       out.push(relationship);
       this.outgoing.set(relationship.source, out);
@@ -1484,6 +1492,23 @@ export function graphRelationshipOf(edge: {
     ...(typeof data.relationId === "string" && data.relationId ? { relationId: data.relationId } : {}),
     ...(Array.isArray(data.attributes) && data.attributes.length ? { attributes: data.attributes as GraphAttribute[] } : {}),
   };
+}
+
+/**
+ * Whether a relationship counts on its own, given the identical ones (same
+ * ends, name and values) met before, per diagram. In each diagram every one
+ * counts; across diagrams they are taken as drawings of the same ones, so as
+ * many count as the diagram with the most of them holds.
+ */
+function countsAsOwnRecord(relationship: ProjectGraphRelationship, drawings: Map<string, Map<string, number>>): boolean {
+  const signature = [relationship.source, relationship.target, relationship.name.trim().toLowerCase(), valuesSignature(relationship)].join("\u0000");
+  const perDiagram = drawings.get(signature) ?? new Map<string, number>();
+  drawings.set(signature, perDiagram);
+  const diagram = String(relationship.viewId ?? "");
+  const before = Math.max(0, ...perDiagram.values());
+  const here = (perDiagram.get(diagram) ?? 0) + 1;
+  perDiagram.set(diagram, here);
+  return here > before;
 }
 
 /** A relationship's own values, to tell two relationships with the same ends and name apart. */
