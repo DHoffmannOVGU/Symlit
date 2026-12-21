@@ -69,7 +69,7 @@ test("adding values of different quantities, or of one quantity without converti
     derived("ok", "[yield] - [losses] / 1000"),
   ];
   assert.match(problemsOf(attributes, "odd").problems[0], /adds kg and m, which measure different things \(a mass and a length\)/);
-  assert.match(problemsOf(attributes, "net").problems[0], /subtracts MWh and kWh without converting \(1 MWh = 1,000 kWh\)/);
+  assert.match(problemsOf(attributes, "net").problems[0], /subtracts MWh and kWh without converting \(1 MWh = 1000 kWh\)/);
   // A number in the formula is taken as the conversion (it is: kWh / 1000 = MWh).
   assert.deepEqual(problemsOf(attributes, "ok").problems, []);
   assert.deepEqual(problemsOf([number("received", "-157", "dBW"), number("loss", "184", "dB"), number("gain", "3", "dBi"), derived("EIRP", "[received] + [loss] - [gain]", "dBW")], "EIRP").problems, []);
@@ -93,7 +93,7 @@ test("a result in another unit than the attribute's: missing or turned-round con
   ];
   assert.deepEqual(problemsOf(attributes, "in GWh").problems, ["it gives MWh, but the attribute is in GWh: multiply by 0.001 to convert"]);
   assert.deepEqual(problemsOf(attributes, "in GWh, converted").problems, []);
-  assert.deepEqual(problemsOf(attributes, "in GWh, turned round").problems, ["it converts MWh to GWh by 1,000, but 1 MWh = 0.001 GWh"]);
+  assert.deepEqual(problemsOf(attributes, "in GWh, turned round").problems, ["it converts MWh to GWh by 1000, but 1 MWh = 0.001 GWh"]);
   assert.deepEqual(problemsOf(attributes, "with efficiency").problems, []);
   assert.deepEqual(problemsOf(attributes, "fridge hours").problems, []);
   assert.deepEqual(problemsOf(attributes, "fridge hours, forgotten").problems, ["it gives d, but the attribute is in h: multiply by 24 to convert"]);
@@ -131,7 +131,7 @@ test("units carry through formulas that read other formulas, and through dates",
     { id: "end", name: "end", type: "date", value: "2026-01-11" },
     derived("duration", "[end] - [start]", "h"),
   ];
-  assert.deepEqual(problemsOf(attributes, "energy in Wh").problems, ["it gives kW·h, but the attribute is in Wh: multiply by 1,000 to convert"]);
+  assert.deepEqual(problemsOf(attributes, "energy in Wh").problems, ["it gives kW·h, but the attribute is in Wh: multiply by 1000 to convert"]);
   assert.deepEqual(problemsOf(attributes, "duration").problems, ["it gives d, but the attribute is in h: multiply by 24 to convert"]);
 });
 
@@ -170,7 +170,7 @@ test("aggregates take the unit of what they add up, and report related elements 
   };
   const issues = formulaUnitIssues(new RelatedCalculator(graph), ["Farm", "T1", "T2"]);
   assert.equal(issues.length, 1);
-  assert.match(issues[0].message, /^Units: "capacity" of Farm may be off: it takes sum over values in MW \(T1\) and kW \(T2\) without converting \(1 MW = 1,000 kW\)/);
+  assert.match(issues[0].message, /^Units: "capacity" of Farm may be off: it takes sum over values in MW \(T1\) and kW \(T2\) without converting \(1 MW = 1000 kW\)/);
 });
 
 test("a quantity on the link multiplies without changing the unit", () => {
