@@ -79,7 +79,8 @@ export function RelatedFormulaEditor({
   const context = formulaContext(nodeId ?? "", attributes, attr.id);
   // Shown by the attributes' names now, so a rename shows here.
   const formula = draft ?? displayRelatedFormula(attr.formula ?? "", context);
-  const unlinked = unlinkedRelatedReferences(attr.formula ?? "", context);
+  // As Apply stores it: text typed before the project's relationships loaded is linked with them now.
+  const unlinked = unlinkedRelatedReferences(storeRelatedFormula(formula, context), context);
   const change = (text: string) => {
     onDraftChange(text);
     onStoredChange(storeRelatedFormula(text, context));
