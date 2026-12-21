@@ -41,7 +41,9 @@ import {
   FormulaPendingError,
   type FormulaScope,
   type FormulaValue,
+  isEmptyValue,
   isFormulaPending,
+  UnusableValueError,
   numberOf,
   operatorTakesNoValue,
   type RelatedSelector,
@@ -591,6 +593,21 @@ type Resolutions = Map<ReferenceExpr, Resolved>;
 /** A related element does not have an attribute that is read of it. */
 class NotThereError extends Error {}
 
+/**
+ * Calculates something of a related element. That it has no value is a gap,
+ * not "nothing to take": the element is there (#279).
+ */
+function ofRelated<T>(element: GraphElement, calculate: () => T): T {
+  try {
+    return calculate();
+  } catch (error) {
+    if (!isEmptyValue(error)) throw error;
+    const { message } = error as Error;
+    const name = element.name || "a related element";
+    throw new FormulaGapError(message.includes(name) ? message : `${name} cannot be taken: ${message}`);
+  }
+}
+
 /** A side of a comparison that is a value as entered, not a calculation. */
 type Plain = { kind: "literal"; value: string } | { kind: "field"; node: FieldExpr } | { kind: "attribute"; reference: ReferenceExpr };
 
@@ -825,7 +842,7 @@ export class RelatedCalculator {
             waiting.push({ elementId, attribute });
             continue;
           }
-          if (error instanceof NotANumberError || error instanceof DifferingValuesError) {
+          if (error instanceof NotANumberError || error instanceof DifferingValuesError || error instanceof UnusableValueError) {
             problems.push({
               elementId,
               attributeId: attribute.id,
@@ -1365,7 +1382,9 @@ export class RelatedCalculator {
     const related = this.related(element.id, step.selector);
     // In where, [x] reads the related element, and own [x] the element the formula belongs to.
     const where = step.where;
-    const matching = where ? related.filter((candidate) => this.truth(where, { focus: candidate, own: frame.own, top: false }, true)) : related;
+    const matching = where
+      ? related.filter((candidate) => ofRelated(candidate, () => this.truth(where, { focus: candidate, own: frame.own, top: false }, true)))
+      : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };
     if (node.fn === "count") {
       explanation.used = matching.map((candidate) => candidate.name);
@@ -1376,8 +1395,8 @@ export class RelatedCalculator {
     // list and only also read the element's own name, type and description (#189).
     const texts = node.fn === "list" || node.fn === "only";
     const values: FormulaValue[] = [];
-    // The first related value that could not be calculated, which list and only left out.
-    let gap: FormulaGapError | null = null;
+    // The first related element without a value, which list and only left out.
+    let gap: unknown = null;
     for (const candidate of matching) {
       const each: Frame = { focus: candidate, own: frame.own, top: false, reads: texts ? "text" : "taken" };
       // A related element without the attribute added up (nor its relationship) does not take part.
@@ -1391,11 +1410,11 @@ export class RelatedCalculator {
       }
       let value: FormulaValue;
       try {
-        value = evaluateFormula(taken, this.scope(each, resolved));
+        value = ofRelated(candidate, () => evaluateFormula(taken, this.scope(each, resolved)));
       } catch (error) {
         // list and only leave out related elements without a value, as min and max leave none to take.
         if (texts && isFormulaPending(error)) {
-          if (error instanceof FormulaGapError) gap ??= error;
+          gap ??= error;
           explanation.without += 1;
           continue;
         }
@@ -1495,8 +1514,8 @@ export class RelatedCalculator {
       return this.attributeValue(owner, attribute);
     } catch (error) {
       // A related value that cannot be calculated is a gap, not "nothing to take" (#279).
-      if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
-      throw new FormulaGapError(`"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`);
+      if (!isEmptyValue(error)) throw error;
+      throw new FormulaGapError(`"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${(error as Error).message}`);
     }
   }
 
@@ -1575,7 +1594,8 @@ export class RelatedCalculator {
     const [step] = node.path;
     const candidates = this.related(element.id, step.selector);
     // In where and has, [x] reads the related element; own [x] stays the formula's or rule's element.
-    const holds = (condition: Expr) => (candidate: RelatedElement) => this.truth(condition, { focus: candidate, own, top: false }, strict);
+    const holds = (condition: Expr) => (candidate: RelatedElement) =>
+      ofRelated(candidate, () => this.truth(condition, { focus: candidate, own, top: false }, strict));
     const kept = step.where ? candidates.filter(holds(step.where)) : candidates;
     return { kept, matching: node.has ? kept.filter(holds(node.has)) : kept };
   }
@@ -1625,9 +1645,10 @@ export class RelatedCalculator {
       const value = this.valueIn(operand, frame);
       return value instanceof FormulaDate ? formatCalculatedValue(value) : value;
     };
-    // In a rule, what cannot be calculated is not set; in a formula, only a related element without the attribute is.
+    // In a rule, what cannot be calculated is not set; in a formula, only a related element without the
+    // attribute is, and for "is set" and "is not set" a value that is empty (#372).
     const notThere = (error: unknown) => {
-      if (strict && !(error instanceof NotThereError)) throw error;
+      if (strict && !(error instanceof NotThereError) && (node.right || !isEmptyValue(error))) throw error;
     };
     let a: number | string;
     try {
@@ -1685,7 +1706,13 @@ export class RelatedCalculator {
     if (isCalculatedAttribute(attribute)) {
       // In a rule, a value that cannot be calculated is not set: only "is not set" holds (never read as 0).
       if (!strict && !this.hasValue(owner, attribute)) return effective === "missing";
-      current = strict ? formatCalculatedValue(this.attributeValue(owner, attribute)) : this.currentValue(owner, attribute);
+      try {
+        current = strict ? formatCalculatedValue(this.attributeValue(owner, attribute)) : this.currentValue(owner, attribute);
+      } catch (error) {
+        // In a formula, only one that is empty is, not one with a gap further up a chain (#372).
+        if ((effective !== "exists" && effective !== "missing") || !isEmptyValue(error)) throw error;
+        return effective === "missing";
+      }
     } else if (strict && SIZE_OPERATORS.has(effective) && String(current ?? "").trim() === "") {
       // A number compared with nothing is not known yet.
       throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);

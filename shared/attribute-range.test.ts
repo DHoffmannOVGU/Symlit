@@ -57,8 +57,7 @@ test("Validate lists one issue per attribute out of its range", () => {
   assert.deepEqual(issues, [{ type: "node", id: "pack", message: '"capacity": 800 Wh is above its range 400 – 750 Wh.' }]);
 });
 
-test("lowest() and highest() parse, print and read a Number's range; a missing bound waits, like an empty value", async () => {
-  const { isFormulaPending } = await import("./formula");
+test("lowest() and highest() parse, print and read a Number's range; without a bound its value stands for it", async () => {
   const { readFormula: parseFormula, printExpression: printFormula, formulaReferenceNames } = await import("./expression");
   const { RelatedCalculator } = await import("./related-formula");
   const parsed = parseFormula("round([battery capacity] * lowest([usable share]) / highest( [consumption] ))");
@@ -99,7 +98,8 @@ test("lowest() and highest() parse, print and read a Number's range; a missing b
   assert.equal(calculator.value("bike", "best"), 190);
   // In an aggregate, the bound is the related element's.
   assert.equal(calculator.value("bike", "heaviest"), 120.3);
-  assert.throws(() => calculator.value("bike", "lightest payload"), (error: unknown) => isFormulaPending(error) && /"payload" has no lowest value in its range yet/.test(String(error)));
-  assert.equal(calculator.value("bike", "fallback"), 0);
+  // Only a highest value is given: the value itself is the lowest (#389).
+  assert.equal(calculator.value("bike", "lightest payload"), 100);
+  assert.equal(calculator.value("bike", "fallback"), 100);
   assert.throws(() => calculator.value("bike", "wrong"), /reads the range of a Number attribute; "worst range" is not one/);
 });

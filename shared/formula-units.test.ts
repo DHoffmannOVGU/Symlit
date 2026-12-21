@@ -149,7 +149,7 @@ test("a value added to a date counts as days: other time units and non-times are
     derived("odd", "[works began] + [span]"),
   ];
   assert.deepEqual(problemsOf(attributes, "opened").problems, [
-    "it adds a value in months to a date, which counts it as days: multiply by 30.4375 to convert",
+    "it adds a value in months to a date, which counts it as days: multiply by 30.4375 to convert, or use addmonths(date, n) for calendar months",
   ]);
   assert.deepEqual(problemsOf(attributes, "opened converted").problems, []);
   assert.deepEqual(problemsOf(attributes, "planned start").problems, [
