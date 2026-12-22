@@ -240,6 +240,11 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
       return node.fn === "total" ? times(value, timeIn(node.unit ?? sources.time?.()), 1) : value;
     }
     case "stock": {
+      if (node.turns) {
+        checkCondition(node.turns.on, sources, warn);
+        checkCondition(node.turns.off, sources, warn);
+        return UNKNOWN;
+      }
       // What a rate brings in over its time, beside what is there at the start.
       const change = times(infer(node.rate), timeIn(node.per), 1);
       return node.start ? agree(infer(node.start), change, "starts at and changes by", warn) : change;

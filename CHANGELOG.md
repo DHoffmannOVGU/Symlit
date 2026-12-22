@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **On and off with two levels** (#474): a Stock can switch,
+  `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
+  off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
 - **Tables over time** (part of #222): `step([day], time in h, "price")` keeps each row of a Table until
   the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
   `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
