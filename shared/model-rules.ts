@@ -14,8 +14,9 @@ import {
 } from "./related-formula";
 import { magicNodeTypeCatalog } from "./metamodel-setup";
 import {
+  blockerName,
   closestName,
-  ruleBlockerDetails,
+  ruleBlockers,
   ruleConditionOf,
   ruleHolds,
   ruleWitnesses,
@@ -262,15 +263,17 @@ export function modelRuleIssues(
   // that cannot be calculated would otherwise give a line for every element.
   const groups = new Map<string, Array<ReturnType<typeof uncheckedRuleElements>[number]>>();
   for (const blocked of uncheckedRuleElements(rules, nodes, edges, graph)) {
-    const reads = Array.from(new Set(blocked.details.map((detail) => detail.attributeName.toLowerCase()))).sort().join("\u0000");
+    const reads = Array.from(new Set(blocked.blockers.map((blocker) => blockerName(blocker).toLowerCase()))).sort().join("\u0000");
     const key = `${blocked.rule.id}\u0001${reads}`;
     groups.set(key, [...(groups.get(key) ?? []), blocked]);
   }
   for (const members of Array.from(groups.values())) {
     const first = members[0];
     const reads = members.length === 1
-      ? first.blockers.join(", ")
-      : readsOfSeveral(members.flatMap((member) => member.details));
+      ? first.blockers
+          .map((blocker) => `${blockerName(blocker)} of ${blocker.ownerName}${blocker.why ? ` (${blocker.why})` : ""}`)
+          .join(", ")
+      : readsOfSeveral(members.flatMap((member) => member.blockers));
     const hint = /None of the related elements has a value|has no value yet/.test(reads)
       ? " Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`)."
       : "";
@@ -373,37 +376,38 @@ function misspeltRuleIssues(
  * value by name, and why, with the element's own name left out of the why
  * (`"spare price" has no value yet`) so that the same cause reads once.
  */
-function readsOfSeveral(details: RuleBlocker[]): string {
+function readsOfSeveral(blockers: RuleBlocker[]): string {
   const byName = new Map<string, { name: string; whys: Set<string> }>();
-  for (const detail of details) {
-    const key = detail.attributeName.toLowerCase();
-    const entry = byName.get(key) ?? { name: detail.attributeName, whys: new Set<string>() };
-    const why = detail.why.split(` of ${detail.ownerName} `).join(" ").split(` of ${detail.ownerName}`).join("");
+  for (const blocker of blockers) {
+    const name = blockerName(blocker);
+    const key = name.toLowerCase();
+    const entry = byName.get(key) ?? { name, whys: new Set<string>() };
+    const why = blocker.why.split(` of ${blocker.ownerName} `).join(" ").split(` of ${blocker.ownerName}`).join("");
     if (why) entry.whys.add(why);
     byName.set(key, entry);
   }
   return Array.from(byName.values())
     .map(({ name, whys }) => {
       const listed = Array.from(whys);
-      if (listed.length === 0) return `"${name}"`;
+      if (listed.length === 0) return name;
       const shown = listed.slice(0, 2).join("; ");
       const more = listed.length > 2 ? `; and ${listed.length - 2} other reasons` : "";
-      return `"${name}" (${shown}${more})`;
+      return `${name} (${shown}${more})`;
     })
     .join(", ");
 }
 
 /**
  * Elements a rule could not be checked for (#151): the rule does not hold,
- * but only because a calculated value it reads cannot be calculated. Without
- * this, the element is silently not checked.
+ * but only because a calculated value it reads, or a calculation of its own
+ * (#456), has no result. Without this, the element is silently not checked.
  */
 export function uncheckedRuleElements(
   rules: ModelRule[],
   nodes: RuleNode[],
   edges: RuleEdge[],
   graph?: RelatedGraph | null,
-): Array<{ rule: ModelRule; nodeId: string; nodeLabel: string; blockers: string[]; details: RuleBlocker[] }> {
+): Array<{ rule: ModelRule; nodeId: string; nodeLabel: string; blockers: RuleBlocker[] }> {
   let calculator: RelatedCalculator | null = null;
   const calculate = () => (calculator ??= calculatorFor(graph ?? diagramGraph(nodes, edges)));
   return rules
@@ -416,11 +420,10 @@ export function uncheckedRuleElements(
         .flatMap((node) => {
           const element = calculate().element(node.id) ?? graphElementOf(node);
           if (ruleHolds(condition, element, calculate())) return [];
-          const details = ruleBlockerDetails(condition, element, calculate());
-          if (details.length === 0) return [];
-          const blockers = details.map((detail) => `"${detail.attributeName}" of ${detail.ownerName}${detail.why ? ` (${detail.why})` : ""}`);
+          const blockers = ruleBlockers(condition, element, calculate());
+          if (blockers.length === 0) return [];
           const nodeLabel = (node.data as RuleNodeData | undefined)?.label?.trim() || "Unnamed node";
-          return [{ rule, nodeId: node.id, nodeLabel, blockers, details }];
+          return [{ rule, nodeId: node.id, nodeLabel, blockers }];
         });
     });
 }
