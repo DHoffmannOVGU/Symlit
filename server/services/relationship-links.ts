@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
-import { deriveRelationId, graphElementOf, graphRelationshipOf, sameAsPairsOf, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
+import { deriveRelationId, graphElementOf, graphRelationshipOf, type GraphAttribute, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
+import { sameAsOf } from "@shared/same-as";
 import { edges, nodes, projects, views } from "@shared/schema";
 import { db } from "../db";
 import { storage } from "../storage";
@@ -26,6 +27,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
   const relations: MetaRelation[] = [];
   const typeNames = new Map<string, string>();
   const attributeNames = new Set<string>();
+  const typeAttributes = new Map<string, GraphAttribute[]>();
   const specializations: Array<{ id: string; data: { typeId: string } }> = [];
   const queue = [...metamodelIds];
   const seen = new Set<number>();
@@ -43,7 +45,9 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
       for (const node of view.nodes) {
         const label = recordOf(node.data).label;
         if (typeof label === "string" && label.trim() && !typeNames.has(typeIdOf(node.id))) typeNames.set(typeIdOf(node.id), label);
-        for (const attribute of graphElementOf(node).attributes) attributeNames.add(attribute.name);
+        const { attributes } = graphElementOf(node);
+        typeAttributes.set(typeIdOf(node.id), attributes);
+        for (const attribute of attributes) attributeNames.add(attribute.name);
         const parent = recordOf(node.data).typeId;
         if (typeof parent === "string" && parent) {
           const owner = ownerOf.get(node.id) ?? metamodelId;
@@ -60,6 +64,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
           edgeType: relationship.kind ?? "association",
           sourceTypeId: typeIdOf(edge.source),
           targetTypeId: typeIdOf(edge.target),
+          ...(relationship.correspondences ? { correspondences: relationship.correspondences } : {}),
         });
       }
     }
@@ -69,7 +74,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
     parentMap: typeParentMap(relations, specializations),
     typeNames,
     attributeNames: Array.from(attributeNames),
-    sameAs: sameAsPairsOf(relations),
+    sameAs: sameAsOf(relations, (typeId) => typeAttributes.get(typeId)),
   };
 }
 

@@ -51,6 +51,8 @@ import {
 } from "./formula";
 import { getTypeAncestors, typeParentMap } from "./metamodel-inheritance";
 import { isTypeLevelRelationType } from "./metamodel-setup";
+import { EQUIVALENCE_EDGE_TYPE, readCorrespondences, type AttributeCorrespondence } from "./equivalence";
+import { sameAsOf, withSameAs, type SameAs } from "./same-as";
 
 export interface GraphAttribute {
   id: string;
@@ -62,6 +64,8 @@ export interface GraphAttribute {
   unit?: string;
   /** On a Number: its lowest and highest value, read by lowest() and highest() (shared/attribute-range.ts). */
   range?: unknown;
+  /** A rule reads it, but the element has none like it, and why (see asRuleSeesIt): it has no value, which is not "empty". */
+  absent?: string;
 }
 
 export interface GraphElement {
@@ -180,6 +184,8 @@ export interface GraphRelationship {
    * metamodel relationship's definitions), such as the cost of a link.
    */
   attributes?: GraphAttribute[];
+  /** On a metamodel's Same as: which attributes of its two types correspond. */
+  correspondences?: AttributeCorrespondence[];
 }
 
 /**
@@ -200,6 +206,8 @@ export interface MetaRelation {
   edgeType: string;
   sourceTypeId: string;
   targetTypeId: string;
+  /** On a Same as: which attributes of its two types correspond. */
+  correspondences?: AttributeCorrespondence[];
 }
 
 /** Prefix of a selector stored by the metamodel relationship's id: `of "rel:<id>"`. */
@@ -257,11 +265,14 @@ export function linkRelationships<G extends RelatedGraph>(
   relations: MetaRelation[],
   parentMap: Map<string, Set<string>>,
   typeNames?: TypeNames,
-  sameAs?: ReadonlyArray<readonly [string, string]>,
+  sameAs?: SameAs[],
 ): G {
   const named = typeNames && typeNames.size > 0 && !graph.typeNames ? { ...graph, typeNames } : graph;
-  const ruleParents = withSameAs(parentMap, sameAs);
-  const withParents = ruleParents.size > 0 && !named.typeParents ? { ...named, typeParents: ruleParents } : named;
+  const fitting = withSameAs(parentMap, sameAs);
+  const withParents: G =
+    fitting.size > 0 && !named.typeParents
+      ? { ...named, typeParents: fitting, ...(sameAs?.length ? { sameAs, generalizations: parentMap } : {}) }
+      : named;
   if (relations.length === 0) return withParents;
   const ownIds = new Set(relations.map((relation) => metaRelationIdOf(relation.id)));
   const typeOf = new Map(graph.elements.map((element) => [element.id, element.typeId ?? element.id]));
@@ -270,47 +281,14 @@ export function linkRelationships<G extends RelatedGraph>(
     relationships: graph.relationships.map((relationship) => {
       if (relationship.relationId) return relationship;
       if (relationship.id && ownIds.has(relationship.id)) return { ...relationship, relationId: relationship.id };
-      const relationId = deriveRelationId(
-        relationship,
-        typeOf.get(relationship.source),
-        typeOf.get(relationship.target),
-        relations,
-        parentMap,
-      );
+      const derive = (parents: Map<string, Set<string>>) =>
+        deriveRelationId(relationship, typeOf.get(relationship.source), typeOf.get(relationship.target), relations, parents);
+      // One its types define, or else one of the types they are Same as (#381).
+      const relationId = derive(parentMap) ?? (fitting === parentMap ? undefined : derive(fitting));
       return relationId ? { ...relationship, relationId } : relationship;
     }),
   };
 }
-
-/**
- * The type hierarchy as rules see it (#68): two types that are Same as each
- * other count as each other's supertypes, so a rule `for Staff member` also
- * looks at Nurse team elements, and `type = "Staff member"` holds for them.
- * Only rules and type tests read it; relationships are linked with the
- * Generalizations alone.
- */
-export function withSameAs(
-  parentMap: Map<string, Set<string>>,
-  sameAs?: ReadonlyArray<readonly [string, string]>,
-): Map<string, Set<string>> {
-  if (!sameAs || sameAs.length === 0) return parentMap;
-  const merged = new Map(Array.from(parentMap, ([type, parents]) => [type, new Set(parents)] as const));
-  const add = (type: string, parent: string) => {
-    if (type === parent) return;
-    const parents = merged.get(type) ?? new Set<string>();
-    parents.add(parent);
-    merged.set(type, parents);
-  };
-  for (const [a, b] of sameAs) {
-    add(a, b);
-    add(b, a);
-  }
-  return merged;
-}
-
-/** The Same as pairs among a metamodel's relationships, by type id. */
-export const sameAsPairsOf = (relations: Array<Pick<MetaRelation, "edgeType" | "sourceTypeId" | "targetTypeId">>): Array<[string, string]> =>
-  relations.filter((relation) => relation.edgeType === "equivalence").map((relation) => [relation.sourceTypeId, relation.targetTypeId]);
 
 /** A project's elements and the relationships of all its diagrams. */
 export interface RelatedGraph {
@@ -318,9 +296,13 @@ export interface RelatedGraph {
   relationships: GraphRelationship[];
   /**
    * Which types specialize which, from the metamodels: rules for a type, and
-   * `type = "type:…"`, then take in elements of its subtypes.
+   * `type = "type:…"`, then take in elements of its subtypes, and of the
+   * types that are Same as them.
    */
   typeParents?: TypeParents;
+  /** With Same as: which they are, and `typeParents` without them. */
+  sameAs?: SameAs[];
+  generalizations?: TypeParents;
   /** The types' names, so that a rule naming a type by name takes in its subtypes too. */
   typeNames?: TypeNames;
 }
@@ -996,6 +978,7 @@ export class RelatedCalculator {
   }
 
   private attributeValue(element: GraphElement, attribute: GraphAttribute): FormulaValue {
+    if (attribute.absent) throw new FormulaGapError(attribute.absent);
     if (!isCalculatedAttribute(attribute)) {
       const raw = attribute.value == null ? "" : String(attribute.value).trim();
       // An empty input is "not known yet", not zero.
@@ -1762,10 +1745,11 @@ export class RelatedCalculator {
     return compareInCondition(typeof a === "number" ? formatCalculatedValue(a) : a, operator, typeof b === "number" ? formatCalculatedValue(b) : b);
   }
 
-  /** Whether a reference names a calculated value that cannot be calculated. */
-  private isUncalculated(reference: ReferenceExpr, frame: Frame): boolean {
+  /** Whether a reference names a calculated value that cannot be calculated (`absentOnly`: one that is not there). */
+  private isUncalculated(reference: ReferenceExpr, frame: Frame, absentOnly = false): boolean {
     try {
       const { owner, attribute } = this.resolve(reference, frame);
+      if (attribute.absent || absentOnly) return !!attribute.absent;
       return isCalculatedAttribute(attribute) && !this.hasValue(owner, attribute);
     } catch {
       return false;
@@ -1774,9 +1758,11 @@ export class RelatedCalculator {
 
   /** A comparison of values as they are entered; `right` is null for is set, is not set, is true and is false. */
   private comparesEntered(operator: ComparisonOperator, left: Plain, right: Plain | null, frame: Frame, strict: boolean): Verdict {
-    if (!strict && operator !== "exists" && operator !== "missing") {
-      const uncalculated = (side: Plain | null) => side?.kind === "attribute" && this.isUncalculated(side.reference, frame);
-      if (uncalculated(left) || uncalculated(right)) return undefined;
+    if (!strict) {
+      // Whether a value is set can be said of one that cannot be calculated, but not of an attribute that is not there.
+      const setOrNot = operator === "exists" || operator === "missing";
+      const undecided = (side: Plain | null) => side?.kind === "attribute" && this.isUncalculated(side.reference, frame, setOrNot);
+      if (undecided(left) || undecided(right)) return undefined;
     }
     // What is compared is the side that is read; a value written on the left turns the comparison round.
     const flipped = left.kind === "literal" && right !== null && right.kind !== "literal";
@@ -1913,6 +1899,7 @@ export function graphRelationshipOf(edge: {
     ...(kind ? { kind } : {}),
     ...(typeof data.relationId === "string" && data.relationId ? { relationId: data.relationId } : {}),
     ...(Array.isArray(data.attributes) && data.attributes.length ? { attributes: data.attributes as GraphAttribute[] } : {}),
+    ...(kind === EQUIVALENCE_EDGE_TYPE ? { correspondences: readCorrespondences(data) } : {}),
   };
 }
 
@@ -2229,7 +2216,7 @@ export interface RelationKnowledge {
   /** The element's type (a model's element); a metamodel's type is its own. */
   typeId?: string;
   /** Types that are Same as each other (#68), for rules. */
-  sameAs?: Array<[string, string]>;
+  sameAs?: SameAs[];
 }
 
 /**
@@ -2316,7 +2303,7 @@ export function relatedFormulaContext(
  */
 export function metamodelRelationsOf(
   graph: RelatedGraph,
-): Pick<RelationKnowledge, "relations" | "parentMap"> & { typeNames: Map<string, string>; sameAs: Array<[string, string]> } {
+): Pick<RelationKnowledge, "relations" | "parentMap"> & { typeNames: Map<string, string>; sameAs: SameAs[] } {
   const relations: MetaRelation[] = graph.relationships
     .filter((relationship) => relationship.id)
     .map((relationship) => ({
@@ -2325,11 +2312,13 @@ export function metamodelRelationsOf(
       edgeType: relationship.kind ?? "association",
       sourceTypeId: relationship.source,
       targetTypeId: relationship.target,
+      ...(relationship.correspondences ? { correspondences: relationship.correspondences } : {}),
     }));
+  const typeById = new Map(graph.elements.map((element) => [element.id, element]));
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: typeParentMap(relations),
-    sameAs: sameAsPairsOf(relations),
+    sameAs: sameAsOf(relations, (id) => typeById.get(id)?.attributes),
     // In a metamodel its elements are the types.
     typeNames: new Map(graph.elements.map((element) => [element.id, element.name])),
   };

@@ -260,6 +260,7 @@ export function useCanvasElementActions({
     edges,
     selectedNodes,
     setNodes,
+    setEdges,
     setSelectedNodeId,
     setSelectedEdgeId,
     takeSnapshot,

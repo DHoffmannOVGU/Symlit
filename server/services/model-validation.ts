@@ -32,6 +32,7 @@ import { metamodelKnowledge } from "./relationship-links";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { fittingTypes } from "@shared/same-as";
 import { uncountedElementIssues } from "@shared/counted-elements";
 import { inheritedAttributes } from "@shared/type-attributes";
 import { unknownIconIssues } from "@shared/icon-check";
@@ -389,6 +390,7 @@ export async function validateView(
   const { typeNodes, relationEdges, typeParents, modelRules } =
     modelOf === project ? await context.metamodel() : await resolveMetamodel(modelOf);
   const parentMap = typeParentMap(relationEdges, typeParents);
+  const fitMap = fittingTypes(relationEdges, parentMap);
   const nonGeneralizationEdges = relationEdges.filter((e) => !isTypeLevelRelationType(e.edgeType));
 
   const issues: ValidationIssue[] = [];
@@ -432,7 +434,7 @@ export async function validateView(
           data: (e.data ?? {}) as { label?: string },
         })),
       },
-      { typeNodes, relationEdges: nonGeneralizationEdges, parentMap, readAttributes: readAttributeKeys(graph.elements, rules) },
+      { typeNodes, relationEdges: nonGeneralizationEdges, parentMap, fitMap, readAttributes: readAttributeKeys(graph.elements, rules) },
       // Multiplicities count the relationships of all the model's diagrams (a pattern only its own).
       project.projectType === "instance" ? wholeModelOf(graph) : undefined,
     ),

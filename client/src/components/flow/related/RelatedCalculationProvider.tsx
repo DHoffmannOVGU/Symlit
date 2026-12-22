@@ -9,7 +9,6 @@ import {
   RelatedCalculator,
   graphRelationshipOf,
   linkRelationships,
-  sameAsPairsOf,
   metamodelRelationsOf,
   relatedFormulaContext,
   type CalculationResult,
@@ -19,6 +18,7 @@ import {
   type ProjectGraphRelationship,
   type RelatedGraph,
 } from "@shared/related-formula";
+import { sameAsOf } from "@shared/same-as";
 import { formulaUnitsOf } from "@shared/formula-units";
 import { ruleConditionOf } from "@shared/rule-evaluation";
 import { ruleUsesRelationships } from "@shared/rule-text";
@@ -86,7 +86,10 @@ export const useRelatedCalculation = () => useContext(RelatedCalculationContext)
 export function RelatedCalculationProvider({ children }: { children: ReactNode }) {
   const { projectId, viewId, projectType, availablePartDefNodes, availablePartDefEdges, relationEdges, parentMap, activeModelRules } = useDiagramModel();
   // Types that are Same as each other: rules for one look at elements of the other (#68).
-  const sameAs = useMemo(() => sameAsPairsOf(availablePartDefEdges), [availablePartDefEdges]);
+  const sameAs = useMemo(() => {
+    const types = new Map(availablePartDefNodes.map((type) => [type.id, type.data?.attributes]));
+    return sameAsOf(availablePartDefEdges, (typeId) => types.get(typeId));
+  }, [availablePartDefEdges, availablePartDefNodes]);
   // Types define the formula; their elements, in models, calculate it.
   const calculates = projectType === "instance";
   // Formulas and rules depend on what the elements are, not where they are: moving one recalculates nothing.
