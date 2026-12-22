@@ -6,8 +6,8 @@
 - **A value for each entry of a list** (part of #473): a metamodel has **Lists** (Gases: H2, N2, NH3), and
   an attribute can hold a value for each entry. Formulas are written once and calculated entry by entry;
   `[flow] for "NH3"` reads one, `sum([flow])` all of them. Rules and ranges are checked for each entry.
-  Stored in `projects.valueLists` (migration 0015), and carried by project files. Not shown yet in
-  exports, balance spaces, curves and on diagram elements.
+  The table, sheets, balance spaces, curves, the timeline and CSV, Ecore and XMI exports show one for
+  each entry. Stored in `projects.valueLists` (migration 0015), and carried by project files.
 - **On and off with two levels** (#474): a Stock can switch,
   `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
   off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
