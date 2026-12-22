@@ -417,6 +417,8 @@
   available under Apache-2.0.
 
 ### Fixed
+- `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
+  that is not whole (`bar^0.5`, as rate constants have).
 - **Loops are solved as equations** (#441, #439): the values that go round a
   loop are solved together (Newton's method with a measured Jacobian), and
   only when that does not arrive by rounds as before. A loop whose values

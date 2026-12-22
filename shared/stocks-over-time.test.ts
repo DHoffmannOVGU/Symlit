@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readsModel, RelatedCalculator, type GraphAttribute, type GraphElement, type GraphSpace, type RelatedGraph } from "./related-formula";
 import { balanceIssues, balanceOf } from "./balance-spaces";
+import { settle } from "./time-solver";
 
 const number = (name: string, value: number | string): GraphAttribute => ({ id: `a-${name}`, name, type: "number", value: String(value) });
 const derived = (name: string, formula: string): GraphAttribute => ({ id: `a-${name}`, name, type: "derived", formula });
@@ -306,4 +307,16 @@ test("an element outside is in the time of the space it is related to; between t
   // Over the feed, which is outside too.
   near(calculator.value("source", "a-flow"), 4);
   assert.match(message(() => calculator.value("between", "a-flow")) ?? "", /not said which time is meant/);
+});
+
+test("a start at steady is found on the other side of 0", () => {
+  // A culture grows from a trace, which long steps miss, so the way there is followed with care. The bath beside
+  // it cools from 1 °C to -8 °C and passes 0.
+  const rates = ([cells, food, bath]: number[]) => {
+    const growth = (2 * food) / (food + 1);
+    return [(growth - 0.2) * cells, 0.2 * (10 - food) - growth * cells, (-8 - bath) * 1000];
+  };
+  const settled = settle(rates, [1e-6, 10, 1], [1e-6, 10, 1]);
+  assert.ok("values" in settled, JSON.stringify(settled));
+  [89 / 9, 1 / 9, -8].forEach((expected, index) => near(settled.values[index], expected));
 });
