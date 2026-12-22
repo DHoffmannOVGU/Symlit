@@ -370,6 +370,14 @@
   that cannot have a value is refused with the reason, worked out once and
   given to every attribute of the loop (before: retried per attribute, with
   a different message on some).
+- **A rule whose own calculation fails says so** (#456): a division by zero, a
+  square root of a negative or a text in a calculation made the comparison
+  silently not hold, and with `not` in front it held. Validate (editor and API)
+  now lists the rule as "could not be checked" for the element, with the
+  calculation and why, and the rule does not hold under `not`, `none of` or
+  `all of` either. The same goes for a calculated attribute without a value
+  under `not`. A guard that decides the condition (`[ohmic power] > 0 and …`)
+  leaves nothing to report.
 - **Validate names mistakes that passed without a word:** a rule whose target
   is a relationship or no type at all (part of #400); an attribute of an
   unknown kind (#196; `text`, `bool` and `yesno` in a file are read as the kind

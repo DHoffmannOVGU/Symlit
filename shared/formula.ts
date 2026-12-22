@@ -35,6 +35,13 @@ export class FormulaGapError extends FormulaPendingError {
 }
 
 /**
+ * A division by zero: every input has a value, but there is no result. Still
+ * pending, so it does not stop saving. A rule that divides by zero could not
+ * be checked, unlike one that reads an empty value (#456).
+ */
+export class DivisionByZeroError extends FormulaPendingError {}
+
+/**
  * A date a formula gives (#165): days since 1970-01-01 UTC, as a date reads
  * in a formula, but shown and stored as a date. A date plus or minus a number
  * of days is a date; the difference of two dates is a number of days.
@@ -389,7 +396,7 @@ const finite = (value: number, message: string) => {
 
 /** x ^ y. Zero to a negative power divides by zero, so it is pending, as a division by zero is. */
 function power(base: number, exponent: number): number {
-  if (base === 0 && exponent < 0) throw new FormulaPendingError("Cannot divide by zero (0 to a negative power).");
+  if (base === 0 && exponent < 0) throw new DivisionByZeroError("Cannot divide by zero (0 to a negative power).");
   if (base < 0 && !Number.isInteger(exponent)) {
     throw new Error("^: a negative value has no power with a fractional exponent.");
   }
@@ -537,7 +544,7 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
         if (current.operator === "-") return leftDate && !rightDate ? new FormulaDate(left - right) : withoutNoise(left - right, left);
         if (current.operator === "*") return left * right;
         if (current.operator === "^") return power(left, right);
-        if (right === 0) throw new FormulaPendingError("Cannot divide by zero.");
+        if (right === 0) throw new DivisionByZeroError("Cannot divide by zero.");
         return left / right;
       }
       case "call": {
