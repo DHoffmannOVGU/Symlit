@@ -314,6 +314,12 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- Derived Formulas are calculated in the editor by the same calculator as
+  everywhere else (the panel, the table and new elements from a type had
+  their own). A loop of Derived Formulas that settles now shows its value in
+  the panel, as Validate and exports already calculated it, and messages are
+  the same in both places: `"capacity" of this element holds "78 Ah", which
+  is not a number.` (#269)
 - **Empty values in formulas** (#279, #372): when there are related elements
   and one of them has no value to take, or a `where` cannot be decided for it,
   the result stays empty and names the element and attribute, instead of
