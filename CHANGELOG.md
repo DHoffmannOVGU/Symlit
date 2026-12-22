@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Tables over time** (part of #222): `step([day], time in h, "price")` keeps each row of a Table until
+  the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
+  `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
+  the time and that no Stock depends on is now added up through its own steps too.
 - **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
   `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
   relationship's attribute where the related element has one of the same name. Validate reports a
@@ -81,7 +85,14 @@
   two sheets (fulfilment by need, allocation by element) for a cargo e-bike.
 - Template **Process FMEA**: a metamodel that calculates severity, detection
   and the RPN, with rules for a high RPN without an action, its FMEA sheet,
-  and a cover assembly analysed with it.
+  and a cover assembly analysed with it. A cause also gets its action
+  priority (H, M, L) from an AP table over severity, occurrence and
+  detection, shown as the sheet's AP column.
+- **Lookup tables in formulas** (#222): an attribute of the kind Table holds
+  rows as text; `lookup([table], a, b, …)` gives the next column of the
+  first row whose cells match (a number, a range `9..10`, `>= 7`, a text,
+  `*`), and `interpolate([table], x)` or `(…, x, y)` reads a curve or a grid
+  between its points.
 - Hosted edition (`SYMLIT_AUTH`): `browser` gives every browser its own workspace
   on the server with no login (a signed cookie, 30 days after the last visit,
   renewed on use); `oidc` signs people in through OpenID Connect (Auth0,

@@ -448,6 +448,8 @@ export const formatCalculatedValue = (value: FormulaValue) => formatFormulaValue
  * (#165, #168); anything else as a number (NaN when it is none).
  */
 export function storedFormulaValue(raw: string, type?: string): FormulaValue {
+  // A Table attribute's text, for lookup and interpolate to read (#222).
+  if (type === "table") return raw;
   if (type === "date") {
     const days = formulaNumberOf(raw, "date");
     return Number.isFinite(days) ? new FormulaDate(days) : Number.NaN;
@@ -1163,6 +1165,8 @@ export class RelatedCalculator {
         return 0;
       }
       if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${element.name || "an element"} has no value yet.`);
+      // A Table attribute's text, for lookup and interpolate to read (#222).
+      if (attribute.type === "table") return raw;
       // A date reads as days, so that the difference of two dates is a duration.
       const number = formulaNumberOf(raw, attribute.type);
       if (!Number.isFinite(number)) {
@@ -1785,6 +1789,8 @@ export class RelatedCalculator {
   private settledSpaces = true;
   /** The moments at which rates jump, found where a formula compares the time, while a span is followed. */
   private jumps: Set<number> | null = null;
+  /** The same moments of a span, found whenever a value was calculated at one of its moments. */
+  private readonly turns = new Map<Clock, Set<number>>();
   private readonly jumpOf = new WeakMap<Expr, Map<string, number>>();
   /** Added to the time a comparison reads, to see how it answers. */
   private timeShift = 0;
@@ -2272,25 +2278,48 @@ export class RelatedCalculator {
       }
       return this.atTime(run, time, value);
     }
-    const amounts = run.points.map((_, at) => this.atPoint(run, at, () => numberOf(value())));
-    if (node.fn === "min") return Math.min(...amounts);
-    if (node.fn === "max") return Math.max(...amounts);
+    if (node.fn === "min" || node.fn === "max") {
+      const amounts = this.stops(run, () => numberOf(value())).map((stop) => stop.value);
+      return node.fn === "min" ? Math.min(...amounts) : Math.max(...amounts);
+    }
     const [total] = this.integrals(run, () => [numberOf(value())]);
     return node.fn === "avg" ? total / clock.span : total / secondsOf(node.unit ?? unit);
   }
 
   /** What values add up to over a span, a second each: Simpson's rule on each step, with the stocks in the middle of it. */
   private integrals(run: Followed, read: () => number[]): number[] {
-    const { points } = run;
-    const at = points.map((_, index) => this.atPoint(run, index, read));
-    const totals = at[0].map(() => 0);
-    for (let index = 1; index < points.length; index += 1) {
-      const [from, to] = [points[index - 1].time, points[index].time];
-      if (to <= from) continue;
-      const middle = this.atTime(run, (from + to) / 2, read, index);
-      totals.forEach((_, value) => (totals[value] += ((to - from) / 6) * (at[index - 1][value] + 4 * middle[value] + at[index][value])));
+    const stops = this.stops(run, read);
+    const totals = stops[0].value.map(() => 0);
+    for (let index = 1; index < stops.length; index += 1) {
+      const [from, to] = [stops[index - 1], stops[index]];
+      if (to.time <= from.time) continue;
+      const middle = this.atTime(run, (from.time + to.time) / 2, read);
+      totals.forEach((_, value) => (totals[value] += ((to.time - from.time) / 6) * (from.value[value] + 4 * middle[value] + to.value[value])));
     }
     return totals;
+  }
+
+  /**
+   * A value at every point of a followed span, and just before and from each
+   * moment on at which it turns with the time. The solver stops at such a
+   * moment only when a stock depends on it.
+   */
+  private stops<T>(run: Followed, read: () => T): Array<{ time: number; value: T }> {
+    const { points, clock } = run;
+    const stops = points.map(({ time }, index) => ({ time, value: this.atPoint(run, index, read) }));
+    const turns = Array.from(this.turns.get(clock) ?? []).sort((a, b) => a - b);
+    let next = 0;
+    for (const turn of turns) {
+      while (next < stops.length && stops[next].time < turn - 1e-10 * clock.span) next += 1;
+      const met = (index: number) => index < stops.length && Math.abs(stops[index].time - turn) <= 1e-10 * clock.span;
+      if (met(next) && met(next + 1)) continue;
+      const at = (before: boolean) => ({
+        time: turn,
+        value: this.aside([this.momentOf(run, turn, this.amountsAt(run, turn, before), before)], read).result,
+      });
+      stops.splice(next, 0, at(true), ...(met(next) ? [] : [at(false)]));
+    }
+    return stops;
   }
 
   /** The model at any time of a followed span. */
@@ -2304,14 +2333,14 @@ export class RelatedCalculator {
 
   /** The first moment, in seconds, at which `holds` does. */
   private firstTime(run: Followed, holds: () => boolean): number {
-    const { points } = run;
-    const at = points.findIndex((_, index) => this.atPoint(run, index, holds));
+    const points = this.stops(run, holds);
+    const at = points.findIndex((stop) => stop.value);
     if (at < 0) throw new FormulaPendingError(`The condition does not hold at any moment of the time span of ${timeText(run.clock.span, run.clock.unit)}.`);
     if (at === 0 || points[at].time === points[at - 1].time) return points[at].time;
     let [low, high] = [points[at - 1].time, points[at].time];
     while (high - low > 1e-10 * run.clock.span) {
       const middle = (low + high) / 2;
-      if (this.aside([this.momentOf(run, middle, between(points[at - 1], points[at], middle))], holds).result) high = middle;
+      if (this.atTime(run, middle, holds)) high = middle;
       else low = middle;
     }
     return high;
@@ -2340,21 +2369,60 @@ export class RelatedCalculator {
       }
     };
     const now = difference(nudge);
-    if (moment && this.jumps) this.noteJump(left, right, frame, moment, clock, difference);
+    if (moment) this.noteJump(left, "", frame, moment, clock, difference);
     // Two times are the same when less than an instant apart, in the unit they are compared in.
     const same = instant / secondsOf(unit) / 10;
     const compared = Math.abs(now) <= same ? 0 : now;
     return compareNumbers(compared, operator as ComparisonOperator, 0);
   }
 
+  /**
+   * A time looked up in a table (`step([day], time in h)`). Where the table
+   * turns, the span is followed up to that moment and from it on, and just
+   * before it the row before still holds.
+   */
+  private timeKey(key: Expr, points: number[], jumps: boolean, frame: Frame): FormulaValue {
+    const moment = this.moments.find((candidate) => candidate.clock);
+    const { clock } = this.clockAt(frame.focus);
+    const at = (shift: number): number => {
+      const saved = this.timeShift;
+      this.timeShift = shift;
+      try {
+        return numberOf(this.valueIn(key, frame));
+      } finally {
+        this.timeShift = saved;
+      }
+    };
+    if (moment) {
+      for (const point of points) this.noteJump(key, `${point}`, frame, moment, clock, (shift) => at(shift) - point);
+    }
+    if (!jumps) return at(0);
+    const instant = 1e-9 * clock.span;
+    return at(!moment || moment.before ? -instant : instant);
+  }
+
+  /** Notes when a side turns that is not asked now: `time > 3 and time < 4` turns at 4 too, though before 3 only the first is asked. */
+  private noteTurns(condition: Expr, frame: Frame) {
+    if (condition.kind === "and" || condition.kind === "or") {
+      this.noteTurns(condition.left, frame);
+      this.noteTurns(condition.right, frame);
+    } else if (this.inSpan() && condition.kind === "compare" && condition.right && (readsTime(condition.left) || readsTime(condition.right))) {
+      try {
+        this.comparesTime(condition.left, condition.operator, condition.right, frame);
+      } catch {
+        // Its own message comes when it is asked.
+      }
+    }
+  }
+
   /** Notes when a comparison with the time turns, where its sides are straight lines over time. */
-  private noteJump(left: Expr, right: Expr, frame: Frame, moment: Moment, clock: Clock, difference: (shift: number) => number) {
-    const at = `${frame.own.id}\u0000${frame.focus.id}\u0000${(frame.focus as RelatedElement).via?.id ?? ""}`;
+  private noteJump(left: Expr, which: string, frame: Frame, moment: Moment, clock: Clock, difference: (shift: number) => number) {
+    const at = `${frame.own.id}\u0000${frame.focus.id}\u0000${(frame.focus as RelatedElement).via?.id ?? ""}\u0000${which}`;
     const known = this.jumpOf.get(left) ?? new Map<string, number>();
     this.jumpOf.set(left, known);
     const noted = known.get(at);
     if (noted !== undefined && noted > moment.time) {
-      this.jumps!.add(noted);
+      this.jumps?.add(noted);
       return;
     }
     const here = difference(0);
@@ -2366,10 +2434,13 @@ export class RelatedCalculator {
     if (Math.abs(difference(turn)) > 1e-9 * Math.max(Math.abs(here), Math.abs(slope) * clock.span)) return;
     // As a person would write it: 8100 s, not 8099.999999999993 s.
     const jump = Number((moment.time + turn).toPrecision(13));
+    const turns = this.turns.get(clock) ?? new Set<number>();
+    this.turns.set(clock, turns);
     // The same moment written in several formulas is one, whatever the rounding.
-    const same = Array.from(this.jumps!).find((other) => Math.abs(other - jump) < 1e-10 * clock.span) ?? jump;
+    const same = Array.from(turns).find((other) => Math.abs(other - jump) < 1e-10 * clock.span) ?? jump;
     known.set(at, same);
-    this.jumps!.add(same);
+    turns.add(same);
+    this.jumps?.add(same);
   }
 
   /** Why the stocks of balance spaces have no values, a line for each space. */
@@ -2671,6 +2742,7 @@ export class RelatedCalculator {
       },
       bound: (reference, which) => rangeBound(attributeOf(reference), which),
       span: (node) => this.overSpan(node, frame),
+      key: (node, points, jumps) => (readsTime(node) ? this.timeKey(node, points(), jumps, frame) : undefined),
     };
   }
 
@@ -2785,7 +2857,10 @@ export class RelatedCalculator {
         // A side that is false decides an `and`, one that holds an `or`, whatever the other is.
         const decides = node.kind === "or";
         const left = this.truth(node.left, frame, strict);
-        if (left === decides) return decides;
+        if (left === decides) {
+          this.noteTurns(node.right, frame);
+          return decides;
+        }
         const right = this.truth(node.right, frame, strict);
         if (right === decides) return decides;
         return left === undefined || right === undefined ? undefined : !decides;

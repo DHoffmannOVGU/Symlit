@@ -64,6 +64,7 @@ import {
   type RouteOperator,
 } from "./formula";
 import { timeUnitOf, TIME_UNIT_KEYS, type TimeUnit } from "./time-units";
+import { isTableFunction } from "./lookup-table";
 
 /**
  * Whose value a reference reads: the element the expression is looking at
@@ -716,7 +717,9 @@ function check(node: Expr, at: Position): void {
     case "call": {
       // ifempty gives one of its values as it is; every other function calculates with them.
       const inner = node.name === "ifempty" && at !== "number" ? "result" : "number";
-      node.args.forEach((arg) => check(arg, inner));
+      // lookup, interpolate and step take a table first; a text is looked up, or names a column (#222).
+      const table = isTableFunction(node.name);
+      node.args.forEach((arg, index) => check(arg, table && (index === 0 || node.name === "lookup" || arg.kind === "text") ? "result" : inner));
       break;
     }
     case "if":

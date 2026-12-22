@@ -34,9 +34,10 @@ Double-click a type to edit it:
   type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
-- **Attributes:** named values of nine kinds: Text, Number (with a unit from the unit catalog),
+- **Attributes:** named values of ten kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
-  Derived Formula, Related Formula and Stock (all calculated, see below). The value given on a type is the default each new
+  Table (rows of values for a formula to look up, see below), Derived Formula, Related Formula and Stock
+  (all calculated, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
@@ -112,6 +113,8 @@ element:
 - `[x] is set` (in `if` and `where`) asks the same: no when there is no value to take, while a gap
   further up a chain is still said. `max([step] of "has" where [step] is set)` leaves out the last
   of a chain, whose step to the next cannot be calculated.
+- `lookup([table], a, b, …)`, `step([table], x)` and `interpolate([table], x)` read an attribute of the
+  kind **Table**, see *Lookup tables* below.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -135,6 +138,48 @@ element:
   over other elements.
 
 Model rules can test a calculated value like any other. The editor's **Help** lists the same.
+
+## Lookup tables
+
+An attribute of the kind **Table** holds rows of values that formulas look up: a priority over
+ranges of ratings (an FMEA's action priority over severity, occurrence and detection), a tariff
+by band, a heating curve given as points, a heat pump's COP over two temperatures. Its value is
+written as text, one row per line, the first line naming the columns; the cells are separated by
+`;` or `|`, or by tabs, so rows copied from a spreadsheet can be pasted. The editor shows the
+table as it is read. Like every attribute, the type's table is the default each new element
+starts with, and an element can change its own copy (one heating curve per network).
+
+- `lookup([table], a, b, …)` gives, from the **first** row whose first cells match `a`, `b`, …,
+  the cell of the next column, as a number when it is one and otherwise as a text. A cell
+  matches a number equal to it, a number in a range (`9..10`, `7-8`, `-30..-10`), a comparison
+  (`>= 7`, `< 3`), a text equal to it (case aside), and `*` or an empty cell matches anything.
+  A last row of `*` catches every case the rows above leave out; without one, a value no row
+  matches is reported as a mistake that names the values. For example
+  `lookup([AP table], [severity], [occurrence], [detection])` gives `H`, `M` or `L`, and a rule
+  can test `[action priority] = "H"`.
+- `interpolate([table], x)` reads the first column as points and the second as their values,
+  and gives the value at `x` on the straight lines between the points; beyond the first and
+  last point the value stays as it is there. `interpolate([heating curve], [outdoor
+  temperature])` with the rows `-12 ; 125`, `0 ; 100` and `15 ; 80` gives 112.5 at -6 °C.
+- `interpolate([table], x, y)` reads three columns, a grid over `x` and `y` with the values in
+  the third, and interpolates in both: `interpolate([COP map], [source temperature], [sink
+  temperature])`.
+- `step([table], x)` keeps each row's value until the next row starts: it gives the second column
+  of the last row whose first cell is not above `x`. That is how a schedule, a tariff by time of
+  day or a version valid from a date on is written. Before the first row it is a mistake.
+- A table can hold several values per row. A column's name in quotes at the end picks one:
+  `step([day], [hour], "price")`, `lookup([sizes], [diameter], "wall")`,
+  `interpolate([curve], [flow], "efficiency")`. Without a name it is the next column.
+- In a balance space with a time span the value looked up can be the time:
+  `step([day], time in h, "price")`. The value changes exactly where the table does, also between
+  two steps of the span.
+- The first value of all three is a Table attribute of the same element, or the table a related
+  element holds, read with `only`: `interpolate(only([fuel index table] of "is of type"), [fuel])`
+  in a Related Formula, so a table kept once on an aircraft type serves every aircraft of it. For
+  a table two steps away, the element in between passes it on with a Related Formula
+  `only([fuel index table] of "is of type")`. The other values are calculated like any value.
+  They work in a Derived and in a Related Formula, so the keys can come from
+  related elements: `lookup([AP table], max([severity] of "causes"), [occurrence], [detection])`.
 
 ## Calculated over related elements
 

@@ -244,6 +244,8 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
                 : defaultValueForType(type, options)
               : type === "derived" || type === "related" || type === "stock"
                 ? ""
+                : type === "table"
+                  ? attr.type === "string" ? attr.value : ""
                 : attr.type === "multiselect"
                   ? chosen.join(", ") || defaultValueForType(type)
                   : attr.value || defaultValueForType(type);

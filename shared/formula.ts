@@ -9,6 +9,7 @@
  */
 import type { Expr, ReferenceExpr } from "./expression";
 import { parseIsoDate } from "./value-comparison";
+import { interpolateInTable, isTableFunction, keysAndColumn, lookupInTable, parseLookupTable, stepInTable, turningPoints } from "./lookup-table";
 
 /**
  * A formula that is written correctly but cannot give a number yet: one of
@@ -521,6 +522,33 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     maxArgs: 2,
     apply: ([n, k]) => finite(combinations(wholeNumber("comb", n), wholeNumber("comb", k)), "comb: the result is too large."),
   },
+  lookup: {
+    signature: 'lookup([table], a, b, …) or lookup([table], a, b, …, "column")',
+    description:
+      "from a Table attribute, the next column's cell of the first row whose cells match a, b, …: a number, a range such as 9..10 or >= 7, a text, or * for any (#222)",
+    minArgs: 2,
+    maxArgs: Infinity,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
+  interpolate: {
+    signature: "interpolate([table], x) or interpolate([table], x, y)",
+    description:
+      "from a Table attribute of points (first column) and values (second), the value at x on straight lines between the points, flat beyond the ends; with x and y, over a grid of three columns (#222)",
+    minArgs: 2,
+    maxArgs: 4,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
+  step: {
+    signature: 'step([table], x) or step([table], x, "column")',
+    description:
+      "from a Table attribute, the value of the last row whose first cell is not above x: it holds until the next row starts, as in a schedule or a tariff; a column's name in quotes picks one of several values",
+    minArgs: 2,
+    maxArgs: 3,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
   log: {
     signature: "log(x) or log(x, base)",
     description: "the logarithm to base 10, or to the base given",
@@ -650,6 +678,8 @@ export interface FormulaScope {
   related?(node: Extract<Expr, { kind: "aggregate" | "share" }>): FormulaValue;
   /** The time of a balance space's span, or a value looked at over it (`max([level] over time)`). */
   span?(node: Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>): FormulaValue;
+  /** A value looked up in a table whose result turns at `points`: given when it follows the time, whose turns are then met exactly. */
+  key?(node: Expr, points: () => number[], jumps: boolean): FormulaValue | undefined;
   /** How many options of a multiselect attribute are chosen: `count([zones])`. */
   chosen?(reference: ReferenceExpr): number;
   /** The lowest or highest value of a Number attribute's range; undefined when it has none, and its value is meant. */
@@ -715,6 +745,11 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
           // A value without a range is its own lowest and highest (#389).
           return scope.bound(first, current.name) ?? scope.value(first);
         }
+        if (isTableFunction(current.name)) {
+          return applyTableFunction(current.name, first, evaluate(first), (points) =>
+            current.args.slice(1).map((key, index) => scope.key?.(key, () => points(index), current.name !== "interpolate") ?? evaluate(key)),
+          );
+        }
         return applyFunction(current.name, current.args.map(evaluate));
       }
       case "if":
@@ -738,6 +773,39 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
     }
   };
   return evaluate(node);
+}
+
+/**
+ * lookup, interpolate and step (#222): the first value is a table's text (a Table
+ * attribute, or one taken from a related element with only(…)), the others
+ * are what is looked up. A date looked up counts as its days.
+ */
+function applyTableFunction(
+  name: string,
+  tableNode: Expr | undefined,
+  table: FormulaValue,
+  keysAt: (points: (key: number) => number[]) => FormulaValue[],
+): FormulaValue {
+  // The table by its name: the attribute itself, or the one only(…) takes from a related element.
+  const named = tableNode?.kind === "aggregate" ? tableNode.value : tableNode;
+  const shown = named?.kind === "reference" ? `[${named.name}]` : "the table";
+  if (typeof table !== "string" || dateText(table) !== null) {
+    throw new Error(`${name}: ${shown} is not a table. Its first value is a Table attribute, as in ${FORMULA_FUNCTIONS[name].signature}, or only([table] of "relationship") for a related element's.`);
+  }
+  const parsed = parseLookupTable(table);
+  const given = keysAt((key) => turningPoints(parsed, key)).map((value) => {
+    const dated = withDateText(value);
+    return dated instanceof FormulaDate ? dated.days : dated;
+  });
+  if (name === "lookup") return lookupInTable(parsed, given, shown);
+  const { keys, column } = keysAndColumn(parsed, given);
+  const unread = keys.find((key) => typeof key === "string");
+  if (unread !== undefined) {
+    throw new Error(`${name}: "${unread}" is not a number, nor a column of values of ${shown}. Its columns are ${parsed.columns.join(", ")}.`);
+  }
+  if (name === "interpolate") return interpolateInTable(parsed, keys.map(numberOf), shown, column);
+  if (keys.length !== 1) throw new Error("step takes a table and one value, and may name a column: step([day], time in h, \"price\").");
+  return stepInTable(parsed, numberOf(keys[0]), column, shown);
 }
 
 /**
