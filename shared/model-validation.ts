@@ -660,7 +660,8 @@ export function unmatchedAggregateIssues(
     (attributes ?? []).some((attribute) => lower(nameAsWritten(attribute)) === name || lower(attribute.name) === name);
 
   const found: FormulaProblem[] = [];
-  const partly: FormulaProblem[] = [];
+  /** Per formula, relationship and attribute: the elements whose aggregate leaves some out, and which. */
+  const partly = new Map<string, { attribute: string; formula: string; over: string; name: string; of: Array<{ id: string; name?: string; lacking: string[]; total: number }> }>();
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     if (!element) continue;
@@ -675,7 +676,6 @@ export function unmatchedAggregateIssues(
       }
       const references = scopedReferences(node);
       const problems: string[] = [];
-      const left: string[] = [];
       for (const { node: path, nested } of pathExpressions(node)) {
         const { selector } = path.path[0];
         const selected = selector.relationship;
@@ -711,27 +711,35 @@ export function unmatchedAggregateIssues(
         // Some of the elements it takes from lack the attribute and are left out without a word (#447).
         for (const { name, lacking, total } of calculator.partlyMissing(id, path)) {
           if (name.startsWith("attr:")) continue;
-          const LISTED = 3;
-          const names = lacking.slice(0, LISTED).map((candidate) => candidate.name?.trim() || "an element");
-          const listed = names.join(", ") + (lacking.length > LISTED ? ` and ${lacking.length - LISTED} more` : "");
-          left.push(`${lacking.length} of the ${total} elements related by ${over} ${lacking.length === 1 ? "has" : "have"} no attribute "${name}" (${listed})`);
+          const key = [attribute.name, formula, over, name].join("\u0000").toLowerCase();
+          const group = partly.get(key) ?? { attribute: nameAsWritten(attribute), formula, over, name, of: [] };
+          partly.set(key, group);
+          group.of.push({ id, name: element.name, lacking: lacking.map((candidate) => candidate.name?.trim() || "an element"), total });
         }
       }
       for (const problem of Array.from(new Set(problems))) {
         found.push({ attribute: nameAsWritten(attribute), formula, problem, elementId: id, elementName: element.name });
       }
-      for (const problem of Array.from(new Set(left))) {
-        partly.push({ attribute: nameAsWritten(attribute), formula, problem, elementId: id, elementName: element.name });
-      }
     }
   }
+  // One line for a formula, however many elements have it and whichever each of them leaves out.
+  const leftOut = Array.from(partly.values()).flatMap(({ attribute, formula, over, name, of }) => {
+    const LISTED = 3;
+    const names = Array.from(new Set(of.flatMap(({ lacking }) => lacking)));
+    const listed = names.slice(0, LISTED).join(", ") + (names.length > LISTED ? ` and ${names.length - LISTED} more` : "");
+    const [{ lacking, total }] = of;
+    const some = of.length === 1 ? `${lacking.length} of the ${total}` : "some of the";
+    const have = of.length === 1 && lacking.length === 1 ? "has" : "have";
+    const problem = `${some} elements related by ${over} ${have} no attribute "${name}" (${listed})`;
+    return of.map((element) => ({ attribute, formula, problem, elementId: element.id, elementName: element.name }));
+  });
   return [
     ...groupedFormulaIssues(
       found,
       (group) => `"${group.attribute}" ${group.where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
     ),
     ...groupedFormulaIssues(
-      partly,
+      leftOut,
       (group) =>
         `"${group.attribute}" ${group.where} leaves elements out: ${group.problem}, so they do not take part. Give them the attribute, or leave them out on purpose with a where (where type = "…" or where [x] is set). Formula: ${group.formula}`,
     ),

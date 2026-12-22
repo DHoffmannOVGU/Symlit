@@ -881,6 +881,25 @@ test("Validate reports an aggregate that leaves out related elements lacking the
   assert.match(issuesFor('sum([grape kost] of "blends")')[0], /adds up nothing/);
 });
 
+test("one formula of several elements is one line, whichever related elements each leaves out (#447)", () => {
+  const points = () => related("points", 'sum([home points] of incoming "home team")');
+  const graph: RelatedGraph = {
+    elements: [
+      element("Austria", "Team", [points()]),
+      element("Spain", "Team", [points()]),
+      element("G1", "Group match", [number("home points", "3")]),
+      element("G2", "Group match", [number("home points", "1")]),
+      element("K1", "Knockout match"),
+      element("K2", "Knockout match"),
+    ],
+    relationships: [link("G1", "Austria", "home team"), link("K1", "Austria", "home team"), link("G2", "Spain", "home team"), link("K2", "Spain", "home team")],
+  };
+  const issues = unmatchedAggregateIssues(graph, new RelatedCalculator(graph), ["Austria", "Spain"]);
+  assert.equal(issues.length, 1);
+  assert.match(issues[0].message, /^"points" of 2 elements \(Austria, Spain\) leaves elements out: some of the elements related by "home team" have no attribute "home points" \(K1, K2\)/);
+  assert.deepEqual(issues[0].relatedNodeIds, ["Austria", "Spain"]);
+});
+
 test("a related element lacks only what is read of it: not own, a relationship's or an element's fields (#447)", () => {
   const issuesFor = (formula: string, onSecond: GraphAttribute[] = [number("share", "2")]) => {
     const graph: RelatedGraph = {
