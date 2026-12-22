@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Label } from "@/components/ui/label";
 import { useProject } from "@/hooks/use-projects";
 import { useToast } from "@/hooks/use-toast";
@@ -35,6 +36,8 @@ export interface BalanceSpacesDialogProps {
   onOpenChange: (open: boolean) => void;
   projectId: number;
   canEdit: boolean;
+  /** Saves the open diagram; given while it has changes that are not saved, which the balance does not count. */
+  onSaveDiagram?: () => void;
   /** The space to show when the dialog opens (the frame that was clicked). */
   initialSpaceId?: string;
 }
@@ -50,7 +53,7 @@ function useDebounced<T>(value: T, delay: number): T {
   return debounced;
 }
 
-export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, initialSpaceId }: BalanceSpacesDialogProps) {
+export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, onSaveDiagram, initialSpaceId }: BalanceSpacesDialogProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data: project } = useProject(projectId);
@@ -87,6 +90,8 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, in
     queryFn: async () =>
       (await apiCall(api.projects.balancesPreview, { params: { id: projectId }, body: [toAddUp!] })) as SpaceBalance[],
     enabled: open && !!toAddUp,
+    // The model may have been changed since: a balance is added up afresh each time it is opened (#485).
+    staleTime: 0,
     placeholderData: (previous) => previous,
   });
   const balance = toAddUp ? balanceQuery.data?.[0] : undefined;
@@ -142,6 +147,21 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, in
           </DialogDescription>
         </DialogHeader>
 
+        {onSaveDiagram ? (
+          <div
+            className="flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+            role="status"
+            data-testid="balance-unsaved"
+          >
+            The diagram has changes that are not saved. They are not in the balance yet, and new elements are not in the list.
+            {canEdit ? (
+              <Button size="sm" variant="outline" className="shrink-0" onClick={onSaveDiagram} data-testid="button-balance-save-diagram">
+                Save the diagram
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-2">
           {spaces.map((space) => (
             <Button
@@ -195,7 +215,7 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, in
           ) : null}
           <div className="min-w-0 flex-1 overflow-auto rounded-md border bg-background p-3">
             {balance ? (
-              <BalanceView balance={balance} narrow={!!draft} />
+              <BalanceView balance={balance} narrow={!!draft} unsaved={!!onSaveDiagram} />
             ) : (
               <p className="text-sm text-muted-foreground">
                 {balanceQuery.isLoading
@@ -231,13 +251,10 @@ function TimeEditor({ space, onChange, elements }: { space: BalanceSpace; onChan
   const numberField = (key: "span" | "step", label: string) => (
     <label className="flex items-center gap-1 text-sm">
       {label}
-      <Input
-        type="number"
-        min={0}
-        step="any"
+      <NumberInput
         className="h-8 w-20"
         value={time?.[key] || ""}
-        onChange={(event) => set({ [key]: Number(event.target.value) })}
+        onValueChange={(value) => set({ [key]: Number(value) || 0 })}
         data-testid={`input-balance-time-${key}`}
       />
     </label>
@@ -590,13 +607,14 @@ function QuantityView({ quantity }: { quantity: QuantityBalance }) {
   );
 }
 
-export function BalanceView({ balance, narrow = false }: { balance: SpaceBalance; narrow?: boolean }) {
+/** `unsaved`: an element that is missing may be one that is not saved yet. */
+export function BalanceView({ balance, narrow = false, unsaved = false }: { balance: SpaceBalance; narrow?: boolean; unsaved?: boolean }) {
   return (
     <div className="space-y-4" data-testid="balance-view">
       <p className="text-sm text-muted-foreground">
         {balance.members.length} {balance.members.length === 1 ? "element" : "elements"} inside, {balance.crossings}{" "}
         {balance.crossings === 1 ? "relationship crosses" : "relationships cross"} the edge.
-        {balance.missing > 0 ? ` ${balance.missing} that the space names ${balance.missing === 1 ? "is" : "are"} no longer in the model.` : ""}
+        {balance.missing > 0 ? ` ${balance.missing} that the space names ${balance.missing === 1 ? "is" : "are"} ${unsaved ? "not in the model as saved" : "no longer in the model"}.` : ""}
       </p>
       {balance.stockProblem ? (
         <p className={cn("rounded-md border px-3 py-2 text-sm", STATE_TONE.off)} data-testid="balance-stock-problem">

@@ -139,7 +139,8 @@ export const cancelEditor = async (page: Page) => {
 };
 export const saveDiagram = async (page: Page) => {
   await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  // The button is disabled while saving too: what comes next may need the saved state.
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 };
 
 /** The position of an attribute in the open editor's list, by its name. */

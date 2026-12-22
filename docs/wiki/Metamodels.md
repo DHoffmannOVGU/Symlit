@@ -28,6 +28,9 @@ Double-click a type to edit it:
 
 - **Attribute metadata:** the tag button beside an attribute records where its value comes from
   and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
+- **Numbers:** a number field takes `3.2` and `3,2`, `1.200,50` and `1 200`, and keeps it with a point. A
+  text that can mean two numbers (`1,200`) is not guessed: the field asks for one of them. In formulas and
+  rules, write a point.
 - **Range:** the arrows button beside a Number or calculated attribute records the lowest and highest
   value it may take (a battery of 400 to 750 Wh, a tolerance, a design limit on a result), on a type,
   an element or a relationship. A range changed on a type reaches its elements that still have the

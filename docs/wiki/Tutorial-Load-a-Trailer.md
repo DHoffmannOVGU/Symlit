@@ -107,7 +107,7 @@ The vocabulary is done. The trailer you rented and the things you own go into a 
 
 1. Click **Validate** above the drawing area.
 
-**You should see:** **1 issue found**: too much on this trailer. *Rented trailer* has a red frame.
+**You should see:** **1 issue in this diagram**: too much on this trailer. *Rented trailer* has a red frame.
 
 ![Validate reports one issue and marks the rented trailer in red](images/tutorial-load-a-trailer-issue.png)
 
@@ -127,7 +127,7 @@ The piano has to come along. Books are easy to split: a third of them can go by 
 
 2. Click **Save**, go back to **Diagram** and click **Validate** again.
 
-**You should see:** No issues. The trailer can take everything but a third of the books.
+**You should see:** No issues in this diagram. The trailer can take everything but a third of the books.
 
 ## What you built, and why it is in two parts
 

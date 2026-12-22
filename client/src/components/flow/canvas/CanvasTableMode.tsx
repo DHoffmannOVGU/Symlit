@@ -20,6 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -210,17 +211,30 @@ function AttributeCell({
         aria-label={attribute.name}
       />
     );
+  } else if (attribute.type === "number") {
+    field = (
+      <NumberInput
+        value={attribute.value}
+        disabled={disabled}
+        onFocus={onBegin}
+        onClick={stop}
+        onKeyDown={stop}
+        onValueChange={(value) => onChange(attribute.id, value)}
+        className={cn(fieldClass, "w-24")}
+        aria-label={attribute.name}
+      />
+    );
   } else {
     field = (
       <Input
-        type={attribute.type === "number" ? "number" : "text"}
+        type="text"
         value={attribute.value}
         disabled={disabled}
         onFocus={onBegin}
         onClick={stop}
         onKeyDown={stop}
         onChange={(event) => onChange(attribute.id, event.target.value)}
-        className={cn(fieldClass, attribute.type === "number" ? "w-24" : "min-w-[120px]")}
+        className={cn(fieldClass, "min-w-[120px]")}
         aria-label={attribute.name}
       />
     );

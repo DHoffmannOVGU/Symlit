@@ -563,3 +563,19 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   return issues;
 }
 
+
+/**
+ * How many issues Validate finds in each diagram of a project, as saved: what
+ * someone who opens that diagram and presses Validate would see (#486). An
+ * element in two diagrams counts in both. Null when there is no such project.
+ */
+export async function diagramIssueCounts(projectId: number): Promise<Array<{ viewId: number; name: string; issues: number }> | null> {
+  const project = await storage.getProject(projectId);
+  if (!project) return null;
+  const context = projectValidationContext(project);
+  const counts = [];
+  for (const { id, name, viewType } of await storage.getViews(projectId)) {
+    if (viewType !== "pattern") counts.push({ viewId: id, name, issues: (await validateView(id, { context }))?.length ?? 0 });
+  }
+  return counts;
+}

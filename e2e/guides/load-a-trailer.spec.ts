@@ -241,8 +241,8 @@ guide(
     g.section("6. Ask the question");
     await g.step("Click **Validate** above the drawing area.", () => g.click(page.getByTestId("button-toolbar-validate")));
     const issues = page.getByTestId("validation-results");
-    await g.see("**1 issue found**: too much on this trailer. *Rented trailer* has a red frame.", async () => {
-      await expect(issues).toContainText("1 issue found");
+    await g.see("**1 issue in this diagram**: too much on this trailer. *Rented trailer* has a red frame.", async () => {
+      await expect(issues).toContainText("1 issue in this diagram");
       await expect(issues).toContainText("Too much on this trailer");
     });
     await g.picture("issue", "Validate reports one issue and marks the rented trailer in red", { of: canvas, mark: [issues] });
@@ -269,8 +269,8 @@ guide(
       await g.click(page.getByTestId("button-toolbar-graph"));
       await g.click(page.getByTestId("button-toolbar-validate"));
     });
-    await g.see("No issues. The trailer can take everything but a third of the books.", () =>
-      expect(page.getByText(/no issues found/i).first()).toBeVisible(),
+    await g.see("No issues in this diagram. The trailer can take everything but a third of the books.", () =>
+      expect(page.getByText(/no issues in this diagram/i).first()).toBeVisible(),
     );
 
     await g.endVideo();

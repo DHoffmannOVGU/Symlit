@@ -2,6 +2,7 @@ import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
+import { magicNodeTypeCatalog } from "./metamodel-setup";
 import { formulaReferenceNames, frameReferences, pathExpressions, readFormula, readOptionsOf, scopedReferences, type Expr } from "./expression";
 import { ELEMENT_FIELDS, ENDS_OUTSIDE, LINK_OUTSIDE, isCalculatedAttribute, listFormulaError, resolveAttributeReference, type RelatedCalculator, type RelatedGraph, nameAsWritten, type GraphAttribute } from "./related-formula";
 import { ListEntryError, type ValueList } from "./value-lists";
@@ -13,6 +14,9 @@ import {
   parseRelationshipMultiplicity,
   type MultiplicityRange,
 } from "./multiplicity";
+
+/** The kinds of element a model without a metamodel is made of. */
+const BUILT_IN_TYPE_IDS: ReadonlySet<string> = new Set(magicNodeTypeCatalog.map((kind) => kind.builtInTypeId));
 
 export interface ValidationIssue {
   type: "node" | "edge";
@@ -236,6 +240,9 @@ function realizeEdges(
         sourceAncestors.has(meta.sourceTypeId) &&
         targetAncestors.has(meta.targetTypeId),
     );
+
+    // No metamodel says how the built-in kinds relate, so any relationship is fine between them (#487).
+    if (matchingMetaEdges.length === 0 && BUILT_IN_TYPE_IDS.has(sourceTypeId) && BUILT_IN_TYPE_IDS.has(targetTypeId)) return;
 
     const allowed = matchingMetaEdges.some((meta) => meta.edgeType === edgeType);
     if (!allowed) {
