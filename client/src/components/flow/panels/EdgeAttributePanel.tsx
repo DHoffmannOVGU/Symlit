@@ -57,7 +57,7 @@ import { useAttributeList } from "./node-attribute/useAttributeList";
 import { attributeTypes } from "./node-attribute/style-presets";
 
 /** Relationships calculate Derived Formulas over their own attributes; Related Formulas belong to elements. */
-const RELATIONSHIP_ATTRIBUTE_TYPES = attributeTypes.filter((type) => type.value !== "related");
+const RELATIONSHIP_ATTRIBUTE_TYPES = attributeTypes.filter((type) => type.value !== "related" && type.value !== "stock");
 
 interface EdgeAttributePanelProps {
   edge: Edge | null;

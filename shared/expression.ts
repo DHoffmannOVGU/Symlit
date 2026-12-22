@@ -28,6 +28,14 @@
  *   selector   := ["incoming" | "outgoing"] "relationship" | "all" ["incoming" | "outgoing"]
  *   quantifier := any | some | all | every | none | no
  *
+ * In a balance space over time (shared/balance-spaces.ts) a formula can also
+ * read the time and look at the whole span:
+ *
+ *   primary    := … | "time" ["in" unit] | "time" "when" not
+ *               | (min | max | avg | total) "(" expression "over" "time" ["in" unit] ")"
+ *   power      := primary ["at" ("start" | "end" | primary [unit])] ["^" unary]
+ *   stock      := "starts" "at" ("steady" | expression) "changes" "by" expression ["per" unit]
+ *
  * `[x]` reads the element the expression is looking at: the element a
  * formula or rule belongs to, and inside an aggregate, a `where` or a `has`
  * the related element. `own [x]` reads the element the formula or rule
@@ -55,6 +63,7 @@ import {
   type RelatedSelector,
   type RouteOperator,
 } from "./formula";
+import { timeUnitOf, TIME_UNIT_KEYS, type TimeUnit } from "./time-units";
 
 /**
  * Whose value a reference reads: the element the expression is looking at
@@ -130,8 +139,26 @@ export type Expr =
    * `has`. Without `has`, it is about whether there are any. `all` over no
    * related elements does not hold.
    */
-  | { kind: "quantified"; quantifier: Quantifier; path: Step[]; has: Expr | null };
+  | { kind: "quantified"; quantifier: Quantifier; path: Step[]; has: Expr | null }
+  /** `time`, `time in h`: how far the balance space's span has got; without a unit, in the space's. */
+  | { kind: "time"; unit: TimeUnit | null }
+  /** `max([level] over time)`, `total([flow] over time in h)`: a value over the whole span as one number. */
+  | { kind: "span"; fn: SpanFunction; value: Expr; unit: TimeUnit | null }
+  /** `[level] at 6 h`, `[level] at start`: a value at one moment of the span. */
+  | { kind: "moment"; value: Expr; at: Expr | "start" | "end"; unit: TimeUnit | null }
+  /** `time when [level] < 5`: the first moment a condition holds. */
+  | { kind: "when"; condition: Expr; unit: TimeUnit | null }
+  /**
+   * A Stock: `starts at 12000 changes by [in] - [out] per h`. `start` is null
+   * for `starts at steady` (where nothing changes at the start of the span).
+   */
+  | { kind: "stock"; start: Expr | null; rate: Expr; per: TimeUnit };
 
+/** How a value over a span becomes one number; `total` adds it up over the time (its integral). */
+export type SpanFunction = "min" | "max" | "avg" | "total";
+/** An expression about a balance space's span. */
+export type TimeExpr = Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>;
+export type StockExpr = Extract<Expr, { kind: "stock" }>;
 export type FieldExpr = Extract<Expr, { kind: "field" }>;
 export type AggregateExpr = Extract<Expr, { kind: "aggregate" }>;
 export type ShareExpr = Extract<Expr, { kind: "share" }>;
@@ -146,7 +173,12 @@ export interface ReadOptions {
    * `share(…)` and phrases (`any of …`). A Derived Formula sees only its own element.
    */
   related?: boolean;
+  /** A Stock's formula: `starts at … changes by … per h`. It may read related elements. */
+  stock?: boolean;
 }
+
+/** How the formula of an attribute of this kind is read. */
+export const readOptionsOf = (type: string | undefined): ReadOptions => ({ related: type === "related" || type === "stock", stock: type === "stock" });
 
 const QUANTIFIER_WORDS: ReadonlyMap<string, Quantifier> = new Map([
   ["any", "any"],
@@ -160,6 +192,9 @@ const FIELD_WORDS: ReadonlySet<string> = new Set<ElementField>(["name", "type", 
 const TRUTH_WORDS: ReadonlySet<string> = new Set<TruthWord>(["yes", "no", "true", "false"]);
 /** `average` is accepted for `avg`. */
 const FUNCTION_ALIASES: ReadonlyMap<string, string> = new Map([["average", "avg"]]);
+const SPAN_FUNCTIONS: ReadonlySet<string> = new Set<SpanFunction>(["min", "max", "avg", "total"]);
+const TOTAL_SIGNATURE = "total adds a value up over the time: total([flow] over time in h).";
+const STOCK_SIGNATURE = "A Stock reads: starts at 100 changes by [inflow] - [outflow] per h.";
 const BOUND_FUNCTIONS: ReadonlySet<string> = new Set(["lowest", "highest"]);
 /** Words that only stand inside an aggregate or a phrase over related elements. */
 const PATH_WORDS: ReadonlySet<string> = new Set(["of", "where", "all", "incoming", "outgoing", "along", "by"]);
@@ -189,7 +224,7 @@ const textInCalculation = (text: string) =>
 /** Where an expression is written, for what it must give and how its mistakes are worded. */
 type Place = "formula" | "condition";
 
-function read(text: string, tokens: FormulaToken[], place: Place, related: boolean): Expr {
+function read(text: string, tokens: FormulaToken[], place: Place, related: boolean, stock = false): Expr {
   let position = 0;
   const peek = (offset = 0): FormulaToken | undefined => tokens[position + offset];
   const isSymbol = (token: FormulaToken | undefined, value: string) => token?.type === "symbol" && token.value === value;
@@ -250,6 +285,28 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     }
     const inner = `${fn}(${value ? `${printExpression(value)} ` : ""}of ${printSelector(first.selector)})`;
     return `For two steps, write one aggregate inside the other, the inner one is taken on each element the outer one reaches: ${fn === "count" ? "sum" : fn}(${inner} of ${printSelector(second)}). Or give the elements in between a Related Formula for the first step.`;
+  };
+
+  /** A time unit after `in` or `per`, or null when the word is not there. */
+  const unitAfter = (word: "in" | "per"): TimeUnit | null => {
+    if (!isWord(peek(), word)) return null;
+    position += 1;
+    const unit = timeUnitOf(wordOf(tokens[position++]));
+    if (!unit) throw new Error(`After "${word}" comes a unit of time: ${TIME_UNIT_KEYS.join(", ")}.`);
+    return unit;
+  };
+
+  /** The rest of max([level] over time), from "over" to its closing parenthesis. */
+  const overTime = (fn: string, value: Expr): Expr => {
+    position += 1; // "over"
+    if (!isWord(tokens[position++], "time")) throw new Error('After "over" comes time: max([level] over time).');
+    if (!SPAN_FUNCTIONS.has(fn)) {
+      throw new Error(`${fn} does not go over time; min, max, avg and total do.${fn === "sum" ? ` ${TOTAL_SIGNATURE}` : ""}`);
+    }
+    const unit = unitAfter("in");
+    if (unit && fn !== "total") throw new Error(`Only total takes a unit of time: ${fn}(… over time) is in the value's own unit.`);
+    expectClose();
+    return { kind: "span", fn: fn as SpanFunction, value, unit };
   };
 
   /** The rest of an aggregate, from "of" to its closing parenthesis. */
@@ -340,6 +397,20 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     const quantifier = QUANTIFIER_WORDS.get(lower);
     if (quantifier && isWord(peek(), "of")) return quantified(quantifier);
     const called = isSymbol(peek(), "(");
+    // time, time in h, time when [level] < 5: a balance space's span.
+    if (lower === "time" && !called) {
+      const unit = unitAfter("in");
+      if (!isWord(peek(), "when")) return { kind: "time", unit };
+      position += 1;
+      return { kind: "when", condition: not(), unit };
+    }
+    if (lower === "total") {
+      if (!called) throw new Error(TOTAL_SIGNATURE);
+      position += 1;
+      const value = expression();
+      if (!isWord(peek(), "over")) throw new Error(`${TOTAL_SIGNATURE} To add up related elements, write sum([attribute] of "relationship").`);
+      return overTime("total", value);
+    }
     if (FIELD_WORDS.has(lower) && !called) return { kind: "field", scope: "focus", field: lower as ElementField };
     if (TRUTH_WORDS.has(lower) && !called) return { kind: "truth", value: lower as TruthWord };
     if (lower === "if") {
@@ -389,6 +460,8 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     const args: Expr[] = [];
     if (!isSymbol(peek(), ")")) {
       args.push(expression());
+      // max([level] over time): the value over a balance space's span.
+      if (isWord(peek(), "over")) return overTime(fnName, args[0]);
       // sum([mass] of "consists of"): the value is followed by "of".
       if (isAggregate && isWord(peek(), "of")) {
         if (fnName === "count") throw new Error(COUNT_SIGNATURE);
@@ -446,7 +519,21 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
   };
   // x ^ y, read from the right: 2 ^ 3 ^ 2 is 2 ^ 9. The exponent may have a minus: 2 ^ -1.
   const power = (): Expr => {
-    const base = primary();
+    let base = primary();
+    // [level] at 6 h, [level] at end: at one moment of a balance space's span.
+    if (isWord(peek(), "at")) {
+      position += 1;
+      const word = wordOf(peek());
+      if (word === "start" || word === "end") {
+        position += 1;
+        base = { kind: "moment", value: base, at: word, unit: null };
+      } else {
+        const at = primary();
+        const unit = timeUnitOf(wordOf(peek())) ?? null;
+        if (unit) position += 1;
+        base = { kind: "moment", value: base, at, unit };
+      }
+    }
     if (!isSymbol(peek(), "^")) return base;
     position += 1;
     return { kind: "binary", operator: "^", left: base, right: unary() };
@@ -514,7 +601,26 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     return node;
   }
 
-  const node = expression();
+  let node: Expr;
+  if (stock) {
+    const word = (expected: string) => {
+      if (!isWord(tokens[position++], expected)) throw new Error(STOCK_SIGNATURE);
+    };
+    word("starts");
+    word("at");
+    let start: Expr | null = null;
+    if (isWord(peek(), "steady")) position += 1;
+    else start = expression();
+    word("changes");
+    word("by");
+    const rate = expression();
+    const per = unitAfter("per");
+    if (!per) throw new Error(`A Stock's rate says per what time it is: … per h (${TIME_UNIT_KEYS.join(", ")}).`);
+    node = { kind: "stock", start, rate, per };
+  } else {
+    if (isWord(peek(), "starts") && isWord(peek(1), "at")) throw new Error('"starts at … changes by …" belongs to an attribute of the kind Stock.');
+    node = expression();
+  }
   const rest = peek();
   if (rest) {
     if (isSymbol(rest, ")")) throw new Error("Mismatched parentheses.");
@@ -628,6 +734,20 @@ function check(node: Expr, at: Position): void {
       for (const step of node.path) if (step.where) check(step.where, "truth");
       if (node.has) check(node.has, "truth");
       break;
+    case "span":
+      check(node.value, "number");
+      break;
+    case "moment":
+      check(node.value, at === "number" ? "number" : "result");
+      if (typeof node.at !== "string") check(node.at, "number");
+      break;
+    case "when":
+      check(node.condition, "truth");
+      break;
+    case "stock":
+      if (node.start) check(node.start, "number");
+      check(node.rate, "number");
+      break;
     default:
       break;
   }
@@ -668,7 +788,7 @@ function check(node: Expr, at: Position): void {
 export function readFormula(text: string, options: ReadOptions = {}): Expr {
   const tokens = tokenizeFormula(text);
   if (tokens.length === 0) throw new Error("Formula is required.");
-  const node = read(text, tokens, "formula", options.related ?? false);
+  const node = read(text, tokens, "formula", options.related ?? false, options.stock);
   check(node, "result");
   return node;
 }
@@ -772,6 +892,22 @@ export function printExpression(node: Expr): string {
         const by = current.by ? ` by [${current.by.name}]` : "";
         return `share(sum(${value(current.value)}) ${conditionOperatorText(current.operator)} ${value(current.limit)} along ${printSelector(step.selector)}${by})`;
       }
+      case "time":
+        return current.unit ? `time in ${current.unit}` : "time";
+      case "span":
+        return `${current.fn}(${condition(current.value, "top")} over time${current.unit ? ` in ${current.unit}` : ""})`;
+      case "moment": {
+        const at = typeof current.at === "string" ? current.at : `${value(current.at, 9)}${current.unit ? ` ${current.unit}` : ""}`;
+        const text = `${value(current.value, 9)} at ${at}`;
+        return context >= 4 ? `(${text})` : text;
+      }
+      case "when": {
+        // Its condition would go on into what follows.
+        const text = `time${current.unit ? ` in ${current.unit}` : ""} when ${condition(current.condition, "not")}`;
+        return context > 0 ? `(${text})` : text;
+      }
+      case "stock":
+        return `starts at ${current.start ? condition(current.start, "top") : "steady"} changes by ${condition(current.rate, "top")} per ${current.per}`;
       default:
         // A condition where a value stands.
         return `(${condition(current, "top")})`;
@@ -829,6 +965,20 @@ export function frameReferences(node: Expr): ReferenceExpr[] {
         visit(current.condition);
         visit(current.then);
         visit(current.otherwise);
+        return;
+      case "span":
+        visit(current.value);
+        return;
+      case "moment":
+        visit(current.value);
+        if (typeof current.at !== "string") visit(current.at);
+        return;
+      case "when":
+        visit(current.condition);
+        return;
+      case "stock":
+        if (current.start) visit(current.start);
+        visit(current.rate);
         return;
       default:
         return;
@@ -916,6 +1066,20 @@ function walk(
         if (current.by) visitor.reference?.(current.by, found, false);
         return;
       }
+      case "span":
+        visit(current.value, within, taken);
+        return;
+      case "moment":
+        visit(current.value, within, taken);
+        if (typeof current.at !== "string") visit(current.at, within, taken);
+        return;
+      case "when":
+        visit(current.condition, within, taken);
+        return;
+      case "stock":
+        if (current.start) visit(current.start, within, taken);
+        visit(current.rate, within, taken);
+        return;
       case "quantified": {
         const found = inside(current);
         for (const step of current.path) if (step.where) visit(step.where, found, false);

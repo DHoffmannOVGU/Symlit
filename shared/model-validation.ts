@@ -2,7 +2,7 @@ import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
-import { formulaReferenceNames, pathExpressions, readFormula, scopedReferences, type Expr } from "./expression";
+import { formulaReferenceNames, pathExpressions, readFormula, readOptionsOf, scopedReferences, type Expr } from "./expression";
 import { ELEMENT_FIELDS, isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import { FormulaUnits, resultUnitProblem } from "./formula-units";
 import { parseUnit } from "./unit-algebra";
@@ -508,7 +508,7 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
       if (!formula) continue;
       let error: string | null = null;
       try {
-        const node = readFormula(formula, { related: attribute.type === "related" });
+        const node = readFormula(formula, readOptionsOf(attribute.type));
         for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, readable, attribute.id);
       } catch (caught) {
         error = (caught instanceof Error ? caught.message : String(caught)).trim() || "The formula cannot be read.";
@@ -563,11 +563,11 @@ export function unmatchedAggregateIssues(
     const element = calculator.element(id);
     if (!element) continue;
     for (const attribute of element.attributes) {
-      if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
+      if (!readOptionsOf(attribute.type).related || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
       const formula = attribute.formula.trim();
       let node: Expr;
       try {
-        node = readFormula(formula, { related: true });
+        node = readFormula(formula, readOptionsOf(attribute.type));
       } catch {
         continue; // invalidFormulaIssues reports it.
       }
@@ -655,10 +655,10 @@ export function unevenShareIssues(calculator: RelatedCalculator, elementIds: Ite
   for (const id of Array.from(asked)) {
     const element = calculator.element(id);
     for (const attribute of element?.attributes ?? []) {
-      if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.includes("share")) continue;
+      if (!readOptionsOf(attribute.type).related || typeof attribute.formula !== "string" || !attribute.formula.includes("share")) continue;
       let node: Expr;
       try {
-        node = readFormula(attribute.formula.trim(), { related: true });
+        node = readFormula(attribute.formula.trim(), readOptionsOf(attribute.type));
       } catch {
         continue; // invalidFormulaIssues reports it.
       }
@@ -790,7 +790,7 @@ export function readAttributeKeys(
   };
   for (const element of elements) {
     for (const attribute of element.attributes ?? []) {
-      if (attribute?.type === "related") addReferences(attribute.formula);
+      if (readOptionsOf(attribute?.type).related) addReferences(attribute.formula);
     }
   }
   const addConditionAttributes = (value: unknown) => {
@@ -840,6 +840,17 @@ export function balanceSpaceIssues(
 ): ValidationIssue[] {
   const visible = shown ? new Set(shown) : null;
   const issues: ValidationIssue[] = [];
+  const homeless = calculator.stocksWithoutSpace().filter(({ element }) => !visible || visible.has(element.id));
+  if (homeless.length > 0) {
+    const LISTED = 5;
+    const names = homeless.slice(0, LISTED).map(({ element, attribute }) => `"${attribute.name}" of ${element.name || "an element"}`);
+    issues.push({
+      type: "node",
+      id: homeless[0].element.id,
+      message: `${homeless.length === 1 ? "A Stock is" : `${homeless.length} Stocks are`} in no balance space and ${homeless.length === 1 ? "has" : "have"} no value: ${names.join(", ")}${homeless.length > LISTED ? ` and ${homeless.length - LISTED} more` : ""}. Put ${homeless.length === 1 ? "its element" : "their elements"} into a balance space, which says over what time it is looked at.`,
+      relatedNodeIds: Array.from(new Set(homeless.map(({ element }) => element.id))),
+    });
+  }
   for (const space of spaces) {
     const balance = balanceOf(space, graph, calculator);
     const members = visible ? balance.members.filter((id) => visible.has(id)) : balance.members;

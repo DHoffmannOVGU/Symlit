@@ -5,6 +5,7 @@ import { sendError } from "../http-guards";
 import { buildProjectExport, readEcoreImport } from "../services/project-export";
 import { importProjectFile } from "../services/project-import";
 import { buildWorkspaceBackup } from "../services/workspace-backup";
+import { readBalanceSpaces } from "@shared/balance-spaces";
 import { graphFromFlows, withCalculatedValues } from "@shared/related-formula";
 import { metamodelKnowledge } from "../services/relationship-links";
 import { storage } from "../storage";
@@ -26,6 +27,7 @@ export function registerExportRoutes(app: Express) {
           ? withCalculatedValues(
               data.views,
               await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []),
+              readBalanceSpaces(data.project.balanceSpaces),
             )
           : data.views;
       res.json(graphFromFlows(views));

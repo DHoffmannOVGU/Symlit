@@ -14,8 +14,8 @@ export async function projectBalances(projectId: number, spaces?: BalanceSpace[]
   if (defined.length === 0) return [];
   const diagrams = data.views.filter((view) => view.viewType !== "pattern");
   const knowledge = await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []);
-  const views = data.project.projectType === "instance" ? withCalculatedValues(diagrams, knowledge) : diagrams;
-  const graph = linkRelationships(graphFromFlows(views), knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);
+  const views = data.project.projectType === "instance" ? withCalculatedValues(diagrams, knowledge, defined) : diagrams;
+  const graph = linkRelationships({ ...graphFromFlows(views), spaces: defined }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);
   // One calculator for all spaces: a loop is solved once.
   const calculator = new RelatedCalculator(graph);
   return defined.map((space) => balanceOf(space, graph, calculator));

@@ -332,7 +332,7 @@ export function AttributeRowEditor({
                 )}
               </div>
             </div>
-          ) : attr.type === "related" ? (
+          ) : attr.type === "related" || attr.type === "stock" ? (
             <RelatedFormulaEditor
               nodeId={nodeId}
               index={index}

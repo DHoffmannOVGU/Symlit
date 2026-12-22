@@ -6,6 +6,7 @@ import {
   storedFormulaValue,
   type GraphAttribute,
   type GraphElement,
+  readsModel,
 } from "@shared/related-formula";
 import { formulaReferenceNames, readFormula } from "@shared/expression";
 import { evaluateFormula, formatFormulaValue, type FormulaValue, FormulaPendingError } from "@shared/formula";
@@ -180,7 +181,7 @@ export const evaluateDerivedAttribute = (
     value: ({ name }) => {
       const { attribute: referenced, displayName } = resolved.get(name)!;
       let nextValue: FormulaValue;
-      if (referenced.type === "derived") {
+      if (referenced.type === "derived" && !readsModel(referenced)) {
         nextValue = evaluateDerivedAttribute(referenced, attributes, [...stack, attribute.id]).value;
       } else {
         const raw = String(referenced.value ?? "").trim();
@@ -223,7 +224,7 @@ export const evaluateDerivedAttribute = (
  * and `if([capacity] > 0, …)` would take its else branch (#247).
  */
 const withRelatedAsValue = (attribute: NodeAttribute): NodeAttribute => {
-  if (attribute.type !== "related") return attribute;
+  if (!readsModel(attribute)) return attribute;
   const value = String(attribute.value ?? "").trim();
   const numeric = value === "" || Number.isFinite(Number(value));
   return { ...attribute, type: numeric ? "number" : "string", formula: undefined, value };
@@ -244,7 +245,7 @@ export const formatDerivedValue = (value: FormulaValue) => formatFormulaValue(va
 export const recalculateDerivedAttributes = (attributes: NodeAttribute[]): NodeAttribute[] => {
   let changed = false;
   const next = attributes.map((attribute) => {
-    if (attribute.type !== "derived") return attribute;
+    if (attribute.type !== "derived" || readsModel(attribute)) return attribute;
     let value = "";
     try {
       value = formatDerivedValue(evaluateDerivedAttribute(attribute, attributes).value);

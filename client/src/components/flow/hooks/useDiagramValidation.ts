@@ -10,9 +10,9 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
 import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
-import { graphElementOf, graphRelationshipOf, RelatedCalculator } from "@shared/related-formula";
+import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
-import { modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { uncountedElementIssues } from "@shared/counted-elements";
@@ -200,7 +200,7 @@ export function useDiagramValidation({
     issues.push(...unknownIconIssues(nodes, symbolIds()));
     // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
     const graph = ruleGraph ?? { elements: nodes.map(graphElementOf), relationships: [] };
-    const calculator = new RelatedCalculator(graph);
+    const calculator = calculatorFor(graph);
     issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes })), calculator));
     issues.push(
       ...outOfRangeRelationshipIssues(

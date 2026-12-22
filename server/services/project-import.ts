@@ -254,6 +254,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
           balanceSpaces: readBalanceSpaces(source.balanceSpaces).map((space) => ({
             ...space,
             members: space.members.map((id) => elementIds.get(id) ?? id),
+            ...(space.curves ? { curves: space.curves.map((curve) => ({ ...curve, element: elementIds.get(curve.element) ?? curve.element })) } : {}),
           })),
         })
         .returning();

@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { isCalculatedAttribute, RelatedCalculator, type GraphAttribute, type GraphElement, type GraphRelationship, type RelatedGraph } from "./related-formula";
+import { isCalculatedAttribute, RelatedCalculator, type CurvePoint, type GraphAttribute, type GraphElement, type GraphRelationship, type RelatedGraph } from "./related-formula";
+import { secondsOf, TIME_UNIT_KEYS, timeUnitOf, type TimeUnit } from "./time-units";
+import { conversionFactor, parseUnit, sameDimension } from "./unit-algebra";
 
 /*
  * Balance spaces (Bilanzraum): a boundary drawn around elements of a model.
@@ -18,6 +20,13 @@ import { isCalculatedAttribute, RelatedCalculator, type GraphAttribute, type Gra
  * A stream between two units is an element, so a boundary cut on either side
  * of the stream reads the stream.
  *
+ * A balance space may also be looked at over time: a span and the steps it
+ * is shown in. Its elements' Stock attributes are then followed over the span
+ * (shared/related-formula.ts), and a quantity is balanced at every moment:
+ * what goes in is what comes out and what the elements inside come to hold.
+ * `held` names the attribute that says how much they hold. Without a time
+ * span, stocks are where nothing changes, and what goes in comes out.
+ *
  * A project keeps its balance spaces in `projects.balanceSpaces`. Elements
  * are named by id, so a space survives a rename; an element that is gone is
  * left out.
@@ -34,7 +43,25 @@ export const balanceQuantitySchema = z.object({
   attribute: z.string().trim().min(1, "A quantity needs an attribute").max(120),
   /** Whether what goes in must equal what comes out (mass, energy, atoms; not a component that reacts). */
   conserved: z.boolean().default(true),
+  /** The attribute, by name, that says how much of the quantity an element inside holds. */
+  held: z.string().trim().max(120).optional(),
 });
+
+export const MAX_TIME_STEPS = 2000;
+export const spaceTimeSchema = z
+  .object({
+    /** How long the space is looked at. */
+    span: z.number().positive("A time span is longer than 0").finite(),
+    /** The steps it is shown in. What is calculated does not depend on them. */
+    step: z.number().positive("A step is longer than 0").finite(),
+    unit: z.enum(TIME_UNIT_KEYS),
+  })
+  .refine(({ span, step }) => step <= span, "The step is longer than the time span")
+  .refine(({ span, step }) => span / step <= MAX_TIME_STEPS, `A time span can have at most ${MAX_TIME_STEPS} steps`);
+
+/** An attribute of an element whose curve the space shows, besides its stocks. */
+export const spaceCurveSchema = z.object({ element: z.string().min(1).max(200), attribute: z.string().trim().min(1).max(120) });
+export const MAX_SPACE_CURVES = 24;
 
 export const balanceSpaceSchema = z.object({
   id: z.string().regex(/^[a-z0-9]{4,24}$/, "A balance space id is 4 to 24 lower-case letters and digits"),
@@ -43,9 +70,14 @@ export const balanceSpaceSchema = z.object({
   /** The elements inside, by id. */
   members: z.array(z.string().min(1).max(200)).max(MAX_SPACE_MEMBERS).default([]),
   quantities: z.array(balanceQuantitySchema).max(MAX_SPACE_QUANTITIES).default([]),
+  /** The time it is looked at over; without it the space is at rest. */
+  time: spaceTimeSchema.optional(),
+  /** The curves it shows over that time, by element and attribute; without any, those of its stocks. */
+  curves: z.array(spaceCurveSchema).max(MAX_SPACE_CURVES).optional(),
 });
 
 export type BalanceQuantity = z.infer<typeof balanceQuantitySchema>;
+export type SpaceCurve = z.infer<typeof spaceCurveSchema>;
 export type BalanceSpace = z.infer<typeof balanceSpaceSchema>;
 
 export const projectBalanceSpacesSchema = z
@@ -93,15 +125,43 @@ export interface QuantityBalance {
   attribute: string;
   conserved: boolean;
   unit: string;
+  /** What goes in; in a space with a time span, at its end. */
   in: number;
   out: number;
-  /** out − in: above 0 the space makes the quantity, below 0 it uses it up or keeps it. */
+  /** How fast what the space holds grows, in the unit that crosses the edge; 0 at rest. */
+  kept: number;
+  /** out + kept − in: above 0 the space makes the quantity, below 0 it uses it up. */
   difference: number;
   /** Whether the difference is within the tolerance of what crosses. */
   balanced: boolean;
   crossings: BalanceCrossing[];
+  /** The balance at every moment of the space's time span. */
+  over?: BalanceOverTime;
   /** What keeps the balance from being trusted, in plain sentences. */
   problems: string[];
+}
+
+export interface BalanceOverTime {
+  points: Array<{ time: number; in: number; out: number; kept: number; held: number | null }>;
+  /** Added up over the span, in `unit`. */
+  in: number;
+  out: number;
+  /** What the space holds at the start and at the end, in `unit`; null when no attribute says. */
+  held: { start: number; end: number } | null;
+  unit: string;
+  /** The first moment at which the quantity does not balance, though it is conserved. */
+  off: { time: number; in: number; out: number; kept: number } | null;
+}
+
+/** A curve a space shows over its time span. */
+export interface SpaceCurveValues {
+  elementId: string;
+  element: string;
+  attributeId: string;
+  attribute: string;
+  unit: string;
+  stock: boolean;
+  points: CurvePoint[];
 }
 
 export interface SpaceBalance {
@@ -115,13 +175,18 @@ export interface SpaceBalance {
   /** Relationships across the edge, each once. */
   crossings: number;
   quantities: QuantityBalance[];
+  /** The span the space is looked at over, and the curves it shows. */
+  time?: { span: number; step: number; unit: TimeUnit };
+  curves?: SpaceCurveValues[];
+  /** Why the stocks inside have no values. */
+  stockProblem?: string;
   /** The attributes the elements at the edge share: what the space could balance. */
   candidates: string[];
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const isNumeric = (attribute: GraphAttribute) =>
-  attribute.type === "number" || attribute.type === "derived" || attribute.type === "related";
+  attribute.type === "number" || isCalculatedAttribute(attribute);
 
 interface Cut {
   relationship: GraphRelationship;
@@ -159,6 +224,48 @@ function cutsOf(space: BalanceSpace, graph: RelatedGraph): { cuts: Cut[]; member
   return { cuts, members, missing: new Set(space.members).size - members.length };
 }
 
+/** What turns a held amount's growth a second into the unit of a flow; null when the two do not fit, 1 a second when a unit does not say. */
+function heldRateFactor(heldUnit: string, flowUnit: string, attribute: GraphAttribute | undefined): number | null {
+  if (!attribute) return 1;
+  const flow = parseUnit(flowUnit);
+  const growth = parseUnit(heldUnit ? `${heldUnit}/s` : "");
+  if (flow && growth) return sameDimension(flow, growth) ? conversionFactor(growth, flow) : null;
+  // Without units, the flow is taken to be in the time the stock's own rate is given in.
+  const per = attribute.type === "stock" ? /\bper\s+(\w+)\s*$/i.exec(String(attribute.formula ?? ""))?.[1] : undefined;
+  return secondsOf((per && timeUnitOf(per)) || "s");
+}
+
+/** What a flow added up over a span is given in, and the factor to it: the unit of what the space holds, or the flow's without its time. */
+function totalUnit(unit: string, heldUnit: string, timeUnit: TimeUnit): { factor: number; unit: string } {
+  const flow = parseUnit(unit);
+  const total = parseUnit(heldUnit ? `${heldUnit}/s` : "");
+  if (flow && total && sameDimension(flow, total)) return { factor: secondsOf(timeUnit) * conversionFactor(flow, total), unit: heldUnit };
+  const per = /^(.*\S)\s*\/\s*(\w+)$/.exec(unit);
+  const perUnit = per ? timeUnitOf(per[2]) : undefined;
+  if (per && perUnit) return { factor: secondsOf(timeUnit) / secondsOf(perUnit), unit: per[1] };
+  return { factor: 1, unit: unit ? `${unit}·${timeUnit}` : "" };
+}
+
+/** The curves a space shows: the ones it names, or those of its stocks. */
+function curvesOf(space: BalanceSpace, members: GraphElement[], calculator: RelatedCalculator): SpaceCurveValues[] {
+  const wanted = space.curves?.length
+    ? space.curves.flatMap((curve) => {
+        const element = calculator.element(curve.element);
+        const attribute = element?.attributes.find((candidate) => sameName(candidate.name ?? "", curve.attribute));
+        return element && attribute ? [{ element, attribute }] : [];
+      })
+    : members.flatMap((element) => element.attributes.filter((attribute) => attribute.type === "stock").map((attribute) => ({ element, attribute })));
+  return wanted.slice(0, MAX_SPACE_CURVES).map(({ element, attribute }) => ({
+    elementId: element.id,
+    element: element.name,
+    attributeId: attribute.id,
+    attribute: attribute.name,
+    unit: (attribute.unit ?? "").trim(),
+    stock: attribute.type === "stock",
+    points: calculator.curve(space.id, element.id, attribute.id),
+  }));
+}
+
 /** Adds up what crosses the edge of a balance space, for each quantity it balances. */
 export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator = new RelatedCalculator(graph)): SpaceBalance {
   const { cuts, members, missing } = cutsOf(space, graph);
@@ -192,6 +299,12 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
     return { readFrom: null, value: null, unit: "" };
   };
 
+  const holdersOf = (name: string) =>
+    members.flatMap((element) => {
+      const attribute = element.attributes.find((candidate) => sameName(candidate.name ?? "", name) && isNumeric(candidate));
+      return attribute ? [{ element, attribute }] : [];
+    });
+
   const quantities = space.quantities.map((quantity): QuantityBalance => {
     const crossings = cuts.map((cut): BalanceCrossing => ({
       direction: cut.direction,
@@ -208,9 +321,10 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
       carrying.filter((crossing) => crossing.direction === direction).reduce((sum, crossing) => sum + (crossing.value ?? 0), 0);
     const into = total("in");
     const out = total("out");
-    const difference = out - into;
     const problems: string[] = [];
-    if (carrying.length === 0) {
+    const holders = quantity.held ? holdersOf(quantity.held) : [];
+    // Where nothing crosses but something is held, the space is closed: what it holds stays the same.
+    if (carrying.length === 0 && holders.length === 0) {
       problems.push(
         cuts.length === 0
           ? "No relationship crosses the edge of this balance space."
@@ -229,15 +343,55 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
     if (units.length > 1) {
       problems.push(`"${quantity.attribute}" crosses in different units (${units.map((unit) => unit || "none").join(", ")}), which cannot be added up.`);
     }
-    const size = Math.max(Math.abs(into), Math.abs(out));
+    const unit = units.length === 1 ? units[0] : "";
+    if (quantity.held && holders.length === 0) problems.push(`No element inside has an attribute "${quantity.held}" that says how much it holds.`);
+    const heldUnit = holders[0]?.attribute.unit?.trim() ?? "";
+    // From how fast the held amount grows, a second, to the unit that crosses the edge.
+    const perSecond = heldRateFactor(heldUnit, unit, holders[0]?.attribute);
+    if (perSecond === null) problems.push(`"${quantity.held}" is in ${heldUnit} and "${quantity.attribute}" in ${unit}, so what the space holds cannot be compared with what crosses its edge.`);
+
+    const now = () => {
+      const sum = (direction: "in" | "out") => cuts.reduce((total, cut) => (cut.direction === direction ? total + (read(cut, quantity.attribute).value ?? 0) : total), 0);
+      let [kept, held] = [0, 0];
+      for (const { element, attribute } of holders) {
+        try {
+          held += numberAt(element, attribute);
+          kept += calculator.changeOf(element.id, attribute.id) * (perSecond ?? 1);
+        } catch {
+          held = Number.NaN;
+        }
+      }
+      return { in: sum("in"), out: sum("out"), kept, held: holders.length > 0 && Number.isFinite(held) ? held : null };
+    };
+    const points: BalanceOverTime["points"] = [];
+    if (space.time && carrying.length + holders.length > 0) calculator.overTime(space.id, (time) => void points.push({ time, ...now() }));
+
+    const last = points[points.length - 1];
+    const totals = (): Pick<BalanceOverTime, "in" | "out" | "held" | "unit"> => {
+      const { factor, unit: shown } = totalUnit(unit, heldUnit, space.time!.unit);
+      const [totalIn, totalOut] = calculator.integrate(space.id, () => {
+        const { in: inflow, out: outflow } = now();
+        return [inflow * factor, outflow * factor];
+      });
+      const [start, end] = [points[0].held, last.held];
+      return { in: totalIn, out: totalOut, held: start !== null && end !== null ? { start, end } : null, unit: shown };
+    };
+    const kept = last?.kept ?? 0;
+    const largest = Math.max(Math.abs(into), Math.abs(out), Math.abs(kept), ...points.map((point) => Math.max(Math.abs(point.in), Math.abs(point.out), Math.abs(point.kept))));
+    const close = (value: number) => Math.abs(value) <= BALANCE_TOLERANCE * Math.max(largest, 1e-9);
+    const difference = out + kept - into;
     return {
       attribute: quantity.attribute,
       conserved: quantity.conserved,
-      unit: units.length === 1 ? units[0] : "",
+      unit,
       in: into,
       out,
+      kept,
       difference,
-      balanced: Math.abs(difference) <= BALANCE_TOLERANCE * Math.max(size, 1e-9) || size === 0,
+      balanced: close(difference),
+      ...(space.time && last
+        ? { over: { points, ...totals(), off: points.find((point) => !close(point.out + point.kept - point.in)) ?? null } }
+        : {}),
       crossings: carrying,
       problems,
     };
@@ -262,9 +416,12 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
     .map((entry) => entry.name);
 
+  const stockProblem = calculator.spaceProblems().find((problem) => problem.spaceId === space.id)?.message;
   return {
     id: space.id,
     name: space.name,
+    ...(space.time ? { time: space.time, curves: curvesOf(space, members, calculator) } : {}),
+    ...(stockProblem ? { stockProblem } : {}),
     ...(space.description ? { description: space.description } : {}),
     members: members.map((element) => element.id),
     missing,
@@ -299,14 +456,20 @@ export function balanceIssues(balances: SpaceBalance[]): BalanceIssue[] {
       issue("warning", `Balance space "${balance.name}" has no elements inside.`);
       continue;
     }
+    if (balance.stockProblem) issue("error", `The stocks of balance space "${balance.name}" have no values. ${balance.stockProblem}`);
     for (const quantity of balance.quantities) {
       for (const problem of quantity.problems) issue("warning", `Balance space "${balance.name}": ${problem}`);
-      if (quantity.conserved && quantity.problems.length === 0 && !quantity.balanced) {
+      const off = quantity.over ? quantity.over.off : quantity.balanced ? null : quantity;
+      if (quantity.conserved && quantity.problems.length === 0 && off) {
         const unit = quantity.unit ? ` ${quantity.unit}` : "";
-        const amount = formatBalanceNumber(Math.abs(quantity.difference));
+        const difference = off.out + off.kept - off.in;
+        const amount = (value: number) => `${formatBalanceNumber(value)}${unit}`;
+        const when = quantity.over && balance.time ? ` at ${formatBalanceNumber(quantity.over.off!.time)} ${balance.time.unit}` : "";
+        // Nothing says what the space holds, and that is what a balance over time turns on.
+        const hint = quantity.over && !quantity.over.held ? " If the elements inside come to hold more or less of it, say which attribute holds it." : "";
         issue(
           "error",
-          `Balance space "${balance.name}" does not balance "${quantity.attribute}": ${formatBalanceNumber(quantity.in)}${unit} goes in and ${formatBalanceNumber(quantity.out)}${unit} comes out, so ${amount}${unit} ${quantity.difference > 0 ? "appears" : "is lost"} inside.`,
+          `Balance space "${balance.name}" does not balance "${quantity.attribute}"${when}: ${amount(off.in)} goes in${off.kept ? "," : " and"} ${amount(off.out)} comes out${off.kept ? ` and what is inside ${off.kept > 0 ? "grows" : "shrinks"} by ${amount(Math.abs(off.kept))}` : ""}, so ${amount(Math.abs(difference))} ${difference > 0 ? "appears" : "is lost"} inside.${hint}`,
         );
       }
     }

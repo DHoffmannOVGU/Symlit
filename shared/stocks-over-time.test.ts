@@ -1,0 +1,210 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { RelatedCalculator, type GraphAttribute, type GraphElement, type GraphSpace, type RelatedGraph } from "./related-formula";
+
+const number = (name: string, value: number | string): GraphAttribute => ({ id: `a-${name}`, name, type: "number", value: String(value) });
+const derived = (name: string, formula: string): GraphAttribute => ({ id: `a-${name}`, name, type: "derived", formula });
+const related = (name: string, formula: string): GraphAttribute => ({ id: `a-${name}`, name, type: "related", formula });
+const stock = (name: string, formula: string): GraphAttribute => ({ id: `a-${name}`, name, type: "stock", formula });
+const element = (id: string, attributes: GraphAttribute[], type = "Thing"): GraphElement => ({ id, name: id, type, attributes });
+const rel = (source: string, target: string, name: string, attributes?: GraphAttribute[]) => ({ id: `${source}-${name}-${target}`, source, target, name, attributes });
+const over = (span: number, step: number, unit: "s" | "min" | "h" | "d", members: string[], id = "space"): GraphSpace => ({ id, name: `Space ${id}`, members, time: { span, step, unit } });
+const model = (elements: GraphElement[], spaces: GraphSpace[], relationships: RelatedGraph["relationships"] = []) =>
+  new RelatedCalculator({ elements, relationships, spaces });
+const near = (actual: unknown, expected: number, tolerance = 1e-6) =>
+  assert.ok(typeof actual === "number" && Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected)), `${actual} is not ${expected}`);
+const message = (work: () => unknown) => {
+  try {
+    work();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return "no error";
+};
+
+/** A tank that fills with 10 an hour and drains 20 % of what it holds an hour: 50 at rest, 50 (1 − e^(−t/5)) on the way. */
+const tank = (extra: GraphAttribute[] = []) =>
+  element("tank", [number("in", 10), stock("level", "starts at 0 changes by [in] - [out] per h"), derived("out", "0.2 * [level]"), ...extra]);
+
+test("a stock in a balance space at rest is where its rate is 0", () => {
+  const calculator = model([tank()], [{ id: "space", name: "Tank", members: ["tank"] }]);
+  near(calculator.value("tank", "a-level"), 50);
+  near(calculator.value("tank", "a-out"), 10);
+});
+
+test("over time a stock follows its rate, and outside a moment everything shows the end of the span", () => {
+  const calculator = model([tank()], [over(10, 1, "h", ["tank"])]);
+  const level = (t: number) => 50 * (1 - Math.exp(-t / 5));
+  near(calculator.value("tank", "a-level"), level(10));
+  near(calculator.value("tank", "a-out"), level(10) / 5);
+  const curve = calculator.curve("space", "tank", "a-out");
+  assert.equal(curve[0].value, 0);
+  for (const { time, value } of curve) near(value, level(time) / 5);
+  for (let hour = 0; hour <= 10; hour += 1) assert.ok(curve.some(({ time }) => Math.abs(time - hour) < 1e-9), `no point at ${hour} h`);
+});
+
+test("the unit of a rate is its own, whatever unit the space counts in", () => {
+  near(model([tank()], [over(600, 60, "min", ["tank"])]).value("tank", "a-level"), 50 * (1 - Math.exp(-2)));
+});
+
+test("a curve is read as one number: min, max, avg, total, at a time, and the first moment a condition holds", () => {
+  const level = (t: number) => 50 * (1 - Math.exp(-t / 5));
+  const calculator = model(
+    [
+      tank([
+        derived("max", "max([level] over time)"),
+        derived("avg", "avg([level] over time)"),
+        derived("drained", "total([out] over time in h)"),
+        derived("drained per min", "total([out] / 60 over time in min)"),
+        derived("at 3", "[level] at 3 h"),
+        derived("at 90 min", "[level] at 90 min"),
+        derived("at start", "[level] at start + 1"),
+        derived("half full", "time in min when [level] >= 25"),
+        derived("never", "time when [level] > 60"),
+        derived("late", "[level] at 11 h"),
+      ]),
+    ],
+    [over(10, 1, "h", ["tank"])],
+  );
+  near(calculator.value("tank", "a-max"), level(10));
+  const total = 10 * 10 - level(10); // what went in and is not held any more
+  near(calculator.value("tank", "a-drained"), total);
+  near(calculator.value("tank", "a-drained per min"), total);
+  near(calculator.value("tank", "a-avg"), (total * 5) / 10);
+  near(calculator.value("tank", "a-at 3"), level(3));
+  near(calculator.value("tank", "a-at 90 min"), level(1.5));
+  near(calculator.value("tank", "a-at start"), 1);
+  near(calculator.value("tank", "a-half full"), 60 * 5 * Math.log(2));
+  assert.match(message(() => calculator.value("tank", "a-never")), /does not hold at any moment/);
+  assert.match(message(() => calculator.value("tank", "a-late")), /11 h is not in the balance space's time span/);
+});
+
+test("a rate that jumps at a time jumps exactly there, however coarse the steps", () => {
+  const calculator = model(
+    [element("tank", [number("from", 2.25), stock("level", "starts at 1 changes by if(time >= [from] and time < [from] + 0.01, 100, 0) per h"), derived("running", "if(time < 2.25, 1, 0)")])],
+    [over(24, 6, "h", ["tank"])],
+  );
+  near(calculator.value("tank", "a-level"), 2, 1e-9);
+  // Just before the moment and from it on.
+  const there = calculator.curve("space", "tank", "a-running").filter(({ time }) => time === 2.25);
+  assert.deepEqual(there.map(({ value }) => value), [1, 0]);
+});
+
+test("what runs until the end of the span still runs at its end", () => {
+  const calculator = model([element("pump", [stock("volume", "starts at 0 changes by [flow] per h"), derived("flow", "if(time >= 0 and time < 24, 5, 0)")])], [over(24, 1, "h", ["pump"])]);
+  near(calculator.value("pump", "a-volume"), 120, 1e-9);
+  assert.equal(calculator.value("pump", "a-flow"), 5);
+  assert.equal(calculator.curve("space", "pump", "a-flow").at(-1)!.value, 5);
+});
+
+test("a rate that changes at a level changes there", () => {
+  const calculator = model([element("tank", [stock("level", "starts at 0 changes by if([level] < 2, 1, 0.5) per h")])], [over(5, 1, "h", ["tank"])]);
+  near(calculator.value("tank", "a-level"), 3.5, 1e-6);
+});
+
+test("a pump that stops when the tank is full does not overfill it, wherever the steps fall", () => {
+  for (const flow of [1, 1.9, 2.01, 2.3, 3.7, 40]) {
+    const calculator = model(
+      [element("tank", [number("flow", flow), stock("level", "starts at 1 changes by if([level] < 10 and time < 15, [flow], 0) - if(time < 15, 0, 1) per h")])],
+      [over(16, 1, "h", ["tank"])],
+    );
+    const levels = calculator.curve("space", "tank", "a-level").map(({ value }) => value!);
+    assert.ok(Math.max(...levels) <= 10 * (1 + 1e-6), `filled to ${Math.max(...levels)} at ${flow}`);
+    near(calculator.atMoment("space", 15, () => calculator.value("tank", "a-level")), 10, 1e-6);
+  }
+});
+
+test("a flow that would switch on and off without end says so, and how to write it instead", () => {
+  const tankOf = (inflow: string) =>
+    model([element("tank", [stock("level", `starts at 9 changes by ${inflow} - 1 per h`)])], [over(4, 1, "h", ["tank"])]);
+  assert.match(message(() => tankOf("if([level] < 10, 3, 0)").value("tank", "a-level")), /At 0\.500\d* h: .*switches on and off.*min\(1, /);
+  // The same valve closing over the last millimetres: it finds the opening that keeps the level.
+  near(tankOf("3 * max(0, min(1, (10 - [level]) / 0.001))").value("tank", "a-level"), 10 - 0.001 / 3, 1e-6);
+});
+
+test("a recycle over time: the loop of formulas is solved at every moment, and ends where the balance space at rest is", () => {
+  // feed → mixer (holds what is in it) → splitter → 95 % back. The splitter's own loop has no hold-up.
+  const elements = [
+    element("mixer", [
+      related("in", 'sum([out] of incoming "feeds")'),
+      stock("held", "starts at 0 changes by [in] - [out] per h"),
+      derived("out", "[held] / 0.01"),
+    ]),
+    element("feed", [number("out", 100)]),
+    element("splitter", [related("in", 'sum([out] of incoming "feeds") + 0.1 * [back]'), derived("back", "0.5 * [in]"), derived("out", "0.95 * ([in] - 0.1 * [back])")]),
+    element("purge", [related("in", 'sum([in] - 0.1 * [back] - [out] of incoming "feeds")')]),
+  ];
+  const links = [rel("feed", "mixer", "feeds"), rel("mixer", "splitter", "feeds"), rel("splitter", "mixer", "feeds"), rel("splitter", "purge", "feeds")];
+  const all = ["mixer", "splitter"];
+  const rest = model(elements, [{ id: "space", name: "Loop", members: all }], links);
+  near(rest.value("mixer", "a-out"), 2000);
+  near(rest.value("purge", "a-in"), 100);
+  const followed = model(elements, [over(10, 0.5, "h", all)], links);
+  // Time constant 0.01 h / 5 % = 0.2 h.
+  for (const { time, value } of followed.curve("space", "purge", "a-in")) near(value, 100 * (1 - Math.exp(-time / 0.2)), 1e-5);
+});
+
+test("starts at steady: at rest under the conditions of the first moment, then moved by what changes", () => {
+  const calculator = model(
+    [element("tank", [derived("in", "if(time < 1, 10, 20)"), stock("level", "starts at steady changes by [in] - [out] per h"), derived("out", "0.2 * [level]")])],
+    [over(5, 1, "h", ["tank"])],
+  );
+  const curve = calculator.curve("space", "tank", "a-level");
+  near(curve[0].value, 50);
+  for (const { time, value } of curve) near(value, time <= 1 ? 50 : 100 - 50 * Math.exp(-(time - 1) / 5));
+});
+
+test("a start may be calculated, also from another stock's start", () => {
+  const calculator = model(
+    [element("a", [number("capacity", 8), stock("x", "starts at 2 * [y] changes by 0 per h"), stock("y", "starts at [capacity] / 2 changes by [x] per h")])],
+    [over(2, 1, "h", ["a"])],
+  );
+  near(calculator.value("a", "a-x"), 8);
+  near(calculator.value("a", "a-y"), 20);
+});
+
+test("a stock that cannot be followed says why, and what depends on it is empty", () => {
+  const grows = model([element("tank", [stock("level", "starts at 5 changes by 3 per h")])], [{ id: "space", name: "Tank", members: ["tank"] }]);
+  assert.match(message(() => grows.value("tank", "a-level")), /"level" of tank never settles: it goes on changing by 3 per h/);
+  assert.equal(grows.spaceProblems().length, 1);
+  const breaks = model([element("tank", [stock("level", "starts at 1 changes by -1 per h"), derived("root", "sqrt([level])"), stock("other", "starts at 0 changes by [root] per h")])], [over(3, 1, "h", ["tank"])]);
+  assert.match(message(() => breaks.value("tank", "a-other")), /At 1 h: .*sqrt: the value must not be negative/);
+  const nowhere = model([tank()], []);
+  assert.match(message(() => nowhere.value("tank", "a-level")), /is in no balance space/);
+  assert.equal(nowhere.stocksWithoutSpace().length, 1);
+  const waits = model([element("tank", [number("in", ""), stock("level", "starts at 0 changes by [in] per h")])], [over(1, 1, "h", ["tank"])]);
+  assert.match(message(() => waits.value("tank", "a-level")), /"in" of tank has no value yet/);
+});
+
+test("spaces with the same span are followed together; different spans cannot read each other", () => {
+  const elements = [
+    element("upper", [related("out", 'sum([level] of "feeds") * 0 + [level]'), stock("level", "starts at 1 changes by -[out] per h")]),
+    element("lower", [related("in", 'sum([out] of incoming "feeds")'), stock("level", "starts at 0 changes by [in] per h")]),
+  ];
+  const links = [rel("upper", "lower", "feeds")];
+  const together = model(elements, [over(1, 0.5, "h", ["upper"], "one"), over(60, 10, "min", ["lower"], "two")], links);
+  near(together.value("lower", "a-level"), 1 - Math.exp(-1));
+  const apart = model(elements, [over(1, 0.5, "h", ["upper"], "one"), over(2, 0.5, "h", ["lower"], "two")], links);
+  assert.match(message(() => apart.value("lower", "a-level")), /Give both balance spaces the same time span/);
+});
+
+test("a stock at rest inside a span is at rest at every moment", () => {
+  const elements = [tank(), element("pipe", [related("in", 'sum([out] of incoming "feeds")'), stock("held", "starts at 0 changes by [in] - 10 * [held] per h")])];
+  const calculator = model(elements, [over(10, 1, "h", ["tank"]), { id: "pipes", name: "Pipes", members: ["pipe"] }], [rel("tank", "pipe", "feeds")]);
+  for (const { time, value } of calculator.curve("space", "pipe", "a-held")) near(value, 1 - Math.exp(-time / 5));
+});
+
+test("a value the whole span is looked at for cannot steer the span", () => {
+  const calculator = model([element("tank", [derived("peak", "max([level] over time)"), stock("level", "starts at 1 changes by [peak] per h")])], [over(1, 1, "h", ["tank"])]);
+  assert.match(message(() => calculator.value("tank", "a-level")), /cannot be read by what is followed over it/);
+});
+
+test("small amounts are followed as exactly as large ones", () => {
+  const calculator = model(
+    [element("blood", [stock("drug", "starts at 0 changes by if(time < 1, 0.00000002, 0) - [drug] per h")])],
+    [over(4, 1, "h", ["blood"])],
+  );
+  const end = 2e-8 * (1 - Math.exp(-1)) * Math.exp(-3);
+  const value = calculator.value("blood", "a-drug") as number;
+  assert.ok(Math.abs(value - end) < 1e-4 * end, `${value} is not ${end}`);
+});

@@ -1,5 +1,5 @@
 import { cleanRange, sameRange, type AttributeRange } from "./attribute-range";
-import { formulaReferenceNames, readFormula } from "./expression";
+import { formulaReferenceNames, readFormula, readOptionsOf } from "./expression";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { resolveAttributeReference, type GraphAttribute } from "./related-formula";
 
@@ -77,7 +77,7 @@ export function inheritedAttributes(
   };
 }
 
-const isCalculated = (attribute: StoredAttribute) => attribute.type === "derived" || attribute.type === "related";
+const isCalculated = (attribute: StoredAttribute) => attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock";
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const storedAttributes = (data: unknown): StoredAttribute[] => {
   const attributes = data && typeof data === "object" ? (data as { attributes?: unknown }).attributes : undefined;
@@ -165,7 +165,7 @@ export function changedTypeAttributes(
 /** Whether a formula can be calculated with these attributes: every attribute it reads is there. */
 function readsExistingAttributes(formula: string, type: unknown, attributes: StoredAttribute[], ownId: unknown): boolean {
   try {
-    const node = readFormula(formula, { related: type === "related" });
+    const node = readFormula(formula, readOptionsOf(type as string));
     const candidates = attributes.filter((attribute) => typeof attribute.id === "string") as unknown as GraphAttribute[];
     for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, candidates, String(ownId));
     return true;

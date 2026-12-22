@@ -236,6 +236,41 @@ export function evaluateModelRules(
 }
 
 /**
+ * What the rules report, over the time spans of the model's balance spaces
+ * too: a rule about a value that changes over a span is looked at at every
+ * moment of it, and reports the first at which it holds. Everything else, and
+ * the diagram, is looked at once, with stocks as they are at the end.
+ */
+function rulesOverTime(rules: ModelRule[], nodes: RuleNode[], edges: RuleEdge[], graph?: RelatedGraph | null): ModelRuleViolation[] {
+  const atEnd = evaluateModelRules(rules, nodes, edges, graph);
+  if (!graph?.spaces?.some((space) => space.time)) return atEnd;
+  const calculator = calculatorFor(graph);
+  const keyOf = (ruleId: string, nodeId: string) => `${ruleId}\u0000${nodeId}`;
+  const found = new Map<string, ModelRuleViolation>();
+  let watched = rules
+    .filter((rule) => rule.enabled && !rule.check && rule.outcome?.kind === "issue")
+    .flatMap((rule) => {
+      const condition = readRuleCondition(rule);
+      if (condition instanceof Error) return [];
+      return nodes
+        .filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames))
+        .filter((node) => calculator.moves(() => ruleHolds(condition, calculator.element(node.id) ?? graphElementOf(node), calculator)))
+        .map((node) => ({ rule, node }));
+    });
+  if (watched.length === 0) return atEnd;
+  const moving = new Set(watched.map(({ rule, node }) => keyOf(rule.id, node.id)));
+  calculator.overEverySpan((moment) => {
+    watched = watched.filter(({ rule, node }) => {
+      const [violation] = evaluateModelRules([rule], [node], edges, graph);
+      if (violation) found.set(keyOf(rule.id, node.id), { ...violation, message: `${moment}, ${violation.message}` });
+      return !violation;
+    });
+    return watched.length > 0;
+  });
+  return [...atEnd.filter((violation) => !moving.has(keyOf(violation.ruleId, violation.nodeId))), ...Array.from(found.values())];
+}
+
+/**
  * The issues Validate lists for the rules: one per element a rule with an
  * issue outcome reports. In a model, a rule from a metamodel (`inherited`) is
  * a "Meta rule", the model's own an "Instance rule".
@@ -251,7 +286,7 @@ export function modelRuleIssues(
     options.projectType === "metamodel"
       ? `${rule.name}: `
       : `${options.inheritedRuleIds?.has(rule.id) ? "Meta rule" : "Instance rule"} · ${rule.name}: `;
-  const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = evaluateModelRules(rules, nodes, edges, graph).map(
+  const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = rulesOverTime(rules, nodes, edges, graph).map(
     (violation) => ({
       type: "node",
       id: violation.nodeId,

@@ -503,6 +503,8 @@ export interface FormulaScope {
   holds?(condition: Expr): boolean;
   /** A value over related elements: an aggregate, or a share of routes. */
   related?(node: Extract<Expr, { kind: "aggregate" | "share" }>): FormulaValue;
+  /** The time of a balance space's span, or a value looked at over it (`max([level] over time)`). */
+  span?(node: Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>): FormulaValue;
   /** How many options of a multiselect attribute are chosen: `count([zones])`. */
   chosen?(reference: ReferenceExpr): number;
   /**
@@ -577,6 +579,14 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
       case "share":
         if (!scope.related) throw new Error(RELATED_ONLY_MESSAGE);
         return scope.related(current);
+      case "time":
+      case "span":
+      case "moment":
+      case "when":
+        if (!scope.span) throw new FormulaPendingError("Time only passes in a balance space with a time span.");
+        return scope.span(current);
+      case "stock":
+        throw new Error("A Stock is followed by its balance space.");
       default:
         // A condition where a value stands: reading the formula refuses it.
         throw new Error("Yes or no cannot be calculated with. To turn a condition into a number, write if(…, 1, 0).");

@@ -17,7 +17,7 @@
  * attribute without a unit fits anything. Nothing here changes a value: the
  * findings are warnings Validate shows.
  */
-import { literalValue, readFormula, type AggregateExpr, type Expr, type ReferenceExpr, type ShareExpr } from "./expression";
+import { literalValue, readFormula, readOptionsOf, type AggregateExpr, type Expr, type ReferenceExpr, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
   resolveAttributeReference,
@@ -67,6 +67,8 @@ export interface UnitSources {
   related(node: AggregateExpr | ShareExpr, warn: (message: string) => void): InferredUnit;
   /** The unit of `own [name]`: an attribute of the element the formula belongs to. */
   own(name: string): InferredUnit;
+  /** The unit time is counted in where the formula names none: the balance space's. */
+  time?(): string | null;
 }
 
 const sameFactor = (a: number, b: number) => (Number.isNaN(a) || Number.isNaN(b) ? false : sameScale(a, b));
@@ -144,6 +146,12 @@ function dateStep(step: InferredUnit, doing: "adds" | "subtracts", warn: (messag
 
 const SAME_UNIT_FUNCTIONS = new Set(["min", "max", "sum", "avg", "ifempty"]);
 const FIRST_ARGUMENT_FUNCTIONS = new Set(["round", "floor", "ceil", "abs"]);
+/** A time in one of the units a span is given in; unknown without one. */
+function timeIn(unit: string | null | undefined): InferredUnit {
+  const parsed = unit ? parseUnit(unit) : undefined;
+  return parsed ? { kind: "unit", unit: parsed, factor: 1 } : UNKNOWN;
+}
+
 const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg"]);
 
 export function inferUnit(node: Expr, sources: UnitSources, warn: (message: string) => void): InferredUnit {
@@ -210,6 +218,22 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
     case "aggregate":
     case "share":
       return sources.related(node, warn);
+    case "time":
+      return timeIn(node.unit ?? sources.time?.());
+    case "when":
+      checkCondition(node.condition, sources, warn);
+      return timeIn(node.unit ?? sources.time?.());
+    case "moment":
+      return infer(node.value);
+    case "span": {
+      const value = infer(node.value);
+      return node.fn === "total" ? times(value, timeIn(node.unit ?? sources.time?.()), 1) : value;
+    }
+    case "stock": {
+      // What a rate brings in over its time, beside what is there at the start.
+      const change = times(infer(node.rate), timeIn(node.per), 1);
+      return node.start ? agree(infer(node.start), change, "starts at and changes by", warn) : change;
+    }
     default:
       // A text, a name, yes or no: no unit to tell.
       return UNKNOWN;
@@ -310,7 +334,7 @@ export class FormulaUnits {
     if (!formula || this.busy.has(key)) return { result: UNKNOWN, problems };
     let node: Expr;
     try {
-      node = readFormula(formula, { related: attribute.type === "related" });
+      node = readFormula(formula, readOptionsOf(attribute.type));
     } catch {
       return { result: UNKNOWN, problems };
     }
@@ -326,7 +350,7 @@ export class FormulaUnits {
           return UNKNOWN;
         }
       };
-      const result = inferUnit(node, { reference: own, own, related: (path, warnPath) => this.related(owner, path, own, warnPath) }, warn);
+      const result = inferUnit(node, { reference: own, own, related: (path, warnPath) => this.related(owner, path, own, warnPath), time: () => this.calculator.timeUnitOf(owner.id) }, warn);
       this.memo.set(key, { result, problems });
       return { result, problems };
     } finally {

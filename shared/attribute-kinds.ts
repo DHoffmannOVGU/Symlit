@@ -10,6 +10,7 @@ export const ATTRIBUTE_KIND_LABELS = {
   number: "Number",
   derived: "Derived Formula",
   related: "Related Formula",
+  stock: "Stock",
   boolean: "Yes/No",
   date: "Date",
   list: "List",

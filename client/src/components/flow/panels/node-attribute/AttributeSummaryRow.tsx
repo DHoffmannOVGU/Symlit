@@ -37,7 +37,7 @@ const typeLabel = (type: NodeAttribute["type"]) =>
 
 /** Shown value of an attribute, as text. */
 function formatValue(attr: NodeAttribute, derived?: { value?: string; error?: string }) {
-  if (attr.type === "derived" || attr.type === "related") return derived?.error ? "Invalid formula" : derived?.value || "–";
+  if (attr.type === "derived" || attr.type === "related" || attr.type === "stock") return derived?.error ? "Invalid formula" : derived?.value || "–";
   if (attr.type === "boolean") return attr.value === "true" ? "Yes" : "No";
   return displayAttributeValue(attr).trim() || "–";
 }
@@ -58,7 +58,7 @@ export function AttributeSummaryRow({
   onMetadataChange,
   onRangeChange,
 }: AttributeSummaryRowProps) {
-  const calculated = attr.type === "derived" || attr.type === "related";
+  const calculated = attr.type === "derived" || attr.type === "related" || attr.type === "stock";
   // A calculated attribute without a unit of its own shows the one its formula works out (#56).
   const unit = attr.type === "number" || calculated ? attr.unit.trim() || (calculated ? derived?.calculatedUnit ?? "" : "") : "";
   const options = sanitizeAttributeOptions(attr.options);

@@ -280,7 +280,7 @@ export async function projectRuleGraph(
   project: Pick<Project, "id" | "projectType" | "referencedMetamodels">,
 ): Promise<RelatedGraph> {
   const data = await storage.getProjectExportData(project.id);
-  const graph = graphFromFlows(data.views);
+  const graph = { ...graphFromFlows(data.views), spaces: readBalanceSpaces(data.project.balanceSpaces) };
   if (project.projectType === "instance") {
     const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
     return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { ViewportPortal, useNodes, useReactFlow, useViewport } from "@xyflow/react";
 import { balanceOf, formatBalanceNumber, readBalanceSpaces, type QuantityBalance, type SpaceBalance } from "@shared/balance-spaces";
-import { RelatedCalculator } from "@shared/related-formula";
+import { calculatorFor } from "@shared/model-rules";
 import { useRelatedCalculation } from "@/components/flow/related/RelatedCalculationProvider";
 import { useDiagramModel } from "@/components/flow/state/DiagramModelProvider";
 import { useProject } from "@/hooks/use-projects";
@@ -62,7 +62,7 @@ export function BalanceSpaceFrames() {
 
   const balances = useMemo<SpaceBalance[]>(() => {
     if (spaces.length === 0 || !ruleGraph) return [];
-    const calculator = new RelatedCalculator(ruleGraph);
+    const calculator = calculatorFor(ruleGraph);
     return spaces.map((space) => balanceOf(space, ruleGraph, calculator));
   }, [ruleGraph, spaces]);
 
