@@ -49,7 +49,7 @@ export function TableValueEditor({ value, label, index, onChange }: TableValueEd
         <p className="text-[11px] text-muted-foreground">
           The first line names the columns, one row per line. Separate the cells with ; or paste them from a spreadsheet.
           A cell matches a number, a range such as 9..10 or &gt;= 7, a text, or * for anything.
-          Read it in a formula with lookup([{"table"}], …) or interpolate([{"table"}], x).
+          Read it in a formula with lookup([{"table"}], …), step([{"table"}], x) or interpolate([{"table"}], x).
         </p>
       </div>
       {table ? (

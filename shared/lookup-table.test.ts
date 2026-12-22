@@ -117,7 +117,7 @@ test("a lookup that is written wrong says how to write it", () => {
   assert.match(message("lookup(3, 1)"), /the table is not a table/);
   assert.equal(calc('if([S] >= 9, lookup([table], [S], [O], [D]), "-")', { table: PRIORITY, S: 9, O: 5, D: 8 }), "H");
   assert.match(message("lookup([table])"), /lookup takes lookup\(\[table\], a, b, …\)/);
-  assert.match(message("interpolate([curve], 1, 2, 3)"), /interpolate takes/);
+  assert.match(message("interpolate([curve], 1, 2, 3, 4)"), /interpolate takes/);
   assert.match(message("lookup([S], 1)", { S: 9 }), /\[S\] is not a table/);
   assert.match(message("lookup([table], 1, 1, 1)", { table: PRIORITY.split("\n").slice(0, 2).join("\n") }), /no row of \[table\] matches severity 1/);
 });

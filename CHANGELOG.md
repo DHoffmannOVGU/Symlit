@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Tables over time** (part of #222): `step([day], time in h, "price")` keeps each row of a Table until
+  the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
+  `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
+  the time and that no Stock depends on is now added up through its own steps too.
 - **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
   `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
   relationship's attribute where the related element has one of the same name. Validate reports a
