@@ -30,7 +30,7 @@ export function TypeCompanionsEditor({
   value: Companion[];
   onChange: (next: Companion[]) => void;
 }) {
-  const { projectId, parentMap } = useDiagramModel();
+  const { projectId, fitMap } = useDiagramModel();
   const [patternId, setPatternId] = useState("");
   const [diagram, setDiagram] = useState("");
   const patternsQuery = useQuery({
@@ -39,11 +39,11 @@ export function TypeCompanionsEditor({
     staleTime: 30_000,
   });
   const fitting = useMemo(() => {
-    const own = new Set([typeNodeId, ...getTypeAncestors(typeNodeId, parentMap)].map(localId));
+    const own = new Set([typeNodeId, ...getTypeAncestors(typeNodeId, fitMap)].map(localId));
     return (patternsQuery.data ?? []).filter((pattern) =>
       pattern.slots.some((slot) => slot.typeId && own.has(localId(slot.typeId))),
     );
-  }, [parentMap, patternsQuery.data, typeNodeId]);
+  }, [fitMap, patternsQuery.data, typeNodeId]);
   const nameOf = (id: number) => patternsQuery.data?.find((pattern) => pattern.id === id)?.name ?? "Deleted pattern";
   const offered = fitting.filter((pattern) => !value.some((entry) => entry.patternId === pattern.id));
 

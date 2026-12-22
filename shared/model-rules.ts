@@ -14,6 +14,7 @@ import {
 } from "./related-formula";
 import { magicNodeTypeCatalog } from "./metamodel-setup";
 import {
+  asRuleSeesIt,
   blockerName,
   closestName,
   ruleBlockers,
@@ -188,7 +189,7 @@ export function evaluateModelRuleResults(
     // A rule whose text cannot be read gives nothing (the panel says why).
     if (condition instanceof Error) return [];
     return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames)).flatMap((node): ModelRuleResult[] => {
-      const element = calculate().element(node.id) ?? graphElementOf(node);
+      const element = asRuleSeesIt(calculate().element(node.id) ?? graphElementOf(node), rule.targetType, condition, graph);
       if (!ruleHolds(condition, element, calculate())) return [];
       const data = node.data as RuleNodeData | undefined;
       const nodeLabel = data?.label?.trim() || "Unnamed node";
@@ -277,11 +278,13 @@ export function modelRuleIssues(
     const hint = /None of the related elements has a value|has no value yet/.test(reads)
       ? " Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`)."
       : "";
+    // An attribute that is not there (Same as, #382) has said so already.
+    const cannot = members.every((member) => member.blockers.every((blocker) => blocker.absent)) ? "" : ", which cannot be calculated";
     if (members.length === 1) {
       issues.push({
         type: "node",
         id: first.nodeId,
-        message: `${prefix(first.rule)}could not be checked for ${first.nodeLabel}: it reads ${reads}, which cannot be calculated.${hint}`,
+        message: `${prefix(first.rule)}could not be checked for ${first.nodeLabel}: it reads ${reads}${cannot}.${hint}`,
       });
       continue;
     }
@@ -291,7 +294,7 @@ export function modelRuleIssues(
     issues.push({
       type: "node",
       id: first.nodeId,
-      message: `${prefix(first.rule)}could not be checked for ${members.length} elements (${names}${more}): they read ${reads}, which cannot be calculated.${hint}`,
+      message: `${prefix(first.rule)}could not be checked for ${members.length} elements (${names}${more}): they read ${reads}${cannot}.${hint}`,
       relatedNodeIds: members.map((member) => member.nodeId),
     });
   }
@@ -354,9 +357,11 @@ function misspeltRuleIssues(
       if (condition instanceof Error || !condition) return [];
       const first = nodes.find((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames));
       if (!first) return [];
-      const targets = model.elements.filter((element) =>
-        isOfTargetType(element, rule.targetType ?? "all", graph?.typeParents, graph?.typeNames),
-      );
+      const ofType = (parents: TypeParents | undefined) =>
+        model.elements.filter((element) => isOfTargetType(element, rule.targetType ?? "all", parents, graph?.typeNames));
+      // The type's own elements tell; those of a Same as type have its attributes under other names.
+      const own = ofType(graph?.generalizations ?? graph?.typeParents);
+      const targets = own.length > 0 ? own : ofType(graph?.typeParents).map((element) => asRuleSeesIt(element, rule.targetType, condition, graph));
       const unknown = unknownRuleAttributes(condition, targets.length > 0 ? targets : [graphElementOf(first)], model);
       if (unknown.length === 0) return [];
       const typeName = (first.data as RuleNodeData | undefined)?.type?.trim();
@@ -418,7 +423,7 @@ export function uncheckedRuleElements(
       return nodes
         .filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames))
         .flatMap((node) => {
-          const element = calculate().element(node.id) ?? graphElementOf(node);
+          const element = asRuleSeesIt(calculate().element(node.id) ?? graphElementOf(node), rule.targetType, condition, graph);
           if (ruleHolds(condition, element, calculate())) return [];
           const blockers = ruleBlockers(condition, element, calculate());
           if (blockers.length === 0) return [];

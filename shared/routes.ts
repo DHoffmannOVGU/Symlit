@@ -5,7 +5,7 @@ import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema, project
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
 import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
-import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
+import { conceptRelationshipsSchema, correspondencesSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
 import type { FeatureModel } from './variability';
@@ -546,6 +546,8 @@ export const api = {
               relationId: z.string().optional(),
               /** The relationship's own attributes. */
               attributes: z.array(z.record(z.string(), z.unknown())).optional(),
+              /** On a Same as between types: which of their attributes correspond. */
+              correspondences: correspondencesSchema.optional(),
               viewId: z.number().optional(),
             }),
           ),

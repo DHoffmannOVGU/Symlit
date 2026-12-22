@@ -11,6 +11,7 @@ import {
   type MetamodelSetup,
 } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
+import { fittingTypes } from "@shared/same-as";
 import { useFlow } from "@/hooks/use-flow";
 import { useView } from "@/hooks/use-views";
 import type { NodeAttribute, NodeData } from "../types";
@@ -119,6 +120,8 @@ function useDiagramModelValue({
     () => typeParentMap(availablePartDefEdges, availablePartDefNodes),
     [availablePartDefEdges, availablePartDefNodes],
   );
+  /** Which types an element fits, for relationships and pattern slots: also those Same as its own (#381). */
+  const fitMap = useMemo(() => fittingTypes(availablePartDefEdges, parentMap), [availablePartDefEdges, parentMap]);
   /** The attributes a type inherits, given its own: its formulas read them too. */
   const inheritedBy = useMemo(() => {
     const inherited = inheritedAttributes(
@@ -169,6 +172,7 @@ function useDiagramModelValue({
       inheritedModelRuleIds,
       typeMetaById,
       parentMap,
+      fitMap,
       inheritedBy,
       relationEdges,
       configuredRelationTypes,
@@ -189,6 +193,7 @@ function useDiagramModelValue({
       inheritedModelRuleIds,
       typeMetaById,
       parentMap,
+      fitMap,
       inheritedBy,
       relationEdges,
       configuredRelationTypes,

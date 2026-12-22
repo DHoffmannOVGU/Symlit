@@ -220,3 +220,32 @@ test("share() gives a percentage and checks its route total against the limit (#
   graph.relationships.push({ id: "r3", source: "Load", target: "Fly", name: "then" });
   assert.match(problemsOf(route("45"), "on time", graph).problems.join(" "), /over values in min .* and h/);
 });
+
+test("units are checked through an aggregate inside another (#459)", () => {
+  const part = (id: string, attributes: GraphAttribute[]) => element(id, attributes, "Part");
+  const graph: Partial<RelatedGraph> = {
+    elements: [
+      part("magnets", [number("limit", "1", "MJ")]),
+      part("vessel", [number("limit", "1", "MJ")]),
+      part("coil A", [number("stored energy", "41", "GJ"), number("own mass", "3", "t")]),
+      part("coil B", [number("stored energy", "10.4", "GJ"), number("own mass", "2", "t")]),
+      part("wall", [number("stored energy", "0", "GJ"), number("own mass", "8", "t")]),
+    ],
+    relationships: [
+      { source: "E", target: "magnets", name: "consists of" },
+      { source: "E", target: "vessel", name: "consists of" },
+      { source: "magnets", target: "coil A", name: "consists of" },
+      { source: "magnets", target: "coil B", name: "consists of" },
+      { source: "vessel", target: "wall", name: "consists of" },
+    ],
+  };
+  const check = (formula: string, unit?: string) => problemsOf([number("budget", "1", "GJ"), related("total", formula, unit)], "total", graph).problems;
+  assert.deepEqual(check('sum(sum([stored energy] of "consists of") of "consists of")', "GJ"), []);
+  assert.match(check('sum(sum([stored energy] of "consists of") of "consists of")', "MJ").join("\n"), /it gives GJ, but the attribute is in MJ: multiply by 1000/);
+  // A mistake inside is said once, not for every element it is taken on.
+  assert.equal(check('sum(sum([stored energy] + [own mass] of "consists of") of "consists of")').length, 1);
+  // In a condition: against the related element's value, and against this element's.
+  assert.equal(check('count(of "consists of" where sum([stored energy] of "consists of") > [limit])').length, 1);
+  assert.deepEqual(check('count(of "consists of" where sum([stored energy] of "consists of") > own [budget])'), []);
+  assert.deepEqual(check('sum(sum([stored energy] / own [budget] of "consists of") of "consists of")'), []);
+});

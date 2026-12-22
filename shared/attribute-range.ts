@@ -149,16 +149,16 @@ export function outOfRangeRelationshipIssues(
 
 /**
  * What `lowest([x])` and `highest([x])` give: the bound of the attribute's
- * range, as a number. Only an entered Number has a range; undefined when that
- * bound is not set, and the attribute's value stands for it.
+ * range, as a number, entered or calculated (#457); undefined when that bound
+ * is not set, and the attribute's value stands for it.
  */
 export function rangeBound(
   attribute: { name?: string; type?: string; range?: unknown },
   which: RangeBound,
   displayName = attribute.name ?? "",
 ): number | undefined {
-  if (attribute.type !== "number") {
-    throw new Error(`${which}([${displayName}]) reads the range of a Number attribute; "${displayName}" is not one.`);
+  if (!canHaveRange(attribute.type)) {
+    throw new Error(`${which}([${displayName}]) reads the range of a number, entered or calculated; "${displayName}" is not one.`);
   }
   const bound = cleanRange(attribute.range)?.[which === "lowest" ? "min" : "max"];
   return bound === undefined ? undefined : Number(bound);
