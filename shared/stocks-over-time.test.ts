@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RelatedCalculator, type GraphAttribute, type GraphElement, type GraphSpace, type RelatedGraph } from "./related-formula";
+import { balanceIssues, balanceOf } from "./balance-spaces";
 
 const number = (name: string, value: number | string): GraphAttribute => ({ id: `a-${name}`, name, type: "number", value: String(value) });
 const derived = (name: string, formula: string): GraphAttribute => ({ id: `a-${name}`, name, type: "derived", formula });
@@ -207,4 +208,77 @@ test("small amounts are followed as exactly as large ones", () => {
   const end = 2e-8 * (1 - Math.exp(-1)) * Math.exp(-3);
   const value = calculator.value("blood", "a-drug") as number;
   assert.ok(Math.abs(value - end) < 1e-4 * end, `${value} is not ${end}`);
+});
+
+test("what is looked at over one span does not take the values of another for its own", () => {
+  const drains = (id: string) => element(id, [stock("level", "starts at 1 changes by -[level] per h"), related("shown", "ifempty(sum([level] of all), 0) * 0 + [level]")]);
+  const calculator = model([drains("a"), drains("b"), element("both", [related("sum", 'sum([level] of "sees")')])], [over(1, 0.5, "h", ["a"], "one"), over(2, 0.5, "h", ["b"], "two")], [
+    rel("both", "a", "sees"),
+    rel("both", "b", "sees"),
+  ]);
+  const seen = new Map<string, string[]>();
+  const moving = calculator.overMoments(
+    ["a", "b", "both"],
+    (id) => calculator.value(id, id === "both" ? "a-sum" : "a-level"),
+    (id, moment) => void seen.set(id, [...(seen.get(id) ?? []), moment]),
+  );
+  assert.deepEqual(Array.from(moving), ["a", "b"]);
+  assert.equal(seen.get("a")!.at(-1), "At 1 h");
+  assert.equal(seen.get("b")!.at(-1), "At 2 h");
+  // Shown at the end of each one's span, both can be read.
+  near(calculator.value("both", "a-sum"), Math.exp(-1) + Math.exp(-2));
+});
+
+test("spaces that do not read each other are followed apart: one that fails leaves the other its values", () => {
+  const elements = [element("good", [stock("level", "starts at 1 changes by -[level] per h")]), element("bad", [stock("level", "starts at 1 changes by -1 / [level] per h")])];
+  const spaces = [over(1, 0.5, "h", ["good"], "one"), over(1, 0.5, "h", ["bad"], "two")];
+  const calculator = model(elements, spaces);
+  near(calculator.value("good", "a-level"), Math.exp(-1));
+  assert.deepEqual(calculator.spaceProblems().map(({ spaceId }) => spaceId), ["two"]);
+  // Calculated again (the editor does after every change), each space still has its own curves.
+  const again = model(
+    [element("good", [stock("level", "starts at 1 changes by -[level] per h")]), element("bad", [stock("level", "starts at 5 changes by 0 per h")])],
+    spaces,
+  );
+  for (let round = 0; round < 2; round += 1) {
+    near(again.curve("one", "good", "a-level").at(-1)!.value, Math.exp(-1));
+    near(again.curve("two", "bad", "a-level").at(-1)!.value, 5);
+  }
+});
+
+test("an element outside reads two spaces of the same span at the same moments", () => {
+  const calculator = model(
+    [
+      element("a", [stock("level", "starts at 1 changes by -[level] per h")]),
+      element("b", [stock("level", "starts at 0 changes by 1 per h")]),
+      element("both", [related("sum", 'sum([level] of "sees")'), related("lowest", 'min(sum([level] of "sees") over time)'), related("total", 'total(sum([level] of "sees") over time in h)')]),
+    ],
+    [over(1, 0.1, "h", ["a"], "one"), over(60, 7, "min", ["b"], "two")],
+    [rel("both", "a", "sees"), rel("both", "b", "sees")],
+  );
+  near(calculator.value("both", "a-sum"), Math.exp(-1) + 1);
+  // e^(−t) + t is least at its start.
+  near(calculator.value("both", "a-lowest"), 1);
+  near(calculator.value("both", "a-total"), 1 - Math.exp(-1) + 0.5);
+});
+
+test("a balance over time counts what the space comes to hold, and what a closed space holds stays", () => {
+  const elements = [
+    element("feed", [number("flow", 3)], "Pipe"),
+    element("tank", [stock("water", "starts at 0 changes by 3 - [drain] per h"), derived("drain", "0.5 * [water]")]),
+    element("sink", [related("flow", 'sum([drain] of incoming "to")')], "Pipe"),
+  ];
+  const links = [rel("feed", "tank", "to"), rel("tank", "sink", "to")];
+  const space = { ...over(4, 1, "h", ["tank"]), quantities: [{ attribute: "flow", conserved: true, held: "water" }] };
+  const graph = { elements, relationships: links, spaces: [space] };
+  const [quantity] = balanceOf(space, graph).quantities;
+  assert.equal(quantity.over!.off, null);
+  near(quantity.over!.in, 12);
+  // Exactly 6 (1 − e^−2); the amounts and the total that crossed are each found to about 1e-6.
+  near(quantity.over!.held!.end, 6 * (1 - Math.exp(-2)), 1e-5);
+  near(quantity.over!.in - quantity.over!.out, 6 * (1 - Math.exp(-2)), 1e-5);
+  const without = balanceOf({ ...space, quantities: [{ attribute: "flow", conserved: true }] }, graph);
+  assert.match(balanceIssues([without])[0].message, /does not balance "flow" at 0 h: 3 goes in and 0 comes out, so 3 is lost inside\. If the elements inside come to hold/);
+  const leaks = { ...graph, elements: [elements[0], element("tank", [stock("water", "starts at 0 changes by 2 - [drain] per h"), derived("drain", "0.5 * [water]")]), elements[2]] };
+  assert.match(balanceIssues([balanceOf(space, leaks)])[0].message, /at 0 h: 3 goes in, 0 comes out and what is inside grows by 2, so 1 is lost inside/);
 });

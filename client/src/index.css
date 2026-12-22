@@ -367,3 +367,27 @@
   touch-action: none;
 }
 
+/* The curves of a balance space (components/balance/BalanceCurves.tsx): eight
+   hues in an order whose neighbours stay apart for colour-blind eyes, with
+   steps of their own on the dark surface. */
+.balance-curves {
+  --curve-1: #257de0;
+  --curve-2: #f47230;
+  --curve-3: #00b894;
+  --curve-4: #f2a600;
+  --curve-5: #ee7fac;
+  --curve-6: #008a17;
+  --curve-7: #6a4ce2;
+  --curve-8: #ec4647;
+}
+
+.dark .balance-curves {
+  --curve-1: #338ced;
+  --curve-2: #e76624;
+  --curve-3: #00a888;
+  --curve-4: #d28e05;
+  --curve-5: #e24d8b;
+  --curve-6: #0aac23;
+  --curve-7: #9887ef;
+  --curve-8: #eb6263;
+}

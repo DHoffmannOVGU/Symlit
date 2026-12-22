@@ -24,6 +24,15 @@ export function balanceLine(quantity: QuantityBalance): { text: string; state: "
   const unit = quantity.unit ? ` ${quantity.unit}` : "";
   if (quantity.problems.length > 0) return { text: `${quantity.attribute}: ${quantity.problems[0]}`, state: "open" };
   const flows = `${quantity.attribute}: ${formatBalanceNumber(quantity.in)} in, ${formatBalanceNumber(quantity.out)} out${unit}`;
+  const { over } = quantity;
+  if (over) {
+    const held = over.held ? `, held ${formatBalanceNumber(over.held.start)} at first and ${formatBalanceNumber(over.held.end)} at last` : "";
+    const sums = `${quantity.attribute}: ${formatBalanceNumber(over.in)} in, ${formatBalanceNumber(over.out)} out${held}${over.unit ? ` ${over.unit}` : ""}`;
+    if (!quantity.conserved) return { text: sums, state: "note" };
+    if (!over.off) return { text: sums, state: "ok" };
+    const missing = Math.abs(over.off.out + over.off.kept - over.off.in);
+    return { text: `${sums}; does not balance (${formatBalanceNumber(missing)}${unit} at ${formatBalanceNumber(over.off.time)})`, state: "off" };
+  }
   if (quantity.balanced) return { text: flows, state: quantity.conserved ? "ok" : "note" };
   const left = `${formatBalanceNumber(Math.abs(quantity.difference))}${unit}`;
   if (quantity.conserved) return { text: `${flows}; ${left} ${quantity.difference > 0 ? "appears" : "is lost"} inside`, state: "off" };
@@ -117,7 +126,11 @@ export function BalanceSpaceFrames() {
             title="Open the balance space"
             data-testid={`balance-space-label-${balance.id}`}
           >
-            <span className="font-semibold text-sky-800 dark:text-sky-300">{balance.name}</span>
+            <span className="font-semibold text-sky-800 dark:text-sky-300">
+              {balance.name}
+              {balance.time ? `, over ${formatBalanceNumber(balance.time.span)} ${balance.time.unit}` : ""}
+            </span>
+            {balance.stockProblem ? <span className={`block ${TONE.off}`}>✗ {balance.stockProblem}</span> : null}
             {balance.quantities.map((quantity) => {
               const line = balanceLine(quantity);
               return (

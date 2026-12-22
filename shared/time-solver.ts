@@ -130,7 +130,7 @@ export function followOverTime(problem: TimeProblem): TimePoint[] {
     }
     // The whole way to the next stop, or two halves rather than a sliver at the end.
     let size = Math.min(h, end - time);
-    let reaches = size >= end - time - smallest;
+    const reaches = size >= end - time - smallest;
     if (!reaches && size > (end - time) / 2) size = (end - time) / 2;
     if (reaches) size = end - time;
 
@@ -279,9 +279,9 @@ export type Settled = { values: number[] } | { problem: string; index?: number; 
  */
 export function settle(rates: (values: number[]) => number[], start: number[], given: number[]): Settled {
   const settled = settleFrom(rates, start, given, false);
-  // A long step can land on a state that the amounts would really move away from (an empty culture that
-  // would grow). Following the way there in short steps finds where they do go.
-  return "values" in settled || settled.problem !== UNSTABLE ? settled : settleFrom(rates, start, given, true);
+  // Long steps can land where the amounts would never go: on a state they would really move away from (an
+  // empty culture that would grow), or far off one they would reach. Following the way there finds it.
+  return "values" in settled ? settled : settleFrom(rates, start, given, true);
 }
 
 const UNSTABLE = "there is a state where nothing changes, but any disturbance grows, so the model never settles there";
@@ -295,7 +295,7 @@ function settleFrom(rates: (values: number[]) => number[], start: number[], give
   const speed = (at: number[]) => Math.max(...at.map((value, i) => Math.abs(value) / typical[i]));
   if (values.length === 0 || speed(f) === 0) return { values };
   let h = 0.1 / speed(f);
-  for (let step = 0; step < (careful ? 4000 : 400); step += 1) {
+  for (let step = 0; step < (careful ? 800 : 400); step += 1) {
     const matrix = answers(rates, values, f, typical);
     const move = implicitStep(matrix, h, f.map((value) => value * h), typical);
     let next: number[] | null = null;

@@ -19,6 +19,8 @@ import { useProject } from "@/hooks/use-projects";
 import { useToast } from "@/hooks/use-toast";
 import { apiCall } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { TIME_UNITS, TIME_UNIT_KEYS, type TimeUnit } from "@shared/time-units";
+import { BalanceCurves } from "./BalanceCurves";
 import { balanceLine } from "./BalanceSpaceFrames";
 import { diagramSelection } from "./balance-selection";
 
@@ -135,7 +137,8 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, in
           <DialogTitle>Balance spaces</DialogTitle>
           <DialogDescription>
             A balance space draws a boundary around elements of the model and adds up what crosses it. A quantity that is
-            conserved, such as mass, must come out as it goes in, and Validate says so when it does not.
+            conserved, such as mass, must come out as it goes in, and Validate says so when it does not. With a time span,
+            the Stocks inside are followed over it.
           </DialogDescription>
         </DialogHeader>
 
@@ -215,6 +218,120 @@ interface ElementChoice {
   id: string;
   name: string;
   type: string;
+  attributes: Array<{ name?: string; type?: string }>;
+}
+
+const CURVE_KINDS = new Set(["number", "derived", "related", "stock"]);
+
+/** At rest or over a time span, and what is shown of it. */
+function TimeEditor({ space, onChange, elements }: { space: BalanceSpace; onChange: (space: BalanceSpace) => void; elements: ElementChoice[] }) {
+  const { time } = space;
+  const set = (change: Partial<NonNullable<BalanceSpace["time"]>>) => onChange({ ...space, time: { ...(time ?? { span: 24, step: 1, unit: "h" }), ...change } });
+  // An empty field is 0 while it is typed in, which the check below the form explains.
+  const numberField = (key: "span" | "step", label: string) => (
+    <label className="flex items-center gap-1 text-sm">
+      {label}
+      <Input
+        type="number"
+        min={0}
+        step="any"
+        className="h-8 w-20"
+        value={time?.[key] || ""}
+        onChange={(event) => set({ [key]: Number(event.target.value) })}
+        data-testid={`input-balance-time-${key}`}
+      />
+    </label>
+  );
+  const [element, setElement] = useState("");
+  const inside = new Set(space.members);
+  const choices = elements.filter((candidate) => candidate.attributes.some((attribute) => CURVE_KINDS.has(attribute.type ?? "")));
+  const attributes = (elements.find((candidate) => candidate.id === element)?.attributes ?? []).filter((attribute) => CURVE_KINDS.has(attribute.type ?? "") && attribute.name);
+  const curves = space.curves ?? [];
+  return (
+    <div className="space-y-2">
+      <Label>Time</Label>
+      <div className="flex gap-3 text-sm">
+        <label className="flex items-center gap-1" title="Its Stocks are where nothing changes any more">
+          <input type="radio" checked={!time} onChange={() => onChange({ ...space, time: undefined })} data-testid="radio-balance-at-rest" />
+          At rest
+        </label>
+        <label className="flex items-center gap-1" title="Its Stocks are followed from their start">
+          <input type="radio" checked={!!time} onChange={() => set({})} data-testid="radio-balance-over-time" />
+          Over a time span
+        </label>
+      </div>
+      {time ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            {numberField("span", "Span")}
+            {numberField("step", "Shown every")}
+            <select
+              value={time.unit}
+              onChange={(event) => set({ unit: event.target.value as TimeUnit })}
+              className="h-8 rounded-md border bg-background px-2 text-sm"
+              aria-label="Unit of time"
+              data-testid="select-balance-time-unit"
+            >
+              {TIME_UNIT_KEYS.map((unit) => (
+                <option key={unit} value={unit}>
+                  {TIME_UNITS[unit].name}s
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <span className="text-xs text-muted-foreground">Curves{curves.length === 0 ? ": its Stocks, unless others are chosen" : ""}</span>
+            <div className="flex flex-wrap gap-1">
+              {curves.map((curve, index) => (
+                <span key={index} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs">
+                  {elements.find((candidate) => candidate.id === curve.element)?.name ?? "(gone)"}: {curve.attribute}
+                  <button
+                    type="button"
+                    aria-label={`Remove the curve of ${curve.attribute}`}
+                    onClick={() => onChange({ ...space, curves: curves.length === 1 ? undefined : curves.filter((_, at) => at !== index) })}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-1">
+              <select
+                value={element}
+                onChange={(event) => setElement(event.target.value)}
+                className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+                aria-label="Element of the curve"
+                data-testid="select-balance-curve-element"
+              >
+                <option value="">Add a curve of…</option>
+                {[...choices].sort((a, b) => Number(inside.has(b.id)) - Number(inside.has(a.id))).map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.name || "(no name)"}
+                  </option>
+                ))}
+              </select>
+              {element ? (
+                <select
+                  value=""
+                  onChange={(event) => onChange({ ...space, curves: [...curves, { element, attribute: event.target.value }] })}
+                  className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+                  aria-label="Attribute of the curve"
+                  data-testid="select-balance-curve-attribute"
+                >
+                  <option value="">Which value?</option>
+                  {attributes.map((attribute, index) => (
+                    <option key={index} value={attribute.name}>
+                      {attribute.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 function SpaceEditor({
@@ -248,6 +365,17 @@ function SpaceEditor({
   const marked = diagramSelection().filter((id) => !inside.has(id));
   const unused = candidates.filter((name) => !space.quantities.some((quantity) => quantity.attribute.toLowerCase() === name.toLowerCase()));
 
+  // What the elements inside may hold: stocks, and what is calculated from them.
+  const heldNames = Array.from(
+    new Set(
+      elements
+        .filter((element) => inside.has(element.id))
+        .flatMap((element) => element.attributes.filter((attribute) => attribute.type === "stock" || attribute.type === "derived"))
+        .sort((a, b) => Number(b.type === "stock") - Number(a.type === "stock"))
+        .flatMap((attribute) => (attribute.name ? [attribute.name] : [])),
+    ),
+  );
+
   return (
     <div className="flex w-[400px] shrink-0 flex-col gap-3 overflow-auto rounded-md border bg-background p-3" data-testid="balance-space-editor">
       <div className="space-y-1">
@@ -264,8 +392,9 @@ function SpaceEditor({
       <div className="space-y-1">
         <Label>Balances</Label>
         {space.quantities.map((quantity, index) => (
-          <div key={index} className="flex items-center gap-2">
+          <div key={index} className="flex flex-wrap items-center gap-2">
             <Input
+              className="min-w-0 flex-1"
               value={quantity.attribute}
               list="balance-space-candidates"
               onChange={(event) =>
@@ -300,8 +429,29 @@ function SpaceEditor({
             >
               <X className="h-4 w-4" />
             </Button>
+            {space.time ? (
+              <Input
+                className="h-8 basis-full text-sm"
+                value={quantity.held ?? ""}
+                list="balance-space-held"
+                onChange={(event) =>
+                  onChange({
+                    ...space,
+                    quantities: space.quantities.map((entry, at) => (at === index ? { ...entry, held: event.target.value || undefined } : entry)),
+                  })
+                }
+                placeholder="How much an element holds of it, such as water volume"
+                aria-label={`Attribute that says how much of ${quantity.attribute || "the quantity"} is held`}
+                data-testid={`input-balance-held-${index}`}
+              />
+            ) : null}
           </div>
         ))}
+        <datalist id="balance-space-held">
+          {heldNames.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
         <datalist id="balance-space-candidates">
           {candidates.map((name) => (
             <option key={name} value={name} />
@@ -329,6 +479,8 @@ function SpaceEditor({
           ))}
         </div>
       </div>
+
+      <TimeEditor space={space} onChange={onChange} elements={elements} />
 
       <div className="flex min-h-0 flex-1 flex-col gap-1">
         <div className="flex items-center justify-between">
@@ -397,6 +549,7 @@ function QuantityView({ quantity }: { quantity: QuantityBalance }) {
           {problem}
         </p>
       ))}
+      {quantity.over ? <p className="text-xs text-muted-foreground">What crosses at the end of the time span:</p> : null}
       <div className="grid grid-cols-2 gap-3">
         {(["in", "out"] as const).map((direction) => (
           <table key={direction} className="w-full border-collapse self-start text-sm">
@@ -445,6 +598,12 @@ export function BalanceView({ balance }: { balance: SpaceBalance }) {
         {balance.crossings === 1 ? "relationship crosses" : "relationships cross"} the edge.
         {balance.missing > 0 ? ` ${balance.missing} that the space names ${balance.missing === 1 ? "is" : "are"} no longer in the model.` : ""}
       </p>
+      {balance.stockProblem ? (
+        <p className={cn("rounded-md border px-3 py-2 text-sm", STATE_TONE.off)} data-testid="balance-stock-problem">
+          Its Stocks have no values. {balance.stockProblem}
+        </p>
+      ) : null}
+      {balance.time && balance.curves?.length ? <BalanceCurves curves={balance.curves} time={balance.time} /> : null}
       {balance.quantities.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           Nothing is balanced yet.

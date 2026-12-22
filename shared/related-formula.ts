@@ -542,8 +542,12 @@ interface Moment {
 
 /** The bit for a value read at the end of a span by what is outside any moment of it. */
 const AT_END = 1 << 30;
+/** The bit for a value that failed because it reads a stock of a space with another time span. */
+const OTHER_SPAN = 1 << 29;
+/** The bit for a value that reads the time, or a stock of the very spaces whose moment is looked at. */
+const OWN_SPAN = 1 << 28;
 
-/** The balance spaces that share a time span: they are followed together. */
+/** Balance spaces that are followed together: one, or several that read each other and have the same time span. */
 interface Clock {
   spaces: Array<GraphSpace & { time: SpaceTime }>;
   unit: TimeUnit;
@@ -1743,7 +1747,6 @@ export class RelatedCalculator {
   private timeShift = 0;
 
   private readSpaces(spaces: GraphSpace[]) {
-    const clocks = new Map<string, Clock>();
     for (const space of spaces) {
       const { time } = space;
       if (!time) {
@@ -1751,14 +1754,10 @@ export class RelatedCalculator {
         continue;
       }
       const seconds = secondsOf(time.unit);
-      const key = String(time.span * seconds);
-      const clock = clocks.get(key) ?? { spaces: [], unit: time.unit, span: time.span * seconds, step: time.step * seconds };
-      clock.spaces.push({ ...space, time });
-      clock.step = Math.min(clock.step, time.step * seconds);
-      clocks.set(key, clock);
+      const clock: Clock = { spaces: [{ ...space, time }], unit: time.unit, span: time.span * seconds, step: time.step * seconds };
+      this.clocks.push(clock);
       for (const id of space.members) if (!this.clockOfElement.has(id)) this.clockOfElement.set(id, { clock, unit: time.unit });
     }
-    this.clocks = Array.from(clocks.values());
     this.settledSpaces = !spaces.some((space) => this.stocksOf(space.members).length > 0);
   }
 
@@ -1808,9 +1807,9 @@ export class RelatedCalculator {
 
   /** Where a value that was calculated from these moments is remembered: with the innermost of them. */
   private layerFor(reads: number) {
-    const moments = reads & ~AT_END;
+    const moments = reads & ~(AT_END | OTHER_SPAN | OWN_SPAN);
     if (moments) return this.moments[31 - Math.clz32(moments)];
-    return reads ? this.shownAtEnd : this.lasting;
+    return reads & AT_END ? this.shownAtEnd : this.lasting;
   }
 
   /** Notes that the attribute being calculated depends on these moments. */
@@ -1849,7 +1848,7 @@ export class RelatedCalculator {
   private settleSpaces() {
     this.settledSpaces = true;
     if (this.probe) return;
-    for (const clock of this.clocks) this.follow(clock);
+    for (const clock of [...this.clocks]) if (this.clocks.includes(clock)) this.follow(clock);
     for (const space of Array.from(new Set(this.restingSpace.values()))) {
       for (const { element, attribute } of this.stocksOf(space.members).slice(0, 1)) {
         try {
@@ -1868,13 +1867,26 @@ export class RelatedCalculator {
       const moment = this.moments[index];
       const value = moment.stocks.get(key) ?? moment.start?.(key);
       if (value === undefined) continue;
-      this.touch(1 << index);
+      this.touch(moment.clock ? (1 << index) | OWN_SPAN : 1 << index);
       return value;
     }
     const clock = this.clockOfElement.get(element.id)?.clock;
     if (clock) {
       const during = this.moments.find((moment) => moment.clock)?.clock;
+      if (during && during !== clock && Math.abs(during.span - clock.span) <= 1e-9 * clock.span) {
+        const at = this.moments.findIndex((moment) => moment.clock);
+        this.touch(1 << at);
+        if (this.runs.get(during) === "running") {
+          // Found only now: these spaces turn on each other, and are followed together from the start (see `follow`).
+          this.joins.add(clock);
+          throw new Error(`${label} is followed together with the balance space that reads it.`);
+        }
+        const run = this.follow(clock);
+        if ("error" in run) throw run.error;
+        return this.amountsAt(run, this.moments[at].time, this.moments[at].before)[run.stocks.findIndex((stock) => stock.key === key)];
+      }
       if (during && during !== clock) {
+        this.touch((1 << this.moments.findIndex((moment) => moment.clock)) | OTHER_SPAN);
         throw new Error(
           `${label} is followed over ${timeText(clock.span, clock.unit)} ("${clock.spaces[0].name}"), but is read over ${timeText(during.span, during.unit)} ("${during.spaces[0].name}"). Give both balance spaces the same time span.`,
         );
@@ -1887,6 +1899,16 @@ export class RelatedCalculator {
     const space = this.restingSpace.get(element.id);
     if (!space) throw new FormulaPendingError(`${label} is a Stock, but ${element.name || "the element"} is in no balance space.`);
     return this.atRest(space, key);
+  }
+
+  /** Spaces found to be read by the ones being followed. */
+  private readonly joins = new Set<Clock>();
+
+  /** The amounts of a followed span at any of its times; at a jump, those just before it or from it on. */
+  private amountsAt({ points }: Followed, time: number, before: boolean): number[] {
+    const next = before ? points.findIndex((point) => point.time >= time) : points.findIndex((point) => point.time > time);
+    if (next < 0) return points[points.length - 1].values;
+    return next === 0 ? points[0].values : between(points[next - 1], points[next], time);
   }
 
   private stockNode(stock: StockPlace): StockExpr {
@@ -2067,6 +2089,22 @@ export class RelatedCalculator {
     } finally {
       this.jumps = savedJumps;
     }
+    if (this.joins.size > 0) {
+      // One of them was read on the way: all of them once more, as one.
+      for (const other of Array.from(this.joins)) {
+        clock.spaces.push(...other.spaces);
+        clock.step = Math.min(clock.step, other.step);
+        this.runs.delete(other);
+        this.clocks = this.clocks.filter((candidate) => candidate !== other);
+        this.clockOfElement.forEach((place, id) => {
+          if (place.clock === other) this.clockOfElement.set(id, { ...place, clock });
+        });
+      }
+      this.joins.clear();
+      for (const space of clock.spaces) this.spaceErrors.delete(space.id);
+      this.runs.delete(clock);
+      return this.follow(clock);
+    }
     this.runs.set(clock, result);
     return result;
   }
@@ -2084,7 +2122,7 @@ export class RelatedCalculator {
       Array.from(this.typeNames ?? []),
       this.graph.spaces?.map(({ id, members, time }) => [id, members, time]),
     ]);
-    return `${clock.span}\u0000${this.modelText}`;
+    return `${JSON.stringify(clock.spaces.map((space) => space.id))}\u0000${this.modelText}`;
   }
 
   private modelText: string | null = null;
@@ -2115,13 +2153,19 @@ export class RelatedCalculator {
     const during = this.moments.find((moment) => moment.clock)?.clock;
     const own = this.clockOfElement.get(element.id);
     if (own) return own;
-    const clock = during ?? (this.clocks.length === 1 ? this.clocks[0] : null);
+    const clock = during ?? this.onlySpan();
     if (clock) return { clock, unit: clock.unit };
     throw new FormulaPendingError(
       this.clocks.length > 1
         ? `${element.name || "The element"} is in none of the balance spaces with a time span, so it is not said which time is meant.`
         : `Time only passes in a balance space with a time span, and ${element.name || "the element"} is in none.`,
     );
+  }
+
+  /** The span of the model's balance spaces, when they all have the same. */
+  private onlySpan(): Clock | null {
+    const [first, ...others] = this.clocks;
+    return first && others.every((clock) => Math.abs(clock.span - first.span) <= 1e-9 * first.span) ? first : null;
   }
 
   private overSpan(node: TimeExpr, frame: Frame): FormulaValue {
@@ -2131,7 +2175,7 @@ export class RelatedCalculator {
       const seconds = secondsOf(node.unit ?? unit);
       if (index < 0) this.touch(AT_END);
       if (index < 0) return (clock.span + this.timeShift) / seconds;
-      this.touch(1 << index);
+      this.touch((1 << index) | OWN_SPAN);
       return (this.moments[index].time + this.timeShift) / seconds;
     }
     const run = this.runs.get(clock) === "running" ? null : this.follow(clock);
@@ -2262,7 +2306,7 @@ export class RelatedCalculator {
 
   /** The unit time is counted in for an element: its balance space's; null when it is in none with a time span. */
   timeUnitOf(elementId: string): TimeUnit | null {
-    return this.clockOfElement.get(elementId)?.unit ?? (this.clocks.length === 1 ? this.clocks[0].unit : null);
+    return this.clockOfElement.get(elementId)?.unit ?? this.onlySpan()?.unit ?? null;
   }
 
   /** The followed span a space shares, with the unit the space counts it in; null at rest or when it could not be followed. */
@@ -2326,34 +2370,39 @@ export class RelatedCalculator {
   }
 
   /**
-   * Looks at the model at every moment of every span, as `overTime` does for
-   * one space, with the moment in words ("At 3 h").
+   * Looks at what changes over a time span at every moment of it, first to
+   * last, until `look` returns true (done with this item). Items that `read`
+   * finds the same at all times are left out: whether one moves is tried at
+   * a few moments. So are those that read a space with another span, whose
+   * moments are not these. The moment comes in words ("At 3 h"). Gives the
+   * items that move.
    */
-  overEverySpan(look: (moment: string) => boolean | void): void {
+  overMoments<T>(items: T[], read: (item: T) => unknown, look: (item: T, moment: string) => boolean | void): Set<T> {
     if (!this.settledSpaces) this.settleSpaces();
+    const moving = new Set<T>();
     for (const clock of this.clocks) {
-      this.overTime(clock.spaces[0].id, (_, index) => look(`At ${timeText((this.follow(clock) as Followed).points[index].time, clock.unit)}`));
-    }
-  }
-
-  /** Whether what `read` looks at changes over a time span. It is tried at a few moments of each. */
-  moves(read: () => unknown): boolean {
-    if (!this.settledSpaces) this.settleSpaces();
-    return this.clocks.some((clock) => {
       const run = this.follow(clock);
-      if ("error" in run) return false;
+      if ("error" in run) continue;
       const last = run.points.length - 1;
-      return [0, Math.floor(last / 2), last].some((index) =>
+      const movesAt = (item: T, index: number) =>
         this.atPoint(run, index, () => {
           try {
-            read();
+            read(item);
           } catch {
             // What it read before it failed is what counts.
           }
-          return this.stack[0].reads > 0;
-        }),
-      );
-    });
+          const { reads } = this.stack[0];
+          this.stack[0].reads = 0;
+          return (reads & OWN_SPAN) !== 0 && (reads & OTHER_SPAN) === 0;
+        });
+      let watched = items.filter((item) => [0, Math.floor(last / 2), last].some((index) => movesAt(item, index)));
+      for (const item of watched) moving.add(item);
+      for (let index = 0; index <= last && watched.length > 0; index += 1) {
+        const moment = `At ${timeText(run.points[index].time, clock.unit)}`;
+        watched = watched.filter((item) => !this.atPoint(run, index, () => look(item, moment)));
+      }
+    }
+    return moving;
   }
 
   /** What `read` gives with the model as it is at one time of a space's span (in the space's unit); null when there is none. */

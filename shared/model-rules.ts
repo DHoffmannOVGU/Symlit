@@ -247,26 +247,30 @@ function rulesOverTime(rules: ModelRule[], nodes: RuleNode[], edges: RuleEdge[],
   const calculator = calculatorFor(graph);
   const keyOf = (ruleId: string, nodeId: string) => `${ruleId}\u0000${nodeId}`;
   const found = new Map<string, ModelRuleViolation>();
-  let watched = rules
+  const watched = rules
     .filter((rule) => rule.enabled && !rule.check && rule.outcome?.kind === "issue")
     .flatMap((rule) => {
       const condition = readRuleCondition(rule);
       if (condition instanceof Error) return [];
       return nodes
         .filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames))
-        .filter((node) => calculator.moves(() => ruleHolds(condition, calculator.element(node.id) ?? graphElementOf(node), calculator)))
-        .map((node) => ({ rule, node }));
+        .map((node) => ({ rule, condition, node }));
     });
-  if (watched.length === 0) return atEnd;
-  const moving = new Set(watched.map(({ rule, node }) => keyOf(rule.id, node.id)));
-  calculator.overEverySpan((moment) => {
-    watched = watched.filter(({ rule, node }) => {
-      const [violation] = evaluateModelRules([rule], [node], edges, graph);
-      if (violation) found.set(keyOf(rule.id, node.id), { ...violation, message: `${moment}, ${violation.message}` });
-      return !violation;
-    });
-    return watched.length > 0;
-  });
+  const moving = new Set(
+    Array.from(
+      calculator.overMoments(
+        watched,
+        ({ condition, node }) => ruleHolds(condition, calculator.element(node.id) ?? graphElementOf(node), calculator),
+        ({ rule, node }, moment) => {
+          const [violation] = evaluateModelRules([rule], [node], edges, graph);
+          if (!violation) return false;
+          found.set(keyOf(rule.id, node.id), { ...violation, message: `${moment}, ${violation.message}` });
+          return true;
+        },
+      ),
+      ({ rule, node }) => keyOf(rule.id, node.id),
+    ),
+  );
   return [...atEnd.filter((violation) => !moving.has(keyOf(violation.ruleId, violation.nodeId))), ...Array.from(found.values())];
 }
 
