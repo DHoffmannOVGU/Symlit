@@ -443,3 +443,34 @@ test("in the element panel, if() on a Related Formula takes its calculated value
   // Before #247 the panel calculated the Related Formula without the relationships (0) and showed the else branch.
   await expect(panel.getByTestId("attribute-summary-2")).toContainText("65");
 });
+
+test("a text compared with a number by size leaves formulas empty with the reason, and the element can still be saved", async ({ page, request }) => {
+  const formula = (name: string, type: string, text: string) => ({ ...attribute(name, "", type), formula: text });
+  const created = await createProjectWithViews(request, {
+    name: "Lens with a far limit without bound",
+    projectType: "instance",
+    views: [
+      {
+        name: "Lens",
+        nodes: [
+          part("Lens", [
+            attribute("far", "infinity", "string"),
+            formula("depth", "derived", 'if([far] > 100, "deep", "shallow")'),
+            formula("note", "related", 'if([far] > 100, "deep", "shallow")'),
+          ]),
+        ],
+        edges: [],
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await openElement(page, "Lens");
+  const dialog = page.getByTestId("attribute-editor-dialog");
+  for (const index of [1, 2]) {
+    await page.getByTestId(`button-attr-edit-${index}`).click();
+    await expect(dialog).toContainText('Not calculated yet: "infinity" is a text and cannot be compared by size with 100.');
+    await page.getByTestId("button-attribute-cancel").click();
+  }
+  await expect(page.getByTestId("button-save-attributes")).toBeEnabled();
+});

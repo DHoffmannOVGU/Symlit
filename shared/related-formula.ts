@@ -483,8 +483,11 @@ const ROUTE_LENGTH_LIMIT = 2_000;
 
 export interface CalculationResult {
   value: FormulaValue | null;
-  /** Why there is no value: a mistake (error) or something still missing (pending). */
-  problem: { message: string; pending: boolean } | null;
+  /**
+   * Why there is no value: a mistake (error) or something still missing (pending).
+   * `inputs`: the formula is written correctly, but its inputs have no order (#468).
+   */
+  problem: { message: string; pending: boolean; inputs?: boolean } | null;
   explanations: AggregateExplanation[];
 }
 
@@ -945,7 +948,7 @@ export class RelatedCalculator {
       return { value: this.value(elementId, attributeId), problem: null, explanations };
     } catch (error) {
       const pending = error instanceof FormulaPendingError;
-      return { value: null, problem: { message: (error as Error).message, pending }, explanations };
+      return { value: null, problem: { message: (error as Error).message, pending, inputs: error instanceof NotComparableError }, explanations };
     } finally {
       this.explaining = null;
     }
