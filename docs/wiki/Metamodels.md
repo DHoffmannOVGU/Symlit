@@ -93,7 +93,8 @@ element:
   that uses `today()` changes from day to day.
 - a formula can give a text: `if([hardness] < 8.4, "soft", if([hardness] <= 14, "medium",
   "hard"))`. A text in quotes can only be the result (a value of `if` or `ifempty`, or the whole
-  formula), not be calculated with. Rules and `where` compare it like any text.
+  formula), not be calculated with. Rules and `where` compare it like any text: it can equal a value, but
+  `<` and `>` between a text and a number have no answer, so the formula stays empty and says so.
 - `ifempty(x, default)`: `x`, or `default` when `x` is *not calculated yet* (an input without a
   value, a division by zero, `max` over no related elements). A mistake in `x` still shows, and
   so does a gap further up: when a related element's calculated value cannot be calculated (an

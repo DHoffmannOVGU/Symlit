@@ -11,7 +11,7 @@ import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
 import { metaRelationIdOf } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
-import { compareValue, formulaNumberOf, type ComparisonOperator } from "./value-comparison";
+import { assertOrdered, compareValue, formulaNumberOf, NotComparableError, type ComparisonOperator } from "./value-comparison";
 import {
   frameReferences,
   literalValue,
@@ -624,6 +624,12 @@ const SIZE_OPERATORS: ReadonlySet<ComparisonOperator> = new Set(["less-than", "l
 const fieldText = (element: GraphElement, field: ElementField) =>
   field === "name" ? element.name : field === "type" ? element.type : (element.description ?? "");
 
+/** `compareValue` for a condition: throws NotComparableError when < or > stands between values without an order (#468). */
+function compareInCondition(value: unknown, operator: ComparisonOperator, expected: string | undefined, type?: string): boolean {
+  if (SIZE_OPERATORS.has(operator)) assertOrdered(value, expected);
+  return compareValue(value, operator, expected, type);
+}
+
 /** Compares numbers that come out of calculations. */
 function compareNumbers(left: number, operator: ComparisonOperator, right: number): boolean {
   // Calculated values are compared as they are shown: 0.1 + 0.2 = 0.3.
@@ -834,7 +840,7 @@ export class RelatedCalculator {
             waiting.push({ elementId, attribute });
             continue;
           }
-          if (error instanceof NotANumberError || error instanceof DifferingValuesError) {
+          if (error instanceof NotANumberError || error instanceof NotComparableError || error instanceof DifferingValuesError) {
             problems.push({
               elementId,
               attributeId: attribute.id,
@@ -1587,6 +1593,17 @@ export class RelatedCalculator {
     }
   }
 
+  /** Why the two sides of a rule's comparison, both there, have no order (`"infinity" > 100`); null when they have one. */
+  orderProblem(element: GraphElement, node: CompareExpr, own: GraphElement = element): string | null {
+    try {
+      this.compares(node, { focus: element, own, top: own === element }, false);
+      return null;
+    } catch (error) {
+      if (error instanceof NotComparableError) return error.message;
+      throw error;
+    }
+  }
+
   /**
    * Whether an error of a rule's calculation means that it has no result (a
    * division by zero, a square root of a negative, a calculated value that
@@ -1651,7 +1668,13 @@ export class RelatedCalculator {
         return holds === undefined ? undefined : !holds;
       }
       case "compare":
-        return this.compares(node, frame, strict);
+        try {
+          return this.compares(node, frame, strict);
+        } catch (error) {
+          // A rule that asks whether a text is larger than a number cannot be decided (#468).
+          if (strict || !(error instanceof NotComparableError)) throw error;
+          return undefined;
+        }
       case "quantified": {
         const { kept, matching, undecided } = this.phraseElements(node, frame.focus, frame.own, strict);
         if (node.quantifier === "all") {
@@ -1708,7 +1731,7 @@ export class RelatedCalculator {
     if (a === undefined || b === undefined) return undefined;
     if (a === null || b === null) return false;
     if (typeof a === "number" && typeof b === "number") return compareNumbers(a, operator, b);
-    return compareValue(typeof a === "number" ? formatCalculatedValue(a) : a, operator, typeof b === "number" ? formatCalculatedValue(b) : b);
+    return compareInCondition(typeof a === "number" ? formatCalculatedValue(a) : a, operator, typeof b === "number" ? formatCalculatedValue(b) : b);
   }
 
   /** Whether a reference names a calculated value that cannot be calculated. */
@@ -1743,11 +1766,11 @@ export class RelatedCalculator {
       if (value === null) return false;
       expected = value;
     }
-    if (subject.kind === "literal") return compareValue(subject.value, effective, expected);
+    if (subject.kind === "literal") return compareInCondition(subject.value, effective, expected);
     if (subject.kind === "field") {
       const element = subject.node.scope === "own" ? frame.own : frame.focus;
       if (subject.node.field === "type") return typeMatches(element, effective, expected ?? "", this.typeParents, this.typeNames);
-      return compareValue(fieldText(element, subject.node.field), effective, expected);
+      return compareInCondition(fieldText(element, subject.node.field), effective, expected);
     }
     let attribute: GraphAttribute;
     let owner: GraphElement;
@@ -1771,7 +1794,7 @@ export class RelatedCalculator {
       // so `if()` is not calculated rather than taking its else branch (#133).
       assertNumberOrEmpty(attribute, owner);
     }
-    return compareValue(current, effective, expected, attribute.type);
+    return compareInCondition(current, effective, expected, attribute.type);
   }
 
   /**

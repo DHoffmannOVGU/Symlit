@@ -139,7 +139,8 @@ that diagram.
   "is not set" holds for it, and no other comparison does, nor the comparison with `not` in front.
 - that every rule could be checked. When a value the rule reads, or a calculation in the rule itself
   (`[heating power] / [ohmic power] > 5` with an ohmic power of 0), has no result, the rule does not
-  hold for the element, and Validate says that it could not be checked and why. Not so when another
+  hold for the element, and Validate says that it could not be checked and why. The same goes for a
+  comparison by size that has no answer (`[far limit] > 100` where it is "infinity"). Not so when another
   part of the condition decides it (`[ohmic power] > 0 and …`), or when an entered value is merely
   empty: that is a value a rule can test (`is set`).
 
