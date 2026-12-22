@@ -10,6 +10,18 @@
   values (a roll-up), naming what waits for it. Empty is still not taken as 0;
   the hint suggests entering 0 or `where [mass] is set`. Hints are counted
   apart from issues, and the API's issues carry `severity: "hint"`. (#214)
+- **The table sorts by a column** (part of #332): a click on a heading sorts the
+  elements or relationships by it, a second click the other way round, a third
+  as before. Empty cells come last, and rows stay where they are while a value
+  is being typed.
+- **More units** (#324, #325, #365, #404, #437): money with prefixes and words
+  (k€, Mio. €, bn $), mol, Wp, cal, and the units of building physics
+  (W/m²K, kKh). K, °C and °F convert with their zero points in unit checks:
+  a Celsius value where kelvins are meant is reported with what to add.
+- **Ranges** (#308, #309, #353): a range can be given to a calculated
+  attribute too, ranges on relationships are checked, and a range changed on a
+  type reaches the elements that had the type's. An element with a range of its
+  own keeps it; its panel says so and offers the type's.
 - **Metamodel library**: verified metamodels every user can copy and own,
   under **Library** on the project list and from the New project dialog:
   PPR (product, process, resource), Requirements and Process FMEA. Each
@@ -344,6 +356,24 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Validate names mistakes that passed without a word:** a rule whose target
+  is a relationship or no type at all (part of #400); an attribute of an
+  unknown kind (#196; `text`, `bool` and `yesno` in a file are read as the kind
+  they mean); an entered attribute that takes the place of one the supertype
+  calculates (#255); and an element that stands for many through a quantity,
+  added up once over another relationship (part of #316).
+- **Formulas of a subtype read what it inherits** (#358): the type editor called
+  them invalid and could not save the type, and Validate reported them on the
+  metamodel, though the model calculated them correctly.
+- **Validate waits for the metamodel** (#438): pressed before it was loaded, it
+  reported every element as having a missing type. When the metamodel cannot be
+  loaded, it says that the model was not checked.
+- **Sheets say why they are empty** (#341): a level whose relationship runs the
+  other way or does not exist, and a column for an attribute nothing has.
+- **Dates with a time of day are shown** (part of #420), in a date and time field,
+  where the panel and the table showed an empty date.
+- **Calculated values keep their digits** (#431): they were cut to six decimals,
+  so that 0.0000005 became 0. Values under 0.1 now keep six significant digits.
 - **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
   recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
   reported as not settling, leaving half its values empty. Repeating the loop

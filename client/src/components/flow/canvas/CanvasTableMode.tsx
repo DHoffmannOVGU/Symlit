@@ -6,6 +6,9 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useElementSelection } from "../state/useElementSelection";
 import { useCanvasTableRows } from "./useCanvasTableRows";
 import { sameTableRowProps } from "./table-row-equality";
+import { sortKeyOf, type TableSort } from "./table-sort";
+import { useSortedRows } from "./useSortedRows";
+import { DateInput } from "../panels/node-attribute/DateInput";
 import { memo, useCallback, useLayoutEffect, useRef } from "react";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import {
@@ -33,7 +36,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ElementIcon } from "@/components/symbols/ElementIcon";
-import { ArrowDownRight as ArrowDownRightIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
+import { ArrowDown as ArrowDownIcon, ArrowDownRight as ArrowDownRightIcon, ArrowUp as ArrowUpIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ProjectType } from "@shared/schema";
 import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
@@ -107,6 +110,10 @@ export interface CanvasTableModeProps {
     value: string,
   ) => void;
 }
+
+/** The row's attribute in the column of that name. */
+const attributeInColumn = (row: NodeTableRow, name: string) =>
+  row.attributes.find((attr) => attr.name.trim().toLowerCase() === name.toLowerCase());
 
 /** One attribute value in the elements table, editable in place where that makes sense. */
 function AttributeCell({
@@ -186,10 +193,23 @@ function AttributeCell({
         ))}
       </select>
     );
+  } else if (attribute.type === "date") {
+    field = (
+      <DateInput
+        value={attribute.value}
+        disabled={disabled}
+        onFocus={onBegin}
+        onClick={stop}
+        onKeyDown={stop}
+        onChange={(event) => onChange(attribute.id, event.target.value)}
+        className={cn(fieldClass, "min-w-[120px]")}
+        aria-label={attribute.name}
+      />
+    );
   } else {
     field = (
       <Input
-        type={attribute.type === "number" ? "number" : attribute.type === "date" ? "date" : "text"}
+        type={attribute.type === "number" ? "number" : "text"}
         value={attribute.value}
         disabled={disabled}
         onFocus={onBegin}
@@ -394,7 +414,7 @@ const ElementRow = memo(function ElementRow({
       {attributeColumns.map((name) => (
         <AttributeCell
           key={name}
-          attribute={row.attributes.find((attr) => attr.name.trim().toLowerCase() === name.toLowerCase())}
+          attribute={attributeInColumn(row, name)}
           elementId={row.id}
           disabled={isReadOnly}
           onBegin={onBeginEdit}
@@ -545,6 +565,55 @@ const RelationshipRow = memo(function RelationshipRow({
   );
 }, sameTableRowProps);
 
+/** A column's heading: a click sorts by it, a second one the other way round, a third as before. */
+function SortableHead({
+  column,
+  label,
+  sort,
+  onSort,
+  className,
+  testId,
+}: {
+  column: string;
+  label: string;
+  sort: TableSort | null;
+  onSort: (column: string) => void;
+  className?: string;
+  testId?: string;
+}) {
+  const sorted = sort?.column === column ? (sort.descending ? "descending" : "ascending") : undefined;
+  return (
+    <TableHead className={className} aria-sort={sorted} data-testid={testId}>
+      <button
+        type="button"
+        className="group -mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        onClick={() => onSort(column)}
+        title={sorted === "ascending" ? "Sort descending" : sorted === "descending" ? "Back to the usual order" : "Sort ascending"}
+      >
+        {label}
+        {sorted === "descending" ? (
+          <ArrowDownIcon className="h-3.5 w-3.5" aria-hidden />
+        ) : (
+          <ArrowUpIcon className={cn("h-3.5 w-3.5", !sorted && "opacity-0 group-hover:opacity-40")} aria-hidden />
+        )}
+      </button>
+    </TableHead>
+  );
+}
+
+const ATTRIBUTE_COLUMN = "attribute:";
+
+/** What a row of the elements table is sorted by in a column. */
+function elementSortKey(row: NodeTableRow, column: string): number | string {
+  if (column === "type" || column === "description" || column === "name") return row[column].trim();
+  if (column === "tags") return row.tags.map((tag) => tag.label).join(", ");
+  const name = column.slice(ATTRIBUTE_COLUMN.length);
+  return sortKeyOf(attributeInColumn(row, name));
+}
+
+const RELATIONSHIP_COLUMNS = { name: "name", source: "sourceName", type: "type", target: "targetName", description: "description" } as const;
+const relationshipSortKey = (row: EdgeTableRow, column: string) => row[RELATIONSHIP_COLUMNS[column as keyof typeof RELATIONSHIP_COLUMNS]].trim();
+
 export function CanvasTableMode({
   projectType,
   displayMode,
@@ -573,6 +642,10 @@ export function CanvasTableMode({
 }: CanvasTableModeProps) {
   // A column for tags appears as soon as a rule tags something in this diagram.
   const showTags = nodeTableRows.some((row) => row.tags.length > 0);
+  const elements = useSortedRows(filteredNodeTableRows, elementSortKey);
+  const relationships = useSortedRows(filteredEdgeTableRows, relationshipSortKey);
+  const elementHead = { sort: elements.sort, onSort: elements.toggleSort };
+  const relationshipHead = { sort: relationships.sort, onSort: relationships.toggleSort };
   return (
     <div className="h-full w-full overflow-y-auto p-4 md:p-6" data-testid="canvas-table-mode">
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6">
@@ -632,14 +705,19 @@ export function CanvasTableMode({
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50">
-                    <TableHead className="min-w-[220px]">Name</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead className="min-w-[160px]">Description</TableHead>
-                    {showTags ? <TableHead className="min-w-[120px]" data-testid="table-tags-column">Tags</TableHead> : null}
+                    <SortableHead column="name" label="Name" className="min-w-[220px]" {...elementHead} />
+                    <SortableHead column="type" label="Type" {...elementHead} />
+                    <SortableHead column="description" label="Description" className="min-w-[160px]" {...elementHead} />
+                    {showTags ? <SortableHead column="tags" label="Tags" className="min-w-[120px]" testId="table-tags-column" {...elementHead} /> : null}
                     {attributeColumns.map((name) => (
-                      <TableHead key={name} className="min-w-[120px] whitespace-nowrap" data-testid={`table-attribute-column-${name}`}>
-                        {name}
-                      </TableHead>
+                      <SortableHead
+                        key={name}
+                        column={`${ATTRIBUTE_COLUMN}${name}`}
+                        label={name}
+                        className="min-w-[120px] whitespace-nowrap"
+                        testId={`table-attribute-column-${name}`}
+                        {...elementHead}
+                      />
                     ))}
                     <TableHead className="w-[90px] text-right">
                       Edit
@@ -659,7 +737,7 @@ export function CanvasTableMode({
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredNodeTableRows.map((row) => (
+                    elements.rows.map((row) => (
                       <ElementRow
                         key={row.id}
                         row={row}
@@ -703,11 +781,11 @@ export function CanvasTableMode({
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50">
-                    <TableHead className="min-w-[180px]">Label</TableHead>
-                    <TableHead>From</TableHead>
-                    <TableHead>Kind</TableHead>
-                    <TableHead>To</TableHead>
-                    <TableHead className="min-w-[160px]">Description</TableHead>
+                    <SortableHead column="name" label="Label" className="min-w-[180px]" {...relationshipHead} />
+                    <SortableHead column="source" label="From" {...relationshipHead} />
+                    <SortableHead column="type" label="Kind" {...relationshipHead} />
+                    <SortableHead column="target" label="To" {...relationshipHead} />
+                    <SortableHead column="description" label="Description" className="min-w-[160px]" {...relationshipHead} />
                     <TableHead className="w-[90px] text-right">
                       Edit
                     </TableHead>
@@ -726,7 +804,7 @@ export function CanvasTableMode({
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredEdgeTableRows.map((row) => (
+                    relationships.rows.map((row) => (
                       <RelationshipRow
                         key={row.id}
                         row={row}

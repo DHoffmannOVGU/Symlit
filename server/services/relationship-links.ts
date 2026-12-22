@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
-import { deriveRelationId, graphRelationshipOf, sameAsPairsOf, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
+import { deriveRelationId, graphElementOf, graphRelationshipOf, sameAsPairsOf, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
 import { edges, nodes, projects, views } from "@shared/schema";
 import { db } from "../db";
 import { storage } from "../storage";
@@ -19,11 +19,13 @@ const recordOf = (value: unknown): Record<string, unknown> =>
 
 /**
  * The relationships and Generalizations of metamodels (and of the metamodels
- * they build on), with type ids as models refer to them (`mm:<project>:<type>`).
+ * they build on), with type ids as models refer to them (`mm:<project>:<type>`),
+ * and the names of the attributes their types and relationships define.
  */
-export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs">>> {
+export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs">> & { attributeNames: string[] }> {
   const relations: MetaRelation[] = [];
   const typeNames = new Map<string, string>();
+  const attributeNames = new Set<string>();
   const specializations: Array<{ id: string; data: { typeId: string } }> = [];
   const queue = [...metamodelIds];
   const seen = new Set<number>();
@@ -41,6 +43,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
       for (const node of view.nodes) {
         const label = recordOf(node.data).label;
         if (typeof label === "string" && label.trim() && !typeNames.has(typeIdOf(node.id))) typeNames.set(typeIdOf(node.id), label);
+        for (const attribute of graphElementOf(node).attributes) attributeNames.add(attribute.name);
         const parent = recordOf(node.data).typeId;
         if (typeof parent === "string" && parent) {
           const owner = ownerOf.get(node.id) ?? metamodelId;
@@ -50,6 +53,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
       for (const edge of view.edges) {
         if (!ownerOf.has(edge.source) || !ownerOf.has(edge.target)) continue;
         const relationship = graphRelationshipOf(edge);
+        for (const attribute of relationship.attributes ?? []) attributeNames.add(attribute.name);
         relations.push({
           id: edge.id,
           label: relationship.name,
@@ -64,6 +68,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: typeParentMap(relations, specializations),
     typeNames,
+    attributeNames: Array.from(attributeNames),
     sameAs: sameAsPairsOf(relations),
   };
 }

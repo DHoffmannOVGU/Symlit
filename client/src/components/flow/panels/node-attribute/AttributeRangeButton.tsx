@@ -15,7 +15,7 @@ interface AttributeRangeButtonProps {
 }
 
 /**
- * A small button beside a Number attribute that opens its range: the lowest
+ * A small button beside a Number or calculated attribute that opens its range: the lowest
  * and highest value it may take. Filled in when the attribute has one.
  * Applied when the popover closes.
  */

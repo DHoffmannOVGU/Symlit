@@ -79,8 +79,29 @@ export function formatFormulaValue(value: FormulaValue): string {
     return minutes % MINUTES_PER_DAY === 0 ? iso.slice(0, 10) : iso.slice(0, 16);
   }
   if (!Number.isFinite(value)) return "";
-  if (Number.isInteger(value)) return String(value);
-  return Number(value.toFixed(6)).toString();
+  return shownNumber(value).toString();
+}
+
+/**
+ * A sum or difference that cancels out is 0: what is left of the operands is
+ * the rounding of the calculation (a mass balance of 5.8e-11 kg/h over flows
+ * of 100,000), which would otherwise show as a value of its own.
+ */
+const withoutNoise = (result: number, operand: number) => (Math.abs(result) < 1e-14 * Math.abs(operand) ? 0 : result);
+
+/**
+ * A calculated number as it is stored and shown: six decimals, or as many as
+ * give six significant digits (#431), so that 1 / 3 reads 0.333333 and a
+ * failure rate of 5e-7 is not 0. A value is never shown as a whole number it
+ * is not (99.9999999 is not 100), except for the noise of the calculation
+ * itself (155.999999995 minutes between two times), beyond ten significant digits.
+ */
+function shownNumber(value: number): number {
+  if (Number.isInteger(value)) return value;
+  const rounded = Number(Math.abs(value) < 0.1 ? value.toPrecision(6) : value.toFixed(6));
+  if (!Number.isInteger(rounded)) return rounded;
+  const exact = Number(value.toPrecision(10));
+  return Number.isInteger(exact) ? rounded : exact;
 }
 
 const TEXT_RESULT_EXAMPLE = 'as in if([hardness] < 8.4, "soft", "hard")';
@@ -527,8 +548,8 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
         const leftDate = leftValue instanceof FormulaDate;
         const rightDate = rightValue instanceof FormulaDate;
         // A date plus or minus days is a date; two dates' difference is days (#165).
-        if (current.operator === "+") return leftDate !== rightDate ? new FormulaDate(left + right) : left + right;
-        if (current.operator === "-") return leftDate && !rightDate ? new FormulaDate(left - right) : left - right;
+        if (current.operator === "+") return leftDate !== rightDate ? new FormulaDate(left + right) : withoutNoise(left + right, left);
+        if (current.operator === "-") return leftDate && !rightDate ? new FormulaDate(left - right) : withoutNoise(left - right, left);
         if (current.operator === "*") return left * right;
         if (current.operator === "^") return power(left, right);
         if (right === 0) throw new FormulaPendingError("Cannot divide by zero.");
