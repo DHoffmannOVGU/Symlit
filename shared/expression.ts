@@ -160,8 +160,11 @@ export type Expr =
   /**
    * A Stock: `starts at 12000 changes by [in] - [out] per h`. `start` is null
    * for `starts at steady` (where nothing changes at the start of the span).
+   * One that switches, `starts off turns on when [level] < 20 turns off when
+   * [level] > 80`, holds 1 while on and 0 while off: its rate is 0, and
+   * `turns` says when it changes over.
    */
-  | { kind: "stock"; start: Expr | null; rate: Expr; per: TimeUnit };
+  | { kind: "stock"; start: Expr | null; rate: Expr; per: TimeUnit; turns?: { on: Expr; off: Expr } };
 
 /** How a value over a span becomes one number; `total` adds it up over the time (its integral). */
 export type SpanFunction = "min" | "max" | "avg" | "total";
@@ -204,7 +207,8 @@ const TRUTH_WORDS: ReadonlySet<string> = new Set<TruthWord>(["yes", "no", "true"
 const FUNCTION_ALIASES: ReadonlyMap<string, string> = new Map([["average", "avg"]]);
 const SPAN_FUNCTIONS: ReadonlySet<string> = new Set<SpanFunction>(["min", "max", "avg", "total"]);
 const TOTAL_SIGNATURE = "total adds a value up over the time: total([flow] over time in h).";
-const STOCK_SIGNATURE = "A Stock reads: starts at 100 changes by [inflow] - [outflow] per h.";
+const STOCK_SIGNATURE =
+  "A Stock reads: starts at 100 changes by [inflow] - [outflow] per h. One that is on or off reads: starts off turns on when [level] < 20 turns off when [level] > 80.";
 const BOUND_FUNCTIONS: ReadonlySet<string> = new Set(["lowest", "highest"]);
 /** Words that only stand inside an aggregate or a phrase over related elements. */
 const PATH_WORDS: ReadonlySet<string> = new Set(["of", "where", "all", "incoming", "outgoing", "along", "by"]);
@@ -620,24 +624,50 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     return node;
   }
 
+  /** `turns on when … turns off when …`, in either order. */
+  function switchAfter(on: boolean): Expr {
+    const conditions: { on?: Expr; off?: Expr } = {};
+    while (peek()) {
+      const to = isWord(peek(1), "on") ? "on" : isWord(peek(1), "off") ? "off" : null;
+      if (!isWord(peek(), "turns") || !to || !isWord(peek(2), "when") || conditions[to]) {
+        if (conditions.on && conditions.off) break;
+        throw new Error(STOCK_SIGNATURE);
+      }
+      position += 3;
+      conditions[to] = expression();
+    }
+    if (!conditions.on || !conditions.off) throw new Error(STOCK_SIGNATURE);
+    return {
+      kind: "stock",
+      start: { kind: "number", value: on ? 1 : 0 },
+      rate: { kind: "number", value: 0 },
+      per: "s",
+      turns: { on: conditions.on, off: conditions.off },
+    };
+  }
+
   let node: Expr;
   if (stock) {
     const word = (expected: string) => {
       if (!isWord(tokens[position++], expected)) throw new Error(STOCK_SIGNATURE);
     };
     word("starts");
-    word("at");
-    let start: Expr | null = null;
-    if (isWord(peek(), "steady")) position += 1;
-    else start = expression();
-    word("changes");
-    word("by");
-    const rate = expression();
-    const per = unitAfter("per");
-    if (!per) throw new Error(`A Stock's rate says per what time it is: … per h (${TIME_UNIT_KEYS.join(", ")}).`);
-    node = { kind: "stock", start, rate, per };
+    if (isWord(peek(), "on") || isWord(peek(), "off")) {
+      node = switchAfter(isWord(tokens[position++], "on"));
+    } else {
+      word("at");
+      let start: Expr | null = null;
+      if (isWord(peek(), "steady")) position += 1;
+      else start = expression();
+      word("changes");
+      word("by");
+      const rate = expression();
+      const per = unitAfter("per");
+      if (!per) throw new Error(`A Stock's rate says per what time it is: … per h (${TIME_UNIT_KEYS.join(", ")}).`);
+      node = { kind: "stock", start, rate, per };
+    }
   } else {
-    if (isWord(peek(), "starts") && isWord(peek(1), "at")) throw new Error('"starts at … changes by …" belongs to an attribute of the kind Stock.');
+    if (isWord(peek(), "starts") && (isWord(peek(1), "at") || isWord(peek(2), "turns"))) throw new Error('"starts at … changes by …" belongs to an attribute of the kind Stock.');
     node = expression();
   }
   const rest = peek();
@@ -768,6 +798,10 @@ function check(node: Expr, at: Position): void {
     case "stock":
       if (node.start) check(node.start, "number");
       check(node.rate, "number");
+      if (node.turns) {
+        check(node.turns.on, "truth");
+        check(node.turns.off, "truth");
+      }
       break;
     default:
       break;
@@ -928,6 +962,10 @@ export function printExpression(node: Expr): string {
         return context > 0 ? `(${text})` : text;
       }
       case "stock":
+        if (current.turns) {
+          const starts = current.start?.kind === "number" && current.start.value === 1 ? "on" : "off";
+          return `starts ${starts} turns on when ${condition(current.turns.on, "top")} turns off when ${condition(current.turns.off, "top")}`;
+        }
         return `starts at ${current.start ? condition(current.start, "top") : "steady"} changes by ${condition(current.rate, "top")} per ${current.per}`;
       default:
         // A condition where a value stands.
@@ -1000,6 +1038,10 @@ export function frameReferences(node: Expr): ReferenceExpr[] {
       case "stock":
         if (current.start) visit(current.start);
         visit(current.rate);
+        if (current.turns) {
+          visit(current.turns.on);
+          visit(current.turns.off);
+        }
         return;
       default:
         return;
@@ -1102,6 +1144,10 @@ function walk(
       case "stock":
         if (current.start) visit(current.start, within, taken);
         visit(current.rate, within, taken);
+        if (current.turns) {
+          visit(current.turns.on, within, taken);
+          visit(current.turns.off, within, taken);
+        }
         return;
       case "quantified": {
         const found = inside(current);

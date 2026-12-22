@@ -287,6 +287,15 @@ wk or a, and says what time the rate is meant in: 3 m³/h is `3 per h`. Time pas
 element in a [balance space](Models#over-time) with a time span; in a space without one the Stock is at
 rest, and in no space at all it has no value and Validate says so.
 
+A Stock can also be something that is **on or off** and stays so until told otherwise: a pump that
+starts when the tank is nearly empty and stops when it is nearly full.
+
+- `starts off turns on when [level] < 20 turns off when [level] > 80`
+
+It is 1 while on and 0 while off, so a flow is `30 * [pump]`. It turns at exactly the moment its
+condition begins to hold, and at once when that is so at the start. Leave a distance between the two
+levels: with none, it would turn on and off without end, and the space says so. It needs a time span.
+
 Any formula and rule of such a model can read the time:
 
 - `time in h`, as in `if(time in h >= 2 and time in h < 14, 0.004, 0.019)`;

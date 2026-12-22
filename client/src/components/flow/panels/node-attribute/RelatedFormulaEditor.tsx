@@ -116,6 +116,8 @@ export function RelatedFormulaEditor({
             <code>sum([flow] of incoming "feeds") - [outflow]</code>, <code>if(time &lt; 6, 10, 0)</code>.{" "}
             <code>starts at steady</code> starts where nothing changes. The element belongs in a balance space: with a time
             span the stock is followed over it and shows its value at the end, without one it is where its rate is 0.
+            Something that is on or off, 1 or 0, says when it turns:{" "}
+            <code>starts off turns on when [level] &lt; 20 turns off when [level] &gt; 80</code>.
           </p>
         ) : (
           <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`related-formula-syntax-${index}`}>

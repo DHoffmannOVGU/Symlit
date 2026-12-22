@@ -54,7 +54,7 @@ import {
   type RelatedSelector,
 } from "./formula";
 import { solveLinear, spectralRadius } from "./loop-solver";
-import { between, followOverTime, settle, TimeSolverError, type TimePoint } from "./time-solver";
+import { type TimeProblem, between, followOverTime, settle, TimeSolverError, type TimePoint } from "./time-solver";
 import { secondsOf, timeText, type TimeUnit } from "./time-units";
 import { getTypeAncestors, typeParentMap } from "./metamodel-inheritance";
 import { isTypeLevelRelationType } from "./metamodel-setup";
@@ -1988,6 +1988,27 @@ export class RelatedCalculator {
     };
   }
 
+  /** What the stocks that are on or off turn to in a state of the span. */
+  private switchesIn(moment: Moment, stocks: StockPlace[], calculate: (time: number, values: number[], before: boolean) => unknown): TimeProblem["switched"] {
+    const switches = stocks.flatMap((stock, index) => {
+      const { turns } = this.stockNode(stock);
+      return turns ? [{ stock, index, turns }] : [];
+    });
+    if (switches.length === 0) return undefined;
+    return (time, values, before) => {
+      calculate(time, values, before);
+      let after: number[] | null = null;
+      for (const { stock, index, turns } of switches) {
+        const on = values[index] === 1;
+        const { element } = stock;
+        if (this.truth(on ? turns.off : turns.on, { focus: element, own: element, top: true }, true) !== true) continue;
+        after ??= [...values];
+        after[index] = on ? 0 : 1;
+      }
+      return after;
+    };
+  }
+
   /**
    * The starts of the stocks, in the moment the span begins: calculated where
    * a start is given (one may read another), and for `starts at steady` the
@@ -2061,6 +2082,12 @@ export class RelatedCalculator {
     const stocks = this.stocksOf(space.members).filter((stock) => !this.clockOfElement.has(stock.element.id) && this.restingSpace.get(stock.element.id) === space);
     // A loop being solved around this has guesses among its values: they are not looked at.
     const outer = this.solving ? this.moments.map((moment) => ({ ...moment, memo: new Map<string, Memo>(), failed: new Map() })) : this.moments;
+    const switching = stocks.find((stock) => this.stockNode(stock).turns);
+    if (switching) {
+      throw new Error(
+        `"${switching.attribute.name}" of ${switching.element.name || "an element"} turns on and off over time. Give the balance space "${space.name}" a time span.`,
+      );
+    }
     const moment: Moment = { clock: null, time: 0, before: false, stocks: new Map(), memo: new Map(), failed: new Map() };
     const own = 1 << outer.length;
     let reads = (own - 1) | (this.clocks.length > 0 && !this.inSpan() ? AT_END : 0);
@@ -2121,11 +2148,13 @@ export class RelatedCalculator {
         const first = rates(0, start, false);
         // How large an amount is: as it starts, or what flows in over a thousandth of the span.
         const typical = start.map((value, index) => Math.max(Math.abs(value), (Math.abs(first[index]) * clock.span) / 1000));
-        const run = (sizes: number[]) => followOverTime({ start, span: clock.span, step: clock.step, typical: sizes, rates, nextBreak });
+        const switches = stocks.map((stock) => this.stockNode(stock).turns !== undefined);
+        const switched = this.switchesIn(moment, stocks, rates);
+        const run = (sizes: number[]) => followOverTime({ start, span: clock.span, step: clock.step, typical: sizes, rates, nextBreak, switched, switches });
         const followed = run(typical);
         // An amount that starts at 0 with nothing flowing in was taken to be about 1: again, now that its size is known.
         const largest = start.map((_, index) => Math.max(...followed.map((point) => Math.abs(point.values[index]))));
-        const wrong = typical.some((size, index) => size === 0 && largest[index] > 0 && largest[index] < 100);
+        const wrong = typical.some((size, index) => !switches[index] && size === 0 && largest[index] > 0 && largest[index] < 100);
         return wrong ? run(typical.map((size, index) => size || largest[index])) : followed;
       }).result;
       result = { clock, stocks, points, moments: [] };

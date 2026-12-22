@@ -15,6 +15,10 @@ import { solveLinear, spectralRadius } from "./loop-solver";
  *
  * Rates may jump, where a formula compares the time (`if(time < 6, …)`).
  * `nextBreak` names those moments, and steps end on them.
+ *
+ * A switch (a pump that starts below one level and stops above another) is an
+ * amount of 1 or 0 with no rate. `switched` says what it turns to; the moment
+ * at which it does is searched inside the step, and the step ends there.
  */
 
 /** The state at one moment. Where rates jump, a moment has two points: just before it and from it on. */
@@ -37,6 +41,10 @@ export interface TimeProblem {
   rates(time: number, values: number[], before: boolean): number[];
   /** The first moment after `time` at which rates jump, as far as known from the rates calculated so far. */
   nextBreak(time: number): number | null;
+  /** The amounts after every switch whose condition holds in this state has turned; null when none does. */
+  switched?(time: number, values: number[], before: boolean): number[] | null;
+  /** Which amounts are switches: only `switched` changes them. */
+  switches?: boolean[];
 }
 
 /** The rates could not be calculated, or the solver got stuck, at a moment of the span. */
@@ -53,16 +61,20 @@ export class TimeSolverError extends Error {
 const TOLERANCE = 1e-6;
 const SUBSTEPS = [1, 2, 3, 4, 5, 6];
 const MAX_STEPS = 20_000;
+/** Turns of switches in a row with no time between them: more, and they turn on and off without end. */
+const MAX_TURNS = 50;
+const TURNING = "a switch turns on and off without end. Leave a distance between the level at which it turns on and the one at which it turns off";
 /** Jumps at a level on the way to one stop: more, and a flow switches on and off without end. */
 const MAX_CROSSED = 30;
 const SWITCHING =
   "a flow switches on and off without end, because switching it moves the amount back across the limit that switched it. Let it close over a short stretch instead of at once: [flow] * max(0, min(1, ([limit] - [level]) / 0.001))";
 
 /** How the rates answer a nudge of each amount: column j is ∂f/∂y_j. Measured. */
-function answers(rates: (values: number[]) => number[], values: number[], at: number[], typical: number[]): number[][] {
+function answers(rates: (values: number[]) => number[], values: number[], at: number[], typical: number[], fixed?: boolean[]): number[][] {
   const n = values.length;
   const matrix = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   for (let column = 0; column < n; column += 1) {
+    if (fixed?.[column]) continue;
     const nudge = 1e-7 * Math.max(Math.abs(values[column]), typical[column]);
     const moved = [...values];
     moved[column] += nudge;
@@ -106,6 +118,27 @@ export function followOverTime(problem: TimeProblem): TimePoint[] {
   } catch (error) {
     throw new TimeSolverError(0, (error as Error).message, error);
   }
+  /** Turns the switches whose time has come; the moment then has a point before and one after. */
+  let turned = 0;
+  let turnedAt = -Infinity;
+  const turn = (): boolean => {
+    const after = problem.switched?.(time, values, false) ?? null;
+    if (!after) return false;
+    turned = time - turnedAt <= 1e-7 * span ? turned + 1 : 1;
+    turnedAt = time;
+    if (turned > MAX_TURNS) throw new Error(TURNING);
+    values = after;
+    if (problem.switched!(time, values, false)) throw new Error("a switch is told to turn on and to turn off at the same moment");
+    f = rateAt(time, values, false);
+    return true;
+  };
+  try {
+    turn();
+  } catch (error) {
+    throw new TimeSolverError(0, (error as Error).message, error);
+  }
+  /** Where a switch turns inside the step being tried, so that it is made again up to there. */
+  let turnsAt: number | null = null;
   const points: TimePoint[] = [{ time: 0, before: false, values, rates: f }];
   let h = problem.step / 10;
   let grid = 1;
@@ -127,6 +160,10 @@ export function followOverTime(problem: TimeProblem): TimePoint[] {
     if (jump !== null && jump <= wanted + smallest) {
       end = jump;
       atJump = true;
+    }
+    if (turnsAt !== null && turnsAt < end - smallest) {
+      end = turnsAt;
+      atJump = false;
     }
     // The whole way to the next stop, or two halves rather than a sliver at the end.
     let size = Math.min(h, end - time);
@@ -206,7 +243,7 @@ export function followOverTime(problem: TimeProblem): TimePoint[] {
       });
     };
     try {
-      const matrix = answers((moved) => rateAt(time, moved, false), values, f, typical);
+      const matrix = answers((moved) => rateAt(time, moved, false), values, f, typical, problem.switches);
       attempt(matrix);
       if (accepted && stuck(accepted)) attempt(null);
       if (accepted && skipped(accepted, matrix)) {
@@ -237,15 +274,43 @@ export function followOverTime(problem: TimeProblem): TimePoint[] {
       }
     }
     trouble = null;
+    // A switch turned on the way: the step is made again up to that moment, until it is met to the solver's accuracy.
+    let turns = false;
+    if (problem.switched) {
+      try {
+        const to = accepted as number[];
+        const last = { time: size, values: to, rates: rateAt(time + size, to, true) };
+        const there = (part: number) => between({ time: 0, values, rates: f }, last, part);
+        const holds = (part: number) => problem.switched!(time + part, part >= size ? to : there(part), true) !== null;
+        const first = [0.25, 0.5, 0.75, 1].map((part) => part * size).find(holds);
+        if (first !== undefined) {
+          let [low, high] = [first - size / 4, first];
+          while (high - low > smallest) {
+            const middle = (low + high) / 2;
+            if (holds(middle)) high = middle;
+            else low = middle;
+          }
+          if (size - high > 1e-9 * span) {
+            turnsAt = time + high;
+            continue;
+          }
+          turns = true;
+        }
+      } catch (failure) {
+        throw new TimeSolverError(time, (failure as Error).message, failure);
+      }
+    }
+    turnsAt = null;
     time = reaches ? end : time + size;
     if (reaches) crossed = 0;
     values = accepted;
-    const jumps = reaches && atJump;
+    const jumps = (reaches && atJump) || turns;
     try {
       f = rateAt(time, values, jumps || time >= span - smallest);
       points.push({ time, before: jumps && time < span - smallest, values, rates: f });
       if (jumps && time < span - smallest) {
         f = rateAt(time, values, false);
+        turn();
         points.push({ time, before: false, values, rates: f });
       }
     } catch (failure) {
@@ -266,7 +331,8 @@ export function between(a: Pick<TimePoint, "time" | "values" | "rates">, b: Pick
   if (!(h > 0)) return b.values;
   const s = (time - a.time) / h;
   const [h00, h10, h01, h11] = [(1 + 2 * s) * (1 - s) ** 2, s * (1 - s) ** 2, s * s * (3 - 2 * s), s * s * (s - 1)];
-  return a.values.map((value, i) => h00 * value + h10 * h * a.rates[i] + h01 * b.values[i] + h11 * h * b.rates[i]);
+  // One that stands still (a switch is exactly 1 or 0) is not to pick up the rounding.
+  return a.values.map((value, i) => value === b.values[i] && a.rates[i] === 0 && b.rates[i] === 0 ? value : h00 * value + h10 * h * a.rates[i] + h01 * b.values[i] + h11 * h * b.rates[i]);
 }
 
 export type Settled = { values: number[] } | { problem: string; index?: number; rate?: number };
