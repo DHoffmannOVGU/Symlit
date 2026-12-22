@@ -36,6 +36,7 @@ A pattern is a reusable snippet of elements and relationships.
   *excludes* for a constraint. Then give the other elements a **condition**, such as
   `Welding and not Manual` (names with spaces in quotes). When the pattern is inserted, you tick
   the options; only the matching elements are copied, and options are never copied themselves.
+  Of alternatives, the one drawn furthest left (or topmost) is ticked to start with.
 - **Shared elements:** in a pattern, mark an element as **shared** when it is the same wherever
   the pattern is used, such as a standard requirement. A model then holds it once: the first
   insert copies it, later ones draw their relationships to it. Elements not marked shared, such

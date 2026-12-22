@@ -349,6 +349,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- **A pattern always starts with the same option** (#424): without a choice, an
+  alternative takes its first option, but the database returned the options in
+  no fixed order, so now and then another one was taken. The first is now the
+  one drawn furthest left (or topmost, where they stand below each other).
 - **Validate names mistakes that passed without a word:** a rule whose target
   is a relationship or no type at all (part of #400); an attribute of an
   unknown kind (#196; `text`, `bool` and `yesno` in a file are read as the kind
