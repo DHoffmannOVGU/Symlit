@@ -95,6 +95,15 @@ test("a list of gases on the metamodel gives an attribute a value for each, in t
   expect(stored("total").value).toBe("120");
   expect(Object.values(stored("share").values).sort()).toEqual(["0.25", "0.75"]);
 
+  // The table has a column for each gas; a value typed there is calculated with.
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await expect(page.getByTestId("table-attribute-share for H2")).toHaveText("0.75");
+  await page.getByTestId("table-attribute-flow for N2").locator("input").fill("60");
+  await expect(page.getByTestId("table-attribute-total")).toContainText("150");
+  await expect(page.getByTestId("table-attribute-share for H2")).toHaveText("0.6");
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+
   // A renamed gas is renamed in the formulas; one taken out asks first.
   await page.goto(`/project/${metamodelId}/view/${await viewOf(metamodelId)}`);
   await page.getByTestId("button-value-lists").click();

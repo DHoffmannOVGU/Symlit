@@ -1,4 +1,5 @@
-import { isCalculatedAttribute } from "@shared/related-formula";
+import { isCalculatedAttribute, type GraphAttribute } from "@shared/related-formula";
+import { unfoldAttributes, type ValueList } from "@shared/value-lists";
 
 /** An attribute of an element as it was at a point of the timeline, for reading only (#200). */
 export interface EarlierValue {
@@ -29,7 +30,7 @@ const text = (value: unknown) => (value == null ? "" : String(value));
  * (`calculated`: element id → attribute id → value). Ports and other
  * elements without a name or attributes are left out.
  */
-export function earlierElements(nodes: NodeLike[], calculated: Record<string, Record<string, string>> = {}): EarlierElement[] {
+export function earlierElements(nodes: NodeLike[], calculated: Record<string, Record<string, string>> = {}, lists: ValueList[] = []): EarlierElement[] {
   const elements: EarlierElement[] = [];
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
@@ -41,11 +42,10 @@ export function earlierElements(nodes: NodeLike[], calculated: Record<string, Re
       name,
       type: text(data.type).trim(),
       description: text(data.description).trim(),
-      values: attributes
-        .filter((attribute) => typeof attribute.id === "string")
+      values: unfoldAttributes(attributes.filter((attribute) => typeof attribute.id === "string") as unknown as GraphAttribute[], lists)
         .map((attribute) => {
-          const isCalculated = isCalculatedAttribute(attribute as { type?: string });
-          const id = attribute.id as string;
+          const isCalculated = isCalculatedAttribute(attribute);
+          const { id } = attribute;
           return {
             id,
             name: text(attribute.name).trim(),

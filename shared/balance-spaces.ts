@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isCalculatedAttribute, RelatedCalculator, type CurvePoint, type GraphAttribute, type GraphElement, type GraphRelationship, type RelatedGraph } from "./related-formula";
+import { entryAttributeName, unfoldedNamed } from "./value-lists";
 import { secondsOf, TIME_UNIT_KEYS, timeUnitOf, type TimeUnit } from "./time-units";
 import { conversionFactor, parseUnit, sameDimension } from "./unit-algebra";
 
@@ -246,13 +247,28 @@ function totalUnit(unit: string, heldUnit: string, timeUnit: TimeUnit): { factor
   return { factor: 1, unit: unit ? `${unit}·${timeUnit}` : "" };
 }
 
+/** A quantity as it is balanced: one with a value for each entry of a list (#473), entry by entry. */
+function entryQuantities(quantity: BalanceQuantity, cuts: Cut[], members: GraphElement[]): BalanceQuantity[] {
+  const attributes = [...cuts.flatMap(({ relationship, inside, outside }) => [relationship, outside, inside]), ...members].flatMap((holder) => holder.attributes ?? []);
+  const from = unfoldedNamed(attributes, quantity.attribute);
+  if (!from) return [quantity];
+  const held = quantity.held;
+  const heldFrom = held ? unfoldedNamed(attributes, held) : undefined;
+  return from.list.entries.map((entry) => ({
+    ...quantity,
+    attribute: entryAttributeName(from.name, entry),
+    ...(held && heldFrom?.list.id === from.list.id ? { held: entryAttributeName(heldFrom.name, entry) } : {}),
+  }));
+}
+
 /** The curves a space shows: the ones it names, or those of its stocks. */
 function curvesOf(space: BalanceSpace, members: GraphElement[], calculator: RelatedCalculator): SpaceCurveValues[] {
   const wanted = space.curves?.length
     ? space.curves.flatMap((curve) => {
         const element = calculator.element(curve.element);
-        const attribute = element?.attributes.find((candidate) => sameName(candidate.name ?? "", curve.attribute));
-        return element && attribute ? [{ element, attribute }] : [];
+        // One with a value for each entry of a list has a curve for each.
+        const shown = element?.attributes.filter((candidate) => sameName(candidate.name ?? "", curve.attribute) || (candidate.of && sameName(candidate.of.name, curve.attribute)));
+        return element && shown ? shown.map((attribute) => ({ element, attribute })) : [];
       })
     : members.flatMap((element) => element.attributes.filter((attribute) => attribute.type === "stock").map((attribute) => ({ element, attribute })));
   return wanted.slice(0, MAX_SPACE_CURVES).map(({ element, attribute }) => ({
@@ -306,7 +322,7 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
       return attribute ? [{ element, attribute }] : [];
     });
 
-  const quantities = space.quantities.map((quantity): QuantityBalance => {
+  const quantities = space.quantities.flatMap((quantity) => entryQuantities(quantity, cuts, members)).map((quantity): QuantityBalance => {
     const crossings = cuts.map((cut): BalanceCrossing => ({
       direction: cut.direction,
       relationship: cut.relationship.name,
@@ -404,7 +420,8 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
     const names = new Set<string>();
     for (const holder of [cut.relationship, cut.outside, cut.inside]) {
       for (const attribute of holder.attributes ?? []) {
-        if (isNumeric(attribute) && attribute.name?.trim()) names.add(attribute.name.trim());
+        const name = (attribute.of?.name ?? attribute.name ?? "").trim();
+        if (isNumeric(attribute) && name) names.add(name);
       }
     }
     for (const name of Array.from(names)) {

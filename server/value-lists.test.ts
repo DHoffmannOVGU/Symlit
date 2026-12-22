@@ -96,6 +96,32 @@ test("a metamodel's list: imported, calculated and validated per entry in its mo
   assert.equal((await call("GET", `/api/projects/${again.project.id}/graph`)).elements[0].attributes.find(({ name }: { name: string }) => name === "total").value, "120");
 });
 
+test("exports without lists have an attribute for each entry, with its value and readable formulas", async () => {
+  const { project } = await call("POST", "/api/projects/import", modelFile);
+  const [metamodelId] = (await call("GET", `/api/projects/${project.id}`)).referencedMetamodels;
+  const exported = async (id: number, format: string) => {
+    const response = await send("POST", `/api/projects/${id}/export`, { format });
+    assert.ok(response.ok, `${format}: ${response.status}`);
+    return response.text();
+  };
+  const cell = /"(\[\{.*\}\])"/.exec(await exported(project.id, "elements-csv"))![1].replace(/""/g, '"');
+  assert.deepEqual(
+    (JSON.parse(cell) as Array<{ name: string; value: string; formula?: string }>).map(({ name, value, formula }) => [name, value, formula ?? ""]),
+    [
+      ["flow for H2", "90", ""],
+      ["flow for N2", "30", ""],
+      ["total", "120", "sum([flow])"],
+      ["share for H2", "0.75", "[flow] / [attr:total]"],
+      ["share for N2", "0.25", "[flow] / [attr:total]"],
+    ],
+  );
+  const ecore = await exported(metamodelId, "ecore");
+  assert.match(ecore, /name="flowForH2"/);
+  const xmi = await exported(project.id, "xmi");
+  assert.match(xmi, /flowForH2="90"/);
+  assert.match(xmi, /flowForN2="30"/);
+});
+
 test("a list is saved on the metamodel, and one that formulas could not name is refused", async () => {
   const project = await call("POST", "/api/projects", { name: "Costs", description: "", projectType: "metamodel" });
   const months = [{ id: "months", name: "Months", entries: [{ id: "january", name: "January" }] }];

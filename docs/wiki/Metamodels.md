@@ -298,8 +298,12 @@ for; Validate checks ranges for each entry too.
 
 Taking an entry out of a list asks first, because what models hold for it is then no longer shown or
 calculated with. Two lists at once (a flow for each gas *and* month) are not possible, nor is reading the
-entry before or after. For now the table shows the values of an attribute together in one cell, and
-exports, balance spaces, curves and the lines on a diagram's elements do not show them yet.
+entry before or after.
+
+Wherever values are listed, there is one for each entry, named `flow for H2`: the table has a column for
+each, a sheet's column `[flow]` becomes one for each (`Flow (H2)`), a [balance space](Models) balances
+`flow` gas by gas and draws a curve for each, and CSV, Ecore and XMI exports, which know no lists, write
+an attribute for each. A project file (JSON) keeps the list.
 
 ### Stocks: amounts that change
 

@@ -1,7 +1,5 @@
 import type { NodeAttribute } from "../types";
-import { entriesRangeProblem } from "@shared/attribute-range";
-import { entriesText, isPerEntry } from "@shared/value-lists";
-import { useValueLists } from "@/components/lists/ValueLists";
+import { isPerEntry, withValue } from "@shared/value-lists";
 import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "../panels/node-attribute/MultiselectValue";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
@@ -131,7 +129,6 @@ function AttributeCell({
   onBegin: () => void;
   onChange: (attributeId: string, value: string) => void;
 }) {
-  const lists = useValueLists();
   // The element does not have this attribute.
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
   const unit =
@@ -141,10 +138,10 @@ function AttributeCell({
     "h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300";
   let field: React.ReactNode;
   if (isPerEntry(attribute)) {
-    // A value for each entry of a list (#473): shown together, entered in the attribute's editor.
+    // Its list is not there any more; with it, the attribute has a column for each entry (useCanvasTableRows).
     field = (
-      <span className="px-2 text-sm" title="A value for each entry of a list: edit them in the element's attributes">
-        {entriesText(attribute, lists) || "–"}
+      <span className="px-2 text-sm text-muted-foreground" title="It has values for a list that is not there any more">
+        –
       </span>
     );
   } else if (isCalculatedAttribute(attribute)) {
@@ -232,7 +229,7 @@ function AttributeCell({
   const invalid = invalidAttributeValue(attribute);
   // A Number's range, and whether its value lies outside it.
   const range = canHaveRange(attribute.type) ? rangeText(attribute.range) : "";
-  const outOfRange = range ? (isPerEntry(attribute) ? entriesRangeProblem(attribute, lists) : rangeProblem(attribute)) : null;
+  const outOfRange = range ? rangeProblem(attribute) : null;
   return (
     <TableCell data-testid={`table-attribute-${attribute.name}`}>
       <div className="flex items-center gap-1">
@@ -899,11 +896,7 @@ export function ConnectedCanvasTableMode(
                 ...node.data,
                 // Formulas that use this value give a new result at once:
                 // the table, rules and exports read the stored result.
-                attributes: recalculateDerivedAttributes(
-                  (node.data.attributes ?? []).map((attr) =>
-                    attr.id === attributeId ? { ...attr, value } : attr,
-                  ),
-                ),
+                attributes: recalculateDerivedAttributes(withValue(node.data.attributes ?? [], attributeId, value)),
               },
             }
           : node,

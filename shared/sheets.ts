@@ -4,7 +4,8 @@ import { displayAttributeValue } from "./attribute-values";
 import { readFormula, type Expr } from "./expression";
 import { formatFormulaValue, isFormulaPending } from "./formula";
 import { closestName } from "./rule-evaluation";
-import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphElement, type RelatedElement, type RelatedGraph } from "./related-formula";
+import { entryAttributeName, unfoldedNamed } from "./value-lists";
+import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedElement, type RelatedGraph } from "./related-formula";
 
 /*
  * Sheets: tables a metamodel defines for the models that use it, such as an
@@ -190,15 +191,36 @@ const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" })
 const byName = (a: GraphElement, b: GraphElement) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id);
 
 /**
+ * A column that shows an attribute with a value for each entry of a list
+ * (#473) as one for each: "Flow (H2)", "Flow (N2)". `holders` are what the
+ * level reads its attributes from.
+ */
+function entryColumns(column: SheetColumn, holders: Array<{ attributes?: GraphAttribute[] }>): SheetColumn[] {
+  const reader = columnReader(column);
+  const from = "attribute" in reader ? unfoldedNamed(holders.flatMap((holder) => holder.attributes ?? []), reader.attribute) : undefined;
+  if (!from) return [column];
+  return from.list.entries.map((entry) => ({ header: `${column.header} (${entry.name})`, value: `[${entryAttributeName(from.name, entry)}]` }));
+}
+
+/**
  * Fills a sheet in from a model's graph (every element of the project and the
  * relationships of all its diagrams). `known`: the relationship and
  * attribute names its metamodels define, which may have no use in the model yet.
  */
-export function buildSheetTable(sheet: Sheet, graph: RelatedGraph, known: KnownNames = {}): SheetTable {
+export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: KnownNames = {}): SheetTable {
   const calculator = new RelatedCalculator(graph);
   const problems: string[] = [];
   const problem = (message: string) => {
     if (!problems.includes(message)) problems.push(message);
+  };
+
+  const isOf = (element: GraphElement, type: string) => isOfTargetType(element, type, graph.typeParents, graph.typeNames);
+  const sheet: Sheet = {
+    ...defined,
+    levels: defined.levels.map((level) => {
+      const holders = [...graph.elements.filter((element) => isOf(element, level.type)), ...graph.relationships];
+      return { ...level, columns: level.columns.flatMap((column) => entryColumns(column, holders)) };
+    }),
   };
 
   const columns: SheetTableColumn[] = [];
@@ -212,7 +234,6 @@ export function buildSheetTable(sheet: Sheet, graph: RelatedGraph, known: KnownN
     }
   });
 
-  const isOf = (element: GraphElement, type: string) => isOfTargetType(element, type, graph.typeParents, graph.typeNames);
   for (const level of sheet.levels) {
     if (!graph.elements.some((element) => isOf(element, level.type))) {
       const known = Array.from(graph.typeNames?.values() ?? []).some(
@@ -318,6 +339,8 @@ export function buildSheetTable(sheet: Sheet, graph: RelatedGraph, known: KnownN
     if (!level.sortBy) return null;
     const reader = columnReader({ value: level.sortBy });
     if ("error" in reader) problem(`Level ${index + 1} is sorted by a value that does not read: ${reader.error}`);
+    const from = "attribute" in reader ? unfoldedNamed(graph.elements.filter((element) => isOf(element, level.type)).flatMap((element) => element.attributes), reader.attribute) : undefined;
+    if (from) problem(`Level ${index + 1} is sorted by [${from.name}], which has a value for each of ${from.list.name}: say which, as in [${from.name}] for "${from.list.entries[0]?.name}".`);
     return "error" in reader ? null : reader;
   });
   const orderOf = (level: number) => {

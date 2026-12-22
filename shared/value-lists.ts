@@ -108,11 +108,30 @@ export function unfoldAttributes<A extends GraphAttribute>(attributes: A[], list
         ({
           ...rest,
           id: unfoldedId(attribute.id, entry.id),
-          name: `${attribute.name.trim()} for ${entry.name}`,
+          name: entryAttributeName(attribute.name, entry),
           value: held[entry.id] ?? "",
           of: { id: attribute.id, name: attribute.name, list, entry },
         }) as unknown as A,
     );
+  });
+}
+
+/** The list a name of these attributes has values for: of unfolded ones, "flow" is what "flow for H2" and "flow for N2" come from. */
+export function unfoldedNamed(attributes: Iterable<GraphAttribute>, name: string): UnfoldedFrom | undefined {
+  for (const { of } of Array.from(attributes)) if (of && nameKey(of.name) === nameKey(name)) return of;
+  return undefined;
+}
+
+/** What an attribute of one entry is called: "flow for H2". */
+export const entryAttributeName = (name: string, entry: ListEntry) => `${name.trim()} for ${entry.name}`;
+
+/** Attributes with one's value changed: its own, or, by the id of an unfolded one, that of an entry. */
+export function withValue<A extends { id: string; per?: unknown; value?: unknown; values?: unknown }>(attributes: A[], id: string, value: string): A[] {
+  return attributes.map((attribute) => {
+    if (attribute.id === id) return { ...attribute, value };
+    const prefix = unfoldedId(attribute.id, "");
+    if (!isPerEntry(attribute) || !id.startsWith(prefix)) return attribute;
+    return { ...attribute, values: { ...entryValues(attribute.values), [id.slice(prefix.length)]: value } };
   });
 }
 
