@@ -2,8 +2,9 @@ import { useState } from "react";
 import { MoveHorizontal } from "lucide-react";
 import { cleanRange, rangeText, type AttributeRange } from "@shared/attribute-range";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { readNumber } from "@/lib/number-text";
 import { cn } from "@/lib/utils";
 
 interface AttributeRangeButtonProps {
@@ -23,15 +24,19 @@ export function AttributeRangeButton({ attributeName, range, unit, index, onChan
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<{ min: string; max: string }>({ min: "", max: "" });
   const shown = rangeText(range, unit);
-  const apply = () => onChange(cleanRange(draft));
+  const unread = (field: "min" | "max") => readNumber(draft[field]).problem !== undefined;
+  // A bound that is not a number, which its field says, stays what it was.
+  const apply = () => {
+    const current = cleanRange(range);
+    onChange(cleanRange({ min: unread("min") ? current?.min : draft.min, max: unread("max") ? current?.max : draft.max }));
+  };
 
   const bound = (field: "min" | "max", label: string) => (
     <label className="flex items-center gap-2 text-xs">
       <span className="w-16 shrink-0 text-muted-foreground">{label}</span>
-      <Input
-        type="number"
+      <NumberInput
         value={draft[field]}
-        onChange={(event) => setDraft((previous) => ({ ...previous, [field]: event.target.value }))}
+        onValueChange={(value) => setDraft((previous) => ({ ...previous, [field]: value }))}
         className="h-7 text-xs"
         aria-label={`${label} of ${attributeName || "attribute"}`}
         data-testid={`input-range-${field}`}
@@ -77,6 +82,7 @@ export function AttributeRangeButton({ attributeName, range, unit, index, onChan
             type="button"
             size="sm"
             className="h-7 text-xs"
+            disabled={unread("min") || unread("max")}
             onClick={() => {
               apply();
               setOpen(false);

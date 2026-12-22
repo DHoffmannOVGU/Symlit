@@ -1,7 +1,8 @@
-import { pathExpressions, readFormula, scopedReferences, type AggregateExpr, type Expr } from "./expression";
+import { pathExpressions, readFormula, readOptionsOf, scopedReferences, type AggregateExpr, type Expr } from "./expression";
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
 import {
   isCalculatedAttribute,
+  nameAsWritten,
   resolveAttributeReference,
   type GraphAttribute,
   type GraphElement,
@@ -22,7 +23,7 @@ function numbersRead(calculator: RelatedCalculator, related: RelatedElement, nam
   const read = (element: GraphElement, name: string) => {
     let attribute: GraphAttribute;
     try {
-      attribute = resolveAttributeReference(name, element.attributes);
+      attribute = resolveAttributeReference(name, element.attributes, undefined, "any");
     } catch {
       return false; // An attribute it does not have.
     }
@@ -33,7 +34,7 @@ function numbersRead(calculator: RelatedCalculator, related: RelatedElement, nam
     if (value !== "" && Number.isFinite(Number(value))) numbers.add(Number(value));
     if (isCalculatedAttribute(attribute) && attribute.formula) {
       try {
-        for (const reference of scopedReferences(readFormula(attribute.formula, { related: true }))) {
+        for (const reference of scopedReferences(readFormula(attribute.formula, { ...readOptionsOf(attribute.type), related: true }))) {
           if (reference.within === null) read(element, reference.name);
         }
       } catch {
@@ -100,7 +101,7 @@ export function uncountedElementIssues(
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     for (const attribute of element?.attributes ?? []) {
-      if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
+      if (!readOptionsOf(attribute.type).related || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
       const formula = attribute.formula.trim();
       let node: Expr;
       try {
@@ -125,7 +126,7 @@ export function uncountedElementIssues(
           const numbers = numbersRead(calculator, related, references.filter((reference) => reference.within === aggregate).map((reference) => reference.name));
           if (numbers.has(product) || many.some(([, quantity]) => numbers.has(quantity))) continue;
           problems.push({
-            attribute: attribute.name,
+            attribute: nameAsWritten(attribute),
             formula,
             problem: `${related.name || "an element"} stands for ${quantityLabel(product)} in its whole, and is added up once`,
             elementId: id,

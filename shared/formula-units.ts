@@ -17,7 +17,7 @@
  * attribute without a unit fits anything. Nothing here changes a value: the
  * findings are warnings Validate shows.
  */
-import { literalValue, readFormula, type AggregateExpr, type Expr, type ReferenceExpr, type ShareExpr } from "./expression";
+import { literalValue, readFormula, readOptionsOf, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ReferenceScope, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
   resolveAttributeReference,
@@ -42,6 +42,7 @@ import {
   unitProduct,
   type Unit,
 } from "./unit-algebra";
+import { FORMULA_FUNCTIONS } from "./formula";
 
 /**
  * What a part of a formula is known to be: a value in a unit; a plain value
@@ -59,14 +60,20 @@ export type InferredUnit =
 const UNKNOWN: InferredUnit = { kind: "unknown" };
 const plain = (factor = 1): InferredUnit => ({ kind: "plain", factor });
 
-/** Where a formula's references and aggregates get their units from. */
+/**
+ * Where a formula's references and aggregates get their units from. The
+ * entries of a list an attribute has values for share its unit, so any of
+ * them tells it.
+ */
 export interface UnitSources {
-  /** The unit of `[name]`: an attribute of the element the formula looks at. */
-  reference(name: string): InferredUnit;
-  /** The unit of a value over related elements: an aggregate, or a share of routes. */
-  related(node: AggregateExpr | ShareExpr, warn: (message: string) => void): InferredUnit;
+  /** The unit of `[name]`: an attribute of the element the formula looks at; of `source [name]`, `link [name]`: of that. */
+  reference(name: string, scope?: ReferenceScope): InferredUnit;
+  /** The unit of a value over related elements: an aggregate, or a share of routes. Of a phrase (any of …), only its conditions are checked. */
+  related(node: AggregateExpr | ShareExpr | QuantifiedExpr, warn: (message: string) => void): InferredUnit;
   /** The unit of `own [name]`: an attribute of the element the formula belongs to. */
   own(name: string): InferredUnit;
+  /** The unit time is counted in where the formula names none: the balance space's. */
+  time?(): string | null;
 }
 
 const sameFactor = (a: number, b: number) => (Number.isNaN(a) || Number.isNaN(b) ? false : sameScale(a, b));
@@ -123,6 +130,7 @@ function temperaturesTogether(left: InferredUnit, right: InferredUnit, operator:
 }
 
 const DAYS = parseUnit("d")!;
+const MONTHS = parseUnit("months")!;
 
 /**
  * A value added to or taken from a date counts as days (#403). One in
@@ -137,18 +145,26 @@ function dateStep(step: InferredUnit, doing: "adds" | "subtracts", warn: (messag
     warn(`it ${doing} ${step.unit.text} ${to} a date, but only a time (in days) can be added to or taken from a date (${step.unit.text} is ${describeDimension(step.unit)})`);
   } else if (!sameScale(step.unit.scale, DAYS.scale)) {
     warn(
-      `it ${doing} a value in ${step.unit.text} ${to} a date, which counts it as days: multiply by ${formatFactor(conversionFactor(step.unit, DAYS))} to convert`,
+      `it ${doing} a value in ${step.unit.text} ${to} a date, which counts it as days: multiply by ${formatFactor(conversionFactor(step.unit, DAYS))} to convert` +
+        (sameScale(step.unit.scale, MONTHS.scale) ? ", or use addmonths(date, n) for calendar months" : ""),
     );
   }
 }
 
 const SAME_UNIT_FUNCTIONS = new Set(["min", "max", "sum", "avg", "ifempty"]);
 const FIRST_ARGUMENT_FUNCTIONS = new Set(["round", "floor", "ceil", "abs"]);
-const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg"]);
+/** A time in one of the units a span is given in; unknown without one. */
+function timeIn(unit: string | null | undefined): InferredUnit {
+  const parsed = unit ? parseUnit(unit) : undefined;
+  return parsed ? { kind: "unit", unit: parsed, factor: 1 } : UNKNOWN;
+}
+
+const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg", "factorial", "comb"]);
 
 export function inferUnit(node: Expr, sources: UnitSources, warn: (message: string) => void): InferredUnit {
   const infer = (child: Expr) => inferUnit(child, sources, warn);
-  const unitOf = (reference: ReferenceExpr) => (reference.scope === "own" ? sources.own(reference.name) : sources.reference(reference.name));
+  const unitOf = (reference: ReferenceExpr) =>
+    reference.scope === "own" ? sources.own(reference.name) : sources.reference(reference.name, reference.scope);
   switch (node.kind) {
     case "number":
       return plain(node.value);
@@ -165,7 +181,8 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
           return { kind: "unit", unit: parseUnit("d")!, factor: 1 };
         }
         if (left.kind === "date" || right.kind === "date") {
-          if (left.kind !== right.kind) dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
+          if (left.kind === right.kind) return UNKNOWN; // Two dates added: the calculation refuses it (#430).
+          dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
           return { kind: "date" };
         }
         const temperature = temperaturesTogether(left, right, node.operator);
@@ -182,7 +199,12 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
     }
     case "call": {
       const name = node.name.toLowerCase();
-      if (name === "today") return { kind: "date" };
+      if (FORMULA_FUNCTIONS[name]?.givesDate) {
+        node.args.forEach(infer);
+        return { kind: "date" };
+      }
+      if (name === "months") return { kind: "unit", unit: MONTHS, factor: 1 };
+      if (name === "year" || name === "month" || name === "day") return plain();
       if (name === "pi") return plain(Math.PI);
       // count([zones]) is a plain number; a bound of a range is in the attribute's own unit.
       const [first] = node.args;
@@ -210,6 +232,27 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
     case "aggregate":
     case "share":
       return sources.related(node, warn);
+    case "time":
+      return timeIn(node.unit ?? sources.time?.());
+    case "when":
+      checkCondition(node.condition, sources, warn);
+      return timeIn(node.unit ?? sources.time?.());
+    case "moment":
+      return infer(node.value);
+    case "span": {
+      const value = infer(node.value);
+      return node.fn === "total" ? times(value, timeIn(node.unit ?? sources.time?.()), 1) : value;
+    }
+    case "stock": {
+      if (node.turns) {
+        checkCondition(node.turns.on, sources, warn);
+        checkCondition(node.turns.off, sources, warn);
+        return UNKNOWN;
+      }
+      // What a rate brings in over its time, beside what is there at the start.
+      const change = times(infer(node.rate), timeIn(node.per), 1);
+      return node.start ? agree(infer(node.start), change, "starts at and changes by", warn) : change;
+    }
     default:
       // A text, a name, yes or no: no unit to tell.
       return UNKNOWN;
@@ -234,6 +277,9 @@ export function checkCondition(condition: Expr, sources: UnitSources, warn: (mes
     case "compare":
       if (!condition.right || literalValue(condition.left) !== null || literalValue(condition.right) !== null) return;
       agree(inferUnit(condition.left, sources, warn), inferUnit(condition.right, sources, warn), "compares", warn);
+      return;
+    case "quantified":
+      sources.related(condition, warn);
       return;
     default:
       return;
@@ -310,7 +356,7 @@ export class FormulaUnits {
     if (!formula || this.busy.has(key)) return { result: UNKNOWN, problems };
     let node: Expr;
     try {
-      node = readFormula(formula, { related: attribute.type === "related" });
+      node = readFormula(formula, readOptionsOf(attribute.type));
     } catch {
       return { result: UNKNOWN, problems };
     }
@@ -319,14 +365,7 @@ export class FormulaUnits {
       const warn = (message: string) => {
         if (!problems.includes(message)) problems.push(message);
       };
-      const own = (name: string): InferredUnit => {
-        try {
-          return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, attribute.id));
-        } catch {
-          return UNKNOWN;
-        }
-      };
-      const result = inferUnit(node, { reference: own, own, related: (path, warnPath) => this.related(owner, path, own, warnPath) }, warn);
+      const result = inferUnit(node, this.sourcesOf(owner, attribute.id), warn);
       this.memo.set(key, { result, problems });
       return { result, problems };
     } finally {
@@ -334,29 +373,80 @@ export class FormulaUnits {
     }
   }
 
+  /** What does not fit in a rule's condition, for an element it looks at (#410). */
+  conditionProblems(owner: GraphElement, condition: Expr): string[] {
+    const problems = new Set<string>();
+    checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message));
+    return Array.from(problems);
+  }
+
+  /** Where an element's formula (of the attribute `exclude`) or a rule about it gets its units from. */
+  private sourcesOf(owner: GraphElement, exclude?: string): UnitSources {
+    const own = (name: string): InferredUnit => {
+      try {
+        return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, exclude, "any"));
+      } catch {
+        return UNKNOWN;
+      }
+    };
+    const reference = (name: string, scope?: ReferenceScope): InferredUnit => {
+      if (scope !== "source" && scope !== "target") return scope === "link" ? UNKNOWN : own(name);
+      try {
+        const { owner: end, attribute } = this.calculator.resolveEnd(name, scope, owner, "any");
+        return this.attributeUnit(end, attribute);
+      } catch {
+        return UNKNOWN;
+      }
+    };
+    return { reference, own, related: (path, warn) => this.related(owner, path, own, warn), time: () => this.calculator.timeUnitOf(owner.id) };
+  }
+
   private related(
     owner: GraphElement,
-    node: AggregateExpr | ShareExpr,
+    node: AggregateExpr | ShareExpr | QuantifiedExpr,
     own: (name: string) => InferredUnit,
     warn: (message: string) => void,
   ): InferredUnit {
     const [step] = node.path;
     const related: RelatedElement[] = this.calculator.related(owner.id, step.selector);
-    const ofCandidate = (candidate: RelatedElement) => (name: string): InferredUnit => {
+    const ofCandidate = (candidate: RelatedElement) => (name: string, scope?: ReferenceScope): InferredUnit => {
       try {
-        const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate);
+        if (scope === "link") return candidate.via ? this.attributeUnit(candidate.via, resolveAttributeReference(name, candidate.via.attributes, undefined, "any")) : UNKNOWN;
+        const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate, "any");
         return this.attributeUnit(holder, attribute);
       } catch {
         return UNKNOWN;
       }
     };
     if (node.kind === "share") return this.share(owner, node, ofCandidate, own, warn);
-    if (step.where) {
-      for (const candidate of related) checkCondition(step.where, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn);
+    const nested = this.nested(own, warn);
+    for (const condition of [step.where, node.kind === "quantified" ? node.has : null]) {
+      if (!condition) continue;
+      for (const candidate of related) checkCondition(condition, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn);
     }
+    if (node.kind === "quantified") return UNKNOWN;
     if (node.fn === "count") return plain();
     if (node.fn === "list" || !node.value) return UNKNOWN;
     return this.summed(node.fn, node.value, related, ofCandidate, own, warn);
+  }
+
+  /**
+   * The unit of an aggregate inside another, on one of the related elements,
+   * as its value is calculated (#459); `own` stays the formula's element. What
+   * does not fit in it is said for the first element only: it is one mistake.
+   */
+  private nested(own: (name: string) => InferredUnit, warn: (message: string) => void) {
+    const told = new Set<AggregateExpr | ShareExpr | QuantifiedExpr>();
+    return (candidate: RelatedElement): UnitSources["related"] =>
+      (inner) => {
+        const problems: string[] = [];
+        const unit = this.related(candidate, inner, own, (message) => problems.push(message));
+        if (problems.length > 0 && !told.has(inner)) {
+          told.add(inner);
+          problems.forEach(warn);
+        }
+        return unit;
+      };
   }
 
   /**
@@ -399,9 +489,10 @@ export class FormulaUnits {
     warn: (message: string) => void,
   ): InferredUnit {
     // Each related element's value, in its units; they must agree to be added up.
+    const nested = this.nested(own, warn);
     const values = related.map((candidate) => ({
       candidate,
-      unit: inferUnit(value, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn),
+      unit: inferUnit(value, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn),
     }));
     const withUnit = values.filter((value): value is { candidate: RelatedElement; unit: InferredUnit & { kind: "unit" } } => value.unit.kind === "unit");
     if (withUnit.length === 0) return values.some((value) => value.unit.kind === "plain") ? plain(values[0].unit.kind === "plain" ? values[0].unit.factor : 1) : UNKNOWN;

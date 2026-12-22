@@ -10,10 +10,12 @@ export const ATTRIBUTE_KIND_LABELS = {
   number: "Number",
   derived: "Derived Formula",
   related: "Related Formula",
+  stock: "Stock",
   boolean: "Yes/No",
   date: "Date",
   list: "List",
   multiselect: "Multiselect",
+  table: "Table",
 } as const;
 
 /** What files written by hand call a kind, and the kind they mean. */

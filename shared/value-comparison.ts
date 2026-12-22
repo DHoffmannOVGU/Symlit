@@ -74,6 +74,25 @@ function compareChosen(chosen: string[], operator: ComparisonOperator, expected:
   }
 }
 
+/** Two values that < and > cannot answer: a text and a number, a date and a number, two texts. */
+export class NotComparableError extends Error {}
+
+/** Throws NotComparableError unless both values are numbers or both are dates. An empty value is not a mistake here. */
+export function assertOrdered(rawValue: unknown, rawExpected: string | undefined): void {
+  const sides = [rawValue, rawExpected].map((raw) => {
+    const text = raw == null ? "" : String(raw).trim();
+    const kind = text === "" ? "empty" : Number.isFinite(Number(text)) ? "number" : parseIsoDate(text) !== null ? "date" : "text";
+    const long = text.length > 40 ? `${text.slice(0, 37)}...` : text;
+    return { kind, shown: kind === "text" ? `"${long}"` : long };
+  });
+  const [value, expected] = sides;
+  if (value.kind === "empty" || expected.kind === "empty") return;
+  if (value.kind === expected.kind && value.kind !== "text") return;
+  // The message names the side that is in the way: the text, or else the date.
+  const [odd, other] = expected.kind === "text" && value.kind !== "text" || value.kind === "number" ? [expected, value] : [value, expected];
+  throw new NotComparableError(`${odd.shown} is a ${odd.kind} and cannot be compared by size with ${other.shown}.`);
+}
+
 /**
  * Whether a value satisfies a comparison. `type` is the attribute's kind when
  * the value is an attribute's: a multiselect compares its chosen options, and

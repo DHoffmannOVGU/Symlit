@@ -198,7 +198,7 @@ const multiply = (into: Dimension, by: Dimension, power: number) => {
 
 /**
  * Reads a unit text: factors joined by "·", "*", "." or a space, one "/"
- * (everything after it divides), powers as "²", "^2" or "-1". Undefined for
+ * (everything after it divides), powers as "²", "^2", "-1" or "^1.5". Undefined for
  * an empty text. "per" works as "/" ("doses per vial"). A power also ends its
  * factor, as standards write it: "W/m²K" is W/(m²·K).
  */
@@ -212,15 +212,15 @@ export function parseUnit(text: string | undefined | null): Unit | undefined {
     .replace(/\s+per\s+/gi, "/")
     .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, (power) => `^${Array.from(power, (char) => SUPERSCRIPTS[char]).join("")}`)
     .replace(/\bmK\b/g, "m K")
-    .replace(/(\^-?\d+)(?=[^\s\d/·*.])/g, "$1 ");
+    .replace(/(\^-?\d+(?:\.\d+)?)(?=[^\s\d/·*.])/g, "$1 ");
   const [numerator, ...rest] = normalized.split("/");
   const dimension: Dimension = {};
   let scale = 1;
   const add = (part: string, sign: number) => {
     for (const factor of part.split(/[·*\s]+|(?<=[a-zA-Z])\.(?=[a-zA-Z])/).filter(Boolean)) {
-      const match = /^(.+?)(?:\^?(-?\d+))?$/.exec(factor)!;
+      const match = /^(.+?)(?:\^(-?\d+(?:\.\d+)?)|(-?\d+))?$/.exec(factor)!;
       const symbol = match[1];
-      const power = (match[2] ? Number(match[2]) : 1) * sign;
+      const power = Number(match[2] ?? match[3] ?? 1) * sign;
       // A bare number ("1000 m³") scales the unit.
       if (/^\d+(\.\d+)?$/.test(symbol)) {
         scale *= Number(symbol) ** power;

@@ -7,16 +7,20 @@
  * it hold, and which attributes it reads that are nowhere.
  */
 import type { ModelRule } from "./contracts";
-import { frameReferences, printExpression, type Expr, type ReferenceExpr } from "./expression";
+import { formulaReferenceNames, frameReferences, printExpression, scopedReferences, wantedEntry, type Expr, type ReferenceExpr } from "./expression";
 import {
   isCalculatedAttribute,
+  isOfTargetType,
+  nameAsWritten,
   resolveAttributeReference,
   resolveRelatedAttribute,
   type GraphAttribute,
   type GraphElement,
   type RelatedElement,
   RelatedCalculator,
+  type RelatedGraph,
 } from "./related-formula";
+import type { WantedEntry } from "./value-lists";
 import { parseRuleCondition, ruleFromModelCondition } from "./rule-text";
 
 /**
@@ -29,13 +33,62 @@ export function ruleConditionOf(rule: Pick<ModelRule, "expression" | "condition"
   return rule.condition ? ruleFromModelCondition(rule.condition) : null;
 }
 
-const attributeOf = (element: GraphElement, name: string): GraphAttribute | null => {
+const ATTRIBUTE_ID_PREFIX = "attr:";
+
+/** Without `wanted`, any entry of an attribute with a value for each entry of a list: whether it is there. */
+const attributeOf = (element: GraphElement, name: string, wanted: WantedEntry = "any"): GraphAttribute | null => {
   try {
-    return resolveAttributeReference(name, element.attributes);
+    return resolveAttributeReference(name, element.attributes, undefined, wanted);
   } catch {
     return null;
   }
 };
+
+/**
+ * An element as a rule for `target` sees it. One the rule reaches only
+ * because its type is Same as the rule's (#382) is read by the rule's names:
+ * an attribute said to be the same, or of the same name, stands for the one
+ * the rule reads. What it has none for is `absent`: the rule cannot be
+ * checked for it, where "is not set" would report every such element.
+ */
+export function asRuleSeesIt(element: GraphElement, target: string | undefined, condition: Expr | null, graph: RelatedGraph | null | undefined): GraphElement {
+  const { sameAs, generalizations, typeNames } = graph ?? {};
+  if (!condition || !target || !sameAs || isOfTargetType(element, target, generalizations, typeNames)) return element;
+  const attributes = [...element.attributes];
+  const has = (name: string) => !!attributeOf({ ...element, attributes }, name);
+  const byId = (id: string) => `${ATTRIBUTE_ID_PREFIX}${id}`;
+  const nameOf = new Map(sameAs.flatMap((pair) => pair.attributes.flat().map(({ id, name }) => [id, name] as const)));
+  const standFor = (own: GraphAttribute, id: string) => {
+    const name = nameOf.get(id) ?? own.name;
+    attributes.push({ ...own, id, name: has(name) ? `${name} (${element.type})` : name });
+  };
+  // Pair by pair until nothing is added: Same as goes on from type to type.
+  for (let before = -1; before < attributes.length; ) {
+    before = attributes.length;
+    for (const pair of sameAs) {
+      for (const [a, b] of pair.same) {
+        for (const [from, to] of [[a, b], [b, a]]) {
+          if (has(byId(to))) continue;
+          const own = attributeOf({ ...element, attributes }, byId(from)) ?? attributeOf(element, nameOf.get(from) ?? "");
+          if (own) standFor(own, to);
+        }
+      }
+    }
+  }
+  const reads = [
+    ...formulaReferenceNames(condition),
+    ...scopedReferences(condition).flatMap((reference) => (reference.within === null ? [reference.name] : [])),
+  ];
+  for (const reference of reads) {
+    if (has(reference)) continue;
+    const id = reference.trim().startsWith(ATTRIBUTE_ID_PREFIX) ? reference.trim().slice(ATTRIBUTE_ID_PREFIX.length) : null;
+    const name = id === null ? reference.trim() : nameOf.get(id);
+    const sameName = id !== null && name ? attributeOf(element, name) : null;
+    if (sameName) standFor(sameName, id!);
+    else attributes.push({ id: id ?? reference, name: name ?? "an attribute", type: "derived", absent: `${element.type} has no attribute said to be the same` });
+  }
+  return { ...element, attributes };
+}
 
 /**
  * The attribute a reference names where a rule reads it: of the element the
@@ -47,12 +100,18 @@ function attributeRead(
   element: GraphElement,
   related: RelatedElement | null,
 ): { owner: GraphElement; attribute: GraphAttribute } | null {
+  if (reference.scope === "source" || reference.scope === "target") return null;
+  const wanted = wantedEntry(reference);
+  if (reference.scope === "link") {
+    const attribute = related?.via ? attributeOf(related.via, reference.name, wanted) : null;
+    return attribute ? { owner: related!.via!, attribute } : null;
+  }
   if (!related || reference.scope === "own") {
-    const attribute = attributeOf(element, reference.name);
+    const attribute = attributeOf(element, reference.name, wanted);
     return attribute ? { owner: element, attribute } : null;
   }
   try {
-    return resolveRelatedAttribute(reference.name, related);
+    return resolveRelatedAttribute(reference.name, related, wanted);
   } catch {
     return null;
   }
@@ -72,9 +131,10 @@ export function ruleHolds(condition: Expr | null, element: GraphElement, calcula
 /**
  * Something a rule needs that cannot be calculated, and why: a calculated
  * attribute it reads, or (`calculation`) a side of a comparison in the rule
- * itself, whose text is then the `name`.
+ * itself or, when its sides have no order (#468), the comparison, whose text
+ * is then the `name`.
  */
-export type RuleBlocker = { ownerId: string; ownerName: string; name: string; calculation: boolean; why: string };
+export type RuleBlocker = { ownerId: string; ownerName: string; name: string; calculation: boolean; why: string; absent?: boolean };
 
 /** How a message names it: an attribute in quotes, a calculation as the rule writes it. */
 export const blockerName = (blocker: Pick<RuleBlocker, "name" | "calculation">) =>
@@ -95,7 +155,7 @@ export const blockerName = (blocker: Pick<RuleBlocker, "name" | "calculation">) 
  */
 export function ruleBlockers(condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): RuleBlocker[] {
   const found = new Map<string, RuleBlocker>();
-  const add = (owner: GraphElement, id: string, blocker: Pick<RuleBlocker, "name" | "calculation">, message = "") => {
+  const add = (owner: GraphElement, id: string, blocker: Pick<RuleBlocker, "name" | "calculation" | "absent">, message = "") => {
     const key = `${owner.id}\u0000${id}`;
     if (found.has(key)) return;
     found.set(key, { ownerId: owner.id, ownerName: owner.name || "an element", ...blocker, why: message.trim().replace(/\.$/, "") });
@@ -107,7 +167,8 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
       .filter((read) => read && isCalculatedAttribute(read.attribute) && !calculator.hasValue(read.owner, read.attribute));
     for (const read of reads) {
       const { owner, attribute } = read!;
-      add(owner, attribute.id, { name: attribute.name, calculation: false }, calculator.explain(owner.id, attribute.id).problem?.message);
+      const itself: Expr = { kind: "reference", scope: "focus", name: `${ATTRIBUTE_ID_PREFIX}${attribute.id}` };
+      add(owner, attribute.id, { name: attribute.name, calculation: false, ...(attribute.absent ? { absent: true } : {}) }, calculator.calculationProblem(owner, itself) ?? "");
     }
     return reads.length > 0;
   };
@@ -124,7 +185,13 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
       case "not":
         walk(node.operand, related);
         return;
-      case "compare":
+      case "compare": {
+        const order = calculator.orderProblem(focus, node, element);
+        if (order !== null) {
+          const name = printExpression(node);
+          add(focus, name, { name, calculation: true }, order);
+          return;
+        }
         for (const side of node.right ? [node.left, node.right] : [node.left]) {
           if (addUncalculated(side, related)) continue;
           const problem = calculator.calculationProblem(focus, side, element);
@@ -132,6 +199,7 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
           if (problem !== null) add(focus, name, { name, calculation: true }, problem);
         }
         return;
+      }
       case "reference":
         addUncalculated(node, related);
         return;
@@ -219,7 +287,6 @@ export function ruleWitnesses(condition: Expr | null, element: GraphElement, cal
 /** An attribute a rule reads that nothing it looks at has (#215), and the closest name there is. */
 export type UnknownRuleAttribute = { name: string; related: boolean; suggestion: string | null };
 
-const ATTRIBUTE_ID_PREFIX = "attr:";
 const FIELD_NAMES = new Set(["name", "type", "description"]);
 const attributeKey = (name: string) => name.trim().toLowerCase();
 
@@ -265,14 +332,14 @@ export function unknownRuleAttributes(
 ): UnknownRuleAttribute[] {
   if (!condition || targets.length === 0) return [];
   const own = new Map<string, string>();
-  for (const target of targets) for (const attribute of target.attributes) own.set(attributeKey(attribute.name), attribute.name);
+  for (const target of targets) for (const attribute of target.attributes) own.set(attributeKey(nameAsWritten(attribute)), nameAsWritten(attribute));
   let anywhere: Map<string, string> | null = null;
   const everywhere = () => {
     if (!anywhere) {
       anywhere = new Map(own);
-      for (const element of graph.elements) for (const attribute of element.attributes) anywhere.set(attributeKey(attribute.name), attribute.name);
+      for (const element of graph.elements) for (const attribute of element.attributes) anywhere.set(attributeKey(nameAsWritten(attribute)), nameAsWritten(attribute));
       for (const relationship of graph.relationships) {
-        for (const attribute of relationship.attributes ?? []) anywhere.set(attributeKey(attribute.name), attribute.name);
+        for (const attribute of relationship.attributes ?? []) anywhere.set(attributeKey(nameAsWritten(attribute)), nameAsWritten(attribute));
       }
     }
     return anywhere;

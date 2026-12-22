@@ -31,7 +31,7 @@ export function useDropOnCanvas() {
   const diagramStore = useDiagramStoreApi();
   const setNodes = useDiagramStore((state) => state.setNodes);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
-  const { viewId, projectType, relationEdges, typeMetaById, parentMap, partDefStyleById, availablePartDefNodes } = useDiagramModel();
+  const { viewId, projectType, relationEdges, typeMetaById, parentMap, fitMap, partDefStyleById, availablePartDefNodes } = useDiagramModel();
   const { screenToFlowPosition } = useReactFlow();
   const addRelationship = useAddRelationship();
 
@@ -151,7 +151,7 @@ export function useDropOnCanvas() {
       const sourceNode = nodes.find((node) => node.id === source.nodeId);
       const matches =
         projectType === "instance"
-          ? allowedRelations(typeIdOf(sourceNode, typeMetaById), options?.typeId, parentMap, relationEdges)
+          ? allowedRelations(typeIdOf(sourceNode, typeMetaById), options?.typeId, fitMap, relationEdges)
           : [];
       const suggested = defaultRelation(matches);
 
@@ -206,7 +206,7 @@ export function useDropOnCanvas() {
       setMenu(null);
       setSource(null);
     },
-    [addRelationship, availablePartDefNodes, diagramStore, menu, parentMap, partDefStyleById, projectType, relationEdges, setNodes, takeSnapshot, typeMetaById, viewId],
+    [addRelationship, availablePartDefNodes, diagramStore, menu, parentMap, fitMap, partDefStyleById, projectType, relationEdges, setNodes, takeSnapshot, typeMetaById, viewId],
   );
 
   return {

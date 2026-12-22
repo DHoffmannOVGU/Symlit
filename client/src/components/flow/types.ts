@@ -20,13 +20,16 @@ export interface NodeAttribute {
   description?: string;
   value: string;
   unit: string;
-  type: "string" | "number" | "boolean" | "date" | "list" | "multiselect" | "derived" | "related";
+  type: "string" | "number" | "boolean" | "date" | "list" | "multiselect" | "derived" | "related" | "stock" | "table";
   formula?: string;
   options?: string[];
   /** Where the value comes from, who entered it, …: key/value texts (#54, shared/attribute-metadata.ts). */
   metadata?: AttributeMetadataEntry[];
   /** On a Number: the lowest and highest value it may take; formulas use `value` (shared/attribute-range.ts). */
   range?: AttributeRange;
+  /** The metamodel's list it has a value for each entry of, by id; `values` then holds them by the entry's id, in place of `value` (shared/value-lists.ts). */
+  per?: string;
+  values?: Record<string, string>;
   inheritedFrom?: {
     nodeId: string;
     attrId: string;

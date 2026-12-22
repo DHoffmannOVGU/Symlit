@@ -880,3 +880,27 @@ test("Validate reports an aggregate that leaves out related elements lacking the
   // None has it: the misspelling message, not this one.
   assert.match(issuesFor('sum([grape kost] of "blends")')[0], /adds up nothing/);
 });
+
+test("a related element lacks only what is read of it: not own, a relationship's or an element's fields (#447)", () => {
+  const issuesFor = (formula: string, onSecond: GraphAttribute[] = [number("share", "2")]) => {
+    const graph: RelatedGraph = {
+      elements: [
+        element("Mix", "Mix", [number("scale", "3"), related("total", formula)]),
+        element("A", "Part", [number("mass", "1"), number("scale", "1")]),
+        element("B", "Part", [number("mass", "2")]),
+      ],
+      relationships: [
+        { ...link("Mix", "A", "takes"), id: "ra", attributes: [number("share", "1")] },
+        { ...link("Mix", "B", "takes"), id: "rb", attributes: onSecond },
+      ],
+    };
+    return unmatchedAggregateIssues(graph, new RelatedCalculator(graph), ["Mix"]).map((issue) => issue.message);
+  };
+  // B has no scale, but own [scale] is the mix's.
+  assert.deepEqual(issuesFor('sum([mass] * own [scale] of "takes")'), []);
+  assert.deepEqual(issuesFor('sum([mass] * [share] of "takes")'), []);
+  assert.deepEqual(issuesFor('sum([mass] * link [share] of "takes")'), []);
+  assert.deepEqual(issuesFor('list([name] of "takes")'), []);
+  assert.match(issuesFor('sum([mass] * [scale] of "takes")')[0], /1 of the 2 elements related by "takes" has no attribute "scale" \(B\)/);
+  assert.match(issuesFor('sum([mass] * link [share] of "takes")', [])[0], /1 of the 2 elements related by "takes" has no attribute "share" \(B\)/);
+});

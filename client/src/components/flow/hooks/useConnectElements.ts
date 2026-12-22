@@ -52,7 +52,7 @@ export function useConnectElements({
 }) {
   const diagramStore = useDiagramStoreApi();
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
-  const { projectType, relationEdges, typeMetaById, parentMap } = useDiagramModel();
+  const { projectType, relationEdges, typeMetaById, fitMap } = useDiagramModel();
   const addRelationship = useAddRelationship();
 
   return useCallback(
@@ -64,7 +64,7 @@ export function useConnectElements({
 
       const matches =
         projectType === "instance"
-          ? allowedRelations(typeIdOf(sourceNode, typeMetaById), typeIdOf(targetNode, typeMetaById), parentMap, relationEdges)
+          ? allowedRelations(typeIdOf(sourceNode, typeMetaById), typeIdOf(targetNode, typeMetaById), fitMap, relationEdges)
           : [];
       const suggested = defaultRelation(matches);
       const edgeType: MagicRelationType =
@@ -96,6 +96,6 @@ export function useConnectElements({
         );
       }
     },
-    [addRelationship, allowedEdgeTypes, diagramStore, onEdgeCreated, parentMap, projectType, relationEdges, takeSnapshot, typeMetaById],
+    [addRelationship, allowedEdgeTypes, diagramStore, onEdgeCreated, fitMap, projectType, relationEdges, takeSnapshot, typeMetaById],
   );
 }

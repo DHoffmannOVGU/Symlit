@@ -52,6 +52,36 @@ interface TypeDef {
   attributes: Attribute[];
 }
 
+/*
+ * Action Priority after the AIAG & VDA FMEA handbook (2019), Process FMEA:
+ * the first row that matches severity, occurrence and detection gives H, M
+ * or L. Rows are read from the top, so the last row of a block catches what
+ * the rows above it leave.
+ */
+const AP_TABLE = [
+  "S ; O ; D ; AP",
+  "9..10 ; 6..10 ; * ; H",
+  "9..10 ; 4..5 ; 2..10 ; H",
+  "9..10 ; 4..5 ; 1 ; M",
+  "9..10 ; 2..3 ; 7..10 ; H",
+  "9..10 ; 2..3 ; 5..6 ; M",
+  "9..10 ; * ; * ; L",
+  "7..8 ; 8..10 ; * ; H",
+  "7..8 ; 6..7 ; 2..10 ; H",
+  "7..8 ; 6..7 ; 1 ; M",
+  "7..8 ; 4..5 ; 7..10 ; H",
+  "7..8 ; 4..5 ; * ; M",
+  "7..8 ; 2..3 ; 5..10 ; M",
+  "7..8 ; * ; * ; L",
+  "4..6 ; 8..10 ; 5..10 ; H",
+  "4..6 ; 8..10 ; * ; M",
+  "4..6 ; 6..7 ; 2..10 ; M",
+  "4..6 ; 4..5 ; 7..10 ; M",
+  "4..6 ; * ; * ; L",
+  "2..3 ; 8..10 ; 5..10 ; M",
+  "* ; * ; * ; L",
+].join("\n");
+
 const TYPES: TypeDef[] = [
   {
     name: "Process step",
@@ -102,6 +132,10 @@ const TYPES: TypeDef[] = [
       }),
       attribute("RPN", "related", "Risk priority number: severity × occurrence × detection", {
         formula: "[severity] * [occurrence] * [detection]",
+      }),
+      attribute("AP table", "table", "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)", { value: AP_TABLE }),
+      attribute("AP", "related", "Action priority: H (high), M (medium) or L (low), looked up in the AP table", {
+        formula: "lookup([AP table], [severity], [occurrence], [detection])",
       }),
     ],
   },
@@ -169,6 +203,7 @@ const SHEET = {
         { header: "Controls", value: 'list([name] of "detected by")' },
         { header: "D", value: "[detection]" },
         { header: "RPN", value: "[RPN]" },
+        { header: "AP", value: "[AP]" },
       ],
     },
     {
@@ -396,7 +431,8 @@ function diagramOf(step: StepDef) {
   return { nodes: Array.from(nodes.values()), edges };
 }
 
-const targetOf = (name: string) => `mm:${MM}:${typeId(name)}`;
+// A rule in a metamodel names its type as node:<element>, and holds in every diagram made from it (#498).
+const targetOf = (name: string) => `node:${typeId(name)}`;
 const RULES = [
   {
     id: "rule_fmea_high_rpn",
@@ -455,7 +491,7 @@ const file = {
     name: step.name,
     description: step.description,
     viewType: "view",
-    modelRules: RULES,
+    modelRules: [],
     ...diagramOf(step),
   })),
   patterns: [],
@@ -478,7 +514,7 @@ const file = {
           name: "Types",
           description: "The types of a Process FMEA and how they relate.",
           viewType: "view",
-          modelRules: [],
+          modelRules: RULES,
           nodes: TYPES.map((type) => ({
             id: typeId(type.name),
             projectId: MM,
