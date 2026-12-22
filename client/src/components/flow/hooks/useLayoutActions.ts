@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { NODE_HEIGHT, NODE_WIDTH, nodeSize } from "../utils/node-size";
+import { applyEdgeLayout } from "@shared/edge-route";
 import { api } from "@shared/routes";
 import { apiCall } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -60,8 +61,8 @@ export function useLayoutActions(viewId: number) {
               id: edge.id,
               source: edge.source,
               target: edge.target,
-              edgeType: edge.type ?? edge.data?.edgeType,
-              data: { label: edge.data?.label, multiplicity: edge.data?.multiplicity },
+              // All of its data: the server knows which parts its label shows and keeps room for them.
+              data: { ...edge.data, edgeType: edge.type ?? edge.data?.edgeType },
             })),
           },
         },
@@ -72,25 +73,7 @@ export function useLayoutActions(viewId: number) {
       const { nodes, edges } = diagramStore.getState();
       takeSnapshot();
       setNodes(nodes.map((node) => (positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node)));
-      setEdges(
-        edges.map((edge) => {
-          const next = routed.get(edge.id);
-          if (!next || !edge.data) return edge;
-          return {
-            ...edge,
-            sourceHandle: next.sourceHandle,
-            targetHandle: next.targetHandle,
-            // Right-angled also once an element is moved and the route no longer applies.
-            data: {
-              ...edge.data,
-              pathType: "smoothstep" as const,
-              sourceAnchor: next.sourceAnchor,
-              targetAnchor: next.targetAnchor,
-              route: next.route,
-            },
-          };
-        }),
-      );
+      setEdges(edges.map((edge) => applyEdgeLayout(edge, routed.get(edge.id))));
       requestAnimationFrame(() => {
         fitView(canvasFitOptions(800, diagramStore.getState()));
       });

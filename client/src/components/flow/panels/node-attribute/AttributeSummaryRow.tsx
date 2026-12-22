@@ -1,3 +1,4 @@
+import { DateInput } from "./DateInput";
 import { Pencil, Trash2 } from "lucide-react";
 import { displayAttributeValue } from "@shared/attribute-values";
 import { MultiselectValue } from "./MultiselectValue";
@@ -27,7 +28,7 @@ interface AttributeSummaryRowProps {
   onRemove: () => void;
   /** Sets the attribute's metadata (#54). */
   onMetadataChange: (metadata: AttributeMetadataEntry[]) => void;
-  /** Sets a Number attribute's range: its lowest and highest value. */
+  /** Sets a number's range, entered or calculated: its lowest and highest value. */
   onRangeChange: (range: AttributeRange | undefined) => void;
 }
 
@@ -64,7 +65,7 @@ export function AttributeSummaryRow({
   const description = attr.description?.trim();
   const ranged = canHaveRange(attr.type);
   const range = ranged ? rangeText(attr.range, unit) : "";
-  const outOfRange = ranged ? rangeProblem(attr) : null;
+  const outOfRange = ranged ? rangeProblem(calculated ? { ...attr, unit, value: derived?.value } : attr) : null;
 
   const valueField = () => {
     if (attr.type === "boolean") {
@@ -109,10 +110,22 @@ export function AttributeSummaryRow({
         </Select>
       );
     }
+    if (attr.type === "date") {
+      return (
+        <DateInput
+          value={attr.value}
+          onChange={(event) => onValueChange(event.target.value)}
+          className="h-8 w-[130px] text-sm"
+          aria-label={`${attr.name} ${valueLabel.toLowerCase()}`}
+          data-testid={`input-attr-value-${index}`}
+          data-attribute-name={attr.name}
+        />
+      );
+    }
     return (
       <div className="flex items-center gap-1.5">
         <Input
-          type={attr.type === "number" ? "number" : attr.type === "date" ? "date" : "text"}
+          type={attr.type === "number" ? "number" : "text"}
           value={attr.value}
           onChange={(event) => onValueChange(event.target.value)}
           className={cn("h-8 text-sm", attr.type === "string" ? "w-[180px]" : "w-[110px]")}

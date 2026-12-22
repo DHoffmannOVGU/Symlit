@@ -143,6 +143,13 @@ export class OrthogonalRouter {
   /** Grid edges and points used by routed groups: group number + 1, or -1 for several groups. */
   private usedH: Int32Array;
   private usedV: Int32Array;
+  /**
+   * What each grid edge costs for its length and the lines drawn before the
+   * router started (see drawnCost). Worked out when a search first gets there
+   * and then kept, since neither changes; NaN until then.
+   */
+  private drawnCostH: Float64Array;
+  private drawnCostV: Float64Array;
   private groups = new Map<string, number>();
   /** Per group: the grid points of its lines, and the way from the group's element to each of them. */
   private trees = new Map<number, Map<number, RoutePoint[]>>();
@@ -216,6 +223,8 @@ export class OrthogonalRouter {
     for (const segment of drawn) this.addDrawn(segment);
     this.usedH = new Int32Array(nx * ny);
     this.usedV = new Int32Array(nx * ny);
+    this.drawnCostH = new Float64Array(nx * ny).fill(NaN);
+    this.drawnCostV = new Float64Array(nx * ny).fill(NaN);
     for (const end of ends) this.addEnd(end.id, end.point);
   }
 
@@ -281,52 +290,58 @@ export class OrthogonalRouter {
     return ports;
   }
 
-  /** What a step from grid point `from` one grid line on in direction `dir` costs. */
-  private stepCost(from: number, to: number, dir: number, group: number) {
-    const nx = this.nx;
-    const i = from % nx;
-    const j = Math.floor(from / nx);
-    const horizontal = dir === 0 || dir === 2;
-    const lo = horizontal ? Math.min(i, to % nx) : Math.min(j, Math.floor(to / nx));
-    const edge = horizontal ? j * nx + lo : lo * nx + i;
-    const used = horizontal ? this.usedH[edge] : this.usedV[edge];
-    const length = horizontal ? Math.abs(this.xs[to % nx] - this.xs[i]) : Math.abs(this.ys[Math.floor(to / nx)] - this.ys[j]);
-    if (used === group + 1) return length * SHARED;
-    let cost = length;
-    if (used !== 0) cost += COVER;
+  /**
+   * What the grid edge from (i, j) to the next column (`horizontal`) or row
+   * costs whoever runs along it: its length, and crossing or covering the
+   * lines drawn before the router started.
+   */
+  private drawnCost(i: number, j: number, horizontal: boolean) {
+    const kept = horizontal ? this.drawnCostH : this.drawnCostV;
+    const edge = j * this.nx + i;
+    let cost = kept[edge];
+    if (!Number.isNaN(cost)) return cost;
     if (horizontal) {
       const y = this.ys[j];
-      const [x1, x2] = [this.xs[lo], this.xs[lo + 1]];
-      for (const segment of this.verticalInGap[lo]) {
-        const [y1, y2] = segment.a.y < segment.b.y ? [segment.a.y, segment.b.y] : [segment.b.y, segment.a.y];
-        if (y > y1 + 0.5 && y < y2 - 0.5) cost += CROSS;
+      const [x1, x2] = [this.xs[i], this.xs[i + 1]];
+      cost = x2 - x1;
+      for (const segment of this.verticalInGap[i]) {
+        if (y > Math.min(segment.a.y, segment.b.y) + 0.5 && y < Math.max(segment.a.y, segment.b.y) - 0.5) cost += CROSS;
       }
       for (const segment of this.horizontalOnRow[j]) {
-        const [s1, s2] = segment.a.x < segment.b.x ? [segment.a.x, segment.b.x] : [segment.b.x, segment.a.x];
-        if (s1 < x2 - 0.5 && s2 > x1 + 0.5) cost += COVER;
+        if (Math.min(segment.a.x, segment.b.x) < x2 - 0.5 && Math.max(segment.a.x, segment.b.x) > x1 + 0.5) cost += COVER;
       }
-      // Lines of other groups running across the point this step ends at.
-      const above = j > 0 ? this.usedV[(j - 1) * nx + (to % nx)] : 0;
-      const below = this.usedV[j * nx + (to % nx)];
-      if (above !== 0 && above !== group + 1) cost += CROSS / 2;
-      if (below !== 0 && below !== group + 1) cost += CROSS / 2;
     } else {
       const x = this.xs[i];
-      const [y1, y2] = [this.ys[lo], this.ys[lo + 1]];
-      for (const segment of this.horizontalInGap[lo]) {
-        const [x1, x2] = segment.a.x < segment.b.x ? [segment.a.x, segment.b.x] : [segment.b.x, segment.a.x];
-        if (x > x1 + 0.5 && x < x2 - 0.5) cost += CROSS;
+      const [y1, y2] = [this.ys[j], this.ys[j + 1]];
+      cost = y2 - y1;
+      for (const segment of this.horizontalInGap[j]) {
+        if (x > Math.min(segment.a.x, segment.b.x) + 0.5 && x < Math.max(segment.a.x, segment.b.x) - 0.5) cost += CROSS;
       }
       for (const segment of this.verticalOnColumn[i]) {
-        const [s1, s2] = segment.a.y < segment.b.y ? [segment.a.y, segment.b.y] : [segment.b.y, segment.a.y];
-        if (s1 < y2 - 0.5 && s2 > y1 + 0.5) cost += COVER;
+        if (Math.min(segment.a.y, segment.b.y) < y2 - 0.5 && Math.max(segment.a.y, segment.b.y) > y1 + 0.5) cost += COVER;
       }
-      const toJ = Math.floor(to / nx);
-      const left = i > 0 ? this.usedH[toJ * nx + i - 1] : 0;
-      const right = this.usedH[toJ * nx + i];
-      if (left !== 0 && left !== group + 1) cost += CROSS / 2;
-      if (right !== 0 && right !== group + 1) cost += CROSS / 2;
     }
+    kept[edge] = cost;
+    return cost;
+  }
+
+  /** What a step from grid point (i, j) one grid line on to (toI, toJ) costs a line of `group`. */
+  private stepCost(i: number, j: number, toI: number, toJ: number, group: number) {
+    const nx = this.nx;
+    const own = group + 1;
+    const horizontal = j === toJ;
+    const [edgeI, edgeJ] = [Math.min(i, toI), Math.min(j, toJ)];
+    const used = (horizontal ? this.usedH : this.usedV)[edgeJ * nx + edgeI];
+    if (used === own) return (horizontal ? this.xs[edgeI + 1] - this.xs[edgeI] : this.ys[edgeJ + 1] - this.ys[edgeJ]) * SHARED;
+    let cost = this.drawnCost(edgeI, edgeJ, horizontal);
+    if (used !== 0) cost += COVER;
+    // Lines of other groups running across the point this step ends at.
+    const to = toJ * nx + toI;
+    const across = horizontal ? this.usedV : this.usedH;
+    const before = horizontal ? (toJ > 0 ? across[to - nx] : 0) : toI > 0 ? across[to - 1] : 0;
+    const after = across[to];
+    if (before !== 0 && before !== own) cost += CROSS / 2;
+    if (after !== 0 && after !== own) cost += CROSS / 2;
     return cost;
   }
 
@@ -416,7 +431,7 @@ export class OrthogonalRouter {
         const to = nj * nx + ni;
         if (!this.free[to]) continue;
         const nextState = to * 4 + next;
-        const g2 = g + this.stepCost(index, to, next, groupNumber) + (next === dir ? 0 : BEND);
+        const g2 = g + this.stepCost(i, j, ni, nj, groupNumber) + (next === dir ? 0 : BEND);
         if (g2 < costOf(nextState)) {
           visit(nextState, g2, state);
           heap.push(g2 + heuristic(to), nextState);

@@ -1,3 +1,4 @@
+import { withKnownAttributeKinds } from "@shared/attribute-kinds";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-setup";
@@ -11,7 +12,7 @@ import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/
 import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
 import { typeParentMap } from "@shared/metamodel-inheritance";
-import { missingTypeAttributeCopies } from "@shared/type-attributes";
+import { linkedToTypeAttributes, missingTypeAttributeCopies } from "@shared/type-attributes";
 import { db } from "../db";
 import { chunks } from "./chunks";
 
@@ -120,6 +121,11 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   const elementRecord = new Map<string, { type: string; data: Record<string, unknown> }>();
   const recordedFromOwner = new Set<string>();
   const diagramsOf = (entry: Bundled) => [...entry.views, ...(entry.patterns ?? [])];
+  // A kind written in other words ("text") is the one it means (#196).
+  for (const view of bundle.flatMap(diagramsOf)) {
+    for (const node of view.nodes) node.data = withKnownAttributeKinds(node.data);
+    for (const edge of view.edges) edge.data = withKnownAttributeKinds(edge.data);
+  }
   for (const entry of bundle) {
     for (const view of diagramsOf(entry)) {
       for (const node of view.nodes) {
@@ -153,7 +159,8 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
 
   // The types of the file's metamodels, by `mm:<project>:<element>` as a
   // model's element names its type, with their attributes and supertypes:
-  // an element imported without its type's attributes gets them (#52).
+  // an element imported without its type's attributes gets them (#52), and
+  // those it has are tied to the type's (#308).
   const typeAttributes = new Map<string, unknown>();
   const typeEdges: Array<{ edgeType: string; sourceTypeId: string; targetTypeId: string }> = [];
   const typeNodes: Array<{ id: string; data: { typeId?: string | null } }> = [];
@@ -179,10 +186,10 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     if (kindOf.get(elementOwner.get(fileId)!) !== "instance") continue;
     const typeId = record.data.typeId;
     if (typeof typeId !== "string" || !typeAttributes.has(typeId)) continue;
-    const copies = missingTypeAttributeCopies(record.data.attributes, typeId, typeAttributes, typeParents);
-    if (copies.length === 0) continue;
-    const own = Array.isArray(record.data.attributes) ? record.data.attributes : [];
-    record.data = { ...record.data, attributes: [...own, ...copies] };
+    const linked = linkedToTypeAttributes(record.data.attributes, typeId, typeAttributes, typeParents);
+    const copies = missingTypeAttributeCopies(linked, typeId, typeAttributes, typeParents);
+    if (copies.length === 0 && linked === record.data.attributes) continue;
+    record.data = { ...record.data, attributes: [...(Array.isArray(linked) ? linked : []), ...copies] };
   }
 
   // Relationships get new ids too. What names one by its id (a Related
@@ -278,6 +285,9 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       }
       return elementIds.get(value) ?? value;
     };
+    // A file may give a target's type by its bare id: as `node:<id>` a model finds it in its metamodel too.
+    const remapTarget = (value: unknown): unknown =>
+      typeof value === "string" && elementIds.has(value) ? remapType(`node:${value}`) : remapType(value);
     /**
      * Rule targets (`targetType`, also inside conditions) are type
      * references too, and so are the types a rule's text names; its
@@ -288,7 +298,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         if (Array.isArray(value)) return value.map(walk);
         if (!value || typeof value !== "object") return value;
         return Object.fromEntries(
-          Object.entries(value).map(([key, inner]) => [key, key === "targetType" ? remapType(inner) : walk(inner)]),
+          Object.entries(value).map(([key, inner]) => [key, key === "targetType" ? remapTarget(inner) : walk(inner)]),
         );
       };
       const remapped = walk(rule) as ModelRule;

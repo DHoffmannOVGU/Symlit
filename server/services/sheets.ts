@@ -61,7 +61,10 @@ export async function fillSheet(projectId: number, sheet: Sheet): Promise<SheetT
   const knowledge = await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []);
   const views = data.project.projectType === "instance" ? withCalculatedValues(data.views, knowledge) : data.views;
   const graph = linkRelationships(graphFromFlows(views), knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);
-  return buildSheetTable(sheet, graph);
+  return buildSheetTable(sheet, graph, {
+    relationNames: knowledge.relations.map((relation) => relation.label),
+    attributeNames: knowledge.attributeNames,
+  });
 }
 
 const LEVEL_FILLS = ["E2E8F0", "F1F5F9"];

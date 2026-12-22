@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changedCalculatedAttributes, followTypeAttributeChanges } from "./type-attributes";
+import { changedTypeAttributes, followTypeAttributeChanges } from "./type-attributes";
 
 // #280: a formula or unit changed on a type reaches the elements that still have the type's previous one.
 
@@ -14,7 +14,7 @@ const inputs = [
 test("a save changes a type's calculated attributes: formula and unit, by id", () => {
   const stored = { attributes: [fill("[volume] / [capacity] * 100"), price("€/MWh")] };
   const saved = { attributes: [fill("round([volume] / [capacity] * 100, 0)"), price("ct/kWh")] };
-  assert.deepEqual(changedCalculatedAttributes(3, "hour", stored, saved), [
+  assert.deepEqual(changedTypeAttributes(3, "hour", stored, saved), [
     {
       typeIds: ["hour", "mm:3:hour"],
       attrId: "fill",
@@ -22,16 +22,16 @@ test("a save changes a type's calculated attributes: formula and unit, by id", (
     },
   ]);
   // An entered attribute's unit, a new attribute, or no change: nothing to follow.
-  assert.deepEqual(changedCalculatedAttributes(3, "hour", stored, stored), []);
-  assert.deepEqual(changedCalculatedAttributes(3, "hour", { attributes: [] }, saved), []);
-  assert.deepEqual(changedCalculatedAttributes(3, "hour", stored, { attributes: [fill("[volume] / [capacity] * 100", "percent")] })[0].unit, {
+  assert.deepEqual(changedTypeAttributes(3, "hour", stored, stored), []);
+  assert.deepEqual(changedTypeAttributes(3, "hour", { attributes: [] }, saved), []);
+  assert.deepEqual(changedTypeAttributes(3, "hour", stored, { attributes: [fill("[volume] / [capacity] * 100", "percent")] })[0].unit, {
     before: "%",
     after: "percent",
   });
 });
 
 test("an element's copy follows; one changed on purpose keeps its own formula", () => {
-  const changes = changedCalculatedAttributes(
+  const changes = changedTypeAttributes(
     3,
     "hour",
     { attributes: [fill("[volume] / [capacity] * 100")] },
@@ -60,7 +60,7 @@ test("an element without an attribute the new formula reads keeps its formula un
     { id: "energy", name: "energy cost", type: "number", value: "" },
     { id: "total", name: "total cost", type: "derived", formula: total, value: "" },
   ];
-  const changes = changedCalculatedAttributes(
+  const changes = changedTypeAttributes(
     1,
     "job",
     { attributes: typeAttributes("[attr:machine]") },

@@ -122,7 +122,7 @@ export function AttributeListSection({
               nodeId={ownerId}
               attr={editedAttribute}
               index={attributes.indexOf(editedAttribute)}
-              attributes={attributes}
+              attributes={list.readable}
               autoFocusName={editingAttribute?.isNew}
               duplicateAttributeNameSet={duplicateAttributeNameSet}
               duplicateNameMessage={`Another attribute of this ${ownerNoun} already has this name.`}

@@ -1,6 +1,6 @@
 import { readBalanceSpaces } from "@shared/balance-spaces";
 import { duplicateValueIssues } from "@shared/unique-values";
-import { outOfRangeIssues, type RangeCheckAttribute } from "@shared/attribute-range";
+import { outOfRangeIssues, outOfRangeRelationshipIssues, type RangeCheckAttribute } from "@shared/attribute-range";
 import { storage } from "../storage";
 import { isMagicNodeType, isTypeLevelRelationType, magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
@@ -21,15 +21,20 @@ import {
   type ValidationTypeNode,
   type ValidationRelationEdge,
 } from "@shared/model-validation";
-import { calculatorFor, canonicalizeReferencedModelRule, modelRuleIssues } from "@shared/model-rules";
+import { calculatorFor, canonicalizeReferencedModelRule, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
 import {
   graphElementOf,
   graphFromFlows,
+  graphRelationshipOf,
   linkRelationships,
   metamodelRelationsOf,
   type RelatedGraph,
 } from "@shared/related-formula";
 import { metamodelKnowledge } from "./relationship-links";
+import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
+import { unknownKindIssues } from "@shared/attribute-kinds";
+import { uncountedElementIssues } from "@shared/counted-elements";
+import { inheritedAttributes } from "@shared/type-attributes";
 import { unknownIconIssues } from "@shared/icon-check";
 import { readProjectSymbols } from "@shared/symbols";
 
@@ -38,6 +43,25 @@ const rangeCheckElementOf = (node: { id: string; data?: unknown }) => ({
   id: node.id,
   attributes: (node.data as { attributes?: RangeCheckAttribute[] } | null | undefined)?.attributes ?? [],
 });
+
+/** A relationship as the range check reads it (#353). */
+const rangeCheckRelationshipOf = (edge: FlowEdge) => ({
+  id: edge.id,
+  source: edge.source,
+  target: edge.target,
+  name: graphRelationshipOf(edge).name,
+  attributes: graphRelationshipOf(edge).attributes as RangeCheckAttribute[] | undefined,
+});
+
+/** The relationships of a diagram as the attribute kind check reads them. */
+const relationshipKindsOf = (edges: FlowEdge[]) => edges.map((edge) => ({ ...graphRelationshipOf(edge), id: edge.id }));
+
+/** A diagram's own rules, those that can be read. */
+const rulesOf = (view: { modelRules?: unknown }): ModelRule[] =>
+  (Array.isArray(view.modelRules) ? view.modelRules : []).flatMap((candidate) => {
+    const parsed = modelRuleSchema.safeParse(candidate);
+    return parsed.success ? [parsed.data] : [];
+  });
 
 /** The custom symbols a project's elements can show: its own and its metamodels' (#57). */
 async function symbolIdsOf(project: Pick<Project, "symbols" | "referencedMetamodels">): Promise<Set<string>> {
@@ -293,6 +317,13 @@ export function projectValidationContext(project: Project): ProjectValidationCon
   };
 }
 
+/** A metamodel's types as the formula check reads them: with the attributes they inherit (#358). */
+async function formulaHoldersOf(types: FlowNodeWithPosition[], context: ProjectValidationContext) {
+  const { typeNodes, relationEdges, typeParents } = await context.metamodel();
+  const inherited = inheritedAttributes(typeNodes, typeParentMap(relationEdges, typeParents));
+  return types.map(graphElementOf).map((type) => ({ ...type, inherited: inherited(type.id, type.attributes) }));
+}
+
 /** The relationship and attribute names a model's metamodels know, for the aggregate check (#179). */
 const knownNamesOf = (relationEdges: ValidationRelationEdge[], typeNodes: ValidationTypeNode[]): KnownNames => ({
   relationNames: relationEdges.filter((edge) => !isTypeLevelRelationType(edge.edgeType)).map((edge) => edge.label),
@@ -321,25 +352,28 @@ export async function validateView(
   if (!project) return [];
   const context = options.context?.projectId === project.id ? options.context : projectValidationContext(project);
   const model = await storage.getFlow(viewId);
-  const ownRules = (Array.isArray(view.modelRules) ? view.modelRules : []).flatMap((candidate) => {
-    const parsed = modelRuleSchema.safeParse(candidate);
-    return parsed.success ? [parsed.data] : [];
-  });
+  const ownRules = rulesOf(view);
 
   const wholeModelChecks = options.wholeModelChecks !== false;
   if (project.projectType === "metamodel" && view.viewType !== "pattern") {
+    const { typeNodes, relationEdges, typeParents } = await context.metamodel();
     // A type's formula that cannot give a value leaves it empty on every element (#162).
     const formulaIssues = [
-      ...(wholeModelChecks ? invalidFormulaIssues(model.nodes.map(graphElementOf)) : []),
+      ...(wholeModelChecks ? invalidFormulaIssues(await formulaHoldersOf(model.nodes, context)) : []),
       ...unknownIconIssues(model.nodes, await context.symbolIds()),
       // A type's default outside the range given for it.
       ...outOfRangeIssues(model.nodes.map(rangeCheckElementOf)),
+      // A type's own attribute that takes the place of one it inherits (#255).
+      ...redefinedAttributeIssues(typeNodes, typeParentMap(relationEdges, typeParents), model.nodes.map((node) => node.id)),
+      ...(wholeModelChecks ? unknownKindIssues(model.nodes.map(graphElementOf)) : []),
+      ...unknownKindIssues(relationshipKindsOf(model.edges), "edge"),
     ];
     if (ownRules.length === 0) return formulaIssues;
     return [
       ...modelRuleIssues(ownRules, model.nodes, model.edges, await context.graph(), {
         projectType: "metamodel",
       }),
+      ...(wholeModelChecks ? unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: model.nodes[0]?.id }) : []),
       ...formulaIssues,
     ];
   }
@@ -405,14 +439,29 @@ export async function validateView(
     ),
   );
   if (wholeModelChecks) issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
+  // An attribute of a kind there is not (#196).
+  if (wholeModelChecks) issues.push(...unknownKindIssues(model.nodes.map(graphElementOf)));
+  issues.push(...unknownKindIssues(relationshipKindsOf(model.edges), "edge"));
+  // A rule for a relationship, or for a type that is not there, checks nothing (#400).
+  if (wholeModelChecks) {
+    issues.push(
+      ...unknownRuleTargetIssues(rules, graph, {
+        firstNodeId: model.nodes[0]?.id,
+        relationNames: relationEdges.map((edge) => edge.label),
+      }),
+    );
+  }
   issues.push(...unknownIconIssues(model.nodes, await context.symbolIds()));
-  // A Number whose value lies outside the range given for it, or whose range runs backwards.
-  issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf)));
   // The calculator the rules used: values calculated for them are not calculated again.
   const calculator = calculatorFor(graph);
+  // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
+  issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf), calculator));
+  issues.push(...outOfRangeRelationshipIssues(model.edges.map(rangeCheckRelationshipOf), graph, calculator));
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   if (wholeModelChecks) {
     issues.push(...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), knownNamesOf(relationEdges, typeNodes)));
+    // An element that stands for many, added up as one (#316).
+    issues.push(...uncountedElementIssues(graph, calculator, model.nodes.map((node) => node.id)));
   }
   issues.push(...unevenShareIssues(calculator, model.nodes.map((node) => node.id)));
   if (wholeModelChecks) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
@@ -459,13 +508,27 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   const nodes = Array.from(elements.values());
   const ids = nodes.map((node) => node.id);
   // A type's formula that cannot give a value leaves it empty on every element (#162).
-  issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
+  issues.push(...invalidFormulaIssues(project.projectType === "metamodel" ? await formulaHoldersOf(nodes, context) : nodes.map(graphElementOf)));
+  issues.push(...unknownKindIssues(nodes.map(graphElementOf)));
+  const ownRules = diagrams.flatMap(rulesOf);
+  if (project.projectType === "metamodel" && ownRules.length > 0) {
+    issues.push(...unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: ids[0] }));
+  }
   if (project.projectType === "instance") {
     const graph = await context.graph();
     const calculator = calculatorFor(graph);
-    const { typeNodes, relationEdges } = await context.metamodel();
+    const { typeNodes, relationEdges, modelRules } = await context.metamodel();
+    // A rule for a relationship, or for a type that is not there, checks nothing (#400).
+    issues.push(
+      ...unknownRuleTargetIssues([...modelRules, ...ownRules], graph, {
+        firstNodeId: ids[0],
+        relationNames: relationEdges.map((edge) => edge.label),
+      }),
+    );
     // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
     issues.push(...unmatchedAggregateIssues(graph, calculator, ids, knownNamesOf(relationEdges, typeNodes)));
+    // An element that stands for many, added up as one (#316).
+    issues.push(...uncountedElementIssues(graph, calculator, ids));
     issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));
     // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
     issues.push(...formulaUnitIssues(calculator, ids));
