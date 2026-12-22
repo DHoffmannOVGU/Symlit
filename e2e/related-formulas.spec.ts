@@ -75,6 +75,9 @@ test("a Related Formula adds up the related elements of all diagrams, with a whe
   await addRelated("released parts", 'count(of "consists of" where [status] = "released")');
   await expect(dialog.locator('[data-testid^="related-formula-result-"]')).toContainText("Calculated value: 2");
   await expect(dialog.locator('[data-testid^="related-formula-used-"]')).toContainText("1 left out by the condition");
+  // A default that can never be used is said while it is typed (#415).
+  await dialog.locator('[data-testid^="input-attr-formula-"]').fill('ifempty(sum([mass] of "consists of"), [mass])');
+  await expect(dialog.locator('[data-testid^="related-formula-unused-default-"]')).toContainText("ifempty never uses its default here");
   // A mistake says what is wrong.
   await dialog.locator('[data-testid^="input-attr-formula-"]').fill('count(of consists)');
   await expect(dialog.locator('[data-testid^="related-formula-result-"]')).toContainText("Invalid formula");

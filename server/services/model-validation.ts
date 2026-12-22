@@ -31,6 +31,7 @@ import {
 import { metamodelKnowledge } from "./relationship-links";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
+import { comparisonAdviceIssues } from "@shared/comparison-advice";
 import { uncountedElementIssues } from "@shared/counted-elements";
 import { inheritedAttributes } from "@shared/type-attributes";
 import { unknownIconIssues } from "@shared/icon-check";
@@ -466,7 +467,12 @@ export async function validateView(
   // A value marked unique within its type, given to several elements of it (#190).
   issues.push(...duplicateValueIssues(typeNodes, parentMap, graph.elements, model.nodes.map((node) => node.id)));
   // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
-  if (wholeModelChecks) issues.push(...formulaUnitIssues(calculator, model.nodes.map((node) => node.id)));
+  if (wholeModelChecks) {
+    const ids = model.nodes.map((node) => node.id);
+    issues.push(...formulaUnitIssues(calculator, ids));
+    // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
+    issues.push(...comparisonAdviceIssues(graph, calculator, ids, rules));
+  }
   return issues;
 }
 
@@ -526,6 +532,8 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));
     // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
     issues.push(...formulaUnitIssues(calculator, ids));
+    // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
+    issues.push(...comparisonAdviceIssues(graph, calculator, ids, [...modelRules, ...ownRules]));
   }
   return issues;
 }
