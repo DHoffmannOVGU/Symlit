@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { useReactFlow, useStore } from "@xyflow/react";
+import { useState } from "react";
+import { useStoreApi } from "@xyflow/react";
 import { EdgeLabelRenderer } from "./EdgeLabelPortal";
 import {
   anchorSides,
@@ -12,6 +12,7 @@ import {
   type EdgeAnchor,
   type NodeRect,
 } from "../utils/edge-utils";
+import { useEdgeDrag } from "./useEdgeDrag";
 
 export const AnchorHandles = ({
   edgeId,
@@ -30,91 +31,31 @@ export const AnchorHandles = ({
   targetAnchor: EdgeAnchor;
   onDraggingChange?: (dragging: boolean) => void;
 }) => {
-  const { screenToFlowPosition, setEdges } = useReactFlow();
-  // Only the zoom level is needed; selecting a number keeps it stable between renders.
-  const zoom = useStore((state) => state?.transform?.[2] ?? 1);
-  const [dragging, setDragging] = useState<"source" | "target" | null>(null);
+  const flowStore = useStoreApi();
+  const [end, setEnd] = useState<"source" | "target">("source");
   const [activeSnapSide, setActiveSnapSide] = useState<AnchorSide | null>(null);
+  const activeRect = end === "source" ? sourceRect : targetRect;
 
-  const updateAnchor = useCallback(
-    (
-      key: "sourceAnchor" | "targetAnchor",
-      anchor: EdgeAnchor,
-      handleKey: "sourceHandle" | "targetHandle",
-      handleId?: string,
-    ) => {
-      setEdges((eds) =>
-        eds.map((edge) =>
-          edge.id === edgeId
-            ? {
-                ...edge,
-                data: { ...(edge.data || {}), [key]: anchor },
-                [handleKey]: handleId,
-              }
-            : edge,
-        ),
-      );
-    },
-    [edgeId, setEdges],
-  );
-
-  useEffect(() => {
-    if (!dragging) return;
-
-    const handleMove = (event: PointerEvent) => {
-      const rect = dragging === "source" ? sourceRect : targetRect;
-      if (!rect) return;
-      const flowPoint = screenToFlowPosition({
-        x: event.clientX,
-        y: event.clientY,
-      });
-      const threshold = 16 / (zoom || 1);
-      const snapSide = getSnapSide(rect, flowPoint, threshold);
-      const isSource = dragging === "source";
-      const anchor: EdgeAnchor = snapSide
-        ? { side: snapSide, offset: 0.5 }
-        : getClosestAnchor(rect, flowPoint);
-
-      updateAnchor(
-        isSource ? "sourceAnchor" : "targetAnchor",
-        anchor,
-        isSource ? "sourceHandle" : "targetHandle",
-        snapSide
-          ? getHandleIdForSide(isSource ? "source" : "target", snapSide)
-          : undefined,
-      );
+  const { dragging, start } = useEdgeDrag(
+    edgeId,
+    (point) => {
+      if (!activeRect) return null;
+      const snapSide = getSnapSide(activeRect, point, 16 / (flowStore.getState().transform[2] || 1));
       setActiveSnapSide(snapSide);
-    };
-
-    const handleUp = () => {
-      setDragging(null);
-      setActiveSnapSide(null);
-    };
-
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleUp);
-    return () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
-    };
-  }, [
-    dragging,
-    screenToFlowPosition,
-    sourceRect,
-    targetRect,
-    zoom,
-    updateAnchor,
-  ]);
-
-  useEffect(() => {
-    onDraggingChange?.(dragging !== null);
-  }, [dragging, onDraggingChange]);
+      const anchor: EdgeAnchor = snapSide ? { side: snapSide, offset: 0.5 } : getClosestAnchor(activeRect, point);
+      // Away from a side's centre the end belongs to no handle.
+      const handle = snapSide ? getHandleIdForSide(end, snapSide) : undefined;
+      return end === "source"
+        ? { data: { sourceAnchor: anchor }, sourceHandle: handle }
+        : { data: { targetAnchor: anchor }, targetHandle: handle };
+    },
+    onDraggingChange,
+  );
 
   if (!selected || !sourceRect || !targetRect) return null;
 
   const sourcePoint = getAnchorPoint(sourceRect, sourceAnchor);
   const targetPoint = getAnchorPoint(targetRect, targetAnchor);
-  const activeRect = dragging === "source" ? sourceRect : targetRect;
 
   return (
     <EdgeLabelRenderer>
@@ -141,9 +82,9 @@ export const AnchorHandles = ({
           transform: `translate(-50%, -50%) translate(${sourcePoint.x}px,${sourcePoint.y}px)`,
         }}
         onPointerDown={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setDragging("source");
+          setEnd("source");
+          setActiveSnapSide(null);
+          start(event);
         }}
       />
       <div
@@ -152,9 +93,9 @@ export const AnchorHandles = ({
           transform: `translate(-50%, -50%) translate(${targetPoint.x}px,${targetPoint.y}px)`,
         }}
         onPointerDown={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setDragging("target");
+          setEnd("target");
+          setActiveSnapSide(null);
+          start(event);
         }}
       />
     </EdgeLabelRenderer>
