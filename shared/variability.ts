@@ -513,13 +513,26 @@ const labelText = (data: unknown) => {
   return typeof label === "string" ? label.trim() : "";
 };
 
-/** The feature model drawn in a pattern; null when the pattern has no options. */
+/**
+ * Options in the order they are drawn: from left to right, and from top to
+ * bottom where they stand below each other. The database returns a diagram's
+ * elements in no fixed order, and which option comes first decides which
+ * alternative a pattern starts with (#424). Without a position, as given.
+ */
+function inDrawnOrder<N extends { id: string; position?: { x: number; y: number } | null }>(nodes: N[]): N[] {
+  if (nodes.some((node) => !node.position)) return nodes;
+  return [...nodes].sort(
+    (a, b) => a.position!.x - b.position!.x || a.position!.y - b.position!.y || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+/** The feature model drawn in a pattern, its options in the order they are drawn; null when the pattern has no options. */
 export function featureModelOf(flow: {
-  nodes: { id: string; data?: unknown }[];
+  nodes: { id: string; data?: unknown; position?: { x: number; y: number } | null }[];
   edges: { source: string; target: string; data?: unknown }[];
 }): FeatureModel | null {
   const options = new Map(
-    flow.nodes.flatMap((node) => {
+    inDrawnOrder(flow.nodes.filter((node) => featureOf(node.data))).flatMap((node) => {
       const feature = featureOf(node.data);
       const name = labelText(node.data);
       return feature && name ? [[node.id, { name, link: feature.link }] as const] : [];

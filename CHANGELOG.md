@@ -464,6 +464,10 @@
   they mean); an entered attribute that takes the place of one the supertype
   calculates (#255); and an element that stands for many through a quantity,
   added up once over another relationship (part of #316).
+- **A pattern always starts with the same option** (#424): without a choice, an
+  alternative takes its first option, but the database returned the options in
+  no fixed order, so now and then another one was taken. The first is now the
+  one drawn furthest left (or topmost, where they stand below each other).
 - **Formulas of a subtype read what it inherits** (#358): the type editor called
   them invalid and could not save the type, and Validate reported them on the
   metamodel, though the model calculated them correctly.
