@@ -103,7 +103,7 @@ test("validation lists issues beside the canvas and shows the element; a clean r
 
   await page.getByTestId("button-toolbar-validate").click();
   const results = page.getByTestId("validation-results");
-  await expect(results).toContainText("1 issue found");
+  await expect(results).toContainText("1 issue in this diagram");
   await expect(results).toContainText("Orphan");
   // Not a modal: the canvas stays usable, and the issue leads to its element.
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -116,7 +116,7 @@ test("validation lists issues beside the canvas and shows the element; a clean r
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   await page.getByTestId("button-validate-again").click();
   await expect(results).toHaveCount(0);
-  await expect(page.getByText("No issues found", { exact: true })).toBeVisible();
+  await expect(page.getByText("No issues in this diagram", { exact: true })).toBeVisible();
 
   // Ctrl+Z brings the element back.
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 300 } });
@@ -164,7 +164,7 @@ test("the table shows names and attribute values instead of ids, and values can 
   await expect(relationship).toContainText("Pack A");
 
   // Edit the value in the table; the element has it afterwards, and it is one undo step.
-  await mass.getByRole("spinbutton").fill("5.5");
+  await mass.getByRole("textbox").fill("5.5");
   await page.getByTestId("button-toolbar-graph").click();
   await page.locator(".react-flow__node", { hasText: "Courier" }).dblclick();
   await expect(page.getByTestId("input-attr-value-0")).toHaveValue("5.5");

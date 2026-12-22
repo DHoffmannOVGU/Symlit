@@ -474,6 +474,7 @@ export function Sidebar({
           onOpenChange={setBalanceDialogOpen}
           projectId={projectId}
           canEdit={visibleRole !== "viewer"}
+          onSaveDiagram={isDiagramDirty && currentViewId ? () => dispatchDiagramEvent("diagram-save-request", { viewId: currentViewId }) : undefined}
           initialSpaceId={balanceSpaceId}
         />
       </MountWhenOpened>

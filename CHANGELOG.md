@@ -433,6 +433,19 @@
   that cannot have a value is refused with the reason, worked out once and
   given to every attribute of the loop (before: retried per attribute, with
   a different message on some).
+- **Eight things that misled people** (found by playing people's goals through the interface, see
+  `scenarios/`):
+  - A number field takes `3,2` as 3.2 instead of 32 (#483). What can mean two numbers (`1,200`) is asked
+    about, and several pasted spreadsheet cells fill the entries of a list or are refused, never joined.
+  - In the unit picker, Enter takes the unit that was typed: `kW` is no longer kWh (#484).
+  - The balance spaces dialog follows a saved change, and says when the diagram has unsaved ones (#485).
+  - Validate says that it checked the open diagram and names the other diagrams that have issues (#486).
+    New: `GET /api/projects/:id/diagram-issues`.
+  - In a model without a metamodel, relationships between the built-in types are allowed (#487).
+  - Table attributes are no longer reported as an unknown kind (#488).
+  - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
+    hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
+  - Reversing a relationship turns its arrowhead with it (#499).
 - **A rule whose own calculation fails says so** (#456): a division by zero, a
   square root of a negative or a text in a calculation made the comparison
   silently not hold, and with `not` in front it held. Validate (editor and API)

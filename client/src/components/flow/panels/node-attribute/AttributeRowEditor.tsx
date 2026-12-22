@@ -6,6 +6,7 @@ import { MultiselectValue } from "./MultiselectValue";
 import { TableValueEditor } from "./TableValueEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -742,23 +743,14 @@ export function AttributeRowEditor({
                     data-testid={`input-attr-value-${index}`}
                   />
                 ) : (
-                  <Input
-                    type="number"
+                  <NumberInput
                     value={attr.value}
-                    onChange={(e) =>
-                      onAttributeChange(attr.id, "value", e.target.value)
-                    }
+                    onValueChange={(value) => onAttributeChange(attr.id, "value", value)}
                     placeholder="e.g. 150"
                     className="h-8 text-sm"
                     data-testid={`input-attr-value-${index}`}
                   />
                 )}
-                {attr.type === "number" && notANumber(attr.value) ? (
-                  // A number field cannot show text (from an import): say what it holds.
-                  <p className="text-xs text-destructive" data-testid={`text-attr-not-number-${index}`}>
-                    Holds "{String(attr.value).trim()}", which is not a number. Formulas and rules cannot use it: enter the number alone.
-                  </p>
-                ) : null}
               </div>
               {attr.type === "number" ? (
                 <div className="space-y-1">
@@ -774,10 +766,4 @@ export function AttributeRowEditor({
           )}
     </div>
   );
-}
-
-/** A number attribute's value that is set but is not a number ("78 Ah"). */
-function notANumber(value: unknown): boolean {
-  const raw = value == null ? "" : String(value).trim();
-  return raw !== "" && !Number.isFinite(Number(raw));
 }

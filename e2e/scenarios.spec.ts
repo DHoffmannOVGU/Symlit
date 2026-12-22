@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
-import { attributeRow, newProject, notYet, openAttribute, openFromSidebar, SOON, unique, validate } from "./support/scenarios";
+import { attributeRow, closeDialog, newProject, notYet, openAttribute, openFromSidebar, SOON, unique, validate } from "./support/scenarios";
 import {
   addAttribute, addRule, card, connect, openEditor, openRelationship, saveDiagram, saveEditor, saveRelationship, setValues, tableCell,
 } from "./support/tutorial";
@@ -93,9 +93,8 @@ test("S01 does the bike get too heavy: parts, a total that follows, a warning", 
     await page.getByTestId("model-rules-panel").getByRole("button", { name: /close/i }).click();
     const issues = await validate(page);
     expect(issues.join("\n")).toContain("Too heavy");
-    await notYet(487, "relationships between built-in types are accepted", async () => {
-      expect(issues.join("\n")).not.toContain("is not allowed for");
-    });
+    // Relationships between built-in types are accepted (#487).
+    expect(issues.join("\n")).not.toContain("is not allowed for");
   });
 });
 
@@ -114,9 +113,15 @@ test("S02 values from a datasheet: what is typed is what is kept", async ({ page
   await type("3.2");
   await expect(value).toHaveValue("3.2");
   await type("3,2");
-  await notYet(483, "3,2 typed in an English browser does not become 32", async () => {
-    await expect(value).not.toHaveValue("32", SOON);
-  });
+  // 3,2 typed in an English browser is 3.2, not 32, once the field is left (#483).
+  await expect(value).toHaveValue("3,2");
+  await page.keyboard.press("Tab");
+  await expect(value).toHaveValue("3.2");
+  // 1200 to some and 1.2 to others: asked about, not guessed.
+  await type("1,200");
+  await expect(dialog).toContainText("Can mean two numbers: write 1200 or 1.2.");
+  await type("0,05");
+  await expect(dialog).not.toContainText("two numbers");
 
   const unit = dialog.getByRole("button", { name: /No unit|·/ });
   const pick = async (symbol: string) => {
@@ -128,9 +133,8 @@ test("S02 values from a datasheet: what is typed is what is kept", async ({ page
   await pick("kg");
   await expect(unit).toContainText("kilogram");
   await pick("kW");
-  await notYet(484, "typing kW and Enter gives kW", async () => {
-    await expect(unit).toContainText("kilowatt ·", SOON);
-  });
+  // Typing kW and Enter gives kW (#484).
+  await expect(unit).toContainText("kilowatt ·");
 });
 
 test("S03 does the tank run dry: the level hour by hour, before and after a change", async ({ page, request }) => {
@@ -150,7 +154,7 @@ test("S03 does the tank run dry: the level hour by hour, before and after a chan
   await test.step("Then it is empty after 10 hours", async () => {
     await expect(hour("5")).toContainText("10");
     await expect(hour("24")).toContainText("-28");
-    await page.keyboard.press("Escape");
+    await closeDialog(page);
     await openEditor(page, "Tank");
     await expect(attributeRow(page, "level")).toContainText("-28");
   });
@@ -158,17 +162,21 @@ test("S03 does the tank run dry: the level hour by hour, before and after a chan
   await test.step("When the pump is turned up to 14, then the level follows everywhere", async () => {
     await setValues(page, { inflow: 14 });
     await saveEditor(page);
-    await saveDiagram(page);
+    // Not saved yet: the balance says that it does not count the change, and offers to save.
+    let dialog = await openFromSidebar(page, "Balance spaces");
+    await expect(dialog.getByTestId("balance-unsaved")).toBeVisible();
+    await dialog.getByTestId("button-balance-save-diagram").click();
+    await expect(dialog.getByTestId("balance-unsaved")).toBeHidden();
+    await closeDialog(page);
     await openEditor(page, "Tank");
     await expect(attributeRow(page, "level")).toContainText("68");
     await page.getByTestId("button-cancel-attributes").click();
-    const dialog = await openFromSidebar(page, "Balance spaces");
+    dialog = await openFromSidebar(page, "Balance spaces");
     // The dialog remembers whether the table was open.
     if (!(await dialog.getByTestId("balance-curves-table").isVisible())) await dialog.getByTestId("button-balance-curves-table").click();
     await expect(hour("0")).toContainText("20");
-    await notYet(485, "the balance space follows a saved change", async () => {
-      await expect(hour("24")).toContainText("68", SOON);
-    });
+    // The balance space follows a saved change (#485).
+    await expect(hour("24")).toContainText("68");
   });
 });
 
@@ -176,9 +184,8 @@ test("S04 a risk got worse: the form, the number and the Excel file follow", asy
   await newProject(page, { template: "Process FMEA" });
   await expect(card(page, "Gasket missing").first()).toBeVisible();
   const untouched = await validate(page);
-  await notYet(488, "the untouched template passes its own check", async () => {
-    expect(untouched.join("\n")).not.toContain("unknown kind");
-  });
+  // The untouched template passes its own check (#488).
+  expect(untouched.join("\n")).not.toContain("unknown kind");
 
   const row = page.getByTestId("sheet-table").getByRole("row").filter({ hasText: "Worn bit" });
   let sheet = await openFromSidebar(page, "Sheets");
@@ -187,7 +194,7 @@ test("S04 a risk got worse: the form, the number and the Excel file follow", asy
   await notYet(493, "a cell of the sheet leads to its element", async () => {
     await expect(page.getByTestId("node-attribute-panel").or(sheet.locator("td input")).first()).toBeVisible(SOON);
   });
-  await page.keyboard.press("Escape");
+  await closeDialog(page);
 
   await page.getByRole("tab", { name: "Diagrams" }).click();
   await page.locator('[data-sidebar="sidebar"]').getByText("20 Screw cover").click();
@@ -201,7 +208,7 @@ test("S04 a risk got worse: the form, the number and the Excel file follow", asy
   const download = page.waitForEvent("download");
   await sheet.getByTestId("button-sheet-download").click();
   expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
-  await page.keyboard.press("Escape");
+  await closeDialog(page);
   expect((await validate(page)).join("\n")).toContain("no action is planned");
 });
 
@@ -211,13 +218,13 @@ test("S05 which requirement is not covered: the answer is complete", async ({ pa
 
   // Pressed once, where the project opens. The uncovered requirement is in the next diagram.
   await validate(page);
-  await notYet(486, "Validate does not give an all-clear while another diagram has issues", async () => {
-    await expect(page.getByText("The model follows its metamodels and all model rules.").first()).toBeHidden(SOON);
-  });
+  // Validate does not give an all-clear while another diagram has issues, and leads there (#486).
+  await expect(page.getByText(/^2 other diagrams have issues: Regulator \(\d+\), Fleet operator \(\d+\)\.$/).first()).toBeVisible();
+  await expect(page.getByTestId("button-open-diagram-with-issues")).toHaveText("Open Regulator");
 
   const sheet = await openFromSidebar(page, "Sheets");
   await expect(sheet.getByTestId("sheet-table").getByRole("row").filter({ hasText: "Front and rear lights" })).toContainText("not allocated");
-  await page.keyboard.press("Escape");
+  await closeDialog(page);
 
   await page.getByRole("tab", { name: "Diagrams" }).click();
   await page.locator('[data-sidebar="sidebar"]').getByText("Regulator").click();
@@ -237,9 +244,8 @@ test("P02 a requirement nobody covers: a diagram of one's own is checked too", a
   await expect(card(page, "New System requirement").first()).toBeVisible();
 
   const issues = await validate(page);
-  await notYet(498, "the template's rules hold in a new diagram", async () => {
-    expect(issues.join("\n")).toContain("No system element satisfies this requirement yet");
-  });
+  // The template's rules hold in a new diagram (#498).
+  expect(issues.join("\n")).toContain("No system element satisfies this requirement yet");
 });
 
 test("P02 a line drawn the wrong way round can be turned, and one sees it", async ({ page, request }) => {
@@ -262,9 +268,8 @@ test("P02 a line drawn the wrong way round can be turned, and one sees it", asyn
   await page.locator('[title="Reverse edge direction"]').click();
   await expect.poll(from).not.toBe(fromBefore);
   await page.waitForTimeout(300); // the line and its arrowhead are redrawn one after the other
-  await notYet(499, "the arrowhead moves to the other end", async () => {
-    expect(await arrowAt()).not.toBe(before);
-  });
+  // The arrowhead moves to the other end (#499).
+  expect(await arrowAt()).not.toBe(before);
 });
 
 test("S06 heating month by month: a value for each month and a total", async ({ page }) => {
@@ -298,6 +303,13 @@ test("S06 heating month by month: a value for each month and a total", async ({ 
     await page.getByTestId("node-attribute-panel").getByLabel(new RegExp(month)).fill(value);
   }
   await expect(attributeRow(page, "winter")).toContainText("3000");
+  // A row copied from a spreadsheet fills the months, rather than one of them with all its digits (#483).
+  await page.getByTestId("node-attribute-panel").getByLabel(/January/).evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "1.200,5\t1000\t900");
+    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(attributeRow(page, "winter")).toContainText("3100.5");
 
   await page.getByTestId("input-node-label").fill("Our house");
   await page.keyboard.press("Escape");

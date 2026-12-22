@@ -193,6 +193,30 @@ describe("built-in project templates", () => {
     assert.equal(shared.length, 0, "every creation has its own elements");
   });
 
+  test("T3b: an untouched template passes Validate but for what its example shows, also in a new diagram (#488, #498)", async () => {
+    for (const { id } of (await ok("GET", "/api/project-templates")) as Json[]) {
+      const { project, projects } = await ok("POST", `/api/project-templates/${id}/projects`, {});
+      for (const created of projects ?? [project]) {
+        const { issues } = await ok("POST", `/api/projects/${created.id}/validate`);
+        assert.ok(!issues.some((issue: Json) => /unknown kind|checks nothing/.test(issue.message)), `${id}: ${JSON.stringify(issues)}`);
+      }
+      // Rules that every diagram repeats would not hold in the next one: they belong to the metamodel.
+      const names = (await viewsOf(project.id)).flatMap((view) => (view.modelRules ?? []).map((rule: Json) => rule.name));
+      assert.equal(new Set(names).size, names.length, `${id} repeats rules in its diagrams`);
+    }
+  });
+
+  test("T3c: the issues of each diagram are counted, as someone who opens it would see them (#486)", async () => {
+    const { project } = await ok("POST", "/api/project-templates/requirements-fulfilment/projects", {});
+    const counts = (await ok("GET", `/api/projects/${project.id}/diagram-issues`)) as Json[];
+    assert.deepEqual(counts.map(({ name }) => name), (await viewsOf(project.id)).map((view) => view.name));
+    for (const { viewId, issues } of counts) {
+      assert.equal(issues, (await ok("POST", `/api/views/${viewId}/validate`)).issues.length);
+    }
+    assert.ok(counts.some(({ issues }) => issues === 0) && counts.some(({ issues }) => issues > 0));
+    assert.equal((await request("GET", "/api/projects/999999/diagram-issues")).status, 404);
+  });
+
   test("T4: a metamodel template keeps its setup unless one is chosen", async () => {
     const plain = await ok("POST", "/api/project-templates/requirements-baseline/projects", {});
     assert.equal(plain.project.projectType, "metamodel");

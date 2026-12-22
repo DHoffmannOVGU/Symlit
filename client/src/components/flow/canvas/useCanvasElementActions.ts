@@ -339,8 +339,8 @@ export function useCanvasElementActions({
             ...existingData,
             // The other way round, it is not the metamodel relationship it was made from.
             relationId: undefined,
-            sourceArrow: existingData.targetArrow,
-            targetArrow: existingData.sourceArrow,
+            // The arrowhead stays with "target", so it moves to the other element (#499);
+            // where a line ends on an element, and that element's role, stay with the element.
             sourceAnchor: existingData.targetAnchor,
             targetAnchor: existingData.sourceAnchor,
             sourceRole: existingData.targetRole,

@@ -77,6 +77,9 @@ balances: attributes by name, such as `mass flow`.
 
 ### Over time
 
+The balance is added up from the model as saved. While the diagram has changes that are not saved, the
+dialog says so and offers to save them.
+
 Time passes only in a balance space, and only when it has a time span. **Edit** a space, choose **Over
 a time span**, and give the span, its unit and how often a value is shown. The
 [Stocks](Metamodels#stocks-amounts-that-change) of the elements inside are followed over the span, and

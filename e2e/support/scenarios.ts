@@ -52,7 +52,7 @@ export async function newProject(
 /** Presses Validate and gives what it says: the issues, or none for the all-clear. */
 export async function validate(page: Page): Promise<string[]> {
   await page.getByRole("button", { name: "Validate", exact: true }).click();
-  const clear = page.getByText("No issues found", { exact: true }).first();
+  const clear = page.getByText("No issues in this diagram", { exact: true }).first();
   const issues = page.getByTestId(/^validation-issue-\d+$/);
   await expect(clear.or(issues.first()).first()).toBeVisible();
   return issues.allInnerTexts();
@@ -63,6 +63,12 @@ export async function openFromSidebar(page: Page, name: string) {
   await page.locator('[data-sidebar="sidebar"]').getByText(name, { exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   return page.getByRole("dialog");
+}
+
+/** Closes the open dialog by its button: Escape closes a message in the corner first, when there is one. */
+export async function closeDialog(page: Page) {
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
 }
 
 /** The row of an attribute in the open element editor. */

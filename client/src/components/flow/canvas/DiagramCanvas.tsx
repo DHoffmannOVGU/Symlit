@@ -242,6 +242,7 @@ function FlowInner({
   const validation = useDiagramValidation({
     modelRules: activeModelRules,
     inheritedModelRuleIds,
+    isDirty,
   });
   const {
     handleCanvasEdgeCreated,

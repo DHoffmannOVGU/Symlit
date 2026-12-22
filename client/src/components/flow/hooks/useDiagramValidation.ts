@@ -4,7 +4,11 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
 import { outOfRangeIssues, outOfRangeRelationshipIssues } from "@shared/attribute-range";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
-import { useCallback, useEffect, useState } from "react";
+import { createElement, useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { api } from "@shared/routes";
+import { ToastAction } from "@/components/ui/toast";
+import { apiCall } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 
@@ -29,17 +33,34 @@ export type { ValidationIssue };
 interface UseDiagramValidationParams {
   modelRules?: ModelRule[];
   inheritedModelRuleIds?: Set<string>;
+  /** The open diagram has changes that are not saved: the other diagrams are checked without them. */
+  isDirty?: boolean;
 }
+
+/** A diagram of the project other than the open one, with the number of issues in it. */
+export interface OtherDiagramIssues {
+  viewId: number;
+  name: string;
+  issues: number;
+}
+
+/** "2 other diagrams have issues: Rider (3), Regulator (1)." */
+const otherDiagramsText = (diagrams: OtherDiagramIssues[]) => {
+  const named = diagrams.slice(0, 3).map((diagram) => `${diagram.name} (${diagram.issues})`);
+  const more = diagrams.length - named.length;
+  return `${diagrams.length === 1 ? "Another diagram has" : `${diagrams.length} other diagrams have`} issues: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
+};
 
 export function useDiagramValidation({
   modelRules = [],
   inheritedModelRuleIds = new Set(),
+  isDirty = false,
 }: UseDiagramValidationParams) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
+  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
   const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
@@ -49,7 +70,19 @@ export function useDiagramValidation({
     [],
   );
   const [highlightIssues, setHighlightIssues] = useState(false);
+  // Validate checks the open diagram; these are the others that have issues too (#486).
+  const [otherDiagrams, setOtherDiagrams] = useState<OtherDiagramIssues[]>([]);
+  const checkRun = useRef(0);
   const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const openDiagram = useCallback((id: number) => navigate(`/project/${projectId}/view/${id}`), [navigate, projectId]);
+  // An answer that comes after the diagram was left is about another one.
+  useEffect(() => {
+    setOtherDiagrams([]);
+    return () => {
+      checkRun.current += 1;
+    };
+  }, [viewId]);
 
   const applyIssueHighlights = useCallback(
     (enable: boolean, issues = validationIssues) => {
@@ -97,6 +130,11 @@ export function useDiagramValidation({
    */
   const showResult = useCallback(
     (issues: ValidationIssue[]) => {
+      const run = ++checkRun.current;
+      setOtherDiagrams([]);
+      const others = apiCall(api.projects.diagramIssues, { params: { id: projectId } })
+        .then((counts) => counts.filter((diagram) => diagram.viewId !== viewId))
+        .then((diagrams) => (run === checkRun.current ? diagrams : null), () => null);
       setValidationIssues(issues);
       emitTutorialSignal("validation-run");
       if (issues.length === 0) {
@@ -104,20 +142,36 @@ export function useDiagramValidation({
         setValidationOpen(false);
         setHighlightIssues(false);
         applyIssueHighlights(false, []);
-        toast({
-          title: "No issues found",
-          description:
-            projectType === "instance"
-              ? "The model follows its metamodels and all model rules."
-              : "All model rules pass.",
+        const follows = projectType === "instance" ? "It follows its metamodels and all model rules." : "All model rules pass.";
+        const shown = toast({ title: "No issues in this diagram", description: follows });
+        void others.then((diagrams) => {
+          if (!diagrams?.length) return;
+          const withIssues = diagrams.filter((diagram) => diagram.issues > 0);
+          if (withIssues.length === 0) {
+            shown.update({ id: shown.id, description: `${follows} The other ${diagrams.length === 1 ? "diagram has" : `${diagrams.length} diagrams have`} none either.` });
+            return;
+          }
+          const [first] = withIssues;
+          shown.update({
+            id: shown.id,
+            description: `${otherDiagramsText(withIssues)}${isDirty ? " They were checked as last saved." : ""}`,
+            action: createElement(
+              ToastAction,
+              { altText: `Open ${first.name}`, onClick: () => openDiagram(first.viewId), "data-testid": "button-open-diagram-with-issues" } as never,
+              `Open ${first.name.length > 24 ? "it" : first.name}`,
+            ) as never,
+          });
         });
         return;
       }
+      void others.then((diagrams) => {
+        if (diagrams) setOtherDiagrams(diagrams.filter((diagram) => diagram.issues > 0));
+      });
       setValidationOpen(true);
       setHighlightIssues(true);
       applyIssueHighlights(true, issues);
     },
-    [applyIssueHighlights, projectType, toast],
+    [applyIssueHighlights, isDirty, openDiagram, projectId, projectType, toast, viewId],
   );
 
   const validate = useCallback(() => {
@@ -293,6 +347,8 @@ export function useDiagramValidation({
   return {
     applyIssueHighlights,
     handleValidate,
+    otherDiagrams,
+    openDiagram,
     highlightIssues,
     setHighlightIssues,
     validationIssues,
