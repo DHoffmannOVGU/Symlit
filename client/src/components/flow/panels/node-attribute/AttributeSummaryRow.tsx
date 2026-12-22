@@ -9,6 +9,7 @@ import { canHaveRange, entriesRangeProblem, rangeProblem, rangeText, type Attrib
 import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -144,17 +145,24 @@ export function AttributeSummaryRow({
         />
       );
     }
+    const field = {
+      "aria-label": `${attr.name} ${valueLabel.toLowerCase()}`,
+      "data-testid": `input-attr-value-${index}`,
+      "data-attribute-name": attr.name,
+    };
     return (
       <div className="flex items-center gap-1.5">
-        <Input
-          type={attr.type === "number" ? "number" : "text"}
-          value={attr.value}
-          onChange={(event) => onValueChange(event.target.value)}
-          className={cn("h-8 text-sm", attr.type === "string" ? "w-[180px]" : "w-[110px]")}
-          aria-label={`${attr.name} ${valueLabel.toLowerCase()}`}
-          data-testid={`input-attr-value-${index}`}
-          data-attribute-name={attr.name}
-        />
+        {attr.type === "number" ? (
+          <NumberInput value={attr.value} onValueChange={onValueChange} className="h-8 w-[110px] text-sm" {...field} />
+        ) : (
+          <Input
+            type="text"
+            value={attr.value}
+            onChange={(event) => onValueChange(event.target.value)}
+            className={cn("h-8 text-sm", attr.type === "string" ? "w-[180px]" : "w-[110px]")}
+            {...field}
+          />
+        )}
         {unit ? <span className="w-10 text-xs text-muted-foreground">{unit}</span> : null}
       </div>
     );

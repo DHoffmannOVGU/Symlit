@@ -149,6 +149,13 @@ relationship is renamed in the metamodel, saving the metamodel renames the model
 from it too; the confirmation says how many. A relationship renamed in a model is its own and keeps its
 name.
 
+Validate checks the open diagram, with changes that are not saved yet, and says so. When other
+diagrams of the project have issues, it names them with their number and opens them on a click; those
+are checked as last saved.
+
+In a model without a metamodel, elements have the built-in types, and any relationship between them
+is allowed.
+
 Pressed while the metamodel is still loading, Validate waits for it.
 
 The results appear in a panel beside the canvas, so you can fix things while the list stays open.
@@ -156,7 +163,7 @@ The results appear in a panel beside the canvas, so you can fix things while the
 The same checks run without the editor: `POST /api/views/:id/validate` returns the issues the editor
 lists for that diagram (rules of the metamodels and the model, structure, attributes, loops of
 formulas), so a script or CI can check a model. `POST /api/projects/:id/validate` does it for all of
-a model's diagrams at once and lists each issue once. `GET /api/projects/:id/graph` returns a model's
+a model's diagrams at once and lists each issue once, and `GET /api/projects/:id/diagram-issues` counts them per diagram. `GET /api/projects/:id/graph` returns a model's
 elements with their calculated values.
 
 The server applies the same checks when saving: elements and relationships that do not fit

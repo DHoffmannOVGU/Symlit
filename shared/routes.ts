@@ -516,6 +516,15 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /** How many issues Validate finds in each diagram, as saved (#486). */
+    diagramIssues: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/diagram-issues',
+      responses: {
+        200: z.array(z.object({ viewId: z.number(), name: z.string(), issues: z.number() })),
+        404: errorSchemas.notFound,
+      },
+    },
     graph: {
       method: 'GET' as const,
       path: '/api/projects/:id/graph',

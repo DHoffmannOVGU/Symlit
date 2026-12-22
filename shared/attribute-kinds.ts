@@ -15,6 +15,7 @@ export const ATTRIBUTE_KIND_LABELS = {
   date: "Date",
   list: "List",
   multiselect: "Multiselect",
+  table: "Table",
 } as const;
 
 /** What files written by hand call a kind, and the kind they mean. */

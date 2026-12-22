@@ -93,18 +93,35 @@ export function findUnit(symbol: string): { unit: UnitDefinition; quantity: stri
   return bySymbol.get(symbol.trim());
 }
 
+/** How well a unit answers what was typed: its symbol exactly, in any case, the start of its symbol, its name, or less. */
+const searchRank = (unit: UnitDefinition, typed: string) => {
+  const lower = typed.toLowerCase();
+  const symbol = unit.symbol.toLowerCase();
+  const name = unit.name.toLowerCase();
+  if (unit.symbol === typed) return 0;
+  if (symbol === lower) return 1;
+  if (name === lower) return 2;
+  if (symbol.startsWith(lower)) return 3;
+  if (name.startsWith(lower)) return 4;
+  return 5;
+};
+
 /**
  * Catalog groups filtered by a search: matches the symbol, the unit's name
- * or the quantity ("energy" lists every energy unit). Empty search: everything.
+ * or the quantity ("energy" lists every energy unit). The best match comes
+ * first, since Enter takes it: "kW" is the kilowatt, not the kilowatt-hour
+ * (#484). Empty search: everything, in the catalog's order.
  */
 export function searchUnits(query: string): QuantityGroup[] {
   const q = query.trim().toLowerCase();
   if (!q) return UNIT_CATALOG;
+  const rank = (unit: UnitDefinition) => searchRank(unit, query.trim());
   return UNIT_CATALOG.map((group) => {
-    if (group.quantity.toLowerCase().includes(q)) return group;
-    const units = group.units.filter(
-      (unit) => unit.symbol.toLowerCase().includes(q) || unit.name.toLowerCase().includes(q),
-    );
-    return { quantity: group.quantity, units };
-  }).filter((group) => group.units.length > 0);
+    const found = group.quantity.toLowerCase().includes(q)
+      ? group.units
+      : group.units.filter((unit) => unit.symbol.toLowerCase().includes(q) || unit.name.toLowerCase().includes(q));
+    return { quantity: group.quantity, units: [...found].sort((a, b) => rank(a) - rank(b)) };
+  })
+    .filter((group) => group.units.length > 0)
+    .sort((a, b) => rank(a.units[0]) - rank(b.units[0]));
 }

@@ -1,4 +1,4 @@
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import type { ValueList } from "@shared/value-lists";
 import type { NodeAttribute } from "../../types";
 
@@ -35,7 +35,7 @@ export function EntryValues({
   if (list.entries.length === 0) return <p className="text-xs text-muted-foreground">{list.name} has no entries yet.</p>;
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2" data-testid={testId}>
-      {list.entries.map((entry) => {
+      {list.entries.map((entry, index) => {
         const result = results?.[entry.id];
         return (
           <label key={entry.id} className="block min-w-0 space-y-0.5">
@@ -49,10 +49,16 @@ export function EntryValues({
                 {result?.error ? "Invalid" : result?.value || "–"}
               </span>
             ) : (
-              <Input
-                type="number"
+              <NumberInput
                 value={attr.values?.[entry.id] ?? ""}
-                onChange={(event) => onChange({ ...attr.values, [entry.id]: event.target.value })}
+                onValueChange={(value) => onChange({ ...attr.values, [entry.id]: value })}
+                // A row or column of a spreadsheet fills the entries from this one on.
+                onPasteCells={(values) => {
+                  const entries = list.entries.slice(index, index + values.length);
+                  if (entries.length < values.length) return false;
+                  onChange({ ...attr.values, ...Object.fromEntries(entries.map(({ id }, at) => [id, values[at]])) });
+                  return true;
+                }}
                 aria-label={`${attr.name} for ${entry.name}, ${label.toLowerCase()}`}
                 className="h-8 text-sm"
                 data-testid={`${testId}-${entry.name}`}
