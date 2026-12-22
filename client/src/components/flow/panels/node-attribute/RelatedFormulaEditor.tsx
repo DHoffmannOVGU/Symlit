@@ -8,6 +8,7 @@ import type { NodeAttribute } from "../../types";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useRelatedCalculation } from "../../related/RelatedCalculationProvider";
+import { unusedDefaultOf } from "@shared/comparison-advice";
 import { FormulaUnitNote } from "./FormulaUnitNote";
 
 export interface RelatedFormulaState {
@@ -81,6 +82,7 @@ export function RelatedFormulaEditor({
   const formula = draft ?? displayRelatedFormula(attr.formula ?? "", context);
   // As Apply stores it: text typed before the project's relationships loaded is linked with them now.
   const unlinked = unlinkedRelatedReferences(storeRelatedFormula(formula, context), context);
+  const unusedDefault = unusedDefaultOf(formula);
   const change = (text: string) => {
     onDraftChange(text);
     onStoredChange(storeRelatedFormula(text, context));
@@ -183,6 +185,11 @@ export function RelatedFormulaEditor({
             ) : null}
           </div>
         ))}
+        {unusedDefault ? (
+          <p className="mt-1 text-[11px] text-amber-700" data-testid={`related-formula-unused-default-${index}`}>
+            {unusedDefault}.
+          </p>
+        ) : null}
         <div className="mt-1">
           <FormulaUnitNote state={state} unit={attr.unit} index={index} />
         </div>

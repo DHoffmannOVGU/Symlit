@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- **Dates and counting in formulas** (#401, #446, part of #432): `year`, `month`, `day` and
+  `date(year, month, day)`, whole calendar months with `months(from, to)` and
+  `addmonths(date, n)`, and `comb(n, k)` and `factorial(n)`.
+- **Validate** reports a rule that compares different units (#410), a rule or
+  formula that compares a list with a value that is not one of its options (#421),
+  a text added to a number (#390), and an `ifempty` around `sum` or `count`,
+  whose default is never used (#415).
 - **The table sorts by a column** (part of #332): a click on a heading sorts the
   elements or relationships by it, a second click the other way round, a third
   as before. Empty cells come last, and rows stay where they are while a value
@@ -303,6 +310,15 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **Empty values in formulas** (#279, #372): when there are related elements
+  and one of them has no value to take, or a `where` cannot be decided for it,
+  the result stays empty and names the element and attribute, instead of
+  `ifempty` giving its default. Some values that showed 0 become empty with a
+  reason; `sum(ifempty([x], 0) of "…")` gives a default per element. `[x] is
+  set` is no for a value there is nothing for (the end of a chain).
+- `lowest([x])` and `highest([x])` of a value without a range give the value (#389).
+- Adding two dates, or multiplying one, is a mistake instead of a number of
+  days since 1970 (#430).
 - Fewer dependencies: `framer-motion`, `react-hook-form`, `@hookform/resolvers`,
   `date-fns`, `drizzle-zod`, `@tailwindcss/vite` and `@tailwindcss/typography`
   are gone (70 packages in the lockfile, among them an unused native SQLite

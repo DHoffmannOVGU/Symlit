@@ -200,7 +200,7 @@ describe("library metamodels are verified on their examples", () => {
     // Validate in a metamodel checks its rules against its own types too, where the
     // RPN has no inputs: one note, not a mistake in the metamodel.
     assert.deepEqual(await issuesOf(copy.project.id), [
-      'High RPN: could not be checked for Cause: it reads "RPN" of Cause ("severity" of Failure mode cannot be calculated: "severity" of Effect has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
+      'High RPN: could not be checked for Cause: it reads "RPN" of Cause ("severity" of Effect has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
     ]);
     // Two causes reach an RPN of 100 without an action yet: the rule points them out.
     assert.deepEqual(await issuesOf(copy.example.id), [
