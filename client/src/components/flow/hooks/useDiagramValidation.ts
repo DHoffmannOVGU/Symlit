@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
-import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, relationshipFormulaIssues, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
 import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
@@ -231,6 +231,8 @@ export function useDiagramValidation({
       issues.push(...duplicateValueIssues(typeNodes, parentMap, ruleGraph.elements, nodes.map((node) => node.id)));
       // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
       issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
+      // Relationships' formulas (#288), which can read their two ends (#98).
+      issues.push(...relationshipFormulaIssues(edges.map((edge) => edge.id), calculator));
       // A balance space whose conserved quantity does not come out as it goes in.
       issues.push(...balanceSpaceIssues(readBalanceSpaces(project?.balanceSpaces), ruleGraph, calculator, nodes.map((node) => node.id)));
       // Comparisons that cannot be meant (#410, #421) and a default never used (#415).

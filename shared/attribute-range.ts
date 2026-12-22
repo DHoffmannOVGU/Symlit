@@ -171,7 +171,7 @@ function outOfRangeDuring(
 export function outOfRangeRelationshipIssues(
   relationships: Array<{ id: string; source: string; target: string; name?: string; attributes?: RangeCheckAttribute[] | null }>,
   graph: Pick<RelatedGraph, "elements">,
-  calculator?: Pick<RelatedCalculator, "currentValue">,
+  calculator?: Pick<RelatedCalculator, "currentValue" | "link">,
 ): ValidationIssue[] {
   if (!relationships.some((relationship) => relationship.attributes?.some((attribute) => cleanRange(attribute?.range)))) return [];
   const names = new Map(graph.elements.map((element) => [element.id, element.name.trim()]));
@@ -181,7 +181,7 @@ export function outOfRangeRelationshipIssues(
     const attributes = relationship.attributes ?? [];
     for (const attribute of attributes) {
       if (!cleanRange(attribute.range)) continue;
-      const link = { id: `range:${relationship.id}`, name: relationship.name ?? "", type: "", attributes: attributes as GraphAttribute[] };
+      const link = calculator?.link(relationship.id) ?? { id: `range:${relationship.id}`, name: relationship.name ?? "", type: "", attributes: attributes as GraphAttribute[] };
       const value = calculator ? calculator.currentValue(link, attribute as GraphAttribute) : attribute.value;
       const problem = rangeProblem({ ...attribute, value });
       if (!problem) continue;

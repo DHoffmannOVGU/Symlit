@@ -293,7 +293,8 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
     for (const [readFrom, holder] of places) {
       const attribute = holder.attributes?.find((candidate) => sameName(candidate.name ?? "", name));
       if (!attribute) continue;
-      const number = numberAt(readFrom === "relationship" ? null : (holder as GraphElement), attribute);
+      const link = readFrom === "relationship" && holder.id ? calculator.link(holder.id) : undefined;
+      const number = numberAt(readFrom === "relationship" ? (link ?? null) : (holder as GraphElement), attribute);
       return { readFrom, value: Number.isFinite(number) ? number : null, unit: (attribute.unit ?? "").trim() };
     }
     return { readFrom: null, value: null, unit: "" };

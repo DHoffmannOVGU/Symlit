@@ -69,7 +69,15 @@ import { timeUnitOf, TIME_UNIT_KEYS, type TimeUnit } from "./time-units";
  * Whose value a reference reads: the element the expression is looking at
  * (`focus`), or the element the formula or rule belongs to (`own`).
  */
-export type ReferenceScope = "focus" | "own";
+/**
+ * Whose attribute a reference names: the element looked at, `own` (the one
+ * the formula belongs to), `source` or `target` (an end of the relationship
+ * the formula belongs to), or `link` (the relationship an aggregate followed
+ * to the related element) (#98).
+ */
+export type ReferenceScope = "focus" | "own" | "source" | "target" | "link";
+/** `source [x]`, `target [x]` and `link [x]`: attributes of something else than the element or relationship itself. */
+export const readsAcross = (reference: { scope: ReferenceScope }) => reference.scope !== "focus" && reference.scope !== "own";
 
 /** What can be read of an element besides its attributes. */
 export type ElementField = "name" | "type" | "description";
@@ -108,7 +116,7 @@ export type Expr =
   | { kind: "truth"; value: TruthWord }
   | ReferenceExpr
   /** `name`, `type`, `description`, `own name`: the element's name, type or description. */
-  | { kind: "field"; scope: ReferenceScope; field: ElementField }
+  | { kind: "field"; scope: "focus" | "own"; field: ElementField }
   | { kind: "negate"; operand: Expr }
   | { kind: "binary"; operator: "+" | "-" | "*" | "/" | "^"; left: Expr; right: Expr }
   /** A function over values. `count([zones])`, `lowest([x])` and `highest([x])` are calls on one reference. */
@@ -393,6 +401,15 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
         return { kind: "field", scope: "own", field: wordOf(next) as ElementField };
       }
       throw new Error("After own comes an attribute in square brackets, name, type or description: own [mass].");
+    }
+    // source [level], target [level], link [share]: a relationship's ends, and the relationship followed.
+    if (lower === "source" || lower === "target" || lower === "link") {
+      const next = peek();
+      if (next?.type === "reference") {
+        position += 1;
+        return referenceOf(next, lower);
+      }
+      if (!isSymbol(next, "(")) throw new Error(`After ${lower} comes an attribute in square brackets: ${lower} [mass].`);
     }
     // any of "consists of" …: a condition over related elements.
     const quantifier = QUANTIFIER_WORDS.get(lower);
@@ -863,7 +880,7 @@ export function printExpression(node: Expr): string {
       case "truth":
         return current.value;
       case "reference":
-        return current.scope === "own" ? `own [${current.name}]` : `[${current.name}]`;
+        return current.scope === "focus" ? `[${current.name}]` : `${current.scope} [${current.name}]`;
       case "field":
         return current.scope === "own" ? `own ${current.field}` : current.field;
       case "negate": {
@@ -990,7 +1007,8 @@ export function frameReferences(node: Expr): ReferenceExpr[] {
 }
 
 /** The names of `frameReferences`: the attributes of its own element a formula needs to be there. */
-export const formulaReferenceNames = (node: Expr): string[] => frameReferences(node).map((reference) => reference.name);
+export const formulaReferenceNames = (node: Expr): string[] =>
+  frameReferences(node).flatMap((reference) => (readsAcross(reference) ? [] : [reference.name]));
 
 /** An aggregate, share or phrase of an expression. */
 export interface FoundPath {
@@ -1095,12 +1113,16 @@ function walk(
   visit(node, null, false);
 }
 
-/** Every reference of an expression with where it stands, in the order they are written. */
+/**
+ * Every reference of an expression with where it stands, in the order they
+ * are written. One that reads across (`source [x]`) is not among them: it is
+ * matched by name and never linked to an attribute of this element.
+ */
 export function scopedReferences(node: Expr): ScopedReference[] {
   const found: ScopedReference[] = [];
   walk(node, {
     reference: (reference, within, taken) => {
-      if (reference.start === undefined || reference.end === undefined) return;
+      if (reference.start === undefined || reference.end === undefined || readsAcross(reference)) return;
       // `own [x]` is the attribute of the element the expression belongs to, wherever it stands.
       const related = reference.scope === "own" ? null : within;
       found.push({

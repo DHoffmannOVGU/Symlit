@@ -353,6 +353,14 @@ function namesAnAttribute(reference: string, attributes: GraphAttribute[], curre
   return candidates.some((candidate) => candidate.name.trim().toLowerCase() === key);
 }
 
+/** Why `source [x]` or `target [x]` has no meaning in an element's formula or rule. */
+export const ENDS_OUTSIDE = "source and target are the ends of a relationship, so only a relationship's formula can read them. An element reads related elements, as in sum([mass] of \"consists of\").";
+/** Why `link [x]` has no meaning outside an aggregate. */
+export const LINK_OUTSIDE = 'link [x] reads the relationship to a related element, so it belongs inside an aggregate, as in sum(link [quantity] * [mass] of "consists of").';
+
+/** Whether a reference inside an aggregate is about the related element or the relationship to it. */
+const aboutRelated = (reference: ReferenceExpr) => reference.scope === "focus" || reference.scope === "link";
+
 /** A relationship as an element whose attributes a related element can read (`RelatedElement.via`). */
 function linkElementOf(relationship: GraphRelationship): GraphElement {
   const name = relationship.name.trim();
@@ -925,6 +933,8 @@ export class RelatedCalculator {
   }
 
   private readonly links = new Map<GraphRelationship, GraphElement>();
+  /** The relationship each of `links` stands for, by its id. */
+  private readonly relationshipOfLink = new Map<string, GraphRelationship>();
   /** A relationship as an element, one per relationship, so its calculated attributes are remembered apart. */
   private linkElement(relationship: GraphRelationship): GraphElement {
     let link = this.links.get(relationship);
@@ -934,26 +944,39 @@ export class RelatedCalculator {
       const clock = this.clockOfElement.get(relationship.source) ?? this.clockOfElement.get(relationship.target);
       if (clock) this.clockOfElement.set(link.id, clock);
       this.links.set(relationship, link);
+      this.relationshipOfLink.set(link.id, relationship);
     }
     return link;
   }
 
   /** The value of an attribute of an element: entered, or calculated. Throws when there is none. */
   value(elementId: string, attributeId: string): FormulaValue {
-    const element = this.elements.get(elementId);
+    const element = this.element(elementId);
     const attribute = element?.attributes.find((candidate) => candidate.id === attributeId);
     if (!element || !attribute) throw new Error("Referenced attribute no longer exists.");
     return this.attributeValue(element, attribute);
   }
 
+  private relationshipsById: Map<string, GraphRelationship> | null = null;
+  /** A relationship of the graph as the element its formulas belong to; its id then works where an element's does. */
+  link(relationshipId: string): GraphElement | undefined {
+    this.relationshipsById ??= new Map(this.graph.relationships.flatMap((relationship) => (relationship.id ? [[relationship.id, relationship]] : [])));
+    const relationship = this.relationshipsById.get(relationshipId);
+    return relationship && this.linkElement(relationship);
+  }
+
   /** The calculated attributes of an element, as stored values ("" where none can be calculated). */
   calculatedValues(elementId: string): Map<string, string> {
+    const element = this.element(elementId);
+    return element ? this.valuesOf(element) : new Map();
+  }
+
+  private valuesOf(element: GraphElement): Map<string, string> {
     const values = new Map<string, string>();
-    const element = this.elements.get(elementId);
-    for (const attribute of element?.attributes ?? []) {
+    for (const attribute of element.attributes) {
       if (!isCalculatedAttribute(attribute)) continue;
       try {
-        values.set(attribute.id, formatCalculatedValue(this.attributeValue(element!, attribute)));
+        values.set(attribute.id, formatCalculatedValue(this.attributeValue(element, attribute)));
       } catch {
         values.set(attribute.id, "");
       }
@@ -2195,9 +2218,12 @@ export class RelatedCalculator {
     if (all || this.clocks.length === 0) return all;
     const known = this.spansNear.get(elementId);
     if (known !== undefined) return known;
-    const seen = new Set([elementId]);
+    // A relationship is in the time of what it joins.
+    const link = this.relationshipOfLink.get(elementId);
+    const start = link ? [link.source, link.target] : [elementId];
+    const seen = new Set(start);
     const reached = new Set<Clock>();
-    for (let ring = [elementId]; ring.length > 0 && reached.size === 0; ) {
+    for (let ring = start; ring.length > 0 && reached.size === 0; ) {
       const next: string[] = [];
       for (const id of ring) {
         const others = [...(this.outgoing.get(id) ?? []).map(({ target }) => target), ...(this.incoming.get(id) ?? []).map(({ source }) => source)];
@@ -2481,9 +2507,10 @@ export class RelatedCalculator {
     return points;
   }
 
-  /** An element of the graph. */
+  /** An element of the graph, or a relationship as `link` gives it. */
   element(id: string): GraphElement | undefined {
-    return this.elements.get(id);
+    const relationship = this.relationshipOfLink.get(id);
+    return relationship ? this.links.get(relationship) : this.elements.get(id);
   }
 
   /**
@@ -2503,6 +2530,17 @@ export class RelatedCalculator {
    * not throws a NotThereError.
    */
   private resolve(reference: ReferenceExpr, frame: Frame): { owner: GraphElement; attribute: GraphAttribute } {
+    if (reference.scope === "source" || reference.scope === "target") return this.resolveEnd(reference.name, reference.scope, frame.own);
+    if (reference.scope === "link") {
+      if (frame.top) throw new Error(LINK_OUTSIDE);
+      const via = (frame.focus as RelatedElement).via;
+      if (!via) throw new NotThereError(`The relationship has no attribute "${reference.name}".`);
+      try {
+        return { owner: via, attribute: resolveAttributeReference(reference.name, via.attributes) };
+      } catch (error) {
+        throw new NotThereError((error as Error).message);
+      }
+    }
     if (frame.top) return { owner: frame.own, attribute: resolveAttributeReference(reference.name, frame.own.attributes, frame.exclude) };
     if (reference.scope === "own") return { owner: frame.own, attribute: resolveAttributeReference(reference.name, frame.own.attributes) };
     try {
@@ -2512,9 +2550,35 @@ export class RelatedCalculator {
     }
   }
 
+  /** The attribute a reference of an element's or relationship's own formula names; throws when there is none. */
+  attributeNamed(owner: GraphElement, reference: ReferenceExpr, attributeId: string): GraphAttribute {
+    return this.resolve(reference, { focus: owner, own: owner, top: true, exclude: attributeId }).attribute;
+  }
+
+  /** A relationship in words: "feeds" from Mixer to Converter. */
+  linkText(linkId: string): string {
+    const relationship = this.relationshipOfLink.get(linkId);
+    if (!relationship) return "a relationship";
+    const nameOf = (id: string) => this.elements.get(id)?.name.trim() || "an unnamed element";
+    return `${relationship.name.trim() ? `"${relationship.name.trim()}"` : "the relationship"} from ${nameOf(relationship.source)} to ${nameOf(relationship.target)}`;
+  }
+
+  /** The attribute of an end of the relationship a formula belongs to (#98). */
+  resolveEnd(name: string, end: "source" | "target", own: GraphElement): { owner: GraphElement; attribute: GraphAttribute } {
+    const relationship = this.relationshipOfLink.get(own.id);
+    if (!relationship) throw new Error(ENDS_OUTSIDE);
+    const owner = this.elements.get(relationship[end]);
+    if (!owner) throw new FormulaPendingError(`The ${end} of ${own.name} is not in the model.`);
+    try {
+      return { owner, attribute: resolveAttributeReference(name, owner.attributes) };
+    } catch (error) {
+      throw new Error(`The ${end} has no such attribute. ${(error as Error).message}`);
+    }
+  }
+
   /** As `resolve`, for a value that is taken: list and only also read a related element's name, type and description (#189). */
   private resolveValue(reference: ReferenceExpr, frame: Frame): Resolved {
-    if (frame.reads === "text" && !frame.top && reference.scope !== "own") {
+    if (frame.reads === "text" && !frame.top && reference.scope === "focus") {
       const field = elementFieldValue(reference.name, frame.focus);
       if (field !== null) return { field };
     }
@@ -2546,7 +2610,7 @@ export class RelatedCalculator {
   private resolveEach(node: Expr, frame: Frame): Resolutions {
     const resolved: Resolutions = new Map();
     for (const reference of frameReferences(node)) {
-      if (!frame.top && reference.scope === "own") continue;
+      if (!frame.top && !aboutRelated(reference)) continue;
       resolved.set(reference, this.resolveValue(reference, frame));
     }
     return resolved;
@@ -2560,7 +2624,7 @@ export class RelatedCalculator {
       return found.field;
     }
     const { owner, attribute } = found;
-    if (!frame.reads || frame.top || reference.scope === "own") return this.attributeValue(owner, attribute);
+    if (!frame.reads || frame.top || !aboutRelated(reference)) return this.attributeValue(owner, attribute);
     // list and only take a text as it is entered (a supplier's country) (#182).
     if (frame.reads === "text" && !isCalculatedAttribute(attribute) && attribute.type !== "date" && attribute.type !== "number") {
       const raw = attribute.value == null ? "" : String(attribute.value).trim();
@@ -3017,14 +3081,14 @@ export const hasRelatedFormulas = (elements: Array<{ attributes: Array<{ type?: 
 
 /**
  * Whether an attribute's value takes more than its own element to calculate:
- * related elements, or the time of a balance space. A Derived Formula that
- * says "time" or "at 6 h" does; the words inside an attribute's name or a
+ * related elements, the ends of a relationship, or the time of a balance
+ * space. A Derived Formula that says "source [x]", "time" or "at 6 h" does; the words inside an attribute's name or a
  * text do not count.
  */
 export const readsModel = (attribute: { type?: string; formula?: unknown }): boolean =>
   attribute.type === "related" ||
   attribute.type === "stock" ||
-  (attribute.type === "derived" && typeof attribute.formula === "string" && /\b(time|at)\b/i.test(attribute.formula.replace(/\[[^\]]*\]|"[^"]*"/g, " ")));
+  (attribute.type === "derived" && typeof attribute.formula === "string" && /\b(time|at|source|target)\b/i.test(attribute.formula.replace(/\[[^\]]*\]|"[^"]*"/g, " ")));
 
 /**
  * An element's stored data with the values of its calculated attributes
@@ -3056,7 +3120,8 @@ export function withCalculatedValues<F extends FlowLike>(
   spaces?: GraphSpace[],
 ): F[] {
   const graph: RelatedGraph = { ...graphFromFlows(flows), spaces };
-  if (!hasRelatedFormulas(graph.elements)) return flows;
+  const linked = graph.relationships.some((relationship) => relationship.attributes?.some(readsModel));
+  if (!linked && !hasRelatedFormulas(graph.elements)) return flows;
   const calculator = new RelatedCalculator(
     knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs) : graph,
   );
@@ -3069,23 +3134,25 @@ export function withCalculatedValues<F extends FlowLike>(
     }
     return values;
   };
+  const filled = <T extends { data?: unknown }>(item: T, id: string | undefined): T => {
+    const data = recordOf(item.data);
+    if (id === undefined || !Array.isArray(data.attributes)) return item;
+    const values = calculated(id);
+    if (values.size === 0) return item;
+    return {
+      ...item,
+      data: {
+        ...data,
+        attributes: (data.attributes as GraphAttribute[]).map((attribute) =>
+          values.has(attribute.id) ? { ...attribute, value: values.get(attribute.id) } : attribute,
+        ),
+      },
+    };
+  };
   return flows.map((flow) => ({
     ...flow,
-    nodes: flow.nodes.map((node) => {
-      const data = recordOf(node.data);
-      if (!Array.isArray(data.attributes)) return node;
-      const values = calculated(node.id);
-      if (values.size === 0) return node;
-      return {
-        ...node,
-        data: {
-          ...data,
-          attributes: (data.attributes as GraphAttribute[]).map((attribute) =>
-            values.has(attribute.id) ? { ...attribute, value: values.get(attribute.id) } : attribute,
-          ),
-        },
-      };
-    }),
+    nodes: flow.nodes.map((node) => filled(node, node.id)),
+    edges: linked ? flow.edges.map((edge) => filled(edge, edge.id === undefined ? undefined : calculator.link(edge.id)?.id)) : flow.edges,
   }));
 }
 

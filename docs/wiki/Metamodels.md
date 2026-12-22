@@ -287,14 +287,25 @@ still read each type's own attribute names.
 
 A relationship can carry data of its own, such as the cost of where a process's input comes from, the
 distance between a sprayer and a cake, or how well a resource fulfils a skill. Open the relationship
-(double-click its line) and add attributes as on a type: any kind except Related Formula; a Derived
-Formula calculates from the relationship's own attributes. The value given here is the default.
+(double-click its line) and add attributes as on a type: any kind except Related Formula and
+Stock. The value given here is the default. A Derived Formula calculates from the relationship's own
+attributes and from its two ends: `source [x]` is an attribute of the element the relationship leaves,
+`target [x]` one of the element it leads to.
+
+- `[share] * source [flow]`: what goes along this branch of a splitter.
+- `1 - source [purge share]`: the rest, on the other branch.
+- `target [level] - source [level]`: the height a pipe climbs.
+
+The attribute is matched by its name; when it is renamed on the element, the formula has to follow. Validate
+names a relationship whose formula cannot be read or whose end lacks the attribute.
 
 In a model, a relationship drawn with Symlit's suggestion gets these attributes, and you enter the
 values in its panel. A relationship drawn before an attribute was added is offered the missing ones.
 
 Related Formulas and rules read them: inside an aggregate or a `where`, a name is looked up on the
-related element and, if it has no attribute of that name, on the relationship that leads to it.
+related element and, if it has no attribute of that name, on the relationship that leads to it. `link [x]`
+always means the relationship's: `sum(link [quantity] * [mass] of "consists of")` stays right when the part
+gets a `quantity` of its own.
 
 - `sum([cost] of "comesFrom")` adds up the cost on each `comesFrom` relationship.
 - `sum([quantity] * [mass] of "consists of")` takes the quantity from each relationship and the mass

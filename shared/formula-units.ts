@@ -17,7 +17,7 @@
  * attribute without a unit fits anything. Nothing here changes a value: the
  * findings are warnings Validate shows.
  */
-import { literalValue, readFormula, readOptionsOf, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ShareExpr } from "./expression";
+import { literalValue, readFormula, readOptionsOf, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ReferenceScope, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
   resolveAttributeReference,
@@ -62,8 +62,8 @@ const plain = (factor = 1): InferredUnit => ({ kind: "plain", factor });
 
 /** Where a formula's references and aggregates get their units from. */
 export interface UnitSources {
-  /** The unit of `[name]`: an attribute of the element the formula looks at. */
-  reference(name: string): InferredUnit;
+  /** The unit of `[name]`: an attribute of the element the formula looks at; of `source [name]`, `link [name]`: of that. */
+  reference(name: string, scope?: ReferenceScope): InferredUnit;
   /** The unit of a value over related elements: an aggregate, or a share of routes. Of a phrase (any of …), only its conditions are checked. */
   related(node: AggregateExpr | ShareExpr | QuantifiedExpr, warn: (message: string) => void): InferredUnit;
   /** The unit of `own [name]`: an attribute of the element the formula belongs to. */
@@ -159,7 +159,8 @@ const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin"
 
 export function inferUnit(node: Expr, sources: UnitSources, warn: (message: string) => void): InferredUnit {
   const infer = (child: Expr) => inferUnit(child, sources, warn);
-  const unitOf = (reference: ReferenceExpr) => (reference.scope === "own" ? sources.own(reference.name) : sources.reference(reference.name));
+  const unitOf = (reference: ReferenceExpr) =>
+    reference.scope === "own" ? sources.own(reference.name) : sources.reference(reference.name, reference.scope);
   switch (node.kind) {
     case "number":
       return plain(node.value);
@@ -379,7 +380,16 @@ export class FormulaUnits {
         return UNKNOWN;
       }
     };
-    return { reference: own, own, related: (path, warn) => this.related(owner, path, own, warn), time: () => this.calculator.timeUnitOf(owner.id) };
+    const reference = (name: string, scope?: ReferenceScope): InferredUnit => {
+      if (scope !== "source" && scope !== "target") return scope === "link" ? UNKNOWN : own(name);
+      try {
+        const { owner: end, attribute } = this.calculator.resolveEnd(name, scope, owner);
+        return this.attributeUnit(end, attribute);
+      } catch {
+        return UNKNOWN;
+      }
+    };
+    return { reference, own, related: (path, warn) => this.related(owner, path, own, warn), time: () => this.calculator.timeUnitOf(owner.id) };
   }
 
   private related(
@@ -390,8 +400,9 @@ export class FormulaUnits {
   ): InferredUnit {
     const [step] = node.path;
     const related: RelatedElement[] = this.calculator.related(owner.id, step.selector);
-    const ofCandidate = (candidate: RelatedElement) => (name: string): InferredUnit => {
+    const ofCandidate = (candidate: RelatedElement) => (name: string, scope?: ReferenceScope): InferredUnit => {
       try {
+        if (scope === "link") return candidate.via ? this.attributeUnit(candidate.via, resolveAttributeReference(name, candidate.via.attributes)) : UNKNOWN;
         const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate);
         return this.attributeUnit(holder, attribute);
       } catch {
