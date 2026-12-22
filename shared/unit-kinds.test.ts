@@ -126,3 +126,9 @@ test("units with the same words convert; different words are left alone (#325)",
   assert.deepEqual(problems({ mass: "kg" }, "[mass]", "kg CO2e"), []);
   assert.deepEqual(problems({ stock: "doses" }, "[stock]", "pcs"), []);
 });
+
+test("a power need not be whole: rate constants count in bar^0.5", () => {
+  assert.deepEqual(problems({ k: "1/bar^1.5", back: "bar^0.5", a: "bar", b: "bar" }, "[k] * [a] ^ 1.5 - [back] * [a] / [b] ^ 1.5"), []);
+  assert.equal(problems({ k: "1/bar^1.5", back: "bar", a: "bar", b: "bar" }, "[k] * [a] ^ 1.5 - [back] * [a] / [b] ^ 1.5").length, 1);
+  assert.ok(sameDimension(parseUnit("kmol/m^1.5h")!, parseUnit("kmol/(m^1.5·h)")!));
+});

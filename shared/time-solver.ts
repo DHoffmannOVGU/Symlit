@@ -366,7 +366,13 @@ function settleFrom(rates: (values: number[]) => number[], start: number[], give
     const move = implicitStep(matrix, h, f.map((value) => value * h), typical);
     let next: number[] | null = null;
     let fnext: number[] | null = null;
-    if (careful && move?.some((value, i) => Math.abs(value) > CAREFUL_MOVE * Math.max(Math.abs(values[i]), 1e-9 * typical[i]))) {
+    /**
+     * An amount that is pushed through 0 (a temperature in °C, a conversion that turns back) rather than growing
+     * from what is there: its rate does not shrink with it, and halving its way to 0 would never get past it.
+     */
+    const pushed = (i: number) => Math.abs(f[i]) > 10 * Math.abs(matrix[i][i] * values[i]);
+    const most = (i: number) => CAREFUL_MOVE * Math.max(Math.abs(values[i]), (pushed(i) ? 1 : 1e-9) * typical[i]);
+    if (careful && move?.some((value, i) => Math.abs(value) > most(i))) {
       h /= 2;
       if (h * speed(f) > 1e-9) continue;
     }
