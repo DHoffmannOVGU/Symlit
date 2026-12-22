@@ -1,8 +1,10 @@
+import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
-import { formulaReferenceNames, pathExpressions, readFormula, scopedReferences, type Expr } from "./expression";
-import { ELEMENT_FIELDS, isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
+import { formulaReferenceNames, frameReferences, pathExpressions, readFormula, readOptionsOf, scopedReferences, type Expr } from "./expression";
+import { ELEMENT_FIELDS, ENDS_OUTSIDE, LINK_OUTSIDE, isCalculatedAttribute, listFormulaError, resolveAttributeReference, type RelatedCalculator, type RelatedGraph, nameAsWritten, type GraphAttribute } from "./related-formula";
+import { ListEntryError, type ValueList } from "./value-lists";
 import { FormulaUnits, resultUnitProblem } from "./formula-units";
 import { parseUnit } from "./unit-algebra";
 import {
@@ -79,6 +81,8 @@ export interface ValidationMetamodel {
   typeNodes: ValidationTypeNode[];
   relationEdges: ValidationRelationEdge[];
   parentMap: Map<string, Set<string>>;
+  /** Which types an element fits, with Same as (shared/same-as.ts); without it, `parentMap`. */
+  fitMap?: Map<string, Set<string>>;
   /**
    * The attributes that Related Formulas and rules read from other elements
    * (see readAttributeKeys). An element missing one of its type's attributes
@@ -223,8 +227,8 @@ function realizeEdges(
       return;
     }
 
-    const sourceAncestors = getTypeAncestors(sourceTypeId, metamodel.parentMap);
-    const targetAncestors = getTypeAncestors(targetTypeId, metamodel.parentMap);
+    const sourceAncestors = getTypeAncestors(sourceTypeId, metamodel.fitMap ?? metamodel.parentMap);
+    const targetAncestors = getTypeAncestors(targetTypeId, metamodel.fitMap ?? metamodel.parentMap);
     const matchingMetaEdges = metamodel.relationEdges.filter(
       (meta) =>
         !!meta.sourceTypeId &&
@@ -381,6 +385,7 @@ function checkMultiplicities(
     .map((node) => ({
       node,
       ancestors: getTypeAncestors(node.data!.typeId!, metamodel.parentMap),
+      fits: getTypeAncestors(node.data!.typeId!, metamodel.fitMap ?? metamodel.parentMap),
     }));
 
   for (const { meta, source, target } of constrained) {
@@ -403,12 +408,14 @@ function checkMultiplicities(
       direction: "to" | "from",
     ) => {
       if (!isConstraining(range)) return;
-      for (const { node, ancestors } of typedParts) {
-        if (!ancestors.has(ownTypeId)) continue;
+      for (const { node, ancestors, fits } of typedParts) {
+        if (!fits.has(ownTypeId)) continue;
         const own = instances.filter((edge) =>
           direction === "to" ? edge.source === node.id : edge.target === node.id,
         );
         const count = own.length;
+        // What a type that is only Same as its own defines is open to it, not asked of it.
+        if (count === 0 && !ancestors.has(ownTypeId)) continue;
         if (count >= range.min && (range.max === null || count <= range.max)) continue;
         issues.push({
           type: "node",
@@ -458,9 +465,11 @@ export function groupedFormulaIssues(
   for (const found of Array.from(problems)) {
     const key = `${found.attribute.trim().toLowerCase()}\u0000${found.formula}\u0000${found.problem}`;
     const group = groups.get(key) ?? { attribute: found.attribute, formula: found.formula, problem: found.problem, ids: [], names: [] };
+    groups.set(key, group);
+    // One formula calculated for each entry of a list is one problem of its element.
+    if (group.ids.includes(found.elementId)) continue;
     group.ids.push(found.elementId);
     group.names.push(found.elementName?.trim() || "an element");
-    groups.set(key, group);
   }
   const LISTED = 5;
   return Array.from(groups.values()).map((group) => {
@@ -492,8 +501,11 @@ export interface FormulaHolder {
  * so Validate says so. One issue per attribute, formula and error, naming
  * the elements it leaves empty (a type's formula is copied to each element).
  * An empty formula is not reported: it is an attribute still being written.
+ * With a metamodel's `lists`, neither can one that reads an attribute with a
+ * value for each entry of a list as one value; in a model, listEntryIssues
+ * says so of what is calculated.
  */
-export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): ValidationIssue[] {
+export function invalidFormulaIssues(holders: Iterable<FormulaHolder>, lists: ValueList[] = []): ValidationIssue[] {
   const problems: FormulaProblem[] = [];
   for (const holder of Array.from(holders)) {
     const attributes = (holder.attributes ?? []).filter(
@@ -507,8 +519,13 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
       if (!formula) continue;
       let error: string | null = null;
       try {
-        const node = readFormula(formula, { related: attribute.type === "related" });
+        const node = readFormula(formula, readOptionsOf(attribute.type));
+        for (const reference of frameReferences(node)) {
+          if (reference.scope === "source" || reference.scope === "target") throw new Error(ENDS_OUTSIDE);
+          if (reference.scope === "link") throw new Error(LINK_OUTSIDE);
+        }
         for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, readable, attribute.id);
+        error = listFormulaError(attribute, readable, lists);
       } catch (caught) {
         error = (caught instanceof Error ? caught.message : String(caught)).trim() || "The formula cannot be read.";
       }
@@ -521,6 +538,81 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
     (group) =>
       `"${group.attribute}" ${group.where} has an invalid formula and stays empty, with every value and rule that reads it: ${group.problem.replace(/\.$/, "")}. Formula: ${group.formula}`,
   );
+}
+
+/**
+ * Formulas that read an attribute with a value for each entry of a list as
+ * if it had one, or for an entry that is not in the list (#473). They have no
+ * value, and neither has what reads them.
+ */
+export function listEntryIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
+  const asked = new Set(elementIds);
+  const found = new Set<ListEntryError>();
+  for (const id of Array.from(asked)) {
+    for (const attribute of calculator.element(id)?.attributes ?? []) {
+      if (!isCalculatedAttribute(attribute)) continue;
+      try {
+        calculator.value(id, attribute.id);
+      } catch (error) {
+        if (error instanceof ListEntryError) found.add(error);
+      }
+    }
+  }
+  const problems = Array.from(found).flatMap((error): FormulaProblem[] => {
+    const { elementId, attributeId } = error.place ?? {};
+    const element = elementId !== undefined && asked.has(elementId) ? calculator.element(elementId) : undefined;
+    const attribute = element?.attributes.find((candidate) => candidate.id === attributeId);
+    if (!element || !attribute) return [];
+    return [{ attribute: nameAsWritten(attribute), formula: attribute.formula ?? "", problem: error.message.replace(/\.$/, ""), elementId: element.id, elementName: element.name }];
+  });
+  return groupedFormulaIssues(
+    problems,
+    (group) => `"${group.attribute}" ${group.where} stays empty, with every value and rule that reads it: ${group.problem}. Formula: ${group.formula}`,
+  );
+}
+
+/**
+ * Formulas of a model's relationships that can never give a value (#288): text
+ * that does not parse, an attribute the relationship does not have, or, after
+ * `source` or `target`, one that end does not have (#98). And those whose
+ * units do not fit. One issue per attribute, formula and problem.
+ */
+export function relationshipFormulaIssues(relationshipIds: Iterable<string>, calculator: RelatedCalculator): ValidationIssue[] {
+  const units = new FormulaUnits(calculator);
+  const groups = new Map<string, { text: (where: string) => string; ids: string[]; wheres: string[] }>();
+  for (const id of Array.from(new Set(relationshipIds))) {
+    const link = calculator.link(id);
+    for (const attribute of link?.attributes ?? []) {
+      const formula = isCalculatedAttribute(attribute) && typeof attribute.formula === "string" ? attribute.formula.trim() : "";
+      if (!link || !formula) continue;
+      const name = nameAsWritten(attribute);
+      const add = (problem: string, text: (where: string) => string) => {
+        const key = `${name.trim().toLowerCase()}\u0000${formula}\u0000${problem}`;
+        const group = groups.get(key) ?? { text, ids: [], wheres: [] };
+        groups.set(key, group);
+        if (group.ids.includes(id)) return;
+        group.ids.push(id);
+        group.wheres.push(calculator.linkText(link.id));
+      };
+      try {
+        calculator.assertNames(link, attribute, readFormula(formula, readOptionsOf(attribute.type)));
+      } catch (caught) {
+        const problem = (caught as Error).message.replace(/\.$/, "");
+        add(problem, (where) => `"${name}" of ${where} has an invalid formula and stays empty, with every value and rule that reads it: ${problem}. Formula: ${formula}`);
+        continue;
+      }
+      const calculated = units.calculated(link, attribute);
+      const result = resultUnitProblem(calculated.result, parseUnit(attribute.unit));
+      for (const problem of result ? [...calculated.problems, result] : calculated.problems) {
+        add(problem, (where) => `Units: "${name}" of ${where} may be off: ${problem}. Formula: ${formula}`);
+      }
+    }
+  }
+  return Array.from(groups.values()).map(({ text, ids, wheres }) => ({
+    type: "edge" as const,
+    id: ids[0],
+    message: text(ids.length === 1 ? wheres[0] : `${ids.length} relationships (${wheres.slice(0, 3).join("; ")}${ids.length > 3 ? `; and ${ids.length - 3} more` : ""})`),
+  }));
 }
 
 /** What a model's metamodels know beyond the graph: relationship names and type attribute names (#179). */
@@ -551,22 +643,22 @@ export function unmatchedAggregateIssues(
   for (const relationship of graph.relationships) relationNames.add(lower(relationship.name));
   for (const name of Array.from(known.relationNames ?? [])) relationNames.add(lower(name));
   const attributeNames = new Set<string>();
-  for (const element of graph.elements) for (const attribute of element.attributes) attributeNames.add(lower(attribute.name));
-  for (const relationship of graph.relationships) for (const attribute of relationship.attributes ?? []) attributeNames.add(lower(attribute.name));
+  for (const element of graph.elements) for (const attribute of element.attributes) attributeNames.add(lower(nameAsWritten(attribute)));
+  for (const relationship of graph.relationships) for (const attribute of relationship.attributes ?? []) attributeNames.add(lower(nameAsWritten(attribute)));
   for (const name of Array.from(known.attributeNames ?? [])) attributeNames.add(lower(name));
-  const hasAttribute = (attributes: Array<{ name: string }> | undefined, name: string) =>
-    (attributes ?? []).some((attribute) => lower(attribute.name) === name);
+  const hasAttribute = (attributes: GraphAttribute[] | undefined, name: string) =>
+    (attributes ?? []).some((attribute) => lower(nameAsWritten(attribute)) === name || lower(attribute.name) === name);
 
   const found: FormulaProblem[] = [];
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     if (!element) continue;
     for (const attribute of element.attributes) {
-      if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
+      if (!readOptionsOf(attribute.type).related || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
       const formula = attribute.formula.trim();
       let node: Expr;
       try {
-        node = readFormula(formula, { related: true });
+        node = readFormula(formula, readOptionsOf(attribute.type));
       } catch {
         continue; // invalidFormulaIssues reports it.
       }
@@ -605,7 +697,7 @@ export function unmatchedAggregateIssues(
         }
       }
       for (const problem of Array.from(new Set(problems))) {
-        found.push({ attribute: attribute.name, formula, problem, elementId: id, elementName: element.name });
+        found.push({ attribute: nameAsWritten(attribute), formula, problem, elementId: id, elementName: element.name });
       }
     }
   }
@@ -633,7 +725,7 @@ export function formulaUnitIssues(calculator: RelatedCalculator, elementIds: Ite
       const calculated = units.calculated(element, attribute);
       const problem = resultUnitProblem(calculated.result, parseUnit(attribute.unit));
       for (const found of problem ? [...calculated.problems, problem] : calculated.problems) {
-        problems.push({ attribute: attribute.name, formula: attribute.formula.trim(), problem: found, elementId: id, elementName: element.name });
+        problems.push({ attribute: nameAsWritten(attribute), formula: attribute.formula.trim(), problem: found, elementId: id, elementName: element.name });
       }
     }
   }
@@ -654,10 +746,10 @@ export function unevenShareIssues(calculator: RelatedCalculator, elementIds: Ite
   for (const id of Array.from(asked)) {
     const element = calculator.element(id);
     for (const attribute of element?.attributes ?? []) {
-      if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.includes("share")) continue;
+      if (!readOptionsOf(attribute.type).related || typeof attribute.formula !== "string" || !attribute.formula.includes("share")) continue;
       let node: Expr;
       try {
-        node = readFormula(attribute.formula.trim(), { related: true });
+        node = readFormula(attribute.formula.trim(), readOptionsOf(attribute.type));
       } catch {
         continue; // invalidFormulaIssues reports it.
       }
@@ -789,7 +881,7 @@ export function readAttributeKeys(
   };
   for (const element of elements) {
     for (const attribute of element.attributes ?? []) {
-      if (attribute?.type === "related") addReferences(attribute.formula);
+      if (readOptionsOf(attribute?.type).related) addReferences(attribute.formula);
     }
   }
   const addConditionAttributes = (value: unknown) => {
@@ -823,4 +915,40 @@ export function wholeModelOf(graph: RelatedGraph): ValidationModel {
       data: { label: relationship.name, ...(relationship.relationId ? { relationId: relationship.relationId } : {}) },
     })),
   };
+}
+
+/**
+ * What the balance spaces of a model report (shared/balance-spaces.ts): a
+ * conserved quantity that does not come out as it goes in, and a balance that
+ * cannot be added up. An issue is about the space's elements; `shown` keeps
+ * to the spaces with an element in the open diagram.
+ */
+export function balanceSpaceIssues(
+  spaces: BalanceSpace[],
+  graph: RelatedGraph,
+  calculator: RelatedCalculator,
+  shown?: Iterable<string>,
+): ValidationIssue[] {
+  const visible = shown ? new Set(shown) : null;
+  const issues: ValidationIssue[] = [];
+  const homeless = calculator.stocksWithoutSpace().filter(({ element }) => !visible || visible.has(element.id));
+  if (homeless.length > 0) {
+    const LISTED = 5;
+    const names = homeless.slice(0, LISTED).map(({ element, attribute }) => `"${attribute.name}" of ${element.name || "an element"}`);
+    issues.push({
+      type: "node",
+      id: homeless[0].element.id,
+      message: `${homeless.length === 1 ? "A Stock is" : `${homeless.length} Stocks are`} in no balance space and ${homeless.length === 1 ? "has" : "have"} no value: ${names.join(", ")}${homeless.length > LISTED ? ` and ${homeless.length - LISTED} more` : ""}. Put ${homeless.length === 1 ? "its element" : "their elements"} into a balance space, which says over what time it is looked at.`,
+      relatedNodeIds: Array.from(new Set(homeless.map(({ element }) => element.id))),
+    });
+  }
+  for (const space of spaces) {
+    const balance = balanceOf(space, graph, calculator);
+    const members = visible ? balance.members.filter((id) => visible.has(id)) : balance.members;
+    if (members.length === 0) continue;
+    for (const issue of balanceIssues([balance])) {
+      issues.push({ type: "node", id: members[0], message: issue.message, relatedNodeIds: members.slice(1) });
+    }
+  }
+  return issues;
 }

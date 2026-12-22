@@ -1,16 +1,19 @@
 import { DateInput } from "./DateInput";
 import { Pencil, Trash2 } from "lucide-react";
 import { displayAttributeValue } from "@shared/attribute-values";
+import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "./MultiselectValue";
 import { AttributeMetadataButton } from "./AttributeMetadataButton";
 import { AttributeRangeButton } from "./AttributeRangeButton";
-import { canHaveRange, rangeProblem, rangeText, type AttributeRange } from "@shared/attribute-range";
+import { canHaveRange, entriesRangeProblem, rangeProblem, rangeText, type AttributeRange } from "@shared/attribute-range";
 import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { entriesText, isPerEntry, type ValueList } from "@shared/value-lists";
+import { EntryValues, type EntryResult } from "./EntryValues";
 import type { NodeAttribute } from "../../types";
 import { attributeTypes, sanitizeAttributeOptions } from "./style-presets";
 
@@ -20,9 +23,12 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[] };
+  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult> };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
+  /** The lists attributes can have values for, and a change of those values. */
+  lists: ValueList[];
+  onEntryValuesChange: (values: Record<string, string>) => void;
   onValueChange: (value: string) => void;
   onEdit: () => void;
   onRemove: () => void;
@@ -37,8 +43,9 @@ const typeLabel = (type: NodeAttribute["type"]) =>
 
 /** Shown value of an attribute, as text. */
 function formatValue(attr: NodeAttribute, derived?: { value?: string; error?: string }) {
-  if (attr.type === "derived" || attr.type === "related") return derived?.error ? "Invalid formula" : derived?.value || "–";
+  if (attr.type === "derived" || attr.type === "related" || attr.type === "stock") return derived?.error ? "Invalid formula" : derived?.value || "–";
   if (attr.type === "boolean") return attr.value === "true" ? "Yes" : "No";
+  if (attr.type === "table") return describeLookupTable(attr.value ?? "");
   return displayAttributeValue(attr).trim() || "–";
 }
 
@@ -52,20 +59,35 @@ export function AttributeSummaryRow({
   valueEditable,
   derived,
   valueLabel,
+  lists,
+  onEntryValuesChange,
   onValueChange,
   onEdit,
   onRemove,
   onMetadataChange,
   onRangeChange,
 }: AttributeSummaryRowProps) {
-  const calculated = attr.type === "derived" || attr.type === "related";
+  const calculated = attr.type === "derived" || attr.type === "related" || attr.type === "stock";
+  // A table is edited in the attribute editor, not in the row (#222).
+  const list = lists.find(({ id }) => id === attr.per);
+  const perEntry = isPerEntry(attr);
+  const inline = valueEditable && !calculated && !perEntry && attr.type !== "table";
+  // On a type a calculated attribute has no values: its elements calculate them.
+  const entryFields = !!list && (calculated ? !!derived?.entries : valueEditable);
+  const shown = perEntry
+    ? derived?.error && !derived.entries
+      ? "Invalid formula"
+      : list
+        ? entriesText(attr, lists) || "–"
+        : "for a list that is not there"
+    : formatValue(attr, derived);
   // A calculated attribute without a unit of its own shows the one its formula works out (#56).
   const unit = attr.type === "number" || calculated ? attr.unit.trim() || (calculated ? derived?.calculatedUnit ?? "" : "") : "";
   const options = sanitizeAttributeOptions(attr.options);
   const description = attr.description?.trim();
   const ranged = canHaveRange(attr.type);
   const range = ranged ? rangeText(attr.range, unit) : "";
-  const outOfRange = ranged ? rangeProblem(calculated ? { ...attr, unit, value: derived?.value } : attr) : null;
+  const outOfRange = !ranged ? null : perEntry ? entriesRangeProblem(derived?.entries ? { ...attr, unit, values: Object.fromEntries(Object.entries(derived.entries).map(([id, { value }]) => [id, value ?? ""])) } : { ...attr, unit }, lists) : rangeProblem(calculated ? { ...attr, unit, value: derived?.value } : attr);
 
   const valueField = () => {
     if (attr.type === "boolean") {
@@ -140,7 +162,7 @@ export function AttributeSummaryRow({
 
   return (
     <div
-      className="group flex items-start gap-3 rounded-lg border bg-card px-3 py-2.5 hover:border-muted-foreground/30"
+      className="group flex flex-wrap items-start gap-3 rounded-lg border bg-card px-3 py-2.5 hover:border-muted-foreground/30"
       data-testid={`attribute-summary-${index}`}
     >
       <button
@@ -154,18 +176,18 @@ export function AttributeSummaryRow({
           <span className="truncate text-sm font-medium" data-testid={`attribute-name-${index}`}>
             {attr.name || "Unnamed"}
           </span>
-          <span className="shrink-0 text-[11px] text-muted-foreground">{typeLabel(attr.type)}</span>
+          <span className="shrink-0 text-[11px] text-muted-foreground">{typeLabel(attr.type)}{list ? ` for each of ${list.name}` : ""}</span>
         </div>
         {description ? (
           <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" data-testid={`attribute-description-${index}`}>
             {description}
           </p>
         ) : null}
-        {!valueEditable || calculated ? (
+        {!inline && !entryFields ? (
           <p className={cn("mt-1 text-sm", derived?.error && "text-destructive")}>
             <span className="text-xs text-muted-foreground">{valueLabel}: </span>
-            {formatValue(attr, derived)}
-            {unit && formatValue(attr, derived) !== "–" ? ` ${unit}` : ""}
+            {shown}
+            {unit && shown !== "–" ? ` ${unit}` : ""}
           </p>
         ) : null}
         {range ? (
@@ -184,7 +206,21 @@ export function AttributeSummaryRow({
           </p>
         ) : null}
       </button>
-      {valueEditable && !calculated ? <div className="shrink-0 pt-0.5">{valueField()}</div> : null}
+      {entryFields ? (
+        <div className="order-last w-full">
+          <EntryValues
+            attr={attr}
+            list={list}
+            calculated={calculated}
+            results={derived?.entries}
+            label={unit ? `${valueLabel} in ${unit}` : valueLabel}
+            testId={`attr-entries-${index}`}
+            onChange={onEntryValuesChange}
+          />
+          {unit ? <p className="mt-1 text-[11px] text-muted-foreground">In {unit}</p> : null}
+        </div>
+      ) : null}
+      {inline ? <div className="shrink-0 pt-0.5">{valueField()}</div> : null}
       <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
         {ranged ? (
           <AttributeRangeButton attributeName={attr.name} range={attr.range} unit={unit} index={index} onChange={onRangeChange} />

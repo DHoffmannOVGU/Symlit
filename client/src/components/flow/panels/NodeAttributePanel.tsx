@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState, useEffect } from "react";
-import { formulaReferenceNames, readFormula } from "@shared/expression";
-import { remapOwnReferences, resolveAttributeReference, storeRelatedFormula } from "@shared/related-formula";
+import { displayEntryNames, remapOwnReferences, storeEntryNames, storeRelatedFormula } from "@shared/related-formula";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
-import { formatDerivedValue } from "../utils/attribute-formula";
+import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
 
 import type {
   CustomEdgeData,
@@ -22,6 +21,7 @@ import type {
 export type { NodeAttribute, NodeData };
 
 import { normalizeAttribute } from "./node-attribute/formula-utils";
+import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
 import { rangeText } from "@shared/attribute-range";
@@ -122,35 +122,20 @@ export function NodeAttributePanel({
   const metamodelTypes = typeChoices.filter((def) => !def.id.startsWith("__default_"));
   const attributeValueLabel = node?.type === "part" ? "Value" : "Default value";
 
+  const lists = useValueLists();
   const { preview: previewRelated, formulaContext } = useRelatedCalculation();
   const relatedState = useCallback(
     (attr: NodeAttribute, attributes: NodeAttribute[]) => {
       // On a type, the formula is only checked: each element of the type calculates it.
       if (node?.type !== "part") {
-        try {
-          const parsed = readFormula(attr.formula ?? "", { related: true });
-          formulaReferenceNames(parsed).forEach((name) => resolveAttributeReference(name, attributes, attr.id));
-          return { references: [], note: "Each element of this type calculates it over its own related elements." };
-        } catch (error) {
-          return { references: [], error: error instanceof Error ? error.message : "Invalid formula." };
-        }
+        const error = definedFormulaError(attr, attributes, false, lists);
+        return error ? { references: [], error } : { references: [], note: definedNote(attr, lists, "Each element of this type calculates it over its own related elements.") };
       }
       // Calculated over the related elements, with the attributes as edited here.
       const result = node ? previewRelated(node.id, attributes, attr.id) : null;
-      if (!result) return undefined;
-      return {
-        references: [],
-        explanations: result.explanations,
-        calculatedUnit: result.units.unit,
-        unitProblems: result.units.problems,
-        ...(result.problem
-          ? result.problem.pending || result.problem.inputs
-            ? { pending: result.problem.message }
-            : { error: result.problem.message }
-          : { value: formatDerivedValue(result.value ?? Number.NaN) }),
-      };
+      return result ? previewState(result) : undefined;
     },
-    [node, previewRelated],
+    [lists, node, previewRelated],
   );
   const storeRelated = useCallback(
     (draft: string, attributes: NodeAttribute[], attributeId: string) =>
@@ -377,7 +362,7 @@ export function NodeAttributePanel({
       );
       updateAttributes((prev) => {
         const remappedInherited = inheritedDrafts.map(({ source, next }) => {
-          if ((source.type !== "related" && source.type !== "derived") || !source.formula?.trim()) {
+          if ((source.type !== "related" && source.type !== "derived" && source.type !== "stock") || !source.formula?.trim()) {
             return next;
           }
           // Its own references get the new ids; those inside a Related Formula's aggregates name the related elements' attributes.
@@ -401,8 +386,10 @@ export function NodeAttributePanel({
   /** Calculated attributes whose formula differs from the type's: changed on purpose here (#280). */
   const ownFormulas = useMemo(() => {
     if (node?.type !== "part" || !nodeTypeId) return [];
-    return formulasOwnToElement(attributes, nodeTypeId, availablePartDefNodes, typeParentMap);
-  }, [attributes, availablePartDefNodes, node?.type, nodeTypeId, typeParentMap]);
+    // Compared as they are stored: while edited, a formula names a list's entries (`for "NH3"`), the type's holds their ids.
+    const stored = attributes.map((attr) => (attr.formula ? { ...attr, formula: storeEntryNames(attr.formula, lists) } : attr));
+    return formulasOwnToElement(stored, nodeTypeId, availablePartDefNodes, typeParentMap);
+  }, [attributes, availablePartDefNodes, lists, node?.type, nodeTypeId, typeParentMap]);
 
   const applyTypeFormula = (attributeId: string) => {
     const own = ownFormulas.find((entry) => entry.attribute.id === attributeId);
@@ -410,7 +397,7 @@ export function NodeAttributePanel({
     updateAttributes((prev) =>
       recalculateDerivedAttributes(
         prev.map((attr) =>
-          attr.id === attributeId ? { ...attr, formula: own.typeAttribute.formula, unit: own.typeAttribute.unit } : attr,
+          attr.id === attributeId ? { ...attr, formula: displayEntryNames(own.typeAttribute.formula ?? "", lists), unit: own.typeAttribute.unit } : attr,
         ),
       ),
     );

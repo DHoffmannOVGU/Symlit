@@ -18,6 +18,7 @@ import { storage } from "../storage";
 import { resolveMetamodel } from "./model-validation";
 import { isMagicNodeType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
+import { fittingTypes } from "@shared/same-as";
 import {
   companionsOf,
   fillEmptyValues,
@@ -183,7 +184,7 @@ async function typesOf(project: Project) {
         })
       : await resolveMetamodel(project);
   const parentMap = typeParentMap(resolved.relationEdges, resolved.typeParents);
-  return { known: new Set(resolved.typeNodes.map((type) => type.id)), parentMap };
+  return { known: new Set(resolved.typeNodes.map((type) => type.id)), parentMap, fitMap: fittingTypes(resolved.relationEdges, parentMap) };
 }
 
 async function knownTypeIds(project: Project) {
@@ -385,7 +386,7 @@ export async function instantiatePattern(
     if ([...boundTo.values()].includes(binding.nodeId)) {
       throw new PatternError("One element can take the place of one slot only", 400);
     }
-    if (!fitsSlot(slot, binding, types.parentMap)) {
+    if (!fitsSlot(slot, binding, types.fitMap)) {
       const label = (binding.data as { label?: unknown } | null)?.label;
       throw new PatternError(
         `${typeof label === "string" ? `"${label}"` : "The element"} does not fit slot "${slot.label}"` +
@@ -570,7 +571,7 @@ export async function listCompanions(projectId: number): Promise<CompanionListin
     ...(project.projectType === "metamodel" ? [project.id] : []),
     ...(await referencedMetamodelChain(project.referencedMetamodels)),
   ];
-  const { parentMap } = await typesOf(project);
+  const { fitMap } = await typesOf(project);
   const patterns = new Map((await listPatterns(projectId)).map((pattern) => [pattern.id, pattern]));
   const result: CompanionListing[] = [];
   // The metamodels' type diagrams, loaded at once.
@@ -587,7 +588,7 @@ export async function listCompanions(projectId: number): Promise<CompanionListin
         const pattern = patterns.get(companion.patternId);
         if (!pattern) continue; // Deleted, or not available here.
         const slot = pattern.slots.find((candidate) =>
-          fitsSlot(candidate, { type: candidate.kind, data: { typeId } }, parentMap),
+          fitsSlot(candidate, { type: candidate.kind, data: { typeId } }, fitMap),
         );
         if (!slot) continue;
         if (result.some((entry) => entry.typeId === typeId && entry.patternId === pattern.id)) continue;

@@ -85,8 +85,8 @@ export const EDGE_DISPLAY_DEFAULT_KEYS = ["pathType", "lineStyle", "sourceArrow"
 
 /** Whether a relationship is the same after a save, apart from display settings it did not have before. */
 function sameEdgeForUser(before: TimelineEdge, after: TimelineEdge): boolean {
-  const was = recordOf(before.data);
-  const is = recordOf(after.data);
+  const was = recordOf(withoutCalculatedValues(before.data));
+  const is = recordOf(withoutCalculatedValues(after.data));
   const filled = { ...was };
   for (const key of EDGE_DISPLAY_DEFAULT_KEYS) {
     if (was[key] === undefined && is[key] !== undefined) filled[key] = is[key];

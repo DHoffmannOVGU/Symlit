@@ -4,6 +4,7 @@ import {
   unlinkedRelatedReferences,
   type AggregateExplanation,
 } from "@shared/related-formula";
+import type { ReactNode } from "react";
 import type { NodeAttribute } from "../../types";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -49,7 +50,8 @@ export function describeExplanation(explanation: AggregateExplanation): string {
 
 /**
  * The formula of a Related Formula attribute: calculated over the elements
- * this one is related to, for example sum([mass] of "consists of").
+ * this one is related to, for example sum([mass] of "consists of"); or a
+ * Stock's start and rate of change, which may read related elements too.
  */
 export function RelatedFormulaEditor({
   nodeId,
@@ -61,6 +63,7 @@ export function RelatedFormulaEditor({
   onDraftChange,
   onStoredChange,
   onAutoResize,
+  entries = null,
 }: {
   nodeId: string | undefined;
   index: number;
@@ -74,7 +77,10 @@ export function RelatedFormulaEditor({
   /** The formula as stored: references by id where they name one attribute. */
   onStoredChange: (formula: string) => void;
   onAutoResize: (element: HTMLTextAreaElement) => void;
+  /** With a value for each entry of a list: what it gives for each, shown in place of one value. */
+  entries?: ReactNode;
 }) {
+  const stock = attr.type === "stock";
   const { relationshipsOf, formulaContext } = useRelatedCalculation();
   const relationships = nodeId ? relationshipsOf(nodeId) : [];
   const context = formulaContext(nodeId ?? "", attributes, attr.id);
@@ -92,7 +98,7 @@ export function RelatedFormulaEditor({
     <div className="space-y-3">
       <div className="space-y-1">
         <Label className="text-xs" htmlFor={`related-formula-${index}`}>
-          Formula over related elements
+          {stock ? "Start and change" : "Formula over related elements"}
         </Label>
         <Textarea
           id={`related-formula-${index}`}
@@ -102,22 +108,34 @@ export function RelatedFormulaEditor({
             onAutoResize(event.currentTarget);
           }}
           onInput={(event) => onAutoResize(event.currentTarget)}
-          placeholder='sum([mass] of "consists of")'
+          placeholder={stock ? "starts at 0 changes by [inflow] - [outflow] per h" : 'sum([mass] of "consists of")'}
           className="min-h-10 h-auto resize-none font-mono text-sm"
           rows={2}
           data-testid={`input-attr-formula-${index}`}
         />
-        <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`related-formula-syntax-${index}`}>
-          count, sum, avg, min, max, list or only of the elements a relationship leads to:{" "}
-          <code>sum([mass] of "consists of")</code>, <code>count(of incoming "feeds")</code>,{" "}
-          <code>count(of all)</code>. Add <code>where</code> to keep some:{" "}
-          <code>where [status] = "released" and [mass] &gt; 1</code>. Inside, attributes are those of the related
-          element; outside, those of this one. References follow renames, as in a Derived Formula. Each relationship
-          counts once, from all diagrams of the project. <code>share</code> follows a relationship to its end and gives the
-          percentage of routes whose total meets a comparison:{" "}
-          <code>share(sum([duration]) &lt;= 240 along "followed by" by [share])</code>; <code>by</code> weights each
-          branch.
-        </p>
+        {stock ? (
+          <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`stock-syntax-${index}`}>
+            An amount that builds up and runs down: what there is at the start, and how fast it changes, per s, min, h, d, wk
+            or a. The rate may read this element, its relationships and the time:{" "}
+            <code>sum([flow] of incoming "feeds") - [outflow]</code>, <code>if(time &lt; 6, 10, 0)</code>.{" "}
+            <code>starts at steady</code> starts where nothing changes. The element belongs in a balance space: with a time
+            span the stock is followed over it and shows its value at the end, without one it is where its rate is 0.
+            Something that is on or off, 1 or 0, says when it turns:{" "}
+            <code>starts off turns on when [level] &lt; 20 turns off when [level] &gt; 80</code>.
+          </p>
+        ) : (
+          <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`related-formula-syntax-${index}`}>
+            count, sum, avg, min, max, list or only of the elements a relationship leads to:{" "}
+            <code>sum([mass] of "consists of")</code>, <code>count(of incoming "feeds")</code>,{" "}
+            <code>count(of all)</code>. Add <code>where</code> to keep some:{" "}
+            <code>where [status] = "released" and [mass] &gt; 1</code>. Inside, attributes are those of the related
+            element; outside, those of this one. References follow renames, as in a Derived Formula. Each relationship
+            counts once, from all diagrams of the project. <code>share</code> follows a relationship to its end and gives the
+            percentage of routes whose total meets a comparison:{" "}
+            <code>share(sum([duration]) &lt;= 240 along "followed by" by [share])</code>; <code>by</code> weights each
+            branch.
+          </p>
+        )}
         {relationships.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" data-testid={`related-formula-relationships-${index}`}>
             <span className="text-muted-foreground">Its relationships:</span>
@@ -153,6 +171,8 @@ export function RelatedFormulaEditor({
           <p className="text-destructive">Invalid formula: {state.error}</p>
         ) : state?.note ? (
           <p className="text-muted-foreground">{state.note}</p>
+        ) : entries ? (
+          entries
         ) : state?.pending ? (
           <p className="text-muted-foreground">Not calculated yet: {state.pending}</p>
         ) : state?.value !== undefined ? (

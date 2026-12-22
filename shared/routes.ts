@@ -5,7 +5,8 @@ import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema, project
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
 import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
-import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
+import { projectBalanceSpacesSchema, spaceBalanceSchema } from './balance-spaces';
+import { conceptRelationshipsSchema, correspondencesSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
 import type { FeatureModel } from './variability';
@@ -287,7 +288,7 @@ const projectCreateInputSchema = insertProjectSchema.omit({ userId: true, templa
  * fixed at creation: models typed by a metamodel would break otherwise.
  */
 const projectUpdateInputSchema = projectCreateInputSchema
-  .pick({ name: true, description: true, metamodelSetup: true, symbols: true, sheets: true })
+  .pick({ name: true, description: true, metamodelSetup: true, symbols: true, sheets: true, balanceSpaces: true, valueLists: true })
   .partial()
   .extend({ referencedMetamodels: z.array(z.number().int().positive()).optional() });
 
@@ -546,6 +547,8 @@ export const api = {
               relationId: z.string().optional(),
               /** The relationship's own attributes. */
               attributes: z.array(z.record(z.string(), z.unknown())).optional(),
+              /** On a Same as between types: which of their attributes correspond. */
+              correspondences: correspondencesSchema.optional(),
               viewId: z.number().optional(),
             }),
           ),
@@ -562,6 +565,28 @@ export const api = {
       path: '/api/projects/:id/sheets',
       responses: {
         200: z.array(availableSheetSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * The project's balance spaces with what crosses their edges added up
+     * (shared/balance-spaces.ts), from the project as saved.
+     */
+    balances: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/balance-spaces',
+      responses: {
+        200: z.array(spaceBalanceSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Balance spaces as they are being defined, added up from the project as saved: what their editor shows. */
+    balancesPreview: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/balance-spaces/preview',
+      input: projectBalanceSpacesSchema,
+      responses: {
+        200: z.array(spaceBalanceSchema),
         404: errorSchemas.notFound,
       },
     },

@@ -33,7 +33,7 @@ export interface CanvasEdgeCreateMenuProps {
  */
 export function CanvasEdgeCreateMenu({ menu, sourceNodeId, onCreate, onCancel }: CanvasEdgeCreateMenuProps) {
   const nodes = useDiagramStore((state) => state.nodes);
-  const { projectType, partTypeOptions, parentMap, relationEdges, metamodelDefaultType } = useDiagramModel();
+  const { projectType, partTypeOptions, fitMap, relationEdges, metamodelDefaultType } = useDiagramModel();
   const [limitToValidTargets, setLimitToValidTargets] = useState(readLimitToValidTargets);
 
   useEffect(() => {
@@ -52,14 +52,14 @@ export function CanvasEdgeCreateMenu({ menu, sourceNodeId, onCreate, onCancel }:
 
   const options = useMemo(() => {
     if (!limitToValidTargets || !sourceTypeId) return partTypeOptions;
-    const sourceAncestors = getTypeAncestors(sourceTypeId, parentMap);
+    const sourceAncestors = getTypeAncestors(sourceTypeId, fitMap);
     return partTypeOptions.filter((option) => {
-      const targetAncestors = getTypeAncestors(option.id, parentMap);
+      const targetAncestors = getTypeAncestors(option.id, fitMap);
       return relationEdges.some(
         (edge) => sourceAncestors.has(edge.sourceTypeId) && targetAncestors.has(edge.targetTypeId),
       );
     });
-  }, [limitToValidTargets, parentMap, partTypeOptions, relationEdges, sourceTypeId]);
+  }, [limitToValidTargets, fitMap, partTypeOptions, relationEdges, sourceTypeId]);
 
   return (
     <EdgeCreateMenu

@@ -1,3 +1,4 @@
+import { isPerEntry } from "./value-lists";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import type { ValidationAttribute, ValidationIssue } from "./model-validation";
 
@@ -46,7 +47,7 @@ export function duplicateValueIssues(
   const seen = new Set<string>();
   for (const type of types) {
     for (const definition of type.attributes ?? []) {
-      if (definition.unique !== true || !definition.id || !canBeUnique(definition.type)) continue;
+      if (definition.unique !== true || isPerEntry(definition) || !definition.id || !canBeUnique(definition.type)) continue;
       const name = (definition.name ?? "").trim();
       const byValue = new Map<string, Array<{ element: UniqueCheckElement; value: string }>>();
       for (const element of elements) {

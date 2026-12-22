@@ -1,3 +1,5 @@
+import { readBalanceSpaces } from "@shared/balance-spaces";
+import { useProject } from "@/hooks/use-projects";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
 import { outOfRangeIssues, outOfRangeRelationshipIssues } from "@shared/attribute-range";
@@ -7,10 +9,10 @@ import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
-import { formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
-import { graphElementOf, graphRelationshipOf, RelatedCalculator } from "@shared/related-formula";
+import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, listEntryIssues, readAttributeKeys, relationshipFormulaIssues, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
-import { modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
@@ -19,6 +21,8 @@ import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { unknownIconIssues } from "@shared/icon-check";
 import { symbolIdOf } from "@shared/symbols";
 import { useProjectSymbols } from "@/components/symbols/ProjectSymbols";
+import { useValueLists } from "@/components/lists/ValueLists";
+import { unfoldAttributes } from "@shared/value-lists";
 
 export type { ValidationIssue };
 
@@ -35,9 +39,11 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy } = useDiagramModel();
+  const { projectId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
+  const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
+  const lists = useValueLists();
   const [validationOpen, setValidationOpen] = useState(false);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>(
     [],
@@ -115,6 +121,7 @@ export function useDiagramValidation({
   );
 
   const validate = useCallback(() => {
+    const rangeChecked = (node: (typeof nodes)[number]) => ({ id: node.id, attributes: unfoldAttributes(graphElementOf(node).attributes, lists) });
     const symbolIds = () => new Set(nodes.flatMap((node) => {
       const id = symbolIdOf(typeof node.data?.icon === "string" ? node.data.icon : null);
       return id && symbols.find(id) ? [id] : [];
@@ -148,10 +155,11 @@ export function useDiagramValidation({
         // A type's formula that cannot give a value leaves it empty on every element (#162).
         ...invalidFormulaIssues(
           nodes.map(graphElementOf).map((type) => ({ ...type, inherited: inheritedBy(type.id, type.attributes) })),
+          lists,
         ),
         ...unknownIconIssues(nodes, symbolIds()),
         // A type's default outside the range given for it.
-        ...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes }))),
+        ...outOfRangeIssues(nodes.map(rangeChecked)),
       ]);
       return;
     }
@@ -186,6 +194,7 @@ export function useDiagramValidation({
         typeNodes,
         relationEdges,
         parentMap,
+        fitMap,
         readAttributes: readAttributeKeys(ruleGraph?.elements ?? nodes.map((node) => ({ attributes: node.data?.attributes })), modelRules),
       },
       // Multiplicities count the relationships of all the model's diagrams, as formulas and rules do.
@@ -198,13 +207,13 @@ export function useDiagramValidation({
     issues.push(...unknownIconIssues(nodes, symbolIds()));
     // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
     const graph = ruleGraph ?? { elements: nodes.map(graphElementOf), relationships: [] };
-    const calculator = new RelatedCalculator(graph);
-    issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes })), calculator));
+    const calculator = calculatorFor(graph);
+    issues.push(...outOfRangeIssues(nodes.map(rangeChecked), calculator));
     issues.push(
       ...outOfRangeRelationshipIssues(
         edges.map((edge) => {
           const { name, attributes } = graphRelationshipOf(edge);
-          return { id: edge.id, source: edge.source, target: edge.target, name, attributes };
+          return { id: edge.id, source: edge.source, target: edge.target, name, attributes: attributes && unfoldAttributes(attributes, lists) };
         }),
         graph,
         calculator,
@@ -223,10 +232,15 @@ export function useDiagramValidation({
       issues.push(...uncountedElementIssues(ruleGraph, calculator, nodes.map((node) => node.id)));
       issues.push(...unevenShareIssues(calculator, nodes.map((node) => node.id)));
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
+      issues.push(...listEntryIssues(calculator, nodes.map((node) => node.id)));
       // A value marked unique within its type, given to several elements of it (#190).
       issues.push(...duplicateValueIssues(typeNodes, parentMap, ruleGraph.elements, nodes.map((node) => node.id)));
       // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
       issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
+      // Relationships' formulas (#288), which can read their two ends (#98).
+      issues.push(...relationshipFormulaIssues(edges.map((edge) => edge.id), calculator));
+      // A balance space whose conserved quantity does not come out as it goes in.
+      issues.push(...balanceSpaceIssues(readBalanceSpaces(project?.balanceSpaces), ruleGraph, calculator, nodes.map((node) => node.id)));
       // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
       issues.push(...comparisonAdviceIssues(ruleGraph, calculator, nodes.map((node) => node.id), modelRules));
     }
@@ -237,6 +251,7 @@ export function useDiagramValidation({
     edges,
     nodes,
     parentMap,
+    fitMap,
     projectType,
     modelRules,
     inheritedModelRuleIds,
@@ -244,6 +259,8 @@ export function useDiagramValidation({
     relationEdges,
     ruleGraph,
     symbols,
+    lists,
+    project?.balanceSpaces,
   ]);
 
   // Pressed before the metamodel's types are here, Validate waits for them:

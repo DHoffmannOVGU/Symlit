@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RelatedCalculator, type GraphAttribute, type RelatedGraph } from "./related-formula";
+import { linkRelationships, RelatedCalculator, type GraphAttribute, type RelatedGraph } from "./related-formula";
 import { ruleBlockers, ruleHolds } from "./rule-evaluation";
 import { parseRuleCondition } from "./rule-text";
 
@@ -94,4 +94,41 @@ test("a mistake on one side shows, also when a related element lacks what the ot
   model.elements.push({ id: "P", name: "Part", type: "Part", attributes: [] });
   model.relationships.push({ source: "E", target: "P", name: "has" });
   assert.throws(() => new RelatedCalculator(model).value("E", "result"), /Unknown attribute "nothing"/);
+});
+
+test("values of a list, of a relationship's ends and from a table compare like any other", () => {
+  const list = { id: "gases", name: "Gases", entries: [{ id: "h2", name: "H2" }, { id: "n2", name: "N2" }] };
+  const model = graph([
+    { id: "part", name: "part", type: "number", per: "gases", values: { h2: "0.30", n2: "0.7" } },
+    attribute("sizes", "table", "size ; share\n1 ; 0.30\n2 ; wide"),
+  ]);
+  model.elements.push({ id: "P", name: "Part", type: "Part", attributes: [attribute("size", "number", "0.300")] });
+  const link = (name: string, condition: string): GraphAttribute => derived(name, `if(${condition}, "yes", "no")`);
+  model.relationships.push({ id: "r", source: "E", target: "P", name: "has", attributes: [link("same", "source [sum] = target [size]"), link("larger", "source [width] > target [size]")] });
+  const linked = linkRelationships(model, [], new Map(), undefined, undefined, [list]);
+  const calculator = new RelatedCalculator(linked);
+  const rule = (text: string) => ruleHolds(parseRuleCondition(text), linked.elements[0], calculator);
+
+  assert.equal(rule('[part] for "H2" = [limit]'), true);
+  assert.equal(rule('[part] for "H2" = [sum]'), true);
+  assert.equal(rule('[part] for "N2" > [sum]'), true);
+  // Without saying which gas, there is nothing to answer.
+  assert.equal(rule("[part] = 0.3"), false);
+  assert.equal(rule("not [part] = 0.3"), false);
+  assert.equal(rule("lookup([sizes], 1) = [limit]"), true);
+  assert.equal(rule('lookup([sizes], 2) = "wide"'), true);
+  assert.equal(rule("not lookup([sizes], 2) > [limit]"), false);
+  assert.equal(calculator.value(calculator.link("r")!.id, "same"), "yes");
+  assert.equal(calculator.value(calculator.link("r")!.id, "larger"), "no");
+});
+
+test("a comparison with the time turns at its moment, not at the nearest number shown", () => {
+  const attributes = [derived("before", "if(time in h >= 1.00000043, 1, 0) at 1.0000001 h"), derived("after", "if(time in h >= 1.00000043, 1, 0) at 1.000001 h")];
+  const calculator = new RelatedCalculator({
+    elements: [{ id: "E", name: "Plant", type: "", attributes }],
+    relationships: [],
+    spaces: [{ id: "space", name: "Space", members: ["E"], time: { span: 10, step: 1, unit: "h" } }],
+  });
+  assert.equal(calculator.value("E", "before"), 0);
+  assert.equal(calculator.value("E", "after"), 1);
 });

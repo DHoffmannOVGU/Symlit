@@ -117,7 +117,7 @@ export function flowRevision(flow: { nodes: FlowNodeWithPosition[]; edges: FlowE
       edge.edgeType,
       edge.sourceHandle ?? null,
       edge.targetHandle ?? null,
-      canonical(edge.data ?? null),
+      canonical(withoutCalculatedValues(edge.data) ?? null),
     ]),
   };
   return createHash("sha1").update(JSON.stringify(content)).digest("hex").slice(0, 16);

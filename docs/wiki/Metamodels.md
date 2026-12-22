@@ -34,9 +34,10 @@ Double-click a type to edit it:
   type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
-- **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
+- **Attributes:** named values of ten kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
-  Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
+  Table (rows of values for a formula to look up, see below), Derived Formula, Related Formula and Stock
+  (all calculated, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
@@ -79,11 +80,11 @@ element:
   calculated. The condition compares as `where` does: an empty number compared by size (`<`, `>`)
   makes the result *not calculated yet*.
 - `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
-- `lowest([consumption])` and `highest([consumption])`: the lowest and highest value of a Number's
-  **range**, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
+- `lowest([consumption])` and `highest([consumption])`: the lowest and highest value of the
+  **range** of a number, entered or calculated, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
   aggregate they read the related element's range: `sum(highest([mass]) of "consists of")`. Where a
   bound is not set, the value itself counts: a value without a range is its own lowest and highest.
-  On an attribute that is not a Number they are a mistake.
+  On an attribute of another kind they are a mistake.
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
   A date plus or minus days is a date: `[brew date] + [lead time] / 24` gives `2027-01-03T12:00`,
@@ -112,6 +113,8 @@ element:
 - `[x] is set` (in `if` and `where`) asks the same: no when there is no value to take, while a gap
   further up a chain is still said. `max([step] of "has" where [step] is set)` leaves out the last
   of a chain, whose step to the next cannot be calculated.
+- `lookup([table], a, b, …)`, `step([table], x)` and `interpolate([table], x)` read an attribute of the
+  kind **Table**, see *Lookup tables* below.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -135,6 +138,48 @@ element:
   over other elements.
 
 Model rules can test a calculated value like any other. The editor's **Help** lists the same.
+
+## Lookup tables
+
+An attribute of the kind **Table** holds rows of values that formulas look up: a priority over
+ranges of ratings (an FMEA's action priority over severity, occurrence and detection), a tariff
+by band, a heating curve given as points, a heat pump's COP over two temperatures. Its value is
+written as text, one row per line, the first line naming the columns; the cells are separated by
+`;` or `|`, or by tabs, so rows copied from a spreadsheet can be pasted. The editor shows the
+table as it is read. Like every attribute, the type's table is the default each new element
+starts with, and an element can change its own copy (one heating curve per network).
+
+- `lookup([table], a, b, …)` gives, from the **first** row whose first cells match `a`, `b`, …,
+  the cell of the next column, as a number when it is one and otherwise as a text. A cell
+  matches a number equal to it, a number in a range (`9..10`, `7-8`, `-30..-10`), a comparison
+  (`>= 7`, `< 3`), a text equal to it (case aside), and `*` or an empty cell matches anything.
+  A last row of `*` catches every case the rows above leave out; without one, a value no row
+  matches is reported as a mistake that names the values. For example
+  `lookup([AP table], [severity], [occurrence], [detection])` gives `H`, `M` or `L`, and a rule
+  can test `[action priority] = "H"`.
+- `interpolate([table], x)` reads the first column as points and the second as their values,
+  and gives the value at `x` on the straight lines between the points; beyond the first and
+  last point the value stays as it is there. `interpolate([heating curve], [outdoor
+  temperature])` with the rows `-12 ; 125`, `0 ; 100` and `15 ; 80` gives 112.5 at -6 °C.
+- `interpolate([table], x, y)` reads three columns, a grid over `x` and `y` with the values in
+  the third, and interpolates in both: `interpolate([COP map], [source temperature], [sink
+  temperature])`.
+- `step([table], x)` keeps each row's value until the next row starts: it gives the second column
+  of the last row whose first cell is not above `x`. That is how a schedule, a tariff by time of
+  day or a version valid from a date on is written. Before the first row it is a mistake.
+- A table can hold several values per row. A column's name in quotes at the end picks one:
+  `step([day], [hour], "price")`, `lookup([sizes], [diameter], "wall")`,
+  `interpolate([curve], [flow], "efficiency")`. Without a name it is the next column.
+- In a balance space with a time span the value looked up can be the time:
+  `step([day], time in h, "price")`. The value changes exactly where the table does, also between
+  two steps of the span.
+- The first value of all three is a Table attribute of the same element, or the table a related
+  element holds, read with `only`: `interpolate(only([fuel index table] of "is of type"), [fuel])`
+  in a Related Formula, so a table kept once on an aircraft type serves every aircraft of it. For
+  a table two steps away, the element in between passes it on with a Related Formula
+  `only([fuel index table] of "is of type")`. The other values are calculated like any value.
+  They work in a Derived and in a Related Formula, so the keys can come from
+  related elements: `lookup([AP table], max([severity] of "causes"), [occurrence], [detection])`.
 
 ## Calculated over related elements
 
@@ -166,11 +211,13 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - One relationship per aggregate. For a second step, write one aggregate inside the other; the inner
   one is taken on each related element: `sum(count(of "contains") of "consists of")`. For a total
   over several levels, the related elements read their own Related Formula, as in the last example.
-- A loop (a rework path back to an earlier step) has a value when what goes round is weighted below 1,
-  for example `[time] + sum([share] * [total] of "next")` with a 5 % share back: it is repeated until it
-  settles; a loop that settles slowly (a recycle with a 1 % purge) is sped up, so it also gets its
-  value. A loop that never settles (everything goes round again, or a value just passed on) is
-  reported and stays empty; one still closing in after 1,000 rounds is reported as still settling.
+- A loop (a rework path back to an earlier step, a recycle in a process) has a value when less comes
+  back each round than went in, for example `[time] + sum([share] * [total] of "next")` with a 5 % share
+  back. Symlit solves the loop's values together, as equations, so a recycle with a small purge or a
+  loop whose values depend on each other (a conversion that depends on what goes round) gets its exact
+  value in a few steps. A loop that grows for ever is reported with the reason (everything that goes
+  round comes back, each round adds something and nothing takes it out, values only pass each other
+  on) and stays empty; the reason is the same on every value of the loop.
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
@@ -226,6 +273,69 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - A loop (a rework path that leads back, so that a total reads itself) has no value: the attribute stays
   empty, and its editor and Validate name the loop.
 
+### A value for each entry of a list
+
+A stream carries several gases, a plant costs something every month. Instead of an attribute for each
+(`flow H2`, `flow N2`, `flow NH3`, …), one attribute can hold a value for each entry of a list.
+
+1. **Lists** in a metamodel's sidebar: give the list a name (Gases) and its entries (H2, N2, NH3).
+2. In the attribute's editor, choose **Holds: A value for each of Gases**. Number, Derived Formula,
+   Related Formula and Stock can; the unit and the range are the same for every entry.
+
+Models based on the metamodel follow it: their elements have a field, or a result, for each gas. A gas
+added to the list is there everywhere, and a formula is written once:
+
+- `[flow] * [molar mass]`: read by an attribute with a value for each gas, another such attribute gives the
+  value of the **same** gas. One with a single value (a temperature) gives that.
+- `[flow] for "NH3"`: one gas's value, anywhere. It follows a rename.
+- `sum([flow])`, also `min`, `max` and `avg`: over all entries. `[flow] / sum([flow])` is each gas's share.
+- `sum([flow] of incoming "feeds")` adds up over the related elements, gas by gas. In an attribute with one
+  value, `sum(sum([flow]) of incoming "feeds")` adds up over the gases too.
+
+An attribute with one value cannot read `[flow]` alone: the editor and Validate say so and what to write
+instead. A rule that reads one is checked for each entry, and its message names those it does not hold
+for; Validate checks ranges for each entry too.
+
+Taking an entry out of a list asks first, because what models hold for it is then no longer shown or
+calculated with. Two lists at once (a flow for each gas *and* month) are not possible, nor is reading the
+entry before or after.
+
+Wherever values are listed, there is one for each entry, named `flow for H2`: the table has a column for
+each, a sheet's column `[flow]` becomes one for each (`Flow (H2)`), a [balance space](Models) balances
+`flow` gas by gas and draws a curve for each, and CSV, Ecore and XMI exports, which know no lists, write
+an attribute for each. A project file (JSON) keeps the list.
+
+### Stocks: amounts that change
+
+An attribute of the kind **Stock** is an amount that is held and changes: the water in a reservoir, the
+gas in a loop, the parts in a store. Its formula says where it starts and how fast it changes:
+
+- `starts at 5000000 changes by [net flow] per s`
+- `starts at 0 changes by sum([flow] of incoming "feeds") - 0.5 * [water] per h`
+- `starts at steady changes by [in] - [out] per h`: from the amount at which nothing changes
+
+The rate can read anything a Related Formula can, the Stock itself included. `per` takes s, min, h, d,
+wk or a, and says what time the rate is meant in: 3 m³/h is `3 per h`. Time passes where a model puts the
+element in a [balance space](Models#over-time) with a time span; in a space without one the Stock is at
+rest, and in no space at all it has no value and Validate says so.
+
+A Stock can also be something that is **on or off** and stays so until told otherwise: a pump that
+starts when the tank is nearly empty and stops when it is nearly full.
+
+- `starts off turns on when [level] < 20 turns off when [level] > 80`
+
+It is 1 while on and 0 while off, so a flow is `30 * [pump]`. It turns at exactly the moment its
+condition begins to hold, and at once when that is so at the start. Leave a distance between the two
+levels: with none, it would turn on and off without end, and the space says so. It needs a time span.
+
+Any formula and rule of such a model can read the time:
+
+- `time in h`, as in `if(time in h >= 2 and time in h < 14, 0.004, 0.019)`;
+- `max([level] over time)`, also `min` and `avg`, and `total([power] over time in h)`, which adds up MW
+  to MWh;
+- `[level] at 6 h`, `[level] at start`, `[level] at end`;
+- `time when [level] > 3`: the first moment at which it holds.
+
 ## Relationships between types
 
 Drag from a side handle of one type to another to draw a relationship:
@@ -249,24 +359,39 @@ used wherever the general type is allowed) and its **attributes** (a new element
 well as the specialised type's own; an attribute the specialised type defines itself wins). The
 style is not inherited: each type has its own.
 
-**Same as** says that two types, often from metamodels made separately, mean the same thing. Model
-rules treat them as each other's supertype: a rule for Staff member also looks at Nurse team
-elements when Nurse team is Same as Staff member, and `type = "Staff member"` holds for them. It
-converts nothing: attributes keep their own names and units (say in its correspondences which
-ones match).
+**Same as** says that two types, often from metamodels made separately, mean the same thing. An
+element of one is accepted where the other is: in the allowed relationships (its multiplicity
+counts once such a relationship is drawn), in a pattern's slots and in model rules. A rule for Staff
+member also looks at Nurse team elements when Nurse team is Same as Staff member, and
+`type = "Staff member"` holds for them. The rule reads an attribute of the other type by the one its
+correspondences say is **the same**, or by one of the same name. Where there is neither (a *similar*
+one is not the same), Validate says that the rule could not be checked, rather than that the value is
+missing. Same as converts nothing and passes no attributes on: values keep their units, and formulas
+still read each type's own attribute names.
 
 ### Attributes on relationships
 
 A relationship can carry data of its own, such as the cost of where a process's input comes from, the
 distance between a sprayer and a cake, or how well a resource fulfils a skill. Open the relationship
-(double-click its line) and add attributes as on a type: any kind except Related Formula; a Derived
-Formula calculates from the relationship's own attributes. The value given here is the default.
+(double-click its line) and add attributes as on a type: any kind except Related Formula and
+Stock. The value given here is the default. A Derived Formula calculates from the relationship's own
+attributes and from its two ends: `source [x]` is an attribute of the element the relationship leaves,
+`target [x]` one of the element it leads to.
+
+- `[share] * source [flow]`: what goes along this branch of a splitter.
+- `1 - source [purge share]`: the rest, on the other branch.
+- `target [level] - source [level]`: the height a pipe climbs.
+
+The attribute is matched by its name; when it is renamed on the element, the formula has to follow. Validate
+names a relationship whose formula cannot be read or whose end lacks the attribute.
 
 In a model, a relationship drawn with Symlit's suggestion gets these attributes, and you enter the
 values in its panel. A relationship drawn before an attribute was added is offered the missing ones.
 
 Related Formulas and rules read them: inside an aggregate or a `where`, a name is looked up on the
-related element and, if it has no attribute of that name, on the relationship that leads to it.
+related element and, if it has no attribute of that name, on the relationship that leads to it. `link [x]`
+always means the relationship's: `sum(link [quantity] * [mass] of "consists of")` stays right when the part
+gets a `quantity` of its own.
 
 - `sum([cost] of "comesFrom")` adds up the cost on each `comesFrom` relationship.
 - `sum([quantity] * [mass] of "consists of")` takes the quantity from each relationship and the mass

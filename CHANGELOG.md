@@ -3,6 +3,50 @@
 ## Unreleased
 
 ### Added
+- **A value for each entry of a list** (part of #473): a metamodel has **Lists** (Gases: H2, N2, NH3), and
+  an attribute can hold a value for each entry. Formulas are written once and calculated entry by entry;
+  `[flow] for "NH3"` reads one, `sum([flow])` all of them. Rules and ranges are checked for each entry.
+  The table, sheets, balance spaces, curves, the timeline and CSV, Ecore and XMI exports show one for
+  each entry. Stored in `projects.valueLists` (migration 0015), and carried by project files.
+- **On and off with two levels** (#474): a Stock can switch,
+  `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
+  off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
+- **Tables over time** (part of #222): `step([day], time in h, "price")` keeps each row of a Table until
+  the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
+  `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
+  the time and that no Stock depends on is now added up through its own steps too.
+- **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
+  `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
+  relationship's attribute where the related element has one of the same name. Validate reports a
+  relationship's formula that cannot be read (#288), or whose units do not fit.
+- **Balance spaces** (Bilanzraum): a boundary around elements of a model that
+  adds up what crosses it. A space names its elements and the quantities it
+  balances (attributes by name); every relationship with one end inside is
+  read at its edge. A quantity marked as conserved must come out as it goes
+  in, and Validate (editor and API) reports the difference; one that is made
+  or used up inside is shown with the amount. In a diagram a space is a
+  dashed frame around its elements with the balance above it; **Balance
+  spaces** in the sidebar edits them beside their balance. Stored in
+  `projects.balanceSpaces` (migration 0014); project files and duplicates
+  carry them. API: `GET /api/projects/:id/balance-spaces`,
+  `POST …/balance-spaces/preview`.
+- **Stocks and time** (part of #281): an attribute can be a **Stock**, an amount that is held:
+  `starts at 5000000 changes by [net flow] per s`, or `starts at steady …` for the amount
+  at which nothing changes. A balance space can have a time span; its stocks are then followed over
+  it, whatever else is calculated follows them, and the space shows curves. Without a span
+  they are at rest. Formulas and rules can read `time in h`, `max([x] over time)` (also
+  min, avg, total), `[x] at 6 h`, `[x] at start` and `time when [x] > 3`. A balance over time counts
+  what the space comes to hold, and Validate checks rules and ranges over the whole span and says when
+  they are first broken. Values shown elsewhere are those at the end of the span. The Unknown attribute
+  of the design is not built yet.
+- **Same as** (#382, part of #381): elements of a type fit the relationships and
+  pattern slots of the types it is Same as, and a rule reads them by the
+  attributes said to be the same. Where there is none, Validate says that the
+  rule could not be checked instead of reporting a missing value.
+- **Paste** brings the relationships between the copied elements along, with
+  their values (part of #466), and says how many lead elsewhere and were left out.
+- `lowest()` and `highest()` read the range of a calculated value too (#457), and
+  units are checked through an aggregate inside another (#459).
 - **Dates and counting in formulas** (#401, #446, part of #432): `year`, `month`, `day` and
   `date(year, month, day)`, whole calendar months with `months(from, to)` and
   `addmonths(date, n)`, and `comb(n, k)` and `factorial(n)`.
@@ -49,7 +93,14 @@
   two sheets (fulfilment by need, allocation by element) for a cargo e-bike.
 - Template **Process FMEA**: a metamodel that calculates severity, detection
   and the RPN, with rules for a high RPN without an action, its FMEA sheet,
-  and a cover assembly analysed with it.
+  and a cover assembly analysed with it. A cause also gets its action
+  priority (H, M, L) from an AP table over severity, occurrence and
+  detection, shown as the sheet's AP column.
+- **Lookup tables in formulas** (#222): an attribute of the kind Table holds
+  rows as text; `lookup([table], a, b, …)` gives the next column of the
+  first row whose cells match (a number, a range `9..10`, `>= 7`, a text,
+  `*`), and `interpolate([table], x)` or `(…, x, y)` reads a curve or a grid
+  between its points.
 - Hosted edition (`SYMLIT_AUTH`): `browser` gives every browser its own workspace
   on the server with no login (a signed cookie, 30 days after the last visit,
   renewed on use); `oidc` signs people in through OpenID Connect (Auth0,
@@ -378,6 +429,17 @@
   available under Apache-2.0.
 
 ### Fixed
+- `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
+  that is not whole (`bar^0.5`, as rate constants have).
+- **Loops are solved as equations** (#441, #439): the values that go round a
+  loop are solved together (Newton's method with a measured Jacobian), and
+  only when that does not arrive by rounds as before. A loop whose values
+  depend on each other (a conversion that depends on the inerts going round)
+  now gets its value; before, it settled and was then refused. A recycle
+  with any purge takes a few steps and is exact to the last digit. A loop
+  that cannot have a value is refused with the reason, worked out once and
+  given to every attribute of the loop (before: retried per attribute, with
+  a different message on some).
 - **A rule whose own calculation fails says so** (#456): a division by zero, a
   square root of a negative or a text in a calculation made the comparison
   silently not hold, and with `not` in front it held. Validate (editor and API)
