@@ -114,7 +114,8 @@ export function RelatedFormulaEditor({
           counts once, from all diagrams of the project. <code>share</code> follows a relationship to its end and gives the
           percentage of routes whose total meets a comparison:{" "}
           <code>share(sum([duration]) &lt;= 240 along "followed by" by [share])</code>; <code>by</code> weights each
-          branch.
+          branch. <code>divisor([votes] of "contests", 630, "sainte-lague")</code> finds the number to divide by so
+          that <code>round([votes] / [divisor])</code> adds up to 630 (<code>"dhondt"</code> for <code>floor</code>).
         </p>
         {relationships.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" data-testid={`related-formula-relationships-${index}`}>

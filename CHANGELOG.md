@@ -15,6 +15,10 @@
   attribute too, ranges on relationships are checked, and a range changed on a
   type reaches the elements that had the type's. An element with a range of its
   own keeps it; its panel says so and offers the type's.
+- **`divisor` in Related Formulas** (#395): finds the number to divide related
+  elements' values by so that their rounded quotients add up to a total, such as
+  the divisor of a seat allocation:
+  `divisor([votes] of "contests", 630, "sainte-lague")`, or `"dhondt"`.
 - **Metamodel library**: verified metamodels every user can copy and own,
   under **Library** on the project list and from the New project dialog:
   PPR (product, process, resource), Requirements and Process FMEA. Each
