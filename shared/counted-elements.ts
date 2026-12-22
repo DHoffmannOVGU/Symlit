@@ -2,6 +2,7 @@ import { pathExpressions, readFormula, readOptionsOf, scopedReferences, type Agg
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
 import {
   isCalculatedAttribute,
+  nameAsWritten,
   resolveAttributeReference,
   type GraphAttribute,
   type GraphElement,
@@ -22,7 +23,7 @@ function numbersRead(calculator: RelatedCalculator, related: RelatedElement, nam
   const read = (element: GraphElement, name: string) => {
     let attribute: GraphAttribute;
     try {
-      attribute = resolveAttributeReference(name, element.attributes);
+      attribute = resolveAttributeReference(name, element.attributes, undefined, "any");
     } catch {
       return false; // An attribute it does not have.
     }
@@ -125,7 +126,7 @@ export function uncountedElementIssues(
           const numbers = numbersRead(calculator, related, references.filter((reference) => reference.within === aggregate).map((reference) => reference.name));
           if (numbers.has(product) || many.some(([, quantity]) => numbers.has(quantity))) continue;
           problems.push({
-            attribute: attribute.name,
+            attribute: nameAsWritten(attribute),
             formula,
             problem: `${related.name || "an element"} stands for ${quantityLabel(product)} in its whole, and is added up once`,
             elementId: id,

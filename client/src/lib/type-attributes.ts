@@ -129,7 +129,9 @@ export function attributesForRelationChange(
     const previous = before.find(
       (candidate) => candidate.id === attr.id || candidate.name.trim().toLowerCase() === attr.name.trim().toLowerCase(),
     );
-    return previous && previous.type === attr.type && attr.type !== "derived" ? { ...attr, value: previous.value } : attr;
+    return previous && previous.type === attr.type && attr.type !== "derived"
+      ? { ...attr, value: previous.value, ...(previous.values && attr.per === previous.per ? { values: previous.values } : {}) }
+      : attr;
   });
   const freshNames = new Set(fresh.map((attr) => attr.name.trim().toLowerCase()));
   const own = before.filter((attr) => !attr.inheritedFrom && !freshNames.has(attr.name.trim().toLowerCase()));

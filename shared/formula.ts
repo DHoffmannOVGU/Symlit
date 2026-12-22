@@ -680,6 +680,8 @@ export interface FormulaScope {
   span?(node: Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>): FormulaValue;
   /** A value looked up in a table whose result turns at `points`: given when it follows the time, whose turns are then met exactly. */
   key?(node: Expr, points: () => number[], jumps: boolean): FormulaValue | undefined;
+  /** sum, min, max or avg of one value that is there for each entry of a list: the value for each; null for any other. */
+  entries?(node: Extract<Expr, { kind: "call" }>): Expr[] | null;
   /** How many options of a multiselect attribute are chosen: `count([zones])`. */
   chosen?(reference: ReferenceExpr): number;
   /** The lowest or highest value of a Number attribute's range; undefined when it has none, and its value is meant. */
@@ -750,7 +752,8 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
             current.args.slice(1).map((key, index) => scope.key?.(key, () => points(index), current.name !== "interpolate") ?? evaluate(key)),
           );
         }
-        return applyFunction(current.name, current.args.map(evaluate));
+        // sum([flow]), where [flow] has a value for each entry of a list: over the list (#473).
+        return applyFunction(current.name, (scope.entries?.(current) ?? current.args).map(evaluate));
       }
       case "if":
         if (!scope.holds) throw new Error("if(…) cannot be calculated here.");

@@ -1,4 +1,7 @@
 import type { NodeAttribute } from "../types";
+import { entriesRangeProblem } from "@shared/attribute-range";
+import { entriesText, isPerEntry } from "@shared/value-lists";
+import { useValueLists } from "@/components/lists/ValueLists";
 import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "../panels/node-attribute/MultiselectValue";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
@@ -128,6 +131,7 @@ function AttributeCell({
   onBegin: () => void;
   onChange: (attributeId: string, value: string) => void;
 }) {
+  const lists = useValueLists();
   // The element does not have this attribute.
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
   const unit =
@@ -136,7 +140,14 @@ function AttributeCell({
   const fieldClass =
     "h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300";
   let field: React.ReactNode;
-  if (isCalculatedAttribute(attribute)) {
+  if (isPerEntry(attribute)) {
+    // A value for each entry of a list (#473): shown together, entered in the attribute's editor.
+    field = (
+      <span className="px-2 text-sm" title="A value for each entry of a list: edit them in the element's attributes">
+        {entriesText(attribute, lists) || "–"}
+      </span>
+    );
+  } else if (isCalculatedAttribute(attribute)) {
     // Calculated from other attributes, or from related elements: shown, not edited.
     field = (
       <span
@@ -221,7 +232,7 @@ function AttributeCell({
   const invalid = invalidAttributeValue(attribute);
   // A Number's range, and whether its value lies outside it.
   const range = canHaveRange(attribute.type) ? rangeText(attribute.range) : "";
-  const outOfRange = range ? rangeProblem(attribute) : null;
+  const outOfRange = range ? (isPerEntry(attribute) ? entriesRangeProblem(attribute, lists) : rangeProblem(attribute)) : null;
   return (
     <TableCell data-testid={`table-attribute-${attribute.name}`}>
       <div className="flex items-center gap-1">

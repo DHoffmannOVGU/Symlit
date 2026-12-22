@@ -3,7 +3,7 @@ import { type MouseEvent } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Home } from "lucide-react";
-import { Table2 as TableIcon, SquareDashed as BalanceIcon } from "lucide-react";
+import { Table2 as TableIcon, SquareDashed as BalanceIcon, List as ListIcon } from "lucide-react";
 import { Download as DownloadIcon, ListChecks as ListChecksIcon, Sparkles as SparklesIcon } from "lucide-react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { Separator } from "@/components/ui/separator";
@@ -20,6 +20,7 @@ export interface SidebarFooterActionsProps {
   setExportDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setSheetsDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setBalanceDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setListsDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   handleLinkClick: (event?: MouseEvent, href?: string) => void;
 }
 
@@ -31,6 +32,7 @@ export function SidebarFooterActions({
   setExportDialogOpen,
   setSheetsDialogOpen,
   setBalanceDialogOpen,
+  setListsDialogOpen,
   handleLinkClick,
 }: SidebarFooterActionsProps) {
   return (
@@ -86,7 +88,17 @@ export function SidebarFooterActions({
                   <BalanceIcon className="w-4 h-4 mr-2" />
                   Balance spaces
                 </Button>
-              ) : null}
+              ) : (
+                <Button
+                  variant="ghost"
+                  className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"
+                  onClick={() => setListsDialogOpen(true)}
+                  data-testid="button-value-lists"
+                >
+                  <ListIcon className="w-4 h-4 mr-2" />
+                  Lists
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"

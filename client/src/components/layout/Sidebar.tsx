@@ -34,6 +34,7 @@ import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 // Loads when first opened (it brings the form library).
 const SheetsDialog = lazyNamed(() => import("@/components/sheets/SheetsDialog"), "SheetsDialog");
 const BalanceSpacesDialog = lazyNamed(() => import("@/components/balance/BalanceSpacesDialog"), "BalanceSpacesDialog");
+const ValueListsDialog = lazyNamed(() => import("@/components/lists/ValueListsDialog"), "ValueListsDialog");
 const EditViewDialog = lazyNamed(() => import("@/components/layout/EditViewDialog"), "EditViewDialog");
 import { Sidebar as ShadcnSidebar, useSidebar } from "@/components/ui/sidebar";
 import {
@@ -114,6 +115,7 @@ export function Sidebar({
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [sheetsDialogOpen, setSheetsDialogOpen] = useState(false);
   const [balanceDialogOpen, setBalanceDialogOpen] = useState(false);
+  const [listsDialogOpen, setListsDialogOpen] = useState(false);
   const [balanceSpaceId, setBalanceSpaceId] = useState<string | undefined>(undefined);
   // A balance space's frame in the diagram opens the dialog on that space.
   useEffect(() => {
@@ -437,6 +439,7 @@ export function Sidebar({
             setBalanceSpaceId(undefined);
             setBalanceDialogOpen(open);
           }}
+          setListsDialogOpen={setListsDialogOpen}
           handleLinkClick={handleLinkClick}
         />
       </ShadcnSidebar>
@@ -473,6 +476,10 @@ export function Sidebar({
           canEdit={visibleRole !== "viewer"}
           initialSpaceId={balanceSpaceId}
         />
+      </MountWhenOpened>
+
+      <MountWhenOpened open={listsDialogOpen}>
+        <ValueListsDialog open={listsDialogOpen} onOpenChange={setListsDialogOpen} projectId={projectId} canEdit={visibleRole !== "viewer"} />
       </MountWhenOpened>
 
       <MountWhenOpened open={!!editingView}>

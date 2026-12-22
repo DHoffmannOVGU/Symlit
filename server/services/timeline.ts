@@ -564,7 +564,7 @@ async function calculatedValuesOf(
   try {
     const knowledge = await metamodelKnowledge(project.referencedMetamodels ?? []);
     const calculator = new RelatedCalculator(
-      linkRelationships({ ...graphFromFlows(flows), spaces: readBalanceSpaces(project.balanceSpaces) }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs),
+      linkRelationships({ ...graphFromFlows(flows), spaces: readBalanceSpaces(project.balanceSpaces) }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists),
     );
     for (const node of flow.nodes) {
       const values = calculator.calculatedValues(node.id);

@@ -56,6 +56,8 @@ const fileProjectSchema = z.object({
   sheets: z.unknown().optional(),
   /** Balance spaces (shared/balance-spaces.ts). Read leniently: an unusable one is left out. */
   balanceSpaces: z.unknown().optional(),
+  /** A metamodel's lists (shared/value-lists.ts). Read leniently: an unusable one is left out. */
+  valueLists: z.unknown().optional(),
 });
 
 const bundledProjectSchema = z.object({

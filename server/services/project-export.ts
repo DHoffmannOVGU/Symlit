@@ -278,6 +278,8 @@ export async function buildProjectExport(
             ...(exportData.project.symbols.length > 0 ? { symbols: exportData.project.symbols } : {}),
             // Sheets are part of what the project defines, like its rules.
             ...(exportData.project.sheets.length > 0 ? { sheets: exportData.project.sheets } : {}),
+            // Attributes name the lists they have values for by id.
+            ...(exportData.project.valueLists.length > 0 ? { valueLists: exportData.project.valueLists } : {}),
             // Balance spaces name elements, so they go only where the elements go.
             ...(options.includeElements && exportData.project.balanceSpaces.length > 0
               ? { balanceSpaces: exportData.project.balanceSpaces }

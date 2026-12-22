@@ -65,6 +65,7 @@ import {
 } from "./formula";
 import { timeUnitOf, TIME_UNIT_KEYS, type TimeUnit } from "./time-units";
 import { isTableFunction } from "./lookup-table";
+import type { WantedEntry } from "./value-lists";
 
 /**
  * Whose value a reference reads: the element the expression is looking at
@@ -107,6 +108,28 @@ export interface ReferenceExpr {
   name: string;
   start?: number;
   end?: number;
+  /** `[flow] for "NH3"`: of an attribute with a value for each entry of a list, that entry's. `start`/`end`: where its name stands, quotes included. */
+  picked?: { entry: string; start?: number; end?: number };
+  /** The entry its formula is being calculated for (see forEntry); never written. */
+  entry?: { list: string; id: string };
+}
+
+/** Which entry of a list a reference reads. */
+export const wantedEntry = (reference: ReferenceExpr): WantedEntry => (reference.picked ? { picked: reference.picked.entry } : reference.entry);
+
+/** The functions that take the values of a list's entries together when they are given one value: sum([flow]). */
+const LIST_FUNCTIONS: ReadonlySet<string> = new Set(["sum", "min", "max", "avg"]);
+export const takesList = (node: CallExpr) => node.args.length === 1 && LIST_FUNCTIONS.has(node.name);
+
+/** An expression as it is calculated for one entry of a list: each of its references reads that entry, unless it picks one itself. */
+export function forEntry<E extends Expr>(node: E, entry: { list: string; id: string }): E {
+  const visit = (part: unknown): unknown => {
+    if (Array.isArray(part)) return part.map(visit);
+    if (!part || typeof part !== "object") return part;
+    if ((part as Expr).kind === "reference") return { ...part, entry };
+    return Object.fromEntries(Object.entries(part).map(([key, value]) => [key, visit(value)]));
+  };
+  return visit(node) as E;
 }
 
 export type Expr =
@@ -225,6 +248,7 @@ const CONDITION_SHAPE = "A condition compares (for example [mass] > 5) or checks
 const IF_VALUES = 'if gives one of its two values, and a condition is not a value: if([shape] = "ring", 1, 2).';
 const NO_TRUTH_RESULT =
   'A formula gives a number, a text or a date, not yes or no. For a text, write it in quotes: if([mass] > 5, "yes", "no").';
+const PICK_SHAPE = 'After "for" comes the name of a list\'s entry in quotes, right after the attribute: [flow] for "NH3".';
 const SHARE_LIMIT = "share compares a route's total with a number or own [attribute].";
 const PHRASE_PART = (word: string) =>
   `"${word}" belongs to a phrase over related elements, such as any of "consists of" ${word} …; several conditions after where or has go in parentheses: where (… and …).`;
@@ -255,13 +279,15 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
   const needsRelated = () => {
     if (!related) throw new Error(RELATED_ONLY_MESSAGE);
   };
-  const referenceOf = (token: FormulaToken & { type: "reference" }, scope: ReferenceScope): ReferenceExpr => ({
-    kind: "reference",
-    scope,
-    name: token.value,
-    start: token.start,
-    end: token.end,
-  });
+  /** `[mass]`, or `[flow] for "NH3"`; `position` is after the square brackets. */
+  const referenceOf = (token: FormulaToken & { type: "reference" }, scope: ReferenceScope): ReferenceExpr => {
+    const reference: ReferenceExpr = { kind: "reference", scope, name: token.value, start: token.start, end: token.end };
+    if (!isWord(peek(), "for")) return reference;
+    position += 1;
+    const entry = tokens[position++];
+    if (entry?.type !== "string" || !entry.value.trim()) throw new Error(PICK_SHAPE);
+    return { ...reference, picked: { entry: entry.value.trim(), start: entry.start, end: entry.end } };
+  };
 
   /** Which related elements: what follows `of` or `along`. */
   const selector = (): RelatedSelector => {
@@ -917,7 +943,7 @@ export function printExpression(node: Expr): string {
       case "truth":
         return current.value;
       case "reference":
-        return current.scope === "focus" ? `[${current.name}]` : `${current.scope} [${current.name}]`;
+        return `${current.scope === "focus" ? "" : `${current.scope} `}[${current.name}]${current.picked ? ` for ${quoteText(current.picked.entry)}` : ""}`;
       case "field":
         return current.scope === "own" ? `own ${current.field}` : current.field;
       case "negate": {
@@ -944,7 +970,7 @@ export function printExpression(node: Expr): string {
       }
       case "share": {
         const [step] = current.path;
-        const by = current.by ? ` by [${current.by.name}]` : "";
+        const by = current.by ? ` by ${value(current.by)}` : "";
         return `share(sum(${value(current.value)}) ${conditionOperatorText(current.operator)} ${value(current.limit)} along ${printSelector(step.selector)}${by})`;
       }
       case "time":
@@ -994,9 +1020,10 @@ export function literalValue(node: Expr | null): string | null {
  * The references an expression reads on the element it is calculated for,
  * in the order they are written: those outside every aggregate, share and
  * phrase over related elements. Inside one of those, `[x]` reads a related
- * element.
+ * element. `look` can put other expressions in the place of a call's values,
+ * and is shown each aggregate, share and phrase that is passed by.
  */
-export function frameReferences(node: Expr): ReferenceExpr[] {
+export function frameReferences(node: Expr, look?: { values?(call: CallExpr): Expr[] | null; path?(path: PathExpr): void }): ReferenceExpr[] {
   const found: ReferenceExpr[] = [];
   const visit = (current: Expr): void => {
     switch (current.kind) {
@@ -1018,7 +1045,12 @@ export function frameReferences(node: Expr): ReferenceExpr[] {
         if (current.right) visit(current.right);
         return;
       case "call":
-        current.args.forEach(visit);
+        (look?.values?.(current) ?? current.args).forEach(visit);
+        return;
+      case "aggregate":
+      case "share":
+      case "quantified":
+        look?.path?.(current);
         return;
       case "if":
         visit(current.condition);
@@ -1185,6 +1217,17 @@ export function scopedReferences(node: Expr): ScopedReference[] {
     },
   });
   return found.sort((a, b) => a.start - b.start);
+}
+
+/** The entries of lists an expression picks (`[flow] for "NH3"`), with where their names stand. */
+export function pickedEntries(node: Expr): Array<{ entry: string; start: number; end: number }> {
+  const found: Array<{ entry: string; start: number; end: number }> = [];
+  walk(node, {
+    reference: ({ picked }) => {
+      if (picked && picked.start !== undefined && picked.end !== undefined) found.push({ entry: picked.entry, start: picked.start, end: picked.end });
+    },
+  });
+  return found;
 }
 
 /** The aggregates, shares and phrases of an expression, in the order they are written. */

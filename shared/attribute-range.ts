@@ -8,6 +8,7 @@
  */
 import type { ValidationIssue } from "./model-validation";
 import { type RangeBound } from "./formula";
+import { unfoldAttributes, type ValueList } from "./value-lists";
 import type { GraphAttribute, RelatedCalculator, RelatedGraph } from "./related-formula";
 
 export interface AttributeRange {
@@ -88,6 +89,15 @@ export function rangeProblem(attribute: RangeCheckAttribute): string | null {
   }
   if (max !== undefined && value > max) {
     return both ? `${raw}${unit} is above its range ${shown}` : `${raw}${unit} is above its highest value, ${range.max}${unit}`;
+  }
+  return null;
+}
+
+/** What is wrong with an attribute that has a value for each entry of a list: the first entry's problem, with its name; or null. */
+export function entriesRangeProblem(attribute: RangeCheckAttribute & { id: string; name: string }, lists: ValueList[]): string | null {
+  for (const { of, ...each } of unfoldAttributes<GraphAttribute>([attribute as GraphAttribute], lists)) {
+    const problem = of && rangeProblem(each);
+    if (problem) return `for ${of.entry.name}, ${problem}`;
   }
   return null;
 }

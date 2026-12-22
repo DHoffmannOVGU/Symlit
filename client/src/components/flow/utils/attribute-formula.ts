@@ -7,6 +7,7 @@ import {
 } from "@shared/related-formula";
 import { formulaReferenceNames, readFormula } from "@shared/expression";
 import { formatFormulaValue, type FormulaValue } from "@shared/formula";
+import { isPerEntry } from "@shared/value-lists";
 import type { NodeAttribute } from "../types";
 
 const ATTRIBUTE_REFERENCE_PREFIX = "attr:";
@@ -148,13 +149,37 @@ export const extractFormulaReferences = (
 };
 
 /**
+ * The Derived Formulas that read an attribute with a value for each entry of
+ * a list (#473), directly or by way of another: which entries there are is
+ * known with the model, so they are calculated there, as Related Formulas are.
+ */
+export const readsLists = (attributes: NodeAttribute[]): Set<string> => {
+  const found = new Set<string>();
+  if (!attributes.some(isPerEntry)) return found;
+  const derived = attributes.filter((attribute) => attribute.type === "derived" && !readsModel(attribute));
+  const reads = new Map(
+    derived.map((attribute) => [
+      attribute.id,
+      extractFormulaReferences(attribute.formula ?? "", attributes, attribute.id).flatMap(({ id }) => id ?? []),
+    ]),
+  );
+  const perEntry = new Set(attributes.filter(isPerEntry).map(({ id }) => id));
+  for (let before = -1; before !== found.size; ) {
+    before = found.size;
+    for (const [id, inputs] of Array.from(reads)) if (inputs.some((input) => perEntry.has(input) || found.has(input))) found.add(id);
+  }
+  return found;
+};
+
+/**
  * The element alone, as the one calculator sees it: its attributes, with no
  * relationships. `changed` stands in for the attribute of the same id (a
  * formula being typed).
  */
 const elementAlone = (attributes: NodeAttribute[], changed?: NodeAttribute): GraphElement => {
   const all = changed ? (attributes.some((entry) => entry.id === changed.id) ? attributes.map((entry) => (entry.id === changed.id ? changed : entry)) : [...attributes, changed]) : attributes;
-  return { id: "self", name: "this element", type: "", attributes: all.map(withRelatedAsValue) as unknown as GraphAttribute[] };
+  const withModel = readsLists(all);
+  return { id: "self", name: "this element", type: "", attributes: all.map((attribute) => asValueOfModel(attribute, withModel)) as unknown as GraphAttribute[] };
 };
 
 /**
@@ -179,8 +204,8 @@ export const evaluateDerivedAttribute = (attribute: NodeAttribute, attributes: N
  * relationships, so calculating it again here would sum nothing and give 0,
  * and `if([capacity] > 0, …)` would take its else branch (#247).
  */
-const withRelatedAsValue = (attribute: NodeAttribute): NodeAttribute => {
-  if (!readsModel(attribute)) return attribute;
+const asValueOfModel = (attribute: NodeAttribute, withModel: Set<string>): NodeAttribute => {
+  if (!readsModel(attribute) && !withModel.has(attribute.id)) return attribute;
   const value = String(attribute.value ?? "").trim();
   const numeric = value === "" || Number.isFinite(Number(value));
   return { ...attribute, type: numeric ? "number" : "string", formula: undefined, value };
@@ -201,9 +226,10 @@ export const formatDerivedValue = (value: FormulaValue) => formatFormulaValue(va
 export const recalculateDerivedAttributes = (attributes: NodeAttribute[]): NodeAttribute[] => {
   if (!attributes.some((attribute) => attribute.type === "derived")) return attributes;
   const values = new RelatedCalculator({ elements: [elementAlone(attributes)], relationships: [] }).calculatedValues("self");
+  const withModel = readsLists(attributes);
   let changed = false;
   const next = attributes.map((attribute) => {
-    if (attribute.type !== "derived" || readsModel(attribute)) return attribute;
+    if (attribute.type !== "derived" || readsModel(attribute) || withModel.has(attribute.id)) return attribute;
     const value = values.get(attribute.id) ?? "";
     if (value === String(attribute.value ?? "")) return attribute;
     changed = true;

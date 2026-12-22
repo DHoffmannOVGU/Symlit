@@ -7,10 +7,11 @@
  * it hold, and which attributes it reads that are nowhere.
  */
 import type { ModelRule } from "./contracts";
-import { formulaReferenceNames, frameReferences, printExpression, scopedReferences, type Expr, type ReferenceExpr } from "./expression";
+import { formulaReferenceNames, frameReferences, printExpression, scopedReferences, wantedEntry, type Expr, type ReferenceExpr } from "./expression";
 import {
   isCalculatedAttribute,
   isOfTargetType,
+  nameAsWritten,
   resolveAttributeReference,
   resolveRelatedAttribute,
   type GraphAttribute,
@@ -19,6 +20,7 @@ import {
   RelatedCalculator,
   type RelatedGraph,
 } from "./related-formula";
+import type { WantedEntry } from "./value-lists";
 import { parseRuleCondition, ruleFromModelCondition } from "./rule-text";
 
 /**
@@ -33,9 +35,10 @@ export function ruleConditionOf(rule: Pick<ModelRule, "expression" | "condition"
 
 const ATTRIBUTE_ID_PREFIX = "attr:";
 
-const attributeOf = (element: GraphElement, name: string): GraphAttribute | null => {
+/** Without `wanted`, any entry of an attribute with a value for each entry of a list: whether it is there. */
+const attributeOf = (element: GraphElement, name: string, wanted: WantedEntry = "any"): GraphAttribute | null => {
   try {
-    return resolveAttributeReference(name, element.attributes);
+    return resolveAttributeReference(name, element.attributes, undefined, wanted);
   } catch {
     return null;
   }
@@ -98,16 +101,17 @@ function attributeRead(
   related: RelatedElement | null,
 ): { owner: GraphElement; attribute: GraphAttribute } | null {
   if (reference.scope === "source" || reference.scope === "target") return null;
+  const wanted = wantedEntry(reference);
   if (reference.scope === "link") {
-    const attribute = related?.via ? attributeOf(related.via, reference.name) : null;
+    const attribute = related?.via ? attributeOf(related.via, reference.name, wanted) : null;
     return attribute ? { owner: related!.via!, attribute } : null;
   }
   if (!related || reference.scope === "own") {
-    const attribute = attributeOf(element, reference.name);
+    const attribute = attributeOf(element, reference.name, wanted);
     return attribute ? { owner: element, attribute } : null;
   }
   try {
-    return resolveRelatedAttribute(reference.name, related);
+    return resolveRelatedAttribute(reference.name, related, wanted);
   } catch {
     return null;
   }
@@ -328,14 +332,14 @@ export function unknownRuleAttributes(
 ): UnknownRuleAttribute[] {
   if (!condition || targets.length === 0) return [];
   const own = new Map<string, string>();
-  for (const target of targets) for (const attribute of target.attributes) own.set(attributeKey(attribute.name), attribute.name);
+  for (const target of targets) for (const attribute of target.attributes) own.set(attributeKey(nameAsWritten(attribute)), nameAsWritten(attribute));
   let anywhere: Map<string, string> | null = null;
   const everywhere = () => {
     if (!anywhere) {
       anywhere = new Map(own);
-      for (const element of graph.elements) for (const attribute of element.attributes) anywhere.set(attributeKey(attribute.name), attribute.name);
+      for (const element of graph.elements) for (const attribute of element.attributes) anywhere.set(attributeKey(nameAsWritten(attribute)), nameAsWritten(attribute));
       for (const relationship of graph.relationships) {
-        for (const attribute of relationship.attributes ?? []) anywhere.set(attributeKey(attribute.name), attribute.name);
+        for (const attribute of relationship.attributes ?? []) anywhere.set(attributeKey(nameAsWritten(attribute)), nameAsWritten(attribute));
       }
     }
     return anywhere;

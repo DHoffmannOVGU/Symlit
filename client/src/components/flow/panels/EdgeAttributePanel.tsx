@@ -52,10 +52,11 @@ import {
 import { RelationCorrespondenceEditor } from "./equivalence/RelationCorrespondenceEditor";
 import { CorrespondenceEditor } from "./equivalence/CorrespondenceEditor";
 import { missingRelationAttributes, type RelationWithAttributes } from "@/lib/type-attributes";
+import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
-import { definedFormulaError, previewState } from "../related/preview-state";
+import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
 import type { NodeAttribute } from "../types";
 import { attributeTypes } from "./node-attribute/style-presets";
 
@@ -101,18 +102,19 @@ export function EdgeAttributePanel({
   isModel = false,
   relation = null,
 }: EdgeAttributePanelProps) {
+  const lists = useValueLists();
   const { previewRelationship } = useRelatedCalculation();
   const edgeId = edge?.id;
   const relatedState = useCallback(
     (attribute: NodeAttribute, own: NodeAttribute[]) => {
       if (!isModel) {
-        const error = definedFormulaError(attribute, own, true);
-        return error ? { references: [], error } : { references: [], note: "Each relationship made from this one calculates it from its own two ends." };
+        const error = definedFormulaError(attribute, own, true, lists);
+        return error ? { references: [], error } : { references: [], note: definedNote(attribute, lists, "Each relationship made from this one calculates it from its own two ends.") };
       }
       const result = edgeId ? previewRelationship(edgeId, own, attribute.id) : null;
       return result ? previewState(result) : undefined;
     },
-    [edgeId, isModel, previewRelationship],
+    [edgeId, isModel, lists, previewRelationship],
   );
   const attributeList = useAttributeList({ relatedState });
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;

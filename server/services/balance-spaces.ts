@@ -15,7 +15,7 @@ export async function projectBalances(projectId: number, spaces?: BalanceSpace[]
   const diagrams = data.views.filter((view) => view.viewType !== "pattern");
   const knowledge = await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []);
   const views = data.project.projectType === "instance" ? withCalculatedValues(diagrams, knowledge, defined) : diagrams;
-  const graph = linkRelationships({ ...graphFromFlows(views), spaces: defined }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);
+  const graph = linkRelationships({ ...graphFromFlows(views), spaces: defined }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
   // One calculator for all spaces: a loop is solved once.
   const calculator = new RelatedCalculator(graph);
   return defined.map((space) => balanceOf(space, graph, calculator));
