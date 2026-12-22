@@ -312,7 +312,8 @@ describe("importing a project file", () => {
     assert.deepEqual(
       courier.data.attributes.map((a: Json) => [a.name, a.value, a.inheritedFrom?.nodeId ?? null]),
       [
-        ["Mass", "4", null],
+        // Tied to the type's by its name, so that it follows the type's later changes (#308).
+        ["Mass", "4", typeIds.get("Vehicle")],
         ["range", "", typeIds.get("Drone")],
         ["colour", "white", typeIds.get("Vehicle")],
       ],

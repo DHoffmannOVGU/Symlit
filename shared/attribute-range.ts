@@ -1,20 +1,22 @@
 /**
- * The range of a Number attribute: the lowest and highest value it may take,
- * beside its current value. It records engineering knowledge (a battery of
- * 400 to 750 Wh, a tolerance) that a single number loses. Formulas and rules
- * keep calculating with the current value; Validate says when that value lies
- * outside its range. Bounds are stored as entered, like values: strings.
+ * The range of an attribute: the lowest and highest value it may take, beside
+ * its current value. It records engineering knowledge (a battery of 400 to
+ * 750 Wh, a tolerance, a design limit on a result) that a single number loses.
+ * Formulas and rules keep calculating with the current value; Validate says
+ * when that value lies outside its range. Bounds are stored as entered, like
+ * values: strings.
  */
 import type { ValidationIssue } from "./model-validation";
 import { FormulaPendingError, type RangeBound } from "./formula";
+import type { GraphAttribute, RelatedCalculator, RelatedGraph } from "./related-formula";
 
 export interface AttributeRange {
   min?: string;
   max?: string;
 }
 
-/** Only entered numbers have a range; a calculated value follows its formula. */
-export const canHaveRange = (type: string | undefined) => type === "number";
+/** Numbers have a range: entered ones, and calculated ones, where it is a limit on the result (#309). */
+export const canHaveRange = (type: string | undefined) => type === "number" || type === "derived" || type === "related";
 
 const numberText = (raw: unknown): string | undefined => {
   if (typeof raw === "number") return Number.isFinite(raw) ? String(raw) : undefined;
@@ -36,6 +38,11 @@ export function cleanRange(raw: unknown): AttributeRange | undefined {
   return { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
 }
 
+export const sameRange = (a: unknown, b: unknown) => {
+  const [left, right] = [cleanRange(a), cleanRange(b)];
+  return left?.min === right?.min && left?.max === right?.max;
+};
+
 /** The range as people read it: "400 – 750 Wh", "≥ 400 Wh", "≤ 750 Wh", or "" when there is none. */
 export function rangeText(raw: unknown, unit?: string): string {
   const range = cleanRange(raw);
@@ -48,6 +55,7 @@ export function rangeText(raw: unknown, unit?: string): string {
 
 /** An attribute as the range check reads it. */
 export interface RangeCheckAttribute {
+  id?: string;
   name?: string;
   type?: string;
   value?: unknown;
@@ -56,9 +64,9 @@ export interface RangeCheckAttribute {
 }
 
 /**
- * What is wrong with a Number attribute's range, or null: a lowest value
- * above the highest, or a current value outside the range. An empty value is
- * not checked: it is not known yet.
+ * What is wrong with an attribute's range, or null: a lowest value above the
+ * highest, or a current value outside the range. An empty value is not
+ * checked: it is not known yet.
  */
 export function rangeProblem(attribute: RangeCheckAttribute): string | null {
   if (!canHaveRange(attribute.type)) return null;
@@ -85,18 +93,55 @@ export function rangeProblem(attribute: RangeCheckAttribute): string | null {
 }
 
 /**
- * One issue per Number attribute of the given elements whose value lies
- * outside its range, or whose range runs backwards.
+ * One issue per attribute of the given elements whose value lies outside its
+ * range, or whose range runs backwards. A calculated value is the one the
+ * calculator gives, when there is one: the stored value may be out of date.
  */
 export function outOfRangeIssues(
   elements: Array<{ id: string; attributes?: RangeCheckAttribute[] | null }>,
+  calculator?: Pick<RelatedCalculator, "calculatedValues" | "element">,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   for (const element of elements) {
     for (const attribute of element.attributes ?? []) {
-      const problem = rangeProblem(attribute);
+      const calculated = attribute.type !== "number" && !!attribute.id && !!cleanRange(attribute.range);
+      const value =
+        calculated && calculator?.element(element.id) ? calculator.calculatedValues(element.id).get(attribute.id!) : attribute.value;
+      const problem = rangeProblem({ ...attribute, value });
       if (!problem) continue;
       issues.push({ type: "node", id: element.id, message: `"${(attribute.name ?? "").trim() || "An attribute"}": ${problem}.` });
+    }
+  }
+  return issues;
+}
+
+/**
+ * The same for the attributes of relationships (#353): a mark of 11 where the
+ * range is 1 to 10. The issue names the relationship by its two ends.
+ */
+export function outOfRangeRelationshipIssues(
+  relationships: Array<{ id: string; source: string; target: string; name?: string; attributes?: RangeCheckAttribute[] | null }>,
+  graph: Pick<RelatedGraph, "elements">,
+  calculator?: Pick<RelatedCalculator, "currentValue">,
+): ValidationIssue[] {
+  if (!relationships.some((relationship) => relationship.attributes?.some((attribute) => cleanRange(attribute?.range)))) return [];
+  const names = new Map(graph.elements.map((element) => [element.id, element.name.trim()]));
+  const nameOf = (id: string) => names.get(id) || "an unnamed element";
+  const issues: ValidationIssue[] = [];
+  for (const relationship of relationships) {
+    const attributes = relationship.attributes ?? [];
+    for (const attribute of attributes) {
+      if (!cleanRange(attribute.range)) continue;
+      const link = { id: `range:${relationship.id}`, name: relationship.name ?? "", type: "", attributes: attributes as GraphAttribute[] };
+      const value = calculator ? calculator.currentValue(link, attribute as GraphAttribute) : attribute.value;
+      const problem = rangeProblem({ ...attribute, value });
+      if (!problem) continue;
+      const label = relationship.name?.trim() ? `"${relationship.name.trim()}"` : "The relationship";
+      issues.push({
+        type: "edge",
+        id: relationship.id,
+        message: `${label} from ${nameOf(relationship.source)} to ${nameOf(relationship.target)}: "${(attribute.name ?? "").trim() || "An attribute"}": ${problem}.`,
+      });
     }
   }
   return issues;
@@ -112,7 +157,7 @@ export function rangeBound(
   which: RangeBound,
   displayName = attribute.name ?? "",
 ): number {
-  if (!canHaveRange(attribute.type)) {
+  if (attribute.type !== "number") {
     throw new Error(`${which}([${displayName}]) reads the range of a Number attribute; "${displayName}" is not one.`);
   }
   const bound = cleanRange(attribute.range)?.[which === "lowest" ? "min" : "max"];

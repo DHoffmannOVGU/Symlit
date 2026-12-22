@@ -396,11 +396,17 @@ function placeLabels(
   preferred: Map<string, number[]> = new Map(),
 ) {
   const placed: Rect[] = [];
-  const segments: Array<{ a: RoutePoint; b: RoutePoint; edge: string }> = [];
+  const labels = new Map(edges.map((edge) => [edge.id, edge.label]));
+  /** Every segment as a box without thickness. */
+  const segments: Array<{ box: Rect; edge: string }> = [];
   results.forEach((result, id) => {
     const points = result.route.points;
-    for (let i = 1; i < points.length; i += 1) segments.push({ a: points[i - 1], b: points[i], edge: id });
-    const label = edges.find((edge) => edge.id === id)?.label;
+    for (let i = 1; i < points.length; i += 1) {
+      const [a, b] = [points[i - 1], points[i]];
+      const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+      segments.push({ box, edge: id });
+    }
+    const label = labels.get(id);
     if (result.route.label && label) {
       const width = labelWidth(label);
       placed.push({ x: result.route.label.x - width / 2, y: result.route.label.y - LABEL_HEIGHT / 2, width, height: LABEL_HEIGHT });
@@ -409,14 +415,9 @@ function placeLabels(
   const crossed = (box: Rect, own: string) =>
     segments.filter(
       (segment) =>
+        overlap(box, segment.box) &&
         segment.edge !== own &&
-        !(busOf.has(own) && busOf.get(segment.edge) === busOf.get(own)) &&
-        overlap(box, {
-          x: Math.min(segment.a.x, segment.b.x),
-          y: Math.min(segment.a.y, segment.b.y),
-          width: Math.abs(segment.a.x - segment.b.x),
-          height: Math.abs(segment.a.y - segment.b.y),
-        }),
+        !(busOf.has(own) && busOf.get(segment.edge) === busOf.get(own)),
     ).length;
   // Short relationships have the fewest places to choose from: they go first.
   const order = edges
@@ -447,14 +448,16 @@ function placeLabels(
         const at = 0.5 + (t - 0.5) * 2 * room;
         const centre = { x: a.x + (b.x - a.x) * at, y: a.y + (b.y - a.y) * at };
         const box = { x: centre.x - width / 2, y: centre.y - LABEL_HEIGHT / 2, width, height: LABEL_HEIGHT };
-        const cost =
+        let cost =
           (wanted && !wanted.includes(i) ? 150 : 0) +
           (fits ? 0 : 40) +
           nodeRects.filter((rect) => overlap(box, rect, 2)).length * 200 +
           placed.filter((other) => overlap(box, other, 3)).length * 120 +
-          crossed(box, edge.id) * 25 +
           Math.abs(t - 0.5) * 4 -
           Math.min(length, 400) / 100;
+        // Lines passing through only add to the cost, and looking for them takes longest.
+        if (best && cost >= best.cost) continue;
+        cost += crossed(box, edge.id) * 25;
         if (!best || cost < best.cost) best = { box, cost };
       }
     }

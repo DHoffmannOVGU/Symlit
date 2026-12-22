@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
 import { RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
@@ -9,6 +9,7 @@ import {
   getDisplayFormula,
   getStoredFormulaFromDisplay,
   isFormulaPending,
+  MISSING_ATTRIBUTE,
 } from "../../utils/attribute-formula";
 import type { DerivedAttributeStateMap } from "./AttributeRowEditor";
 import {
@@ -28,6 +29,11 @@ export interface UseAttributeListOptions {
    * elements and types have Related Formulas; without this, none is calculated.
    */
   relatedState?: (attribute: NodeAttribute, attributes: NodeAttribute[]) => DerivedState | undefined;
+  /**
+   * On a type: the attributes it inherits. Its formulas read them as its own,
+   * though they are not in its list (#358).
+   */
+  inheritedOf?: (attributes: NodeAttribute[]) => NodeAttribute[];
   /** A Related Formula as written, in the form it is stored (references by id). */
   storeRelated?: (draft: string, attributes: NodeAttribute[], attributeId: string) => string;
 }
@@ -44,8 +50,20 @@ const defaultValueForType = (type: NodeAttribute["type"], options?: string[]) =>
  * Holds the list as edited, the formula drafts and the attribute open in the
  * editor, and gives the list back as it is stored, with calculated values.
  */
-export function useAttributeList({ relatedState, storeRelated }: UseAttributeListOptions = {}) {
+export function useAttributeList({ relatedState, storeRelated, inheritedOf }: UseAttributeListOptions = {}) {
   const [attributes, setAttributes] = useState<NodeAttribute[]>([]);
+  /** What a formula here can read: these attributes and, on a type, the inherited ones. */
+  const readableOf = useCallback(
+    (own: NodeAttribute[]) => {
+      const inherited = inheritedOf?.(own) ?? [];
+      return inherited.length > 0 ? [...own, ...inherited] : own;
+    },
+    [inheritedOf],
+  );
+  const readable = useMemo(() => readableOf(attributes), [attributes, readableOf]);
+  // `reset` and `update` keep their identity when the types change: resetting would drop what is being edited.
+  const latestReadableOf = useRef(readableOf);
+  latestReadableOf.current = readableOf;
   /** The attribute open in the attribute editor, and the list as it was before (for Cancel). */
   const [editingAttribute, setEditingAttribute] = useState<
     { id: string; isNew: boolean; before: NodeAttribute[] } | null
@@ -59,7 +77,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
   const reset = useCallback((next: NodeAttribute[]) => {
     const normalized = next.map(normalizeAttribute);
     setAttributes(normalized);
-    setFormulaDrafts(buildFormulaDrafts(normalized));
+    setFormulaDrafts(buildFormulaDrafts(latestReadableOf.current(normalized)));
     setEditingAttribute(null);
     setListOptionDrafts({});
     setFormulaAutocomplete(null);
@@ -69,10 +87,23 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
   const update = useCallback((change: (previous: NodeAttribute[]) => NodeAttribute[]) => {
     setAttributes((previous) => {
       const next = change(previous);
-      setFormulaDrafts((drafts) => syncFormulaDrafts(drafts, next));
+      setFormulaDrafts((drafts) => syncFormulaDrafts(drafts, latestReadableOf.current(next)));
       return next;
     });
   }, []);
+
+  // An inherited attribute a formula names by id reads as missing until its type is loaded: named then.
+  useEffect(() => {
+    setFormulaDrafts((drafts) => {
+      const found = attributes.flatMap((attr) => {
+        const draft = drafts[attr.id];
+        if (!draft?.includes(MISSING_ATTRIBUTE)) return [];
+        const named = getDisplayFormula(attr.formula ?? "", readable, attr.id);
+        return named === draft ? [] : [[attr.id, named] as const];
+      });
+      return found.length > 0 ? { ...drafts, ...Object.fromEntries(found) } : drafts;
+    });
+  }, [attributes, readable]);
 
   const duplicateAttributeNameSet = useMemo(() => {
     const counts = new globalThis.Map<string, number>();
@@ -92,7 +123,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
     const next: DerivedAttributeStateMap = new globalThis.Map();
     // A Derived Formula reads only its own element: its unit is worked out from the attributes as edited (#56).
     const unitsOf = (attributeId: string, formula: string) => {
-      const own = attributes.map((candidate) => (candidate.id === attributeId ? { ...candidate, formula } : candidate));
+      const own = readable.map((candidate) => (candidate.id === attributeId ? { ...candidate, formula } : candidate));
       const calculator = new RelatedCalculator({
         elements: [{ id: "self", name: "", type: "", attributes: own as GraphAttribute[] }],
         relationships: [],
@@ -102,20 +133,20 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
     };
     attributes.forEach((attr) => {
       if (attr.type !== "related") return;
-      const state = relatedState?.(attr, attributes);
+      const state = relatedState?.(attr, readable);
       if (state) next.set(attr.id, state);
     });
     // A Derived Formula reads a Related Formula's value as calculated over the model,
     // as the table does, not the stored one, which is empty (#247).
-    const calculated = attributes.map((attr) =>
+    const calculated = readable.map((attr) =>
       attr.type === "related" ? { ...attr, value: next.get(attr.id)?.value ?? "" } : attr,
     );
     attributes.forEach((attr) => {
       if (attr.type !== "derived") return;
       try {
         const formula = getStoredFormulaFromDisplay(
-          formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", attributes, attr.id),
-          attributes,
+          formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", readable, attr.id),
+          readable,
           attr.id,
         );
         const result = evaluateDerivedAttribute({ ...attr, formula }, calculated);
@@ -131,7 +162,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
       }
     });
     return next;
-  }, [attributes, formulaDrafts, relatedState]);
+  }, [attributes, formulaDrafts, readable, relatedState]);
 
   const handleAddAttribute = () => {
     const id = `attr_${Date.now()}`;
@@ -150,7 +181,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
   const handleAttributeChange = (id: string, field: keyof NodeAttribute, value: string) => {
     const next = attributes.map((attr) => (attr.id === id ? normalizeAttribute({ ...attr, [field]: value }) : attr));
     setAttributes(next);
-    if (field !== "formula") setFormulaDrafts((previous) => syncFormulaDrafts(previous, next));
+    if (field !== "formula") setFormulaDrafts((previous) => syncFormulaDrafts(previous, readableOf(next)));
   };
 
   const handleListOptionDraftChange = (id: string, value: string) => {
@@ -248,16 +279,16 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
   };
 
   const applyFormulaAutocomplete = (id: string, attributeName: string) => {
-    const referencedAttribute = attributes.find((attr) => attr.id !== id && attr.name.trim() === attributeName);
+    const referencedAttribute = readable.find((attr) => attr.id !== id && attr.name.trim() === attributeName);
     const target = attributes.find((attr) => attr.id === id);
     const activeAutocomplete = formulaAutocomplete?.attrId === id ? formulaAutocomplete : null;
     if (!target || !activeAutocomplete || !referencedAttribute) return;
 
-    const formula = formulaDrafts[id] ?? getDisplayFormula(target.formula ?? "", attributes, id);
+    const formula = formulaDrafts[id] ?? getDisplayFormula(target.formula ?? "", readable, id);
     const before = formula.slice(0, activeAutocomplete.start);
     const after = formula.slice(activeAutocomplete.end);
     const nextFormula = `${before}[${attributeName}]${after.startsWith("]") ? after.slice(1) : after}`;
-    const nextStoredFormula = getStoredFormulaFromDisplay(nextFormula, attributes, id);
+    const nextStoredFormula = getStoredFormulaFromDisplay(nextFormula, readable, id);
 
     setFormulaDrafts((previous) => ({ ...previous, [id]: nextFormula }));
     setAttributes((previous) =>
@@ -282,15 +313,15 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
           // Linked again with what is known now (the project's relationships may have loaded since it was typed).
           const draft = formulaDrafts[attr.id];
           const formula =
-            draft !== undefined && storeRelated ? storeRelated(draft, attributes, attr.id) : (attr.formula ?? "");
+            draft !== undefined && storeRelated ? storeRelated(draft, readable, attr.id) : (attr.formula ?? "");
           return normalizeAttribute({ ...attr, formula, value: derivedAttributeState.get(attr.id)?.value ?? "" });
         }
         if (attr.type !== "derived") return normalizeAttribute(attr);
         return normalizeAttribute({
           ...attr,
           formula: getStoredFormulaFromDisplay(
-            formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", attributes, attr.id),
-            attributes,
+            formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", readable, attr.id),
+            readable,
             attr.id,
           ),
           value: derivedAttributeState.get(attr.id)?.value ?? "",
@@ -304,7 +335,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
     if (!keep) {
       const restored = editingAttribute.before;
       setAttributes(restored);
-      setFormulaDrafts(buildFormulaDrafts(restored));
+      setFormulaDrafts(buildFormulaDrafts(readableOf(restored)));
     }
     setFormulaAutocomplete(null);
     setEditingAttribute(null);
@@ -316,6 +347,7 @@ export function useAttributeList({ relatedState, storeRelated }: UseAttributeLis
 
   return {
     attributes,
+    readable,
     reset,
     update,
     editingAttribute,
