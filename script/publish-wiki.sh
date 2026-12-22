@@ -13,6 +13,8 @@ trap 'rm -rf "$work"' EXIT
 git clone --quiet "$wiki" "$work"
 find "$work" -maxdepth 1 -name '*.md' -delete
 cp "$root"/docs/wiki/*.md "$work"/
+rm -rf "$work/images"
+cp -R "$root/docs/wiki/images" "$work"/
 git -C "$work" add -A
 if git -C "$work" diff --cached --quiet; then
   echo "Wiki is already up to date."

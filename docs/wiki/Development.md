@@ -10,6 +10,7 @@
 | `npm test` | Unit, database and API tests against an in-memory PGlite |
 | `npm run test:postgres` | The same tests against a real PostgreSQL (`TEST_DATABASE_URL`, default: the Compose database) |
 | `npm run test:e2e` | Playwright browser tests (run `npx playwright install chromium` once first) |
+| `npm run guides` | Write the guided tutorial pages of this wiki and take their pictures |
 | `npm run db:generate` | Create a migration after changing `shared/schema.ts` |
 
 ## Code layout
@@ -38,6 +39,22 @@ shared/   Database schema, API contract and domain logic used by both sides
 The wiki pages are kept in the repository under `docs/wiki/` and published from there with
 `script/publish-wiki.sh`. Change them in the repository so that they are reviewed with the
 code; edits made directly in the wiki are overwritten by the next publish.
+
+## Guided tutorials
+
+The pages named `Tutorial-…` are not written by hand. Each comes from a guide in `e2e/guides/`: a browser
+test that holds the text of every step next to the code that carries it out. It runs with the other
+browser tests, so a tutorial that no longer matches the app fails CI:
+
+- when a step stops working or gives another result;
+- when a word in **bold** (a button, a field) is not on screen during its step;
+- when the page in `docs/wiki/` is not the one the guide writes.
+
+`npm run guides` writes the pages and takes their pictures again. Run it after changing a guide, and after
+changing how the app looks: pictures are not compared, so nothing else says that they are out of date.
+
+Each guide leads through one scenario from [`scenarios/`](https://github.com/DHoffmannOVGU/Symlit/tree/main/scenarios),
+which says who wants what and how to tell that they got it, without saying how.
 
 ## Hosting with your own sign-in
 
