@@ -138,3 +138,30 @@ test("a snapshot equal to the last one is not stored again, also when it is a co
   s().takeSnapshot([s().nodes[0]]);
   assert.equal(s().past.length, 3);
 });
+
+test("resizing an element by hand is one undo step, taken before its first change", () => {
+  const store = createDiagramStore();
+  const s = () => store.getState();
+  s().setNodes([node("a"), node("b", 5)]);
+  const resize = (width: number, resizing: boolean) =>
+    s().onNodesChange([{ id: "a", type: "dimensions", resizing, setAttributes: true, dimensions: { width, height: 100 } }]);
+
+  // React Flow reports a card's measured size the same way, without `resizing`: not an edit.
+  s().onNodesChange([{ id: "a", type: "dimensions", dimensions: { width: 180, height: 110 } }]);
+  assert.equal(s().past.length, 0);
+
+  resize(200, true);
+  resize(220, true);
+  resize(220, false);
+  assert.equal(s().past.length, 1);
+  assert.equal(s().nodes[0].width, 220);
+
+  resize(300, true);
+  resize(300, false);
+  assert.equal(s().past.length, 2);
+
+  s().undo();
+  assert.equal(s().nodes[0].width, 220);
+  s().undo();
+  assert.equal(s().nodes[0].width, undefined);
+});
