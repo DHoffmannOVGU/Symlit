@@ -27,6 +27,9 @@ export interface NodeAttribute {
   metadata?: AttributeMetadataEntry[];
   /** On a Number: the lowest and highest value it may take; formulas use `value` (shared/attribute-range.ts). */
   range?: AttributeRange;
+  /** The metamodel's list it has a value for each entry of, by id; `values` then holds them by the entry's id, in place of `value` (shared/value-lists.ts). */
+  per?: string;
+  values?: Record<string, string>;
   inheritedFrom?: {
     nodeId: string;
     attrId: string;

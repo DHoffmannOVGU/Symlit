@@ -3,6 +3,7 @@ import { metamodelSetupSchema } from "./metamodel-setup";
 import { projectSymbolsSchema } from "./symbols";
 import { projectSheetsSchema } from "./sheets";
 import { projectBalanceSpacesSchema } from "./balance-spaces";
+import { projectValueListsSchema } from "./value-lists";
 import { parseRuleCondition } from "./rule-text";
 
 /*
@@ -169,6 +170,7 @@ export const insertProjectSchema = z.object({
   symbols: projectSymbolsSchema.optional(),
   sheets: projectSheetsSchema.optional(),
   balanceSpaces: projectBalanceSpacesSchema.optional(),
+  valueLists: projectValueListsSchema.optional(),
 });
 
 /** Creating a view (mirrors the `views` table; see contracts.test.ts). */

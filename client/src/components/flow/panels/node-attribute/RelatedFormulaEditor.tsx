@@ -4,6 +4,7 @@ import {
   unlinkedRelatedReferences,
   type AggregateExplanation,
 } from "@shared/related-formula";
+import type { ReactNode } from "react";
 import type { NodeAttribute } from "../../types";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -62,6 +63,7 @@ export function RelatedFormulaEditor({
   onDraftChange,
   onStoredChange,
   onAutoResize,
+  entries = null,
 }: {
   nodeId: string | undefined;
   index: number;
@@ -75,6 +77,8 @@ export function RelatedFormulaEditor({
   /** The formula as stored: references by id where they name one attribute. */
   onStoredChange: (formula: string) => void;
   onAutoResize: (element: HTMLTextAreaElement) => void;
+  /** With a value for each entry of a list: what it gives for each, shown in place of one value. */
+  entries?: ReactNode;
 }) {
   const stock = attr.type === "stock";
   const { relationshipsOf, formulaContext } = useRelatedCalculation();
@@ -167,6 +171,8 @@ export function RelatedFormulaEditor({
           <p className="text-destructive">Invalid formula: {state.error}</p>
         ) : state?.note ? (
           <p className="text-muted-foreground">{state.note}</p>
+        ) : entries ? (
+          entries
         ) : state?.pending ? (
           <p className="text-muted-foreground">Not calculated yet: {state.pending}</p>
         ) : state?.value !== undefined ? (

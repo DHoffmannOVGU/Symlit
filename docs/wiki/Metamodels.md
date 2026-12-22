@@ -273,6 +273,34 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - A loop (a rework path that leads back, so that a total reads itself) has no value: the attribute stays
   empty, and its editor and Validate name the loop.
 
+### A value for each entry of a list
+
+A stream carries several gases, a plant costs something every month. Instead of an attribute for each
+(`flow H2`, `flow N2`, `flow NH3`, …), one attribute can hold a value for each entry of a list.
+
+1. **Lists** in a metamodel's sidebar: give the list a name (Gases) and its entries (H2, N2, NH3).
+2. In the attribute's editor, choose **Holds: A value for each of Gases**. Number, Derived Formula,
+   Related Formula and Stock can; the unit and the range are the same for every entry.
+
+Models based on the metamodel follow it: their elements have a field, or a result, for each gas. A gas
+added to the list is there everywhere, and a formula is written once:
+
+- `[flow] * [molar mass]`: read by an attribute with a value for each gas, another such attribute gives the
+  value of the **same** gas. One with a single value (a temperature) gives that.
+- `[flow] for "NH3"`: one gas's value, anywhere. It follows a rename.
+- `sum([flow])`, also `min`, `max` and `avg`: over all entries. `[flow] / sum([flow])` is each gas's share.
+- `sum([flow] of incoming "feeds")` adds up over the related elements, gas by gas. In an attribute with one
+  value, `sum(sum([flow]) of incoming "feeds")` adds up over the gases too.
+
+An attribute with one value cannot read `[flow]` alone: the editor and Validate say so and what to write
+instead. A rule that reads one is checked for each entry, and its message names those it does not hold
+for; Validate checks ranges for each entry too.
+
+Taking an entry out of a list asks first, because what models hold for it is then no longer shown or
+calculated with. Two lists at once (a flow for each gas *and* month) are not possible, nor is reading the
+entry before or after. For now the table shows the values of an attribute together in one cell, and
+exports, balance spaces, curves and the lines on a diagram's elements do not show them yet.
+
 ### Stocks: amounts that change
 
 An attribute of the kind **Stock** is an amount that is held and changes: the water in a reservoir, the

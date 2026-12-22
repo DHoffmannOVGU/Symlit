@@ -10,6 +10,7 @@ import {
   balanceSpaceIssues,
   formulaUnitIssues,
   invalidFormulaIssues,
+  listEntryIssues,
   relationshipFormulaIssues,
   readAttributeKeys,
   unevenShareIssues,
@@ -31,7 +32,7 @@ import {
   metamodelRelationsOf,
   type RelatedGraph,
 } from "@shared/related-formula";
-import { metamodelKnowledge } from "./relationship-links";
+import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
@@ -40,20 +41,21 @@ import { uncountedElementIssues } from "@shared/counted-elements";
 import { inheritedAttributes } from "@shared/type-attributes";
 import { unknownIconIssues } from "@shared/icon-check";
 import { readProjectSymbols } from "@shared/symbols";
+import { unfoldAttributes, type ValueList } from "@shared/value-lists";
 
 /** An element or type as the range check reads it: its stored attributes. */
-const rangeCheckElementOf = (node: { id: string; data?: unknown }) => ({
+const rangeCheckElementOf = (lists: ValueList[]) => (node: { id: string; data?: unknown }) => ({
   id: node.id,
-  attributes: (node.data as { attributes?: RangeCheckAttribute[] } | null | undefined)?.attributes ?? [],
+  attributes: unfoldAttributes(graphElementOf(node).attributes, lists) as RangeCheckAttribute[],
 });
 
 /** A relationship as the range check reads it (#353). */
-const rangeCheckRelationshipOf = (edge: FlowEdge) => ({
+const rangeCheckRelationshipOf = (lists: ValueList[]) => (edge: FlowEdge) => ({
   id: edge.id,
   source: edge.source,
   target: edge.target,
   name: graphRelationshipOf(edge).name,
-  attributes: graphRelationshipOf(edge).attributes as RangeCheckAttribute[] | undefined,
+  attributes: unfoldAttributes(graphRelationshipOf(edge).attributes ?? [], lists) as RangeCheckAttribute[],
 });
 
 /** The relationships of a diagram as the attribute kind check reads them. */
@@ -286,10 +288,10 @@ export async function projectRuleGraph(
   const graph = { ...graphFromFlows(data.views), spaces: readBalanceSpaces(data.project.balanceSpaces) };
   if (project.projectType === "instance") {
     const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
-    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);
+    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
   }
   const own = metamodelRelationsOf(graph);
-  return linkRelationships(graph, own.relations, own.parentMap, own.typeNames, own.sameAs);
+  return linkRelationships(graph, own.relations, own.parentMap, own.typeNames, own.sameAs, await valueListsOf(project));
 }
 
 /**
@@ -304,6 +306,8 @@ export interface ProjectValidationContext {
   metamodel: () => ReturnType<typeof resolveMetamodel>;
   graph: () => Promise<RelatedGraph>;
   symbolIds: () => Promise<Set<string>>;
+  /** The lists its attributes can have values for (#473). */
+  lists: () => Promise<ValueList[]>;
 }
 
 const once = <T>(load: () => Promise<T>) => {
@@ -317,6 +321,7 @@ export function projectValidationContext(project: Project): ProjectValidationCon
     metamodel: once(() => resolveMetamodel(project)),
     graph: once(() => projectRuleGraph(project)),
     symbolIds: once(() => symbolIdsOf(project)),
+    lists: once(() => valueListsOf(project)),
   };
 }
 
@@ -358,14 +363,15 @@ export async function validateView(
   const ownRules = rulesOf(view);
 
   const wholeModelChecks = options.wholeModelChecks !== false;
+  const lists = await context.lists();
   if (project.projectType === "metamodel" && view.viewType !== "pattern") {
     const { typeNodes, relationEdges, typeParents } = await context.metamodel();
     // A type's formula that cannot give a value leaves it empty on every element (#162).
     const formulaIssues = [
-      ...(wholeModelChecks ? invalidFormulaIssues(await formulaHoldersOf(model.nodes, context)) : []),
+      ...(wholeModelChecks ? invalidFormulaIssues(await formulaHoldersOf(model.nodes, context), lists) : []),
       ...unknownIconIssues(model.nodes, await context.symbolIds()),
       // A type's default outside the range given for it.
-      ...outOfRangeIssues(model.nodes.map(rangeCheckElementOf)),
+      ...outOfRangeIssues(model.nodes.map(rangeCheckElementOf(lists))),
       // A type's own attribute that takes the place of one it inherits (#255).
       ...redefinedAttributeIssues(typeNodes, typeParentMap(relationEdges, typeParents), model.nodes.map((node) => node.id)),
       ...(wholeModelChecks ? unknownKindIssues(model.nodes.map(graphElementOf)) : []),
@@ -409,6 +415,7 @@ export async function validateView(
             knowledge.parentMap,
             knowledge.typeNames,
             knowledge.sameAs,
+            knowledge.lists,
           );
         })();
   const rules = project.projectType === "instance" ? [...modelRules, ...ownRules] : modelRules;
@@ -459,8 +466,8 @@ export async function validateView(
   // The calculator the rules used: values calculated for them are not calculated again.
   const calculator = calculatorFor(graph);
   // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
-  issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf), calculator));
-  issues.push(...outOfRangeRelationshipIssues(model.edges.map(rangeCheckRelationshipOf), graph, calculator));
+  issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf(lists)), calculator));
+  issues.push(...outOfRangeRelationshipIssues(model.edges.map(rangeCheckRelationshipOf(lists)), graph, calculator));
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   if (wholeModelChecks) {
     issues.push(...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), knownNamesOf(relationEdges, typeNodes)));
@@ -469,6 +476,8 @@ export async function validateView(
   }
   issues.push(...unevenShareIssues(calculator, model.nodes.map((node) => node.id)));
   if (wholeModelChecks) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
+  // A value for each entry of a list read as if it were one (#473).
+  if (wholeModelChecks) issues.push(...listEntryIssues(calculator, model.nodes.map((node) => node.id)));
   // A value marked unique within its type, given to several elements of it (#190).
   issues.push(...duplicateValueIssues(typeNodes, parentMap, graph.elements, model.nodes.map((node) => node.id)));
   // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
@@ -516,8 +525,9 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   }
   const nodes = Array.from(elements.values());
   const ids = nodes.map((node) => node.id);
+  const lists = await context.lists();
   // A type's formula that cannot give a value leaves it empty on every element (#162).
-  issues.push(...invalidFormulaIssues(project.projectType === "metamodel" ? await formulaHoldersOf(nodes, context) : nodes.map(graphElementOf)));
+  issues.push(...(project.projectType === "metamodel" ? invalidFormulaIssues(await formulaHoldersOf(nodes, context), lists) : invalidFormulaIssues(nodes.map(graphElementOf))));
   issues.push(...unknownKindIssues(nodes.map(graphElementOf)));
   const ownRules = diagrams.flatMap(rulesOf);
   if (project.projectType === "metamodel" && ownRules.length > 0) {
@@ -539,6 +549,7 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     // An element that stands for many, added up as one (#316).
     issues.push(...uncountedElementIssues(graph, calculator, ids));
     issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));
+    issues.push(...listEntryIssues(calculator, ids));
     // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
     issues.push(...formulaUnitIssues(calculator, ids));
     // Relationships' formulas (#288), which can read their two ends (#98); one shown in several diagrams once.

@@ -60,7 +60,11 @@ export type InferredUnit =
 const UNKNOWN: InferredUnit = { kind: "unknown" };
 const plain = (factor = 1): InferredUnit => ({ kind: "plain", factor });
 
-/** Where a formula's references and aggregates get their units from. */
+/**
+ * Where a formula's references and aggregates get their units from. The
+ * entries of a list an attribute has values for share its unit, so any of
+ * them tells it.
+ */
 export interface UnitSources {
   /** The unit of `[name]`: an attribute of the element the formula looks at; of `source [name]`, `link [name]`: of that. */
   reference(name: string, scope?: ReferenceScope): InferredUnit;
@@ -380,7 +384,7 @@ export class FormulaUnits {
   private sourcesOf(owner: GraphElement, exclude?: string): UnitSources {
     const own = (name: string): InferredUnit => {
       try {
-        return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, exclude));
+        return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, exclude, "any"));
       } catch {
         return UNKNOWN;
       }
@@ -388,7 +392,7 @@ export class FormulaUnits {
     const reference = (name: string, scope?: ReferenceScope): InferredUnit => {
       if (scope !== "source" && scope !== "target") return scope === "link" ? UNKNOWN : own(name);
       try {
-        const { owner: end, attribute } = this.calculator.resolveEnd(name, scope, owner);
+        const { owner: end, attribute } = this.calculator.resolveEnd(name, scope, owner, "any");
         return this.attributeUnit(end, attribute);
       } catch {
         return UNKNOWN;
@@ -407,8 +411,8 @@ export class FormulaUnits {
     const related: RelatedElement[] = this.calculator.related(owner.id, step.selector);
     const ofCandidate = (candidate: RelatedElement) => (name: string, scope?: ReferenceScope): InferredUnit => {
       try {
-        if (scope === "link") return candidate.via ? this.attributeUnit(candidate.via, resolveAttributeReference(name, candidate.via.attributes)) : UNKNOWN;
-        const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate);
+        if (scope === "link") return candidate.via ? this.attributeUnit(candidate.via, resolveAttributeReference(name, candidate.via.attributes, undefined, "any")) : UNKNOWN;
+        const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate, "any");
         return this.attributeUnit(holder, attribute);
       } catch {
         return UNKNOWN;

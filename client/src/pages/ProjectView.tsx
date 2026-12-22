@@ -47,6 +47,7 @@ import { ModelingTimeline } from "@/components/timeline/ModelingTimeline";
 import { useTimeline } from "@/hooks/use-timeline";
 import type { TimelineMarker } from "@shared/timeline";
 import { ProjectSymbolsProvider } from "@/components/symbols/ProjectSymbols";
+import { ValueListsProvider } from "@/components/lists/ValueLists";
 
 const NO_PROJECTS: Project[] = [];
 
@@ -275,6 +276,7 @@ export default function ProjectView() {
           symbols: [],
           sheets: [],
           balanceSpaces: [],
+          valueLists: [],
           shareToken: null,
           createdAt: null,
           updatedAt: null,
@@ -304,6 +306,7 @@ export default function ProjectView() {
       canEdit={project.userId === userId || role !== "viewer"}
       onSave={(symbols) => updateProject.mutateAsync({ id: projectId, symbols })}
     >
+    <ValueListsProvider project={project} projects={allProjects ?? NO_PROJECTS}>
     <SidebarProvider>
       <div className="flex h-svh w-full overflow-hidden bg-background">
         <Sidebar
@@ -622,6 +625,7 @@ export default function ProjectView() {
         )}
       </div>
     </SidebarProvider>
+    </ValueListsProvider>
     </ProjectSymbolsProvider>
   );
 }

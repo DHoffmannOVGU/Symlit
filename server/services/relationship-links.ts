@@ -3,6 +3,7 @@ import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { deriveRelationId, graphElementOf, graphRelationshipOf, type GraphAttribute, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
 import { sameAsOf } from "@shared/same-as";
+import { listsOfProject, readValueLists, type ProjectWithLists, type ValueList } from "@shared/value-lists";
 import { edges, nodes, projects, views } from "@shared/schema";
 import { db } from "../db";
 import { storage } from "../storage";
@@ -18,15 +19,30 @@ import { storage } from "../storage";
 const recordOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
+/** The lists a project's attributes can have values for (#473): its own, and those of the metamodels it builds on. */
+export async function valueListsOf(project: ProjectWithLists): Promise<ValueList[]> {
+  const metamodels = new Map<number, ProjectWithLists>();
+  const queue = [...(project.referencedMetamodels ?? [])];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    const metamodel = metamodels.has(id) ? undefined : await storage.getProject(id);
+    if (!metamodel) continue;
+    metamodels.set(id, metamodel);
+    queue.push(...(metamodel.referencedMetamodels ?? []));
+  }
+  return listsOfProject(project, Array.from(metamodels.values()));
+}
+
 /**
  * The relationships and Generalizations of metamodels (and of the metamodels
  * they build on), with type ids as models refer to them (`mm:<project>:<type>`),
  * and the names of the attributes their types and relationships define.
  */
-export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs">> & { attributeNames: string[] }> {
+export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists">> & { attributeNames: string[] }> {
   const relations: MetaRelation[] = [];
   const typeNames = new Map<string, string>();
   const attributeNames = new Set<string>();
+  const lists: ValueList[] = [];
   const typeAttributes = new Map<string, GraphAttribute[]>();
   const specializations: Array<{ id: string; data: { typeId: string } }> = [];
   const queue = [...metamodelIds];
@@ -38,6 +54,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
     const project = await storage.getProject(metamodelId);
     if (!project || project.projectType !== "metamodel") continue;
     queue.push(...((project.referencedMetamodels as number[] | null) ?? []));
+    for (const list of readValueLists(project.valueLists)) if (!lists.some((known) => known.id === list.id)) lists.push(list);
     const data = await storage.getProjectExportData(metamodelId);
     for (const view of data.views) {
       const ownerOf = new Map(view.nodes.map((node) => [node.id, (node as { projectId?: number }).projectId ?? metamodelId]));
@@ -73,6 +90,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap: typeParentMap(relations, specializations),
     typeNames,
+    lists,
     attributeNames: Array.from(attributeNames),
     sameAs: sameAsOf(relations, (typeId) => typeAttributes.get(typeId)),
   };

@@ -1,4 +1,5 @@
 import { RelatedCalculator, isCalculatedAttribute } from "@shared/related-formula";
+import { withCalculated } from "@shared/value-lists";
 import { nodes } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
@@ -40,7 +41,7 @@ async function refreshCalculatedValues(projectId: number) {
   for (const row of rows) {
     const data = (row.data ?? {}) as { attributes?: unknown };
     if (!Array.isArray(data.attributes)) continue;
-    const attributes = data.attributes as Array<{ id?: unknown; type?: string; value?: unknown }>;
+    const attributes = data.attributes as Array<{ id?: unknown; type?: string; value?: unknown; values?: unknown; per?: unknown }>;
     if (!attributes.some((attribute) => attribute && isCalculatedAttribute(attribute))) continue;
     let values: Map<string, string>;
     try {
@@ -48,15 +49,10 @@ async function refreshCalculatedValues(projectId: number) {
     } catch {
       continue;
     }
-    let changed = false;
-    const next = attributes.map((attribute) => {
-      if (!attribute || !isCalculatedAttribute(attribute) || typeof attribute.id !== "string") return attribute;
-      const value = values.get(attribute.id) ?? "";
-      if (value === String(attribute.value ?? "")) return attribute;
-      changed = true;
-      return { ...attribute, value };
-    });
-    if (changed) updates.push({ id: row.id, data: { ...data, attributes: next } });
+    const next = attributes.map((attribute) =>
+      attribute && isCalculatedAttribute(attribute) && typeof attribute.id === "string" ? withCalculated(attribute as typeof attribute & { id: string }, values) : attribute,
+    );
+    if (next.some((attribute, index) => attribute !== attributes[index])) updates.push({ id: row.id, data: { ...data, attributes: next } });
   }
   await setNodesData(db, updates);
 }
