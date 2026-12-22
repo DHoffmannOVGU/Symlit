@@ -5,7 +5,8 @@
 ### Added
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
-  browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI.
+  browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it
+  (`npm run guides:video`).
 - **A value for each entry of a list** (part of #473): a metamodel has **Lists** (Gases: H2, N2, NH3), and
   an attribute can hold a value for each entry. Formulas are written once and calculated entry by entry;
   `[flow] for "NH3"` reads one, `sum([flow])` all of them. Rules and ranges are checked for each entry.

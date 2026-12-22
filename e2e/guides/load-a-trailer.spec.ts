@@ -14,6 +14,7 @@ guide(
       "write a rule once that checks every trailer you will ever load.",
     ],
     projects: ["Trailer types", "Moving day"],
+    video: "2 minutes",
   },
   async (g) => {
     const { page } = g;
@@ -231,6 +232,7 @@ guide(
           await load(name);
         }
       },
+      { speed: 3 },
     );
     await g.step("Click **Save** at the top right.", save);
     await deselect();
@@ -270,6 +272,8 @@ guide(
     await g.see("No issues. The trailer can take everything but a third of the books.", () =>
       expect(page.getByText(/no issues found/i).first()).toBeVisible(),
     );
+
+    await g.endVideo();
 
     g.section("What you built, and why it is in two parts");
     g.say(`*Trailer types* holds what is true of any trailer: it carries items, its load is their sum, and the load must

@@ -11,6 +11,7 @@
 | `npm run test:postgres` | The same tests against a real PostgreSQL (`TEST_DATABASE_URL`, default: the Compose database) |
 | `npm run test:e2e` | Playwright browser tests (run `npx playwright install chromium` once first) |
 | `npm run guides` | Write the guided tutorial pages of this wiki and take their pictures |
+| `npm run guides:video` | Film the tutorials that have a video |
 | `npm run db:generate` | Create a migration after changing `shared/schema.ts` |
 
 ## Code layout
@@ -52,6 +53,11 @@ browser tests, so a tutorial that no longer matches the app fails CI:
 
 `npm run guides` writes the pages and takes their pictures again. Run it after changing a guide, and after
 changing how the app looks: pictures are not compared, so nothing else says that they are out of date.
+
+`npm run guides:video` films the guides that name a `video` length: the app with a visible pointer, and the text
+of each step below. It needs `ffmpeg` and takes some minutes. The film goes to `docs/wiki/videos/` and is linked from
+the page by a picture, because GitHub plays only videos uploaded by hand inside a page. Each new version adds about
+3 MB to the repository for good, so film again when the steps change, not for every change of looks.
 
 Each guide leads through one scenario from [`scenarios/`](https://github.com/DHoffmannOVGU/Symlit/tree/main/scenarios),
 which says who wants what and how to tell that they got it, without saying how.

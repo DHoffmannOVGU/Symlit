@@ -9,6 +9,10 @@ About 15 minutes. Afterwards you can:
 - let Symlit add up a value over related elements;
 - write a rule once that checks every trailer you will ever load.
 
+[![Watch the video of this tutorial](images/tutorial-load-a-trailer-video.png)](https://github.com/DHoffmannOVGU/Symlit/blob/main/docs/wiki/videos/tutorial-load-a-trailer.mp4)
+
+Click the picture to watch the whole tutorial (2 minutes, no sound), or follow the steps below.
+
 You build this from an empty project. Words in bold are on your screen, to click or to look for, and text `like this` is what you type. If you have never opened Symlit, [start it](Getting-Started) first.
 
 ## 1. Say what kinds of things there are

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { FILM_SCALE, startFilm, type Film } from "./guide-video";
 
 /*
  * Guided tutorials that live outside the app (docs/wiki/Tutorial-*.md), written as browser tests.
@@ -14,9 +15,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  *  - the page in docs/wiki must be the one this guide writes.
  *
  * `npm run guides` writes the pages and takes their pictures. Pictures are not compared.
+ * `npm run guides:video` films the guides that have a video (it needs ffmpeg).
  */
 
 const UPDATE = !!process.env.UPDATE_GUIDES;
+const VIDEO = !!process.env.GUIDE_VIDEO;
+const REPOSITORY = "https://github.com/DHoffmannOVGU/Symlit";
 const WIKI = path.resolve("docs/wiki");
 
 export interface GuideInfo {
@@ -30,6 +34,8 @@ export interface GuideInfo {
   learn: string[];
   /** Projects the guide creates; ones left from an earlier run are deleted first. */
   projects: string[];
+  /** The length of its video, as the page gives it ("3 minutes"). Without it the guide has none. */
+  video?: string;
 }
 
 export interface Guide {
@@ -39,13 +45,15 @@ export interface Guide {
   /** A paragraph between steps. Labels in it are not checked. */
   say(text: string): void;
   /** One numbered step: what the reader does, and the code that does it. */
-  step(text: string, act: () => Promise<void>): Promise<void>;
+  step(text: string, act: () => Promise<void>, options?: { speed?: number }): Promise<void>;
   /** What the reader should see now, and the assertion that it is so. */
   see(text: string, check: () => Promise<void>): Promise<void>;
   picture(name: string, alt: string, options?: { of?: Locator; mark?: Locator[] }): Promise<void>;
   click(target: string | Locator): Promise<void>;
   type(field: string | Locator, text: string): Promise<void>;
   choose(list: string | Locator, option: string): Promise<void>;
+  /** Ends the video: what follows are checks the reader does not see. */
+  endVideo(): Promise<void>;
   /** Records what is on screen, for steps that use helpers other than the ones here. */
   look(): Promise<void>;
 }
@@ -73,19 +81,31 @@ const readScreen = (page: Page) =>
   });
 
 export function guide(info: GuideInfo, walk: (guide: Guide) => Promise<void>) {
-  test(`guide: ${info.title}`, async ({ browser, baseURL, request }) => {
-    test.setTimeout(180_000);
+  test(`guide: ${info.title}`, async ({ browser: shared, baseURL, request, playwright, launchOptions }) => {
+    test.skip(VIDEO && !info.video, "has no video");
+    test.setTimeout(VIDEO ? 600_000 : 180_000);
+    // For a video every action is slowed down, so that the pointer can be followed.
+    const browser = VIDEO ? await playwright.chromium.launch({ ...launchOptions, slowMo: 35 }) : shared;
     for (const project of await (await request.get("/api/projects")).json()) {
       if (info.projects.includes(project.name)) await request.delete(`/api/projects/${project.id}`);
     }
     const context = await browser.newContext({
       baseURL,
       viewport: { width: 1280, height: 800 },
-      deviceScaleFactor: UPDATE ? 2 : 1,
+      deviceScaleFactor: VIDEO ? FILM_SCALE : UPDATE ? 2 : 1,
       reducedMotion: "reduce",
       colorScheme: "light",
     });
     const page = await context.newPage();
+    let film: Film | undefined = VIDEO ? await startFilm(page, info.title) : undefined;
+    const media = (kind: string, extension: string) => `${kind}/${info.page.toLowerCase()}.${extension}`;
+    /** Moves the pointer to what is used next, so that a viewer sees it before it changes. */
+    const point = async (locator: Locator) => {
+      if (!film) return;
+      const box = await locator.boundingBox();
+      if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+      await page.waitForTimeout(150);
+    };
 
     const lines: string[] = [
       `<!-- Written by e2e/guides (scenario ${info.scenario}). Change the guide there, then run: npm run guides -->`,
@@ -97,8 +117,17 @@ export function guide(info: GuideInfo, walk: (guide: Guide) => Promise<void>) {
       "",
       ...info.learn.map((item) => `- ${item}`),
       "",
+      ...(info.video
+        ? [
+            `[![Watch the video of this tutorial](${media("images", "png").replace(".png", "-video.png")})](${REPOSITORY}/blob/main/docs/wiki/${media("videos", "mp4")})`,
+            "",
+            `Click the picture to watch the whole tutorial (${info.video}, no sound), or follow the steps below.`,
+            "",
+          ]
+        : []),
     ];
     let number = 0;
+    let chapter = "";
     let seen = new Set<string>();
     const look = async () => {
       for (const line of await readScreen(page)) seen.add(wrapped(line).toLowerCase());
@@ -118,10 +147,12 @@ export function guide(info: GuideInfo, walk: (guide: Guide) => Promise<void>) {
       look,
       section(title, text) {
         number = 0;
+        chapter = title.match(/^\d+\./)?.[0] ?? "";
         lines.push(`## ${title}`, "", ...(text ? [wrapped(text), ""] : []));
       },
       say: (text) => void lines.push(wrapped(text), ""),
-      async step(text, act) {
+      async step(text, act, { speed } = {}) {
+        await film?.caption(`${chapter}${number + 1}`, wrapped(text), speed);
         await test.step(wrapped(text), async () => {
           seen = new Set();
           await look();
@@ -135,11 +166,15 @@ export function guide(info: GuideInfo, walk: (guide: Guide) => Promise<void>) {
       },
       async see(text, check) {
         await test.step(`See: ${wrapped(text)}`, check);
+        await page.waitForTimeout(film ? 400 : 0);
+        await film?.caption("You should see", wrapped(text));
+        await film?.hold(1);
         lines.push(`**You should see:** ${wrapped(text)}`, "");
       },
       async picture(name, alt, { of, mark = [] } = {}) {
         const file = `images/${info.page.toLowerCase()}-${name}.png`;
         lines.push(`![${alt}](${file})`, "");
+        if (VIDEO) return;
         if (!UPDATE) {
           expect(existsSync(path.join(WIKI, file)), `${file} exists (npm run guides takes it)`).toBe(true);
           return;
@@ -166,12 +201,24 @@ export function guide(info: GuideInfo, walk: (guide: Guide) => Promise<void>) {
         await (of ?? page).screenshot({ path: path.join(WIKI, file), animations: "disabled", caret: "hide" });
         await page.evaluate(() => document.querySelectorAll(".guide-only").forEach((element) => element.remove()));
       },
+      async endVideo() {
+        const seconds = await film?.stop(path.join(WIKI, media("videos", "mp4")), path.join(WIKI, media("images", "png").replace(".png", "-video.png")));
+        if (seconds) console.log(`Video of ${info.title}: ${Math.round(seconds)} s`);
+        film = undefined;
+      },
       async click(target) {
-        await locate(target, (name) => page.getByRole("button", { name, exact: true })).click();
+        const locator = locate(target, (name) => page.getByRole("button", { name, exact: true }));
+        await point(locator);
+        await locator.click();
         await look();
       },
       async type(field, text) {
-        await locate(field, (name) => page.getByRole("textbox", { name, exact: true })).fill(text);
+        const locator = locate(field, (name) => page.getByRole("textbox", { name, exact: true }));
+        await point(locator);
+        if (film) {
+          await locator.fill("");
+          await locator.pressSequentially(text);
+        } else await locator.fill(text);
         await look();
       },
       async choose(list, option) {
@@ -187,7 +234,8 @@ export function guide(info: GuideInfo, walk: (guide: Guide) => Promise<void>) {
 
     const written = `${lines.join("\n").trimEnd()}\n`;
     const file = path.join(WIKI, `${info.page}.md`);
-    if (UPDATE) writeFileSync(file, written);
+    if (VIDEO) await browser.close();
+    else if (UPDATE) writeFileSync(file, written);
     else expect(readFileSync(file, "utf8"), `${info.page}.md is what the guide writes (run: npm run guides)`).toBe(written);
   });
 }
