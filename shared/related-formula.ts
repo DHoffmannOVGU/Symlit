@@ -448,6 +448,8 @@ export const formatCalculatedValue = (value: FormulaValue) => formatFormulaValue
  * (#165, #168); anything else as a number (NaN when it is none).
  */
 export function storedFormulaValue(raw: string, type?: string): FormulaValue {
+  // A Table attribute's text, for lookup and interpolate to read (#222).
+  if (type === "table") return raw;
   if (type === "date") {
     const days = formulaNumberOf(raw, "date");
     return Number.isFinite(days) ? new FormulaDate(days) : Number.NaN;
@@ -1163,6 +1165,8 @@ export class RelatedCalculator {
         return 0;
       }
       if (raw === "") throw new FormulaPendingError(`"${attribute.name}" of ${element.name || "an element"} has no value yet.`);
+      // A Table attribute's text, for lookup and interpolate to read (#222).
+      if (attribute.type === "table") return raw;
       // A date reads as days, so that the difference of two dates is a duration.
       const number = formulaNumberOf(raw, attribute.type);
       if (!Number.isFinite(number)) {

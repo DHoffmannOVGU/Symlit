@@ -9,6 +9,7 @@
  */
 import type { Expr, ReferenceExpr } from "./expression";
 import { parseIsoDate } from "./value-comparison";
+import { interpolateInTable, isTableFunction, lookupInTable, parseLookupTable } from "./lookup-table";
 
 /**
  * A formula that is written correctly but cannot give a number yet: one of
@@ -521,6 +522,24 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     maxArgs: 2,
     apply: ([n, k]) => finite(combinations(wholeNumber("comb", n), wholeNumber("comb", k)), "comb: the result is too large."),
   },
+  lookup: {
+    signature: "lookup([table], a, b, …)",
+    description:
+      "from a Table attribute, the next column's cell of the first row whose cells match a, b, …: a number, a range such as 9..10 or >= 7, a text, or * for any (#222)",
+    minArgs: 2,
+    maxArgs: Infinity,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
+  interpolate: {
+    signature: "interpolate([table], x) or interpolate([table], x, y)",
+    description:
+      "from a Table attribute of points (first column) and values (second), the value at x on straight lines between the points, flat beyond the ends; with x and y, over a grid of three columns (#222)",
+    minArgs: 2,
+    maxArgs: 3,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
   log: {
     signature: "log(x) or log(x, base)",
     description: "the logarithm to base 10, or to the base given",
@@ -715,6 +734,7 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
           // A value without a range is its own lowest and highest (#389).
           return scope.bound(first, current.name) ?? scope.value(first);
         }
+        if (isTableFunction(current.name)) return applyTableFunction(current.name, first, current.args.map(evaluate));
         return applyFunction(current.name, current.args.map(evaluate));
       }
       case "if":
@@ -738,6 +758,27 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
     }
   };
   return evaluate(node);
+}
+
+/**
+ * lookup and interpolate (#222): the first value is a table's text (a Table
+ * attribute, or one taken from a related element with only(…)), the others
+ * are what is looked up. A date looked up counts as its days.
+ */
+function applyTableFunction(name: string, tableNode: Expr | undefined, [table, ...given]: FormulaValue[]): FormulaValue {
+  // The table by its name: the attribute itself, or the one only(…) takes from a related element.
+  const named = tableNode?.kind === "aggregate" ? tableNode.value : tableNode;
+  const shown = named?.kind === "reference" ? `[${named.name}]` : "the table";
+  if (typeof table !== "string" || dateText(table) !== null) {
+    throw new Error(`${name}: ${shown} is not a table. Its first value is a Table attribute, as in ${FORMULA_FUNCTIONS[name].signature}, or only([table] of "relationship") for a related element's.`);
+  }
+  const parsed = parseLookupTable(table);
+  if (name === "interpolate") return interpolateInTable(parsed, given.map(numberOf), shown);
+  const keys = given.map((value) => {
+    const dated = withDateText(value);
+    return dated instanceof FormulaDate ? dated.days : dated;
+  });
+  return lookupInTable(parsed, keys, shown);
 }
 
 /**

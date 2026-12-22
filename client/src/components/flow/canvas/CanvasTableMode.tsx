@@ -1,4 +1,5 @@
 import type { NodeAttribute } from "../types";
+import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "../panels/node-attribute/MultiselectValue";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
@@ -143,6 +144,13 @@ function AttributeCell({
         title={attribute.type === "stock" ? "A stock, calculated in its balance space" : attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
       >
         {attribute.value || "–"}
+      </span>
+    );
+  } else if (attribute.type === "table") {
+    // A table is edited in the element's attribute editor (#222).
+    field = (
+      <span className="px-2 text-sm text-muted-foreground" title="A table: edit it in the element's attributes">
+        {describeLookupTable(String(attribute.value ?? ""))}
       </span>
     );
   } else if (attribute.type === "multiselect") {

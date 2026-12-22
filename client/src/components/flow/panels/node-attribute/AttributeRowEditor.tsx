@@ -3,6 +3,7 @@ import type { AggregateExplanation } from "@shared/related-formula";
 import { DateInput } from "./DateInput";
 import { RelatedFormulaEditor } from "./RelatedFormulaEditor";
 import { MultiselectValue } from "./MultiselectValue";
+import { TableValueEditor } from "./TableValueEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -332,6 +333,13 @@ export function AttributeRowEditor({
                 )}
               </div>
             </div>
+          ) : attr.type === "table" ? (
+            <TableValueEditor
+              value={attr.value ?? ""}
+              label={attributeValueLabel}
+              index={index}
+              onChange={(value) => onAttributeChange(attr.id, "value", value)}
+            />
           ) : attr.type === "related" || attr.type === "stock" ? (
             <RelatedFormulaEditor
               nodeId={nodeId}
