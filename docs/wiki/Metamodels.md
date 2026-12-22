@@ -157,7 +157,8 @@ starts with, and an element can change its own copy (one heating curve per netwo
   matches a number equal to it, a number in a range (`9..10`, `7-8`, `-30..-10`), a comparison
   (`>= 7`, `< 3`), a text equal to it (case aside), and `*` or an empty cell matches anything.
   A last row of `*` catches every case the rows above leave out; without one, a value no row
-  matches is reported as a mistake that names the values. For example
+  matches is reported as a mistake that names the values. A calculated value counts as it is
+  shown, so 0.7 + 0.1 is in a row for `>= 0.8`. For example
   `lookup([AP table], [severity], [occurrence], [detection])` gives `H`, `M` or `L`, and a rule
   can test `[action priority] = "H"`.
 - `interpolate([table], x)` reads the first column as points and the second as their values,

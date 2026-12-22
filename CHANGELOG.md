@@ -426,6 +426,8 @@
   available under Apache-2.0.
 
 ### Fixed
+- `lookup` and `step` take a calculated value as it is shown, as a comparison does (#497): 0.7 + 0.1 is in a
+  row for `>= 0.8`. Rounding inside the calculation made it miss the row and gave another one's value.
 - `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
   that is not whole (`bar^0.5`, as rate constants have).
 - **Loops are solved as equations** (#441, #439): the values that go round a

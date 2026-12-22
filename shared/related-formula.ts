@@ -2489,6 +2489,19 @@ export class RelatedCalculator {
     return at(!moment || moment.before ? -instant : instant);
   }
 
+  /**
+   * A value looked up in a table's rows. A calculated number is the number in
+   * the table that is shown the same, as in a comparison: 0.7 + 0.1 is in a
+   * row for >= 0.8. One that is entered counts as entered.
+   */
+  private shownKey(key: Expr, points: number[], frame: Frame): FormulaValue {
+    const value = this.valueIn(key, frame);
+    const entered = literalValue(key) !== null || (key.kind === "reference" && !isCalculatedAttribute(this.resolve(key, frame).attribute));
+    if (typeof value !== "number" || entered || points.includes(value)) return value;
+    const shown = formatCalculatedValue(value);
+    return points.find((point) => formatCalculatedValue(point) === shown) ?? value;
+  }
+
   /** Notes when a side turns that is not asked now: `time > 3 and time < 4` turns at 4 too, though before 3 only the first is asked. */
   private noteTurns(condition: Expr, frame: Frame) {
     if (condition.kind === "and" || condition.kind === "or") {
@@ -2903,7 +2916,8 @@ export class RelatedCalculator {
       },
       bound: (reference, which) => rangeBound(attributeOf(reference), which),
       span: (node) => this.overSpan(node, frame),
-      key: (node, points, jumps) => (readsTime(node) ? this.timeKey(node, points(), jumps, frame) : undefined),
+      key: (node, points, jumps) =>
+        readsTime(node) ? this.timeKey(node, points(), jumps, frame) : jumps ? this.shownKey(node, points(), frame) : undefined,
     };
   }
 
