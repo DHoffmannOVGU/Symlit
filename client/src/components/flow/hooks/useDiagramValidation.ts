@@ -15,6 +15,7 @@ import type { ModelRule } from "@shared/schema";
 import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
+import { comparisonAdviceIssues } from "@shared/comparison-advice";
 import { uncountedElementIssues } from "@shared/counted-elements";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { unknownIconIssues } from "@shared/icon-check";
@@ -231,6 +232,8 @@ export function useDiagramValidation({
       issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
       // A balance space whose conserved quantity does not come out as it goes in.
       issues.push(...balanceSpaceIssues(readBalanceSpaces(project?.balanceSpaces), ruleGraph, calculator, nodes.map((node) => node.id)));
+      // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
+      issues.push(...comparisonAdviceIssues(ruleGraph, calculator, nodes.map((node) => node.id), modelRules));
     }
     showResult(issues);
   }, [

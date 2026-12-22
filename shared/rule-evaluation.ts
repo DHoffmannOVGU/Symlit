@@ -72,7 +72,8 @@ export function ruleHolds(condition: Expr | null, element: GraphElement, calcula
 /**
  * Something a rule needs that cannot be calculated, and why: a calculated
  * attribute it reads, or (`calculation`) a side of a comparison in the rule
- * itself, whose text is then the `name`.
+ * itself or, when its sides have no order (#468), the comparison, whose text
+ * is then the `name`.
  */
 export type RuleBlocker = { ownerId: string; ownerName: string; name: string; calculation: boolean; why: string };
 
@@ -124,7 +125,13 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
       case "not":
         walk(node.operand, related);
         return;
-      case "compare":
+      case "compare": {
+        const order = calculator.orderProblem(focus, node, element);
+        if (order !== null) {
+          const name = printExpression(node);
+          add(focus, name, { name, calculation: true }, order);
+          return;
+        }
         for (const side of node.right ? [node.left, node.right] : [node.left]) {
           if (addUncalculated(side, related)) continue;
           const problem = calculator.calculationProblem(focus, side, element);
@@ -132,6 +139,7 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
           if (problem !== null) add(focus, name, { name, calculation: true }, problem);
         }
         return;
+      }
       case "reference":
         addUncalculated(node, related);
         return;

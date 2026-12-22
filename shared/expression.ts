@@ -160,6 +160,7 @@ export type SpanFunction = "min" | "max" | "avg" | "total";
 export type TimeExpr = Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>;
 export type StockExpr = Extract<Expr, { kind: "stock" }>;
 export type FieldExpr = Extract<Expr, { kind: "field" }>;
+export type CallExpr = Extract<Expr, { kind: "call" }>;
 export type AggregateExpr = Extract<Expr, { kind: "aggregate" }>;
 export type ShareExpr = Extract<Expr, { kind: "share" }>;
 export type CompareExpr = Extract<Expr, { kind: "compare" }>;
@@ -1017,7 +1018,7 @@ export interface ScopedReference {
 /** Visits every part of an expression with the aggregate, share or phrase whose related elements it reads. */
 function walk(
   node: Expr,
-  visitor: { reference?(reference: ReferenceExpr, within: FoundPath | null, taken: boolean): void; path?(found: FoundPath): void; compare?(node: CompareExpr): void },
+  visitor: { reference?(reference: ReferenceExpr, within: FoundPath | null, taken: boolean): void; path?(found: FoundPath): void; compare?(node: CompareExpr, within: FoundPath | null): void; call?(node: CallExpr): void },
 ): void {
   const visit = (current: Expr, within: FoundPath | null, taken: boolean): void => {
     const inside = (path: PathExpr): FoundPath => {
@@ -1040,11 +1041,12 @@ function walk(
         visit(current.right, within, taken);
         return;
       case "compare":
-        visitor.compare?.(current);
+        visitor.compare?.(current, within);
         visit(current.left, within, taken);
         if (current.right) visit(current.right, within, taken);
         return;
       case "call":
+        visitor.call?.(current);
         current.args.forEach((arg) => visit(arg, within, taken));
         return;
       case "if":
@@ -1132,9 +1134,18 @@ export function namedSelectors(node: Expr): NamedSelector[] {
     .sort((a, b) => a.start - b.start);
 }
 
-/** The comparisons of an expression, wherever they stand, in the order they are written. */
-export function comparisons(node: Expr): CompareExpr[] {
-  const found: CompareExpr[] = [];
-  walk(node, { compare: (compare) => found.push(compare) });
+/** The comparisons of an expression, wherever they stand, in the order they are written; `related`: about a related element. */
+export function scopedComparisons(node: Expr): Array<{ node: CompareExpr; related: boolean }> {
+  const found: Array<{ node: CompareExpr; related: boolean }> = [];
+  walk(node, { compare: (compare, within) => found.push({ node: compare, related: within !== null }) });
+  return found;
+}
+
+export const comparisons = (node: Expr): CompareExpr[] => scopedComparisons(node).map((comparison) => comparison.node);
+
+/** The calls of a function in an expression, wherever they stand. */
+export function callsOf(node: Expr, name: string): CallExpr[] {
+  const found: CallExpr[] = [];
+  walk(node, { call: (call) => call.name === name && found.push(call) });
   return found;
 }

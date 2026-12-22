@@ -7,7 +7,7 @@
  * values: strings.
  */
 import type { ValidationIssue } from "./model-validation";
-import { FormulaPendingError, type RangeBound } from "./formula";
+import { type RangeBound } from "./formula";
 import type { GraphAttribute, RelatedCalculator, RelatedGraph } from "./related-formula";
 
 export interface AttributeRange {
@@ -198,18 +198,17 @@ export function outOfRangeRelationshipIssues(
 
 /**
  * What `lowest([x])` and `highest([x])` give: the bound of the attribute's
- * range, as a number. Only an entered Number has a range; a bound that is
- * not set makes the formula not calculated yet, so ifempty can fall back.
+ * range, as a number. Only an entered Number has a range; undefined when that
+ * bound is not set, and the attribute's value stands for it.
  */
 export function rangeBound(
   attribute: { name?: string; type?: string; range?: unknown },
   which: RangeBound,
   displayName = attribute.name ?? "",
-): number {
+): number | undefined {
   if (attribute.type !== "number") {
     throw new Error(`${which}([${displayName}]) reads the range of a Number attribute; "${displayName}" is not one.`);
   }
   const bound = cleanRange(attribute.range)?.[which === "lowest" ? "min" : "max"];
-  if (bound === undefined) throw new FormulaPendingError(`"${displayName}" has no ${which} value in its range yet.`);
-  return Number(bound);
+  return bound === undefined ? undefined : Number(bound);
 }

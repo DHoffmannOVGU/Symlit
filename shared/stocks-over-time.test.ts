@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RelatedCalculator, type GraphAttribute, type GraphElement, type GraphSpace, type RelatedGraph } from "./related-formula";
+import { readsModel, RelatedCalculator, type GraphAttribute, type GraphElement, type GraphSpace, type RelatedGraph } from "./related-formula";
 import { balanceIssues, balanceOf } from "./balance-spaces";
 
 const number = (name: string, value: number | string): GraphAttribute => ({ id: `a-${name}`, name, type: "number", value: String(value) });
@@ -281,4 +281,11 @@ test("a balance over time counts what the space comes to hold, and what a closed
   assert.match(balanceIssues([without])[0].message, /does not balance "flow" at 0 h: 3 goes in and 0 comes out, so 3 is lost inside\. If the elements inside come to hold/);
   const leaks = { ...graph, elements: [elements[0], element("tank", [stock("water", "starts at 0 changes by 2 - [drain] per h"), derived("drain", "0.5 * [water]")]), elements[2]] };
   assert.match(balanceIssues([balanceOf(space, leaks)])[0].message, /at 0 h: 3 goes in, 0 comes out and what is inside grows by 2, so 1 is lost inside/);
+});
+
+test("a formula reads the time by the word itself, not by an attribute's name", () => {
+  assert.equal(readsModel({ type: "derived", formula: "[setup time] * 2" }), false);
+  assert.equal(readsModel({ type: "derived", formula: 'if([state] = "at rest", 1, 0)' }), false);
+  assert.equal(readsModel({ type: "derived", formula: "max([level] over time)" }), true);
+  assert.equal(readsModel({ type: "derived", formula: "[level] at 6 h" }), true);
 });

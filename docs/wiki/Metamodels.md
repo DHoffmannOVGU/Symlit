@@ -65,7 +65,8 @@ element:
   `ceil`, `abs`, `sqrt`, `pow(x, y)` (the same as `x ^ y`), `exp(x)` (e to the power of x),
   `ln(x)` (natural logarithm) and `log(x)` (base 10) or `log(x, base)`, `sin`, `cos`, `tan`
   and `asin`, `acos`, `atan(x)` or `atan(y, x)` with angles in radians, `rad(degrees)` and
-  `deg(radians)` to convert, and `pi`. For example `max([price], 10)`, `round([mass] / 7, 1)`,
+  `deg(radians)` to convert, `factorial(n)` and `comb(n, k)` (in how many ways k of n can be
+  chosen), and `pi`. For example `max([price], 10)`, `round([mass] / 7, 1)`,
   `1 - exp(-0.04 * [boil time])` or `[radius] * sin(rad([elevation]))`;
 - other attributes in square brackets, by name: `[print time] * [machine rate]`. Typing `[`
   offers them. A formula can use another calculated attribute, but not itself.
@@ -80,9 +81,9 @@ element:
 - `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
 - `lowest([consumption])` and `highest([consumption])`: the lowest and highest value of a Number's
   **range**, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
-  aggregate they read the related element's range: `sum(highest([mass]) of "consists of")`. A bound
-  that is not set leaves the result *not calculated yet* (`ifempty(lowest([payload]), 0)` falls
-  back); on an attribute that is not a Number they are a mistake.
+  aggregate they read the related element's range: `sum(highest([mass]) of "consists of")`. Where a
+  bound is not set, the value itself counts: a value without a range is its own lowest and highest.
+  On an attribute that is not a Number they are a mistake.
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
   A date plus or minus days is a date: `[brew date] + [lead time] / 24` gives `2027-01-03T12:00`,
@@ -90,15 +91,27 @@ element:
   `min`, `max` and `avg` of dates are a date, and `floor`, `ceil` and `round` of a date give a
   whole day. `today()` is today's date, and a date in quotes counts as a date too: an age in
   years is `(today() - [launch date]) / 365.25`, days left `"2027-03-01" - [ready date]`. A value
-  that uses `today()` changes from day to day.
+  that uses `today()` changes from day to day. Anything else with a date (two dates added, a
+  date times two) is a mistake.
+- `year(date)`, `month(date)` and `day(date)` take a date apart, and `date(year, month, day)`
+  puts one together: `month([date]) >= 11 or month([date]) = 1` is November to January of any
+  year, `date(year([harvest]) + 1, 1, 1)` the first of January after the harvest.
+- `months(from, to)` counts the whole calendar months between two dates (12 from 2026-05-12 to
+  2027-05-12, 11 a day earlier), and `addmonths(date, n)` gives the date n months later, on the
+  month's last day when it is shorter (31 January and one month is 28 February).
 - a formula can give a text: `if([hardness] < 8.4, "soft", if([hardness] <= 14, "medium",
   "hard"))`. A text in quotes can only be the result (a value of `if` or `ifempty`, or the whole
-  formula), not be calculated with. Rules and `where` compare it like any text.
-- `ifempty(x, default)`: `x`, or `default` when `x` is *not calculated yet* (an input without a
+  formula), not be calculated with. Rules and `where` compare it like any text: it can equal a value, but
+  `<` and `>` between a text and a number have no answer, so the formula stays empty and says so.
+- `ifempty(x, default)`: `x`, or `default` when there is no `x` to take (an input without a
   value, a division by zero, `max` over no related elements). A mistake in `x` still shows, and
-  so does a gap further up: when a related element's calculated value cannot be calculated (an
-  hour before with an input left empty), `x` stays empty and says why, so a running balance does
-  not silently restart at the default.
+  so does a gap: when there are related elements and one of them has no value to take, or a
+  `where` cannot be decided for it, `x` stays empty and names the element and the attribute. A
+  running balance does not silently restart at the default, nor a total show 0. For a default per
+  related element, write it on its value: `sum(ifempty([mass], 0) of "consists of")`.
+- `[x] is set` (in `if` and `where`) asks the same: no when there is no value to take, while a gap
+  further up a chain is still said. `max([step] of "has" where [step] is set)` leaves out the last
+  of a chain, whose step to the next cannot be calculated.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -106,7 +119,7 @@ element:
 - Units are not converted for you: grams to kilograms is `/ 1000` in the formula. But a formula
   works out the unit of its result from the units of what it reads (`[power] * [hours]` in kW
   and h gives kW·h), and the editor shows it when the attribute has no unit of its own. Validate
-  warns ("Units: … may be off") where units do not fit: adding or comparing values of different
+  warns ("Units: … may be off", also for the comparisons of a rule) where units do not fit: adding or comparing values of different
   quantities (kg + m) or of one quantity in different units (MWh + kWh), or a result in another
   unit than the attribute's with no conversion in the formula (MWh on an attribute in GWh). A
   number in the formula counts as a conversion or a factor with a unit of its own (`* 24`,
@@ -196,7 +209,9 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:
   the first step of a chain starts at 0 with
   `ifempty(max([end] of incoming "followed by"), 0)`. When a step before it cannot be
-  calculated, the chain stays empty from there instead of starting again at 0.
+  calculated, the chain stays empty from there instead of starting again at 0. Around `sum` or
+  `count` a default is never used, because over nothing they are 0; the editor and Validate say so
+  (unless the default is 0). Ask for the count: `if(count(of incoming "followed by") = 0, [start], …)`.
 - References are linked, as in a Derived Formula: a renamed attribute or relationship keeps working and
   shows by its new name. This element's own attributes are always linked. Inside an aggregate, a
   reference is linked when the related elements share the attribute, because they got it from one type

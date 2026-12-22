@@ -17,7 +17,7 @@
  * attribute without a unit fits anything. Nothing here changes a value: the
  * findings are warnings Validate shows.
  */
-import { literalValue, readFormula, readOptionsOf, type AggregateExpr, type Expr, type ReferenceExpr, type ShareExpr } from "./expression";
+import { literalValue, readFormula, readOptionsOf, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
   resolveAttributeReference,
@@ -42,6 +42,7 @@ import {
   unitProduct,
   type Unit,
 } from "./unit-algebra";
+import { FORMULA_FUNCTIONS } from "./formula";
 
 /**
  * What a part of a formula is known to be: a value in a unit; a plain value
@@ -63,8 +64,8 @@ const plain = (factor = 1): InferredUnit => ({ kind: "plain", factor });
 export interface UnitSources {
   /** The unit of `[name]`: an attribute of the element the formula looks at. */
   reference(name: string): InferredUnit;
-  /** The unit of a value over related elements: an aggregate, or a share of routes. */
-  related(node: AggregateExpr | ShareExpr, warn: (message: string) => void): InferredUnit;
+  /** The unit of a value over related elements: an aggregate, or a share of routes. Of a phrase (any of …), only its conditions are checked. */
+  related(node: AggregateExpr | ShareExpr | QuantifiedExpr, warn: (message: string) => void): InferredUnit;
   /** The unit of `own [name]`: an attribute of the element the formula belongs to. */
   own(name: string): InferredUnit;
   /** The unit time is counted in where the formula names none: the balance space's. */
@@ -125,6 +126,7 @@ function temperaturesTogether(left: InferredUnit, right: InferredUnit, operator:
 }
 
 const DAYS = parseUnit("d")!;
+const MONTHS = parseUnit("months")!;
 
 /**
  * A value added to or taken from a date counts as days (#403). One in
@@ -139,7 +141,8 @@ function dateStep(step: InferredUnit, doing: "adds" | "subtracts", warn: (messag
     warn(`it ${doing} ${step.unit.text} ${to} a date, but only a time (in days) can be added to or taken from a date (${step.unit.text} is ${describeDimension(step.unit)})`);
   } else if (!sameScale(step.unit.scale, DAYS.scale)) {
     warn(
-      `it ${doing} a value in ${step.unit.text} ${to} a date, which counts it as days: multiply by ${formatFactor(conversionFactor(step.unit, DAYS))} to convert`,
+      `it ${doing} a value in ${step.unit.text} ${to} a date, which counts it as days: multiply by ${formatFactor(conversionFactor(step.unit, DAYS))} to convert` +
+        (sameScale(step.unit.scale, MONTHS.scale) ? ", or use addmonths(date, n) for calendar months" : ""),
     );
   }
 }
@@ -152,7 +155,7 @@ function timeIn(unit: string | null | undefined): InferredUnit {
   return parsed ? { kind: "unit", unit: parsed, factor: 1 } : UNKNOWN;
 }
 
-const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg"]);
+const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg", "factorial", "comb"]);
 
 export function inferUnit(node: Expr, sources: UnitSources, warn: (message: string) => void): InferredUnit {
   const infer = (child: Expr) => inferUnit(child, sources, warn);
@@ -173,7 +176,8 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
           return { kind: "unit", unit: parseUnit("d")!, factor: 1 };
         }
         if (left.kind === "date" || right.kind === "date") {
-          if (left.kind !== right.kind) dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
+          if (left.kind === right.kind) return UNKNOWN; // Two dates added: the calculation refuses it (#430).
+          dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
           return { kind: "date" };
         }
         const temperature = temperaturesTogether(left, right, node.operator);
@@ -190,7 +194,12 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
     }
     case "call": {
       const name = node.name.toLowerCase();
-      if (name === "today") return { kind: "date" };
+      if (FORMULA_FUNCTIONS[name]?.givesDate) {
+        node.args.forEach(infer);
+        return { kind: "date" };
+      }
+      if (name === "months") return { kind: "unit", unit: MONTHS, factor: 1 };
+      if (name === "year" || name === "month" || name === "day") return plain();
       if (name === "pi") return plain(Math.PI);
       // count([zones]) is a plain number; a bound of a range is in the attribute's own unit.
       const [first] = node.args;
@@ -258,6 +267,9 @@ export function checkCondition(condition: Expr, sources: UnitSources, warn: (mes
     case "compare":
       if (!condition.right || literalValue(condition.left) !== null || literalValue(condition.right) !== null) return;
       agree(inferUnit(condition.left, sources, warn), inferUnit(condition.right, sources, warn), "compares", warn);
+      return;
+    case "quantified":
+      sources.related(condition, warn);
       return;
     default:
       return;
@@ -343,14 +355,7 @@ export class FormulaUnits {
       const warn = (message: string) => {
         if (!problems.includes(message)) problems.push(message);
       };
-      const own = (name: string): InferredUnit => {
-        try {
-          return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, attribute.id));
-        } catch {
-          return UNKNOWN;
-        }
-      };
-      const result = inferUnit(node, { reference: own, own, related: (path, warnPath) => this.related(owner, path, own, warnPath), time: () => this.calculator.timeUnitOf(owner.id) }, warn);
+      const result = inferUnit(node, this.sourcesOf(owner, attribute.id), warn);
       this.memo.set(key, { result, problems });
       return { result, problems };
     } finally {
@@ -358,9 +363,28 @@ export class FormulaUnits {
     }
   }
 
+  /** What does not fit in a rule's condition, for an element it looks at (#410). */
+  conditionProblems(owner: GraphElement, condition: Expr): string[] {
+    const problems = new Set<string>();
+    checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message));
+    return Array.from(problems);
+  }
+
+  /** Where an element's formula (of the attribute `exclude`) or a rule about it gets its units from. */
+  private sourcesOf(owner: GraphElement, exclude?: string): UnitSources {
+    const own = (name: string): InferredUnit => {
+      try {
+        return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, exclude));
+      } catch {
+        return UNKNOWN;
+      }
+    };
+    return { reference: own, own, related: (path, warn) => this.related(owner, path, own, warn), time: () => this.calculator.timeUnitOf(owner.id) };
+  }
+
   private related(
     owner: GraphElement,
-    node: AggregateExpr | ShareExpr,
+    node: AggregateExpr | ShareExpr | QuantifiedExpr,
     own: (name: string) => InferredUnit,
     warn: (message: string) => void,
   ): InferredUnit {
@@ -375,9 +399,11 @@ export class FormulaUnits {
       }
     };
     if (node.kind === "share") return this.share(owner, node, ofCandidate, own, warn);
-    if (step.where) {
-      for (const candidate of related) checkCondition(step.where, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn);
+    for (const condition of [step.where, node.kind === "quantified" ? node.has : null]) {
+      if (!condition) continue;
+      for (const candidate of related) checkCondition(condition, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn);
     }
+    if (node.kind === "quantified") return UNKNOWN;
     if (node.fn === "count") return plain();
     if (node.fn === "list" || !node.value) return UNKNOWN;
     return this.summed(node.fn, node.value, related, ofCandidate, own, warn);

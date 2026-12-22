@@ -15,6 +15,13 @@
   carry them. API: `GET /api/projects/:id/balance-spaces`,
   `POST …/balance-spaces/preview`. First stage of the balance space design;
   unknowns, stocks and time are not built yet.
+- **Dates and counting in formulas** (#401, #446, part of #432): `year`, `month`, `day` and
+  `date(year, month, day)`, whole calendar months with `months(from, to)` and
+  `addmonths(date, n)`, and `comb(n, k)` and `factorial(n)`.
+- **Validate** reports a rule that compares different units (#410), a rule or
+  formula that compares a list with a value that is not one of its options (#421),
+  a text added to a number (#390), and an `ifempty` around `sum` or `count`,
+  whose default is never used (#415).
 - **The table sorts by a column** (part of #332): a click on a heading sorts the
   elements or relationships by it, a second click the other way round, a third
   as before. Empty cells come last, and rows stay where they are while a value
@@ -311,6 +318,21 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- Derived Formulas are calculated in the editor by the same calculator as
+  everywhere else (the panel, the table and new elements from a type had
+  their own). A loop of Derived Formulas that settles now shows its value in
+  the panel, as Validate and exports already calculated it, and messages are
+  the same in both places: `"capacity" of this element holds "78 Ah", which
+  is not a number.` (#269)
+- **Empty values in formulas** (#279, #372): when there are related elements
+  and one of them has no value to take, or a `where` cannot be decided for it,
+  the result stays empty and names the element and attribute, instead of
+  `ifempty` giving its default. Some values that showed 0 become empty with a
+  reason; `sum(ifempty([x], 0) of "…")` gives a default per element. `[x] is
+  set` is no for a value there is nothing for (the end of a chain).
+- `lowest([x])` and `highest([x])` of a value without a range give the value (#389).
+- Adding two dates, or multiplying one, is a mistake instead of a number of
+  days since 1970 (#430).
 - Fewer dependencies: `framer-motion`, `react-hook-form`, `@hookform/resolvers`,
   `date-fns`, `drizzle-zod`, `@tailwindcss/vite` and `@tailwindcss/typography`
   are gone (70 packages in the lockfile, among them an unused native SQLite
@@ -387,6 +409,12 @@
 - **Formulas of a subtype read what it inherits** (#358): the type editor called
   them invalid and could not save the type, and Validate reported them on the
   metamodel, though the model calculated them correctly.
+- **A text compared with a number by size is no longer silently "no"** (#468):
+  with "infinity" in `[far limit]`, `if([far limit] > 100, …)` took its else
+  value and a rule `not [far limit] > 100` held. Two values that `<` and `>`
+  cannot put in order (a text and a number, a date and a number, two texts) now
+  leave the formula empty and Validate says why, and a rule is listed as "could
+  not be checked". `=` and `!=` and empty values work as before.
 - **Validate waits for the metamodel** (#438): pressed before it was loaded, it
   reported every element as having a missing type. When the metamodel cannot be
   loaded, it says that the model was not checked.
