@@ -4,7 +4,7 @@ import {
   getSmoothStepPath,
   getStraightPath,
   useConnection,
-  useStore,
+  useReactFlow,
 } from "@xyflow/react";
 import {
   EDGE_CREATE_MARKER_DELAY_MS,
@@ -65,16 +65,13 @@ export const ConnectionPreviewLine = ({
       ? "hsl(var(--muted-foreground))"
       : "hsl(var(--muted-foreground) / 0.35)";
   const [markerVisible, setMarkerVisible] = useState(false);
-  const transform = useStore((state) => state?.transform) ?? [0, 0, 1];
-  const screenX = toX * transform[2] + transform[0];
-  const screenY = toY * transform[2] + transform[1];
-  const elementAtPointer =
-    typeof document !== "undefined"
-      ? document.elementFromPoint(screenX, screenY)
-      : null;
-  const isOverNode = !!elementAtPointer?.closest?.(".react-flow__node");
-  const showCreateMarker =
-    inProgress && isValid !== true && markerVisible && !isOverNode;
+  const { flowToScreenPosition } = useReactFlow();
+  // Over a card, letting go relates to that card (connectionToCard) instead of creating an element.
+  const isOverCard = () => {
+    const point = flowToScreenPosition({ x: toX, y: toY });
+    return !!document.elementFromPoint(point.x, point.y)?.closest(".react-flow__node");
+  };
+  const showCreateMarker = inProgress && isValid !== true && markerVisible && !isOverCard();
   const markerFill = "hsl(var(--background))";
   const markerStroke = "hsl(var(--muted-foreground))";
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
@@ -146,14 +143,6 @@ export const ConnectionPreviewLine = ({
           })()})`}
           pointerEvents="none"
         >
-          <g
-            style={{
-              transform: `scale(${markerVisible ? 1 : 0.7})`,
-              transformOrigin: "center",
-              opacity: markerVisible ? 1 : 0,
-              transition: "transform 180ms ease, opacity 180ms ease",
-            }}
-          >
           <circle
             r={10}
             fill={markerFill}
@@ -167,7 +156,6 @@ export const ConnectionPreviewLine = ({
             strokeWidth={1.5}
             strokeLinecap="round"
           />
-          </g>
         </g>
       )}
     </g>
