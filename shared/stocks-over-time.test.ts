@@ -289,3 +289,21 @@ test("a formula reads the time by the word itself, not by an attribute's name", 
   assert.equal(readsModel({ type: "derived", formula: "max([level] over time)" }), true);
   assert.equal(readsModel({ type: "derived", formula: "[level] at 6 h" }), true);
 });
+
+test("an element outside is in the time of the space it is related to; between two spans nothing is assumed", () => {
+  const calculator = model(
+    [
+      element("feed", [derived("flow", "if(time in h < 1, 5, 7)")]),
+      element("source", [derived("flow", "2 * time in h")]),
+      element("a", [stock("level", "starts at 0 changes by 1 per h")]),
+      element("b", [stock("level", "starts at 0 changes by 1 per h")]),
+      element("between", [derived("flow", "time in h")]),
+    ],
+    [over(2, 0.5, "h", ["a"], "one"), over(3, 0.5, "h", ["b"], "two")],
+    [rel("feed", "a", "to"), rel("source", "feed", "to"), rel("between", "a", "to"), rel("between", "b", "to")],
+  );
+  assert.equal(calculator.value("feed", "a-flow"), 7);
+  // Over the feed, which is outside too.
+  near(calculator.value("source", "a-flow"), 4);
+  assert.match(message(() => calculator.value("between", "a-flow")) ?? "", /not said which time is meant/);
+});

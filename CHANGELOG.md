@@ -13,8 +13,16 @@
   spaces** in the sidebar edits them beside their balance. Stored in
   `projects.balanceSpaces` (migration 0014); project files and duplicates
   carry them. API: `GET /api/projects/:id/balance-spaces`,
-  `POST …/balance-spaces/preview`. First stage of the balance space design;
-  unknowns, stocks and time are not built yet.
+  `POST …/balance-spaces/preview`.
+- **Stocks and time** (part of #281): an attribute can be a **Stock**, an amount that is held:
+  `starts at 5000000 changes by [net flow] per s`, or `starts at steady …` for the amount
+  at which nothing changes. A balance space can have a time span; its stocks are then followed over
+  it, whatever else is calculated follows them, and the space shows curves. Without a span
+  they are at rest. Formulas and rules can read `time in h`, `max([x] over time)` (also
+  min, avg, total), `[x] at 6 h`, `[x] at start` and `time when [x] > 3`. A balance over time counts
+  what the space comes to hold, and Validate checks rules and ranges over the whole span and says when
+  they are first broken. Values shown elsewhere are those at the end of the span. The Unknown attribute
+  of the design is not built yet.
 - **Dates and counting in formulas** (#401, #446, part of #432): `year`, `month`, `day` and
   `date(year, month, day)`, whole calendar months with `months(from, to)` and
   `addmonths(date, n)`, and `comb(n, k)` and `factorial(n)`.

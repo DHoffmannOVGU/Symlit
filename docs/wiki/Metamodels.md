@@ -34,9 +34,9 @@ Double-click a type to edit it:
   type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
-- **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
+- **Attributes:** named values of nine kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
-  Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
+  Derived Formula, Related Formula and Stock (all calculated, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
@@ -227,6 +227,28 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   two couplers from I Choir to itself, octave shift -1 and +1, are two.
 - A loop (a rework path that leads back, so that a total reads itself) has no value: the attribute stays
   empty, and its editor and Validate name the loop.
+
+### Stocks: amounts that change
+
+An attribute of the kind **Stock** is an amount that is held and changes: the water in a reservoir, the
+gas in a loop, the parts in a store. Its formula says where it starts and how fast it changes:
+
+- `starts at 5000000 changes by [net flow] per s`
+- `starts at 0 changes by sum([flow] of incoming "feeds") - 0.5 * [water] per h`
+- `starts at steady changes by [in] - [out] per h`: from the amount at which nothing changes
+
+The rate can read anything a Related Formula can, the Stock itself included. `per` takes s, min, h, d,
+wk or a, and says what time the rate is meant in: 3 m³/h is `3 per h`. Time passes where a model puts the
+element in a [balance space](Models#over-time) with a time span; in a space without one the Stock is at
+rest, and in no space at all it has no value and Validate says so.
+
+Any formula and rule of such a model can read the time:
+
+- `time in h`, as in `if(time in h >= 2 and time in h < 14, 0.004, 0.019)`;
+- `max([level] over time)`, also `min` and `avg`, and `total([power] over time in h)`, which adds up MW
+  to MWh;
+- `[level] at 6 h`, `[level] at start`, `[level] at end`;
+- `time when [level] > 3`: the first moment at which it holds.
 
 ## Relationships between types
 

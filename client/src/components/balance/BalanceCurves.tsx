@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { formatBalanceNumber, type SpaceCurveValues } from "@shared/balance-spaces";
 import type { TimeUnit } from "@shared/time-units";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /*
  * The curves of a balance space over its time span: one chart for each unit,
@@ -55,7 +56,7 @@ const nameOf = (curve: SpaceCurveValues, all: SpaceCurveValues[]) =>
 const short = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
 const shown = (value: number | null | undefined) => (value === null || value === undefined ? "no value" : formatBalanceNumber(value));
 
-export function BalanceCurves({ curves, time }: { curves: SpaceCurveValues[]; time: { span: number; step: number; unit: TimeUnit } }) {
+export function BalanceCurves({ curves, time, narrow }: { curves: SpaceCurveValues[]; time: { span: number; step: number; unit: TimeUnit }; narrow: boolean }) {
   const [at, setAt] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const charts = useMemo(() => chartsOf(curves), [curves]);
@@ -107,7 +108,7 @@ export function BalanceCurves({ curves, time }: { curves: SpaceCurveValues[]; ti
           </table>
         </div>
       ) : (
-        <div className="grid gap-x-6 gap-y-4 lg:grid-cols-2">
+        <div className={cn("grid gap-x-6 gap-y-4", !narrow && "lg:grid-cols-2")}>
           {charts.map((chart, index) => (
             <CurveChart key={index} chart={chart} time={time} at={at} onAt={setAt} />
           ))}
@@ -129,6 +130,8 @@ function CurveChart({
   onAt: (index: number | null) => void;
 }) {
   const area = useRef<SVGSVGElement>(null);
+  // The crosshair runs through every chart; only the one pointed at says its values, so that the others stay in view.
+  const [looked, setLooked] = useState(false);
   const { curves, unit } = chart;
   const named = curves.length > 1 && curves.length <= NAMED_AT_END;
   const right = named ? NAMES : 16;
@@ -172,6 +175,10 @@ function CurveChart({
   const over = (ends[ends.length - 1]?.y ?? 0) - (HEIGHT - BOTTOM);
   if (over > 0) for (const end of ends) end.y -= over;
 
+  const leave = () => {
+    setLooked(false);
+    onAt(null);
+  };
   const follow = (clientX: number) => {
     const box = area.current?.getBoundingClientRect();
     if (!box) return;
@@ -180,6 +187,7 @@ function CurveChart({
     moments.forEach((point, index) => {
       if (Math.abs(point.time - moment) < Math.abs(moments[nearest].time - moment)) nearest = index;
     });
+    setLooked(true);
     onAt(nearest);
   };
   const moment = at === null ? null : moments[at];
@@ -209,12 +217,13 @@ function CurveChart({
           tabIndex={0}
           aria-label={`${curves.map((curve) => nameOf(curve, [])).join(", ")}${unit ? ` in ${unit}` : ""} over ${formatBalanceNumber(time.span)} ${time.unit}`}
           onPointerMove={(event) => follow(event.clientX)}
-          onPointerLeave={() => onAt(null)}
-          onBlur={() => onAt(null)}
+          onPointerLeave={leave}
+          onBlur={leave}
           onKeyDown={(event) => {
             const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
             if (step === 0) return;
             event.preventDefault();
+            setLooked(true);
             onAt(Math.max(0, Math.min(moments.length - 1, (at ?? (step > 0 ? -1 : moments.length)) + step)));
           }}
         >
@@ -252,7 +261,7 @@ function CurveChart({
               ))
             : null}
         </svg>
-        {moment ? (
+        {moment && looked ? (
           <div
             className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-sm"
             style={

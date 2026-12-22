@@ -355,10 +355,14 @@ export const isCalculatedAttribute = (attribute: { type?: string }) =>
 
 const ATTRIBUTE_REFERENCE_PREFIX = "attr:";
 
+/** The attributes a formula of `currentAttributeId` can read: not itself, except that how a Stock changes can depend on what it holds. */
+const readableFrom = <A extends GraphAttribute>(attributes: A[], currentAttributeId?: string): A[] =>
+  attributes.filter((candidate) => candidate.id !== currentAttributeId || candidate.type === "stock");
+
 /** Whether a reference names one of these attributes (by stored id or by name), never the formula's own. */
 function namesAnAttribute(reference: string, attributes: GraphAttribute[], currentAttributeId?: string): boolean {
   const trimmed = reference.trim();
-  const candidates = attributes.filter((candidate) => candidate.id !== currentAttributeId);
+  const candidates = readableFrom(attributes, currentAttributeId);
   if (trimmed.startsWith(ATTRIBUTE_REFERENCE_PREFIX)) {
     const id = trimmed.slice(ATTRIBUTE_REFERENCE_PREFIX.length);
     return candidates.some((candidate) => candidate.id === id);
@@ -432,7 +436,7 @@ export function resolveAttributeReference<A extends GraphAttribute>(
   currentAttributeId?: string,
 ): A {
   const trimmed = reference.trim();
-  const candidates = attributes.filter((candidate) => candidate.id !== currentAttributeId);
+  const candidates = readableFrom(attributes, currentAttributeId);
   if (trimmed.startsWith(ATTRIBUTE_REFERENCE_PREFIX)) {
     const found = candidates.find((candidate) => candidate.id === trimmed.slice(ATTRIBUTE_REFERENCE_PREFIX.length));
     if (!found) throw new Error("Referenced attribute no longer exists.");
@@ -2134,6 +2138,7 @@ export class RelatedCalculator {
         });
       }
       this.joins.clear();
+      this.spansNear.clear();
       for (const space of clock.spaces) this.spaceErrors.delete(space.id);
       this.runs.delete(clock);
       return this.follow(clock);
@@ -2186,18 +2191,50 @@ export class RelatedCalculator {
     const during = this.moments.find((moment) => moment.clock)?.clock;
     const own = this.clockOfElement.get(element.id);
     if (own) return own;
-    const clock = during ?? this.onlySpan();
+    const clock = during ?? this.spanNear(element.id);
     if (clock) return { clock, unit: clock.unit };
     throw new FormulaPendingError(
       this.clocks.length > 1
-        ? `${element.name || "The element"} is in none of the balance spaces with a time span, so it is not said which time is meant.`
+        ? `${element.name || "The element"} is in none of the balance spaces with a time span and is not related to one alone, so it is not said which time is meant.`
         : `Time only passes in a balance space with a time span, and ${element.name || "the element"} is in none.`,
     );
   }
 
-  /** The span of the model's balance spaces, when they all have the same. */
-  private onlySpan(): Clock | null {
-    const [first, ...others] = this.clocks;
+  private readonly spansNear = new Map<string, Clock | null>();
+  /**
+   * The span an element outside every balance space is looked at over: that
+   * of the spaces it is related to, over other elements outside if need be
+   * (the feed of a loop is in the loop's time), or that of all of them. Null
+   * when those spans differ.
+   */
+  private spanNear(elementId: string): Clock | null {
+    const all = this.sameSpan(this.clocks);
+    if (all || this.clocks.length === 0) return all;
+    const known = this.spansNear.get(elementId);
+    if (known !== undefined) return known;
+    const seen = new Set([elementId]);
+    const reached = new Set<Clock>();
+    for (let ring = [elementId]; ring.length > 0 && reached.size === 0; ) {
+      const next: string[] = [];
+      for (const id of ring) {
+        const others = [...(this.outgoing.get(id) ?? []).map(({ target }) => target), ...(this.incoming.get(id) ?? []).map(({ source }) => source)];
+        for (const other of others) {
+          if (seen.has(other)) continue;
+          seen.add(other);
+          const place = this.clockOfElement.get(other);
+          if (place) reached.add(place.clock);
+          else next.push(other);
+        }
+      }
+      ring = next;
+    }
+    const found = this.sameSpan(Array.from(reached));
+    this.spansNear.set(elementId, found);
+    return found;
+  }
+
+  /** These spaces' span, when they all have the same. */
+  private sameSpan([first, ...others]: Clock[]): Clock | null {
     return first && others.every((clock) => Math.abs(clock.span - first.span) <= 1e-9 * first.span) ? first : null;
   }
 
@@ -2339,7 +2376,7 @@ export class RelatedCalculator {
 
   /** The unit time is counted in for an element: its balance space's; null when it is in none with a time span. */
   timeUnitOf(elementId: string): TimeUnit | null {
-    return this.clockOfElement.get(elementId)?.unit ?? this.onlySpan()?.unit ?? null;
+    return this.clockOfElement.get(elementId)?.unit ?? this.spanNear(elementId)?.unit ?? null;
   }
 
   /** The followed span a space shares, with the unit the space counts it in; null at rest or when it could not be followed. */

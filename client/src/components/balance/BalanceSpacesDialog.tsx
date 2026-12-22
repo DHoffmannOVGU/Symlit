@@ -195,7 +195,7 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, in
           ) : null}
           <div className="min-w-0 flex-1 overflow-auto rounded-md border bg-background p-3">
             {balance ? (
-              <BalanceView balance={balance} />
+              <BalanceView balance={balance} narrow={!!draft} />
             ) : (
               <p className="text-sm text-muted-foreground">
                 {balanceQuery.isLoading
@@ -590,7 +590,7 @@ function QuantityView({ quantity }: { quantity: QuantityBalance }) {
   );
 }
 
-export function BalanceView({ balance }: { balance: SpaceBalance }) {
+export function BalanceView({ balance, narrow = false }: { balance: SpaceBalance; narrow?: boolean }) {
   return (
     <div className="space-y-4" data-testid="balance-view">
       <p className="text-sm text-muted-foreground">
@@ -603,7 +603,7 @@ export function BalanceView({ balance }: { balance: SpaceBalance }) {
           Its Stocks have no values. {balance.stockProblem}
         </p>
       ) : null}
-      {balance.time && balance.curves?.length ? <BalanceCurves curves={balance.curves} time={balance.time} /> : null}
+      {balance.time && balance.curves?.length ? <BalanceCurves curves={balance.curves} time={balance.time} narrow={narrow} /> : null}
       {balance.quantities.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           Nothing is balanced yet.

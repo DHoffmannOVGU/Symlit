@@ -72,6 +72,34 @@ balances: attributes by name, such as `mass flow`.
 - In a diagram the space is a dashed frame around its elements, each of them tinted, with the balance
   above it. The frame is not an element: it follows its elements and changes nothing about them. A
   click on its label opens the space.
+- What is held inside can change: name the attribute that says how much is **held** beside the quantity
+  (`water` beside `flow`), and the balance counts what comes in, goes out and stays.
+
+### Over time
+
+Time passes only in a balance space, and only when it has a time span. **Edit** a space, choose **Over
+a time span**, and give the span, its unit and how often a value is shown. The
+[Stocks](Metamodels#stocks-amounts-that-change) of the elements inside are followed over the span, and
+everything calculated from them changes with them, on relationships and elements outside too.
+
+- **Curves** lists the attributes to draw. Curves with the same unit share a chart; pointing at one
+  shows the values at that moment in it and marks the moment in all of them. **Show as table** gives the
+  numbers.
+- Outside the curves (panels, table, sheets, exports) a value that changes is the one at the **end** of the
+  span. Another moment is asked for in a formula, as in `[level] at 6 h` or `max([level] over time)`.
+- Validate looks at the whole span: a rule, a range or a conserved quantity is reported with the
+  first moment at which it is broken ("At 5 h, 12071000 m³ is above its range").
+- Without a span the space is **at rest**: each Stock has the amount at which nothing changes any more.
+- Spaces that read each other's Stocks are followed together and need the same span. An element outside
+  is in the time of the space it is related to.
+- A space whose Stocks cannot be followed says why, and leaves the values that need them empty: a
+  Stock without a start, an amount that grows without limit, or something that switches on and off at
+  a level without end (a pump that stops when full and starts when not). Close such a valve over a small
+  band instead: `[flow] * max(0, min(1, ([limit] - [level]) / 0.001))`.
+- Stocks are followed to about one part in a million. Steps in time (`if(time in h >= 2, …)`) are met
+  exactly.
+- Large models take longer: a loop with five Stocks over a day takes about half a second to calculate.
+
 - Stored with the model (`projects.balanceSpaces`); project files and duplicates carry them. API:
   `GET /api/projects/:id/balance-spaces`, `POST …/balance-spaces/preview`.
 
