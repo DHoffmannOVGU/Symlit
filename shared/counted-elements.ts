@@ -1,4 +1,4 @@
-import { pathExpressions, readFormula, scopedReferences, type AggregateExpr, type Expr } from "./expression";
+import { pathExpressions, readFormula, readOptionsOf, scopedReferences, type AggregateExpr, type Expr } from "./expression";
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
 import {
   isCalculatedAttribute,
@@ -33,7 +33,7 @@ function numbersRead(calculator: RelatedCalculator, related: RelatedElement, nam
     if (value !== "" && Number.isFinite(Number(value))) numbers.add(Number(value));
     if (isCalculatedAttribute(attribute) && attribute.formula) {
       try {
-        for (const reference of scopedReferences(readFormula(attribute.formula, { related: true }))) {
+        for (const reference of scopedReferences(readFormula(attribute.formula, { ...readOptionsOf(attribute.type), related: true }))) {
           if (reference.within === null) read(element, reference.name);
         }
       } catch {
@@ -100,7 +100,7 @@ export function uncountedElementIssues(
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     for (const attribute of element?.attributes ?? []) {
-      if (attribute.type !== "related" || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
+      if (!readOptionsOf(attribute.type).related || typeof attribute.formula !== "string" || !attribute.formula.trim()) continue;
       const formula = attribute.formula.trim();
       let node: Expr;
       try {

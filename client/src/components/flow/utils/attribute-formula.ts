@@ -3,6 +3,7 @@ import {
   resolveAttributeReference,
   type GraphAttribute,
   type GraphElement,
+  readsModel,
 } from "@shared/related-formula";
 import { formulaReferenceNames, readFormula } from "@shared/expression";
 import { formatFormulaValue, type FormulaValue } from "@shared/formula";
@@ -177,7 +178,7 @@ export const evaluateDerivedAttribute = (attribute: NodeAttribute, attributes: N
  * and `if([capacity] > 0, …)` would take its else branch (#247).
  */
 const withRelatedAsValue = (attribute: NodeAttribute): NodeAttribute => {
-  if (attribute.type !== "related") return attribute;
+  if (!readsModel(attribute)) return attribute;
   const value = String(attribute.value ?? "").trim();
   const numeric = value === "" || Number.isFinite(Number(value));
   return { ...attribute, type: numeric ? "number" : "string", formula: undefined, value };
@@ -200,7 +201,7 @@ export const recalculateDerivedAttributes = (attributes: NodeAttribute[]): NodeA
   const values = new RelatedCalculator({ elements: [elementAlone(attributes)], relationships: [] }).calculatedValues("self");
   let changed = false;
   const next = attributes.map((attribute) => {
-    if (attribute.type !== "derived") return attribute;
+    if (attribute.type !== "derived" || readsModel(attribute)) return attribute;
     const value = values.get(attribute.id) ?? "";
     if (value === String(attribute.value ?? "")) return attribute;
     changed = true;

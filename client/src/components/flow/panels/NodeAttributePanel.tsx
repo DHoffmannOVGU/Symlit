@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, useEffect } from "react";
-import { formulaReferenceNames, readFormula } from "@shared/expression";
+import { formulaReferenceNames, readFormula, readOptionsOf } from "@shared/expression";
 import { remapOwnReferences, resolveAttributeReference, storeRelatedFormula } from "@shared/related-formula";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
@@ -128,7 +128,7 @@ export function NodeAttributePanel({
       // On a type, the formula is only checked: each element of the type calculates it.
       if (node?.type !== "part") {
         try {
-          const parsed = readFormula(attr.formula ?? "", { related: true });
+          const parsed = readFormula(attr.formula ?? "", readOptionsOf(attr.type));
           formulaReferenceNames(parsed).forEach((name) => resolveAttributeReference(name, attributes, attr.id));
           return { references: [], note: "Each element of this type calculates it over its own related elements." };
         } catch (error) {
@@ -377,7 +377,7 @@ export function NodeAttributePanel({
       );
       updateAttributes((prev) => {
         const remappedInherited = inheritedDrafts.map(({ source, next }) => {
-          if ((source.type !== "related" && source.type !== "derived") || !source.formula?.trim()) {
+          if ((source.type !== "related" && source.type !== "derived" && source.type !== "stock") || !source.formula?.trim()) {
             return next;
           }
           // Its own references get the new ids; those inside a Related Formula's aggregates name the related elements' attributes.

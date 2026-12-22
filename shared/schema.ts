@@ -10,6 +10,7 @@ import {
 import type { TimelineOp } from "./timeline";
 import type { ProjectSymbol } from "./symbols";
 import type { Sheet } from "./sheets";
+import type { BalanceSpace } from "./balance-spaces";
 
 export * from "./contracts";
 
@@ -36,6 +37,8 @@ export const projects = pgTable("projects", {
   symbols: jsonb("symbols").$type<ProjectSymbol[]>().notNull().default(sql`'[]'::jsonb`),
   /** Sheets: tables such as an FMEA form that the project defines (shared/sheets.ts). */
   sheets: jsonb("sheets").$type<Sheet[]>().notNull().default(sql`'[]'::jsonb`),
+  /** Balance spaces: boundaries around elements of a model, with what crosses them (shared/balance-spaces.ts). */
+  balanceSpaces: jsonb("balance_spaces").$type<BalanceSpace[]>().notNull().default(sql`'[]'::jsonb`),
   /**
    * Set while the owner shares the project by a public link (hosted edition):
    * anyone with `/s/<shareToken>` can look at it and copy it.

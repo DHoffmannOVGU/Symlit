@@ -34,9 +34,9 @@ Double-click a type to edit it:
   type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
-- **Attributes:** named values of eight kinds: Text, Number (with a unit from the unit catalog),
+- **Attributes:** named values of nine kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
-  Derived Formula and Related Formula (both calculated, see below). The value given on a type is the default each new
+  Derived Formula, Related Formula and Stock (all calculated, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
@@ -166,11 +166,13 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - One relationship per aggregate. For a second step, write one aggregate inside the other; the inner
   one is taken on each related element: `sum(count(of "contains") of "consists of")`. For a total
   over several levels, the related elements read their own Related Formula, as in the last example.
-- A loop (a rework path back to an earlier step) has a value when what goes round is weighted below 1,
-  for example `[time] + sum([share] * [total] of "next")` with a 5 % share back: it is repeated until it
-  settles; a loop that settles slowly (a recycle with a 1 % purge) is sped up, so it also gets its
-  value. A loop that never settles (everything goes round again, or a value just passed on) is
-  reported and stays empty; one still closing in after 1,000 rounds is reported as still settling.
+- A loop (a rework path back to an earlier step, a recycle in a process) has a value when less comes
+  back each round than went in, for example `[time] + sum([share] * [total] of "next")` with a 5 % share
+  back. Symlit solves the loop's values together, as equations, so a recycle with a small purge or a
+  loop whose values depend on each other (a conversion that depends on what goes round) gets its exact
+  value in a few steps. A loop that grows for ever is reported with the reason (everything that goes
+  round comes back, each round adds something and nothing takes it out, values only pass each other
+  on) and stays empty; the reason is the same on every value of the loop.
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
@@ -225,6 +227,28 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   two couplers from I Choir to itself, octave shift -1 and +1, are two.
 - A loop (a rework path that leads back, so that a total reads itself) has no value: the attribute stays
   empty, and its editor and Validate name the loop.
+
+### Stocks: amounts that change
+
+An attribute of the kind **Stock** is an amount that is held and changes: the water in a reservoir, the
+gas in a loop, the parts in a store. Its formula says where it starts and how fast it changes:
+
+- `starts at 5000000 changes by [net flow] per s`
+- `starts at 0 changes by sum([flow] of incoming "feeds") - 0.5 * [water] per h`
+- `starts at steady changes by [in] - [out] per h`: from the amount at which nothing changes
+
+The rate can read anything a Related Formula can, the Stock itself included. `per` takes s, min, h, d,
+wk or a, and says what time the rate is meant in: 3 m³/h is `3 per h`. Time passes where a model puts the
+element in a [balance space](Models#over-time) with a time span; in a space without one the Stock is at
+rest, and in no space at all it has no value and Validate says so.
+
+Any formula and rule of such a model can read the time:
+
+- `time in h`, as in `if(time in h >= 2 and time in h < 14, 0.004, 0.019)`;
+- `max([level] over time)`, also `min` and `avg`, and `total([power] over time in h)`, which adds up MW
+  to MWh;
+- `[level] at 6 h`, `[level] at start`, `[level] at end`;
+- `time when [level] > 3`: the first moment at which it holds.
 
 ## Relationships between types
 

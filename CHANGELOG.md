@@ -3,6 +3,26 @@
 ## Unreleased
 
 ### Added
+- **Balance spaces** (Bilanzraum): a boundary around elements of a model that
+  adds up what crosses it. A space names its elements and the quantities it
+  balances (attributes by name); every relationship with one end inside is
+  read at its edge. A quantity marked as conserved must come out as it goes
+  in, and Validate (editor and API) reports the difference; one that is made
+  or used up inside is shown with the amount. In a diagram a space is a
+  dashed frame around its elements with the balance above it; **Balance
+  spaces** in the sidebar edits them beside their balance. Stored in
+  `projects.balanceSpaces` (migration 0014); project files and duplicates
+  carry them. API: `GET /api/projects/:id/balance-spaces`,
+  `POST …/balance-spaces/preview`.
+- **Stocks and time** (part of #281): an attribute can be a **Stock**, an amount that is held:
+  `starts at 5000000 changes by [net flow] per s`, or `starts at steady …` for the amount
+  at which nothing changes. A balance space can have a time span; its stocks are then followed over
+  it, whatever else is calculated follows them, and the space shows curves. Without a span
+  they are at rest. Formulas and rules can read `time in h`, `max([x] over time)` (also
+  min, avg, total), `[x] at 6 h`, `[x] at start` and `time when [x] > 3`. A balance over time counts
+  what the space comes to hold, and Validate checks rules and ranges over the whole span and says when
+  they are first broken. Values shown elsewhere are those at the end of the span. The Unknown attribute
+  of the design is not built yet.
 - **Same as** (#382, part of #381): elements of a type fit the relationships and
   pattern slots of the types it is Same as, and a rule reads them by the
   attributes said to be the same. Where there is none, Validate says that the
@@ -379,6 +399,15 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Loops are solved as equations** (#441, #439): the values that go round a
+  loop are solved together (Newton's method with a measured Jacobian), and
+  only when that does not arrive by rounds as before. A loop whose values
+  depend on each other (a conversion that depends on the inerts going round)
+  now gets its value; before, it settled and was then refused. A recycle
+  with any purge takes a few steps and is exact to the last digit. A loop
+  that cannot have a value is refused with the reason, worked out once and
+  given to every attribute of the loop (before: retried per attribute, with
+  a different message on some).
 - **A rule whose own calculation fails says so** (#456): a division by zero, a
   square root of a negative or a text in a calculation made the comparison
   silently not hold, and with `not` in front it held. Validate (editor and API)

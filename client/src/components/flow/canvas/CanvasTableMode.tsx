@@ -41,6 +41,7 @@ import type { ProjectType } from "@shared/schema";
 import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
 import { elementInk, elementTint, withAlpha } from "@/lib/element-colors";
+import { isCalculatedAttribute } from "@shared/related-formula";
 import { canHaveRange, rangeProblem, rangeText } from "@shared/attribute-range";
 
 export type NodeTableRow = {
@@ -129,17 +130,17 @@ function AttributeCell({
   // The element does not have this attribute.
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
   const unit =
-    attribute.type === "number" || attribute.type === "derived" || attribute.type === "related" ? attribute.unit?.trim() : "";
+    attribute.type === "number" || isCalculatedAttribute(attribute) ? attribute.unit?.trim() : "";
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
   const fieldClass =
     "h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300";
   let field: React.ReactNode;
-  if (attribute.type === "derived" || attribute.type === "related") {
+  if (isCalculatedAttribute(attribute)) {
     // Calculated from other attributes, or from related elements: shown, not edited.
     field = (
       <span
         className="px-2 text-sm"
-        title={attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
+        title={attribute.type === "stock" ? "A stock, calculated in its balance space" : attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
       >
         {attribute.value || "–"}
       </span>

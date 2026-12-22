@@ -1,3 +1,4 @@
+import { readBalanceSpaces } from "@shared/balance-spaces";
 import { duplicateValueIssues } from "@shared/unique-values";
 import { outOfRangeIssues, outOfRangeRelationshipIssues, type RangeCheckAttribute } from "@shared/attribute-range";
 import { storage } from "../storage";
@@ -6,6 +7,7 @@ import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPositio
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import {
   formulaLoopIssues,
+  balanceSpaceIssues,
   formulaUnitIssues,
   invalidFormulaIssues,
   readAttributeKeys,
@@ -280,7 +282,7 @@ export async function projectRuleGraph(
   project: Pick<Project, "id" | "projectType" | "referencedMetamodels">,
 ): Promise<RelatedGraph> {
   const data = await storage.getProjectExportData(project.id);
-  const graph = graphFromFlows(data.views);
+  const graph = { ...graphFromFlows(data.views), spaces: readBalanceSpaces(data.project.balanceSpaces) };
   if (project.projectType === "instance") {
     const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
     return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs);
@@ -474,6 +476,8 @@ export async function validateView(
     issues.push(...formulaUnitIssues(calculator, ids));
     // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
     issues.push(...comparisonAdviceIssues(graph, calculator, ids, rules));
+    // A balance space whose conserved quantity does not come out as it goes in.
+    issues.push(...balanceSpaceIssues(readBalanceSpaces(project.balanceSpaces), graph, calculator, ids));
   }
   return issues;
 }
@@ -534,6 +538,8 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));
     // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
     issues.push(...formulaUnitIssues(calculator, ids));
+    // A balance space whose conserved quantity does not come out as it goes in.
+    issues.push(...balanceSpaceIssues(readBalanceSpaces(project.balanceSpaces), graph, calculator));
     // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
     issues.push(...comparisonAdviceIssues(graph, calculator, ids, [...modelRules, ...ownRules]));
   }

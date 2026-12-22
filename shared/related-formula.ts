@@ -18,11 +18,14 @@ import {
   namedSelectors,
   printExpression,
   readFormula,
+  readOptionsOf,
   scopedReferences,
   type AggregateExpr,
   type CompareExpr,
   type ElementField,
   type Expr,
+  type StockExpr,
+  type TimeExpr,
   type FieldExpr,
   type NamedSelector,
   type PathExpr,
@@ -47,8 +50,12 @@ import {
   UnusableValueError,
   numberOf,
   operatorTakesNoValue,
+  type ConditionOperator,
   type RelatedSelector,
 } from "./formula";
+import { solveLinear, spectralRadius } from "./loop-solver";
+import { between, followOverTime, settle, TimeSolverError, type TimePoint } from "./time-solver";
+import { secondsOf, timeText, type TimeUnit } from "./time-units";
 import { getTypeAncestors, typeParentMap } from "./metamodel-inheritance";
 import { isTypeLevelRelationType } from "./metamodel-setup";
 import { EQUIVALENCE_EDGE_TYPE, readCorrespondences, type AttributeCorrespondence } from "./equivalence";
@@ -305,18 +312,39 @@ export interface RelatedGraph {
   generalizations?: TypeParents;
   /** The types' names, so that a rule naming a type by name takes in its subtypes too. */
   typeNames?: TypeNames;
+  /** The model's balance spaces: which stocks are followed, and over what time (shared/balance-spaces.ts). */
+  spaces?: GraphSpace[];
+}
+
+/** A balance space as the calculation sees it. Without `time`, its stocks are at rest. */
+export interface GraphSpace {
+  id: string;
+  name: string;
+  members: readonly string[];
+  time?: SpaceTime;
+}
+
+/** The time a balance space is looked at over: a span, shown in steps, both in `unit`. */
+export interface SpaceTime {
+  span: number;
+  step: number;
+  unit: TimeUnit;
 }
 
 /** The kinds of attribute whose value is calculated, not entered. */
 export const isCalculatedAttribute = (attribute: { type?: string }) =>
-  attribute.type === "derived" || attribute.type === "related";
+  attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock";
 
 const ATTRIBUTE_REFERENCE_PREFIX = "attr:";
+
+/** The attributes a formula of `currentAttributeId` can read: not itself, except that how a Stock changes can depend on what it holds. */
+const readableFrom = <A extends GraphAttribute>(attributes: A[], currentAttributeId?: string): A[] =>
+  attributes.filter((candidate) => candidate.id !== currentAttributeId || candidate.type === "stock");
 
 /** Whether a reference names one of these attributes (by stored id or by name), never the formula's own. */
 function namesAnAttribute(reference: string, attributes: GraphAttribute[], currentAttributeId?: string): boolean {
   const trimmed = reference.trim();
-  const candidates = attributes.filter((candidate) => candidate.id !== currentAttributeId);
+  const candidates = readableFrom(attributes, currentAttributeId);
   if (trimmed.startsWith(ATTRIBUTE_REFERENCE_PREFIX)) {
     const id = trimmed.slice(ATTRIBUTE_REFERENCE_PREFIX.length);
     return candidates.some((candidate) => candidate.id === id);
@@ -390,7 +418,7 @@ export function resolveAttributeReference<A extends GraphAttribute>(
   currentAttributeId?: string,
 ): A {
   const trimmed = reference.trim();
-  const candidates = attributes.filter((candidate) => candidate.id !== currentAttributeId);
+  const candidates = readableFrom(attributes, currentAttributeId);
   if (trimmed.startsWith(ATTRIBUTE_REFERENCE_PREFIX)) {
     const found = candidates.find((candidate) => candidate.id === trimmed.slice(ATTRIBUTE_REFERENCE_PREFIX.length));
     if (!found) throw new Error("Referenced attribute no longer exists.");
@@ -475,7 +503,87 @@ export interface CalculationResult {
   explanations: AggregateExplanation[];
 }
 
-type Memo = { value: FormulaValue } | { error: unknown };
+type Memo = ({ value: FormulaValue } | { error: unknown }) & {
+  /** The moments (see Moment) the value was read at, a bit for each; 0 or left out when it is the same at all times. */
+  reads?: number;
+};
+
+/**
+ * A state the stocks are in while formulas are calculated: a trial of the
+ * solver, or a moment of a balance space's span. What is calculated from it
+ * is remembered with it and dropped when it changes; what does not depend on
+ * it is calculated once for all moments.
+ */
+interface Moment {
+  /** The span it is a moment of; null for stocks at rest. */
+  clock: Clock | null;
+  /** Seconds from the start of the span. */
+  time: number;
+  /** Just before the moment, where a comparison with the time turns (`time < 6` at 6). */
+  before: boolean;
+  /** The stocks' amounts, by the key of the attribute. */
+  stocks: Map<string, number>;
+  /** While the stocks' starts are worked out: how to find one that another start reads. */
+  start?: (key: string) => number | undefined;
+  /** How fast the stocks change, a second, by the key of the attribute; at the points of a followed span. */
+  rates?: Map<string, number>;
+  memo: Map<string, Memo>;
+  failed: Map<string, CircularFormulaError>;
+}
+
+/** The bit for a value read at the end of a span by what is outside any moment of it. */
+const AT_END = 1 << 30;
+/** The bit for a value that failed because it reads a stock of a space with another time span. */
+const OTHER_SPAN = 1 << 29;
+/** The bit for a value that reads the time, or a stock of the very spaces whose moment is looked at. */
+const OWN_SPAN = 1 << 28;
+
+/** Balance spaces that are followed together: one, or several that read each other and have the same time span. */
+interface Clock {
+  spaces: Array<GraphSpace & { time: SpaceTime }>;
+  unit: TimeUnit;
+  span: number;
+  step: number;
+}
+
+interface StockPlace {
+  key: string;
+  element: GraphElement;
+  attribute: GraphAttribute;
+}
+
+/** A balance space's stocks followed over its span. */
+interface Followed {
+  clock: Clock;
+  stocks: StockPlace[];
+  points: TimePoint[];
+  moments: Array<Moment | undefined>;
+}
+
+const contentOf = (attribute: GraphAttribute) =>
+  isCalculatedAttribute(attribute) ? { ...attribute, value: undefined } : attribute;
+
+/** The spans followed last, by all they depend on (see `fingerprint`). */
+const rememberedRuns = new Map<string, TimePoint[]>();
+const REMEMBERED_RUNS = 8;
+function rememberRun(key: string, points: TimePoint[]) {
+  rememberedRuns.set(key, points);
+  for (const oldest of Array.from(rememberedRuns.keys()).slice(0, rememberedRuns.size - REMEMBERED_RUNS)) rememberedRuns.delete(oldest);
+}
+
+/** A value at a moment of a span; null where it cannot be calculated. */
+export interface CurvePoint {
+  /** In the curve's unit of time. */
+  time: number;
+  value: number | null;
+}
+
+/** Why the stocks of a balance space have no values. */
+export interface SpaceProblem {
+  spaceId: string;
+  space: string;
+  message: string;
+}
 
 /** A calculated attribute of an element. */
 export interface FormulaPlace {
@@ -575,6 +683,22 @@ interface Frame {
 /** What a reference names: an attribute, or for list and only a related element's name, type or description. */
 type Resolved = { owner: GraphElement; attribute: GraphAttribute } | { field: string };
 type Resolutions = Map<ReferenceExpr, Resolved>;
+
+/** Whether an expression reads the time itself, not through an attribute. */
+function readsTime(node: Expr): boolean {
+  switch (node.kind) {
+    case "time":
+      return true;
+    case "negate":
+      return readsTime(node.operand);
+    case "binary":
+      return readsTime(node.left) || readsTime(node.right);
+    case "call":
+      return node.args.some(readsTime);
+    default:
+      return false;
+  }
+}
 
 /** A related element does not have an attribute that is read of it. */
 class NotThereError extends Error {}
@@ -695,16 +819,27 @@ export class RelatedCalculator {
   private readonly elements = new Map<string, GraphElement>();
   private readonly outgoing = new Map<string, GraphRelationship[]>();
   private readonly incoming = new Map<string, GraphRelationship[]>();
-  private readonly memo = new Map<string, Memo>();
-  private readonly inProgress = new Set<string>();
+  /** What is remembered whatever the moment; see Moment for the rest. */
+  private readonly lasting = { memo: new Map<string, Memo>(), failed: new Map<string, CircularFormulaError>() };
+  /** What holds for the model as it is shown, with stocks at the end of their span: not for a moment of it. */
+  private readonly shownAtEnd = { memo: new Map<string, Memo>(), failed: new Map<string, CircularFormulaError>() };
+  /** The states the stocks are looked at in, outermost first; empty for the model as it is shown. */
+  private moments: Moment[] = [];
+  private readonly memo = this.layered<Memo>("memo");
+  private inProgress = new Set<string>();
   /** The attributes being calculated, outermost first: where a loop is found. */
-  private readonly stack: Array<{ key: string; label: string; place: FormulaPlace }> = [];
+  private stack: Array<{ key: string; label: string; place: FormulaPlace; /** The moments read so far. */ reads: number }> = [];
   /**
    * While a loop of formulas is solved by repeating it (see solveLoop): the
    * value each attribute met again inside the loop is taken to have for this
    * round, and the stack position the loop starts at.
    */
   private solving: { guesses: Map<string, number>; from: number; written: string[] } | null = null;
+  /**
+   * The attributes of loops found to have no value, with the loop's error: a
+   * loop is tried once, not again from each attribute that reaches it (#439).
+   */
+  private readonly failedLoops = this.layered<CircularFormulaError>("failed");
   private readonly parsed = new Map<string, Expr | Error>();
   /** Set while the attribute being explained is calculated. */
   private explaining: AggregateExplanation[] | null = null;
@@ -720,6 +855,7 @@ export class RelatedCalculator {
     this.typeParents = graph.typeParents;
     this.typeNames = graph.typeNames;
     for (const element of graph.elements) this.elements.set(element.id, element);
+    this.readSpaces(graph.spaces ?? []);
     // The same relationship drawn in several diagrams counts once. Copies of
     // one relationship share its key (#130). Before copies, the same
     // relationship was drawn again in another diagram: same ends, same name
@@ -750,6 +886,20 @@ export class RelatedCalculator {
    * relationship that reaches it (the first, when several do).
    */
   related(elementId: string, selector: RelatedSelector): RelatedElement[] {
+    if (this.moments.length === 0) return this.reachedBy(elementId, selector);
+    // Asked again at every moment, and always the same.
+    const key = `${elementId}\u0000${selector.direction}\u0000${selector.relationship ?? "\u0000"}`;
+    let found = this.reachedInMoments.get(key);
+    if (!found) {
+      found = this.reachedBy(elementId, selector);
+      this.reachedInMoments.set(key, found);
+    }
+    return found;
+  }
+
+  private readonly reachedInMoments = new Map<string, RelatedElement[]>();
+
+  private reachedBy(elementId: string, selector: RelatedSelector): RelatedElement[] {
     const matches = (relationship: GraphRelationship) => selectorMatches(relationship, selector.relationship);
     // An element counts once, except that each relationship with values of
     // its own counts on its own: two couplers from a division to itself, one
@@ -780,6 +930,9 @@ export class RelatedCalculator {
     let link = this.links.get(relationship);
     if (!link) {
       link = linkElementOf(relationship);
+      // A relationship is in the time of the elements it joins.
+      const clock = this.clockOfElement.get(relationship.source) ?? this.clockOfElement.get(relationship.target);
+      if (clock) this.clockOfElement.set(link.id, clock);
       this.links.set(relationship, link);
     }
     return link;
@@ -962,12 +1115,12 @@ export class RelatedCalculator {
     return `${elementId}\u0000${attributeId}`;
   }
 
-  private parse(formula: string, related: boolean): Expr {
-    const cacheKey = `${related ? "r" : "d"}\u0000${formula}`;
+  private parse(formula: string, kind: string | undefined): Expr {
+    const cacheKey = `${kind}\u0000${formula}`;
     let parsed = this.parsed.get(cacheKey);
     if (!parsed) {
       try {
-        parsed = readFormula(formula, { related });
+        parsed = readFormula(formula, readOptionsOf(kind));
       } catch (error) {
         parsed = error as Error;
       }
@@ -998,13 +1151,18 @@ export class RelatedCalculator {
       return attribute.type === "date" ? new FormulaDate(number) : number;
     }
     const key = this.key(element.id, attribute.id);
+    if (!this.settledSpaces) this.settleSpaces();
     const known = this.memo.get(key);
-    if (known && !this.explaining) {
+    if (known && (!this.explaining || attribute.type === "stock")) {
+      this.touch(known.reads ?? 0);
       if ("value" in known) return known.value;
       throw known.error;
     }
+    if (attribute.type === "stock") return this.stockValue(element, attribute, key);
     const label = `"${attribute.name}" of ${element.name || "an element"}`;
     if (this.inProgress.has(key) && this.solving) {
+      // What is calculated from a guess changes whenever the loop does, so it is kept for the moment only.
+      this.touch(((1 << this.moments.length) - 1) | (this.clocks.length > 0 && !this.inSpan() ? AT_END : 0));
       // Inside the loop being solved: its value from the round before (0 at first).
       const guess = this.solving.guesses.get(key);
       if (guess !== undefined) return guess;
@@ -1028,11 +1186,11 @@ export class RelatedCalculator {
     // Only the attribute being explained records what its aggregates saw.
     const explaining = this.explaining;
     this.inProgress.add(key);
-    this.stack.push({ key, label, place: { elementId: element.id, attributeId: attribute.id } });
+    this.stack.push({ key, label, place: { elementId: element.id, attributeId: attribute.id }, reads: 0 });
     try {
       const formula = attribute.formula?.trim();
       if (!formula) throw new Error("Formula is required.");
-      const node = this.parse(formula, attribute.type === "related");
+      const node = this.parse(formula, attribute.type);
       const frame: Frame = { focus: element, own: element, top: true, exclude: attribute.id, explanations: explaining };
       // Every reference is found before anything is calculated, so that a mistake shows even while an input is empty.
       const resolved = this.resolveAll(node, frame);
@@ -1041,19 +1199,33 @@ export class RelatedCalculator {
       this.remember(key, { value });
       return value;
     } catch (error) {
-      // A loop that starts here: solved by repeating it, when it settles.
+      // In a loop already found to have no value: that, without trying again (#439).
+      const failed = error instanceof CircularFormulaError && !this.solving ? this.failedLoops.get(key) : undefined;
+      if (failed) {
+        this.remember(key, { error: failed });
+        throw failed;
+      }
+      // A loop that starts here: solved as a set of equations, or by repeating it, when it has a value.
       if (error instanceof CircularFormulaError && !this.solving && this.startsLoop(error, element, attribute)) {
         const solved = this.solveLoop(element, attribute, key, error);
         if (solved !== null) return solved;
-        // Not solved: the loop's error as solveLoop worded it (still settling, #436).
+        // Not solved: the loop's error as solveLoop worded it (still settling, #436),
+        // remembered for every attribute of the loop, so that it is not tried again (#439).
         const unsolved = this.memo.get(key);
-        if (unsolved && "error" in unsolved) throw unsolved.error;
+        const known = unsolved && "error" in unsolved && unsolved.error instanceof CircularFormulaError ? unsolved.error : error;
+        for (const place of error.loop) {
+          const placed = this.key(place.elementId, place.attributeId);
+          this.failedLoops.set(placed, known);
+          this.memo.set(placed, { error: known });
+        }
+        this.remember(key, { error: known });
+        throw known;
       }
       this.remember(key, { error });
       throw error;
     } finally {
       this.inProgress.delete(key);
-      this.stack.pop();
+      this.touch(this.stack.pop()!.reads);
       this.explaining = explaining;
     }
   }
@@ -1087,12 +1259,12 @@ export class RelatedCalculator {
   private solveLoop(element: GraphElement, attribute: GraphAttribute, key: string, loop: CircularFormulaError): FormulaValue | null {
     const ROUNDS = 1000;
     // What the failed first try remembered is the loop's error: forget it.
-    for (const [memoKey, memo] of Array.from(this.memo)) {
+    for (const [memoKey, memo] of this.memo.entries()) {
       if ("error" in memo && memo.error instanceof CircularFormulaError) this.memo.delete(memoKey);
     }
     const from = this.stack.length - 1;
     const guesses = new Map<string, number>([[key, 0]]);
-    const node = this.parse(attribute.formula!.trim(), attribute.type === "related");
+    const node = this.parse(attribute.formula!.trim(), attribute.type);
     const frame: Frame = { focus: element, own: element, top: true, exclude: attribute.id };
     const resolved = this.resolveAll(node, frame);
     let written: string[] = [];
@@ -1127,8 +1299,127 @@ export class RelatedCalculator {
     let changeBefore = Infinity;
     let earlyChange = 0;
     let stillSettling: string | null = null;
+    /** Why the loop has no value, when solving it as equations shows that for certain. */
+    let refused: string | null = null;
+
+    // --- The loop as a set of equations (#441) ---------------------------------
+    // The tear values x are what the loop meets again; one round gives F(x), and
+    // the loop's value is where F(x) = x. Newton's method: nudge each tear value
+    // to see how the round answers (J), then jump to where F(x) = x would hold if
+    // the loop were made of straight lines. A loop of shares and sums is, and is
+    // solved in one jump however much comes back each round.
+    const TEARS = 60;
+    const sizeOf = (values: number[]) => Math.max(1, ...values.map(Math.abs));
+    /** One round from these tear values; null when it gives no numbers or meets a further tear value. */
+    const answer = (keys: string[], x: number[]): number[] | null => {
+      keys.forEach((guessed, index) => guesses.set(guessed, x[index]));
+      const next = round();
+      if (!next || guesses.size !== keys.length) return null;
+      return keys.map((guessed) => next.get(guessed)!);
+    };
+    /** How one round answers a nudge of each tear value. */
+    const answers = (keys: string[], x: number[], fx: number[]): number[][] | null => {
+      const n = keys.length;
+      const matrix = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+      for (let column = 0; column < n; column += 1) {
+        const nudge = 1e-6 * Math.max(1, Math.abs(x[column]));
+        const moved = [...x];
+        moved[column] += nudge;
+        const f = answer(keys, moved);
+        if (!f) return null;
+        for (let row = 0; row < n; row += 1) matrix[row][column] = (f[row] - fx[row]) / nudge;
+      }
+      return matrix;
+    };
+    const minusOne = (matrix: number[][]) => matrix.map((row, i) => row.map((value, j) => value - (i === j ? 1 : 0)));
+    /**
+     * Whether values the loop is met at are its value: the equations have one
+     * answer there (a loop that only passes its value on has any), and
+     * repeating the loop would close in on it (less than everything comes back).
+     */
+    /** The nudges are measured: a difference from 1 below this is noise. */
+    const NOISE = 1e-8;
+    const floorOf = (matrix: number[][]) => NOISE * Math.max(1, ...matrix.flat().map(Math.abs));
+    const holdsAt = (matrix: number[][]) =>
+      solveLinear(minusOne(matrix), new Array<number>(matrix.length).fill(0), floorOf(matrix)) !== null &&
+      spectralRadius(matrix) < 1 - NOISE;
+    const together = (): { keys: string[]; x: number[] } | null => {
+      // The tear values: plain rounds until one meets no new one.
+      for (let count = 0; count < 8; count += 1) {
+        const known = guesses.size;
+        const next = round();
+        if (!next) return null;
+        next.forEach((value, guessed) => guesses.set(guessed, value));
+        if (count > 0 && guesses.size === known) break;
+      }
+      const keys = Array.from(guesses.keys());
+      if (keys.length > TEARS) return null;
+      let x = keys.map((guessed) => guesses.get(guessed)!);
+      let fx = answer(keys, x);
+      if (!fx) return null;
+      const off = (at: number[], f: number[]) => Math.max(...f.map((value, index) => Math.abs(value - at[index])));
+      /** No value for certain (a loop of straight lines answers the same everywhere), or not known (null). */
+      const verdict = (matrix: number[][], singular: boolean): null => {
+        const elsewhere = x.map((value) => 1.5 * value + 1);
+        const f = answer(keys, elsewhere);
+        const there = f && answers(keys, elsewhere, f);
+        if (!there) return null;
+        const size = Math.max(1, ...matrix.flat().map(Math.abs));
+        const straight = matrix.every((row, i) => row.every((value, j) => Math.abs(value - there[i][j]) <= 1e-7 * size));
+        if (!straight) return null;
+        const left = fx!.map((value, index) => value - x[index]);
+        if (!singular) {
+          refused = `each round ${Number((100 * spectralRadius(matrix)).toPrecision(4)).toLocaleString("en")} % of what went round comes back, so it grows for ever`;
+        } else if (Math.max(...left.map(Math.abs)) <= 1e-9 * sizeOf(x)) {
+          refused = "its values only pass each other on, and nothing sets them";
+        } else if (keys.length === 1) {
+          refused = `each round adds ${Number(left[0].toPrecision(4)).toLocaleString("en")} and nothing takes it out of the loop`;
+        } else {
+          refused = "everything that goes round comes back, and nothing takes it out of the loop";
+        }
+        return null;
+      };
+      for (let step = 0; step < 40; step += 1) {
+        const matrix = answers(keys, x, fx);
+        if (!matrix) return null;
+        const move = solveLinear(minusOne(matrix), fx.map((value, index) => x[index] - value), floorOf(matrix));
+        if (!move) return verdict(matrix, true);
+        // A jump that makes things worse is halved.
+        let share = 1;
+        let next: number[] | null = null;
+        let fnext: number[] | null = null;
+        for (let halving = 0; halving < 8; halving += 1) {
+          next = x.map((value, index) => value + share * move[index]);
+          fnext = answer(keys, next);
+          if (fnext && (off(next, fnext) < off(x, fx) || off(next, fnext) <= 1e-9 * sizeOf(next))) break;
+          fnext = null;
+          share /= 2;
+        }
+        if (!next || !fnext) return null;
+        const arrived = share === 1 && Math.max(...move.map(Math.abs)) <= 1e-9 * sizeOf(next) && off(next, fnext) <= 1e-9 * sizeOf(next);
+        x = next;
+        fx = fnext;
+        if (!arrived) continue;
+        if (spectralRadius(matrix) < 1 - NOISE) return { keys, x };
+        return verdict(matrix, false);
+      }
+      return null;
+    };
+
     try {
-      for (let count = 0; count < ROUNDS; count += 1) {
+      const solved = together();
+      if (solved) {
+        solved.keys.forEach((guessed, index) => guesses.set(guessed, solved.x[index]));
+        const last = round();
+        if (last) {
+          this.memo.set(key, { value: last.get(key)! });
+          return last.get(key)!;
+        }
+      }
+      // Not solved that way (a loop with steps or kinks, or one with no value): by repeating it, from the start.
+      guesses.clear();
+      guesses.set(key, 0);
+      for (let count = 0; !refused && count < ROUNDS; count += 1) {
         const before = new Map(guesses);
         const next = round();
         if (!next) break;
@@ -1159,9 +1450,17 @@ export class RelatedCalculator {
         // Settled. A loop that only passes its value on (x = x) settles anywhere and has no value:
         // moved off by 1, the values must come back towards where they settled.
         const settledAt = new Map(guesses);
-        settledAt.forEach((value, guessed) => guesses.set(guessed, value + 1));
-        const moved = round();
-        if (!moved || distance(moved, settledAt) > 1 - 1e-6) break;
+        // Values that depend on each other can be further off after one round and still
+        // come back (#441): there, how the loop answers a nudge of each value decides.
+        const keys = Array.from(settledAt.keys());
+        const at = keys.map((guessed) => settledAt.get(guessed)!);
+        const fat = keys.length <= TEARS ? answer(keys, at) : null;
+        const matrix = fat && answers(keys, at, fat);
+        if (!(matrix && holdsAt(matrix))) {
+          settledAt.forEach((value, guessed) => guesses.set(guessed, value + 1));
+          const moved = round();
+          if (!moved || distance(moved, settledAt) > 1 - 1e-6) break;
+        }
         // The settled values are the result.
         settledAt.forEach((value, guessed) => guesses.set(guessed, value));
         const last = round();
@@ -1173,10 +1472,18 @@ export class RelatedCalculator {
       // Not calculable for another reason (an input with no value yet): that, not the loop.
       for (const stale of written) this.memo.delete(stale);
       if (!(error instanceof CircularFormulaError)) throw error;
+      // The loop is part of a larger one that leads back to an attribute asked for
+      // before this one (B → A → this loop → B): that loop is solved where it starts.
+      const head = error.loop[0];
+      const outer = head ? this.stack.findIndex((entry) => entry.key === this.key(head.elementId, head.attributeId)) : -1;
+      if (outer >= 0 && outer < from) throw error;
     }
     // It does not settle: every attribute in it has the loop's error, without trying again.
     // One still closing in at the end is not said to grow (#436).
-    const error = stillSettling
+    const wording = /This loop does not settle on a value[^.]*;[^.]*\.$/;
+    const error = refused
+      ? new CircularFormulaError(loop.message.replace(wording, `This loop does not settle on a value: ${refused}; break it to calculate these.`), loop.loop)
+      : stillSettling
       ? new CircularFormulaError(
           loop.message.replace(/This loop does not settle on a value[^.]*;[^.]*\.$/, `This loop is still settling: ${stillSettling}. Weight what goes round further below 1 (a larger share leaving the loop), or break it.`),
           loop.loop,
@@ -1444,6 +1751,736 @@ export class RelatedCalculator {
     return { value: aggregateValues(node.fn, values), explanation };
   }
 
+  // --- Balance spaces: stocks, at rest or over time --------------------------
+
+  /** The time a space's element lives in; undefined outside every space with a time span. */
+  private readonly clockOfElement = new Map<string, { clock: Clock; unit: TimeUnit }>();
+  private readonly restingSpace = new Map<string, GraphSpace>();
+  private clocks: Clock[] = [];
+  private readonly runs = new Map<Clock, Followed | { error: unknown } | "running">();
+  private readonly spaceErrors = new Map<string, SpaceProblem>();
+  private settledSpaces = true;
+  /** The moments at which rates jump, found where a formula compares the time, while a span is followed. */
+  private jumps: Set<number> | null = null;
+  private readonly jumpOf = new WeakMap<Expr, Map<string, number>>();
+  /** Added to the time a comparison reads, to see how it answers. */
+  private timeShift = 0;
+
+  private readSpaces(spaces: GraphSpace[]) {
+    for (const space of spaces) {
+      const { time } = space;
+      if (!time) {
+        for (const id of space.members) if (!this.restingSpace.has(id)) this.restingSpace.set(id, space);
+        continue;
+      }
+      const seconds = secondsOf(time.unit);
+      const clock: Clock = { spaces: [{ ...space, time }], unit: time.unit, span: time.span * seconds, step: time.step * seconds };
+      this.clocks.push(clock);
+      for (const id of space.members) if (!this.clockOfElement.has(id)) this.clockOfElement.set(id, { clock, unit: time.unit });
+    }
+    this.settledSpaces = !spaces.some((space) => this.stocksOf(space.members).length > 0);
+  }
+
+  private stocksOf(ids: Iterable<string>): StockPlace[] {
+    const found = new Map<string, StockPlace>();
+    for (const id of Array.from(ids)) {
+      const element = this.elements.get(id);
+      for (const attribute of element?.attributes ?? []) {
+        if (attribute.type === "stock") found.set(this.key(id, attribute.id), { key: this.key(id, attribute.id), element: element!, attribute });
+      }
+    }
+    return Array.from(found.values());
+  }
+
+  /** A map whose entries belong to the innermost moment they were calculated from. */
+  private layered<T extends { reads?: number } | Error>(layer: "memo" | "failed") {
+    type Layer = Map<string, T>;
+    /** Innermost first. What is shown at the end of the span does not hold during it. */
+    const layers = (): Layer[] => [
+      ...[...this.moments].reverse().map((moment) => moment[layer] as unknown as Layer),
+      ...(this.inSpan() ? [] : [this.shownAtEnd[layer] as unknown as Layer]),
+      this.lasting[layer] as unknown as Layer,
+    ];
+    return {
+      get: (key: string): T | undefined => {
+        if (this.moments.length === 0 && this.clocks.length === 0) return (this.lasting[layer] as unknown as Layer).get(key);
+        for (const map of layers()) {
+          const found = map.get(key);
+          if (found) return found;
+        }
+        return undefined;
+      },
+      set: (key: string, value: T) => {
+        const reads = this.stack[this.stack.length - 1]?.reads ?? 0;
+        const kept = layer === "memo" && reads ? { ...value, reads } : value;
+        (this.layerFor(reads)[layer] as unknown as Layer).set(key, kept as T);
+      },
+      delete: (key: string) => layers().forEach((map) => map.delete(key)),
+      entries: (): Array<[string, T]> => layers().flatMap((map) => Array.from(map)),
+    };
+  }
+
+  /** Whether a moment of a time span is being looked at. */
+  private inSpan() {
+    return this.moments.some((moment) => moment.clock !== null);
+  }
+
+  /** Where a value that was calculated from these moments is remembered: with the innermost of them. */
+  private layerFor(reads: number) {
+    const moments = reads & ~(AT_END | OTHER_SPAN | OWN_SPAN);
+    if (moments) return this.moments[31 - Math.clz32(moments)];
+    return reads & AT_END ? this.shownAtEnd : this.lasting;
+  }
+
+  /** Notes that the attribute being calculated depends on these moments. */
+  private touch(reads: number) {
+    const top = this.stack[this.stack.length - 1];
+    if (top) top.reads |= reads;
+  }
+
+  /** Runs `work` apart from the calculation in progress, looking at these moments. Says which of them it read. */
+  private aside<T>(moments: Moment[], work: () => T): { result: T; reads: number } {
+    const saved = { moments: this.moments, stack: this.stack, inProgress: this.inProgress, solving: this.solving, explaining: this.explaining, shift: this.timeShift };
+    const entry = { key: "", label: "a balance space", place: { elementId: "", attributeId: "" }, reads: 0 };
+    this.moments = moments;
+    this.stack = [entry];
+    this.inProgress = new Set();
+    this.solving = null;
+    this.explaining = null;
+    this.timeShift = 0;
+    try {
+      return { result: work(), reads: entry.reads };
+    } finally {
+      this.moments = saved.moments;
+      this.stack = saved.stack;
+      this.inProgress = saved.inProgress;
+      this.solving = saved.solving;
+      this.explaining = saved.explaining;
+      this.timeShift = saved.shift;
+    }
+  }
+
+  /**
+   * Every balance space with stocks, once, before anything else is
+   * calculated: a space found only while a loop is being solved would take
+   * the loop's guesses for values.
+   */
+  private settleSpaces() {
+    this.settledSpaces = true;
+    if (this.probe) return;
+    for (const clock of [...this.clocks]) if (this.clocks.includes(clock)) this.follow(clock);
+    for (const space of Array.from(new Set(this.restingSpace.values()))) {
+      for (const { element, attribute } of this.stocksOf(space.members).slice(0, 1)) {
+        try {
+          this.attributeValue(element, attribute);
+        } catch {
+          // Remembered for the space's stocks.
+        }
+      }
+    }
+  }
+
+  private stockValue(element: GraphElement, attribute: GraphAttribute, key: string): FormulaValue {
+    const label = `"${attribute.name}" of ${element.name || "an element"}`;
+    if (this.probe) return 0;
+    for (let index = this.moments.length - 1; index >= 0; index -= 1) {
+      const moment = this.moments[index];
+      const value = moment.stocks.get(key) ?? moment.start?.(key);
+      if (value === undefined) continue;
+      this.touch(moment.clock ? (1 << index) | OWN_SPAN : 1 << index);
+      return value;
+    }
+    const clock = this.clockOfElement.get(element.id)?.clock;
+    if (clock) {
+      const during = this.moments.find((moment) => moment.clock)?.clock;
+      if (during && during !== clock && Math.abs(during.span - clock.span) <= 1e-9 * clock.span) {
+        const at = this.moments.findIndex((moment) => moment.clock);
+        this.touch(1 << at);
+        if (this.runs.get(during) === "running") {
+          // Found only now: these spaces turn on each other, and are followed together from the start (see `follow`).
+          this.joins.add(clock);
+          throw new Error(`${label} is followed together with the balance space that reads it.`);
+        }
+        const run = this.follow(clock);
+        if ("error" in run) throw run.error;
+        return this.amountsAt(run, this.moments[at].time, this.moments[at].before)[run.stocks.findIndex((stock) => stock.key === key)];
+      }
+      if (during && during !== clock) {
+        this.touch((1 << this.moments.findIndex((moment) => moment.clock)) | OTHER_SPAN);
+        throw new Error(
+          `${label} is followed over ${timeText(clock.span, clock.unit)} ("${clock.spaces[0].name}"), but is read over ${timeText(during.span, during.unit)} ("${during.spaces[0].name}"). Give both balance spaces the same time span.`,
+        );
+      }
+      const run = this.follow(clock);
+      if ("error" in run) throw run.error;
+      this.touch(AT_END);
+      return run.points[run.points.length - 1].values[run.stocks.findIndex((stock) => stock.key === key)];
+    }
+    const space = this.restingSpace.get(element.id);
+    if (!space) throw new FormulaPendingError(`${label} is a Stock, but ${element.name || "the element"} is in no balance space.`);
+    return this.atRest(space, key);
+  }
+
+  /** Spaces found to be read by the ones being followed. */
+  private readonly joins = new Set<Clock>();
+
+  /** The amounts of a followed span at any of its times; at a jump, those just before it or from it on. */
+  private amountsAt({ points }: Followed, time: number, before: boolean): number[] {
+    const next = before ? points.findIndex((point) => point.time >= time) : points.findIndex((point) => point.time > time);
+    if (next < 0) return points[points.length - 1].values;
+    return next === 0 ? points[0].values : between(points[next - 1], points[next], time);
+  }
+
+  private stockNode(stock: StockPlace): StockExpr {
+    const formula = stock.attribute.formula?.trim();
+    if (!formula) throw new FormulaPendingError(`"${stock.attribute.name}" of ${stock.element.name || "an element"} has no start and no rate of change yet.`);
+    return this.parse(formula, "stock") as StockExpr;
+  }
+
+  /** A part of a stock's formula, with whose it is in what goes wrong. */
+  private stockPart(stock: StockPlace, node: Expr): number {
+    try {
+      return numberOf(this.valueIn(node, { focus: stock.element, own: stock.element, top: true }));
+    } catch (error) {
+      const named = `"${stock.attribute.name}" of ${stock.element.name || "an element"}: ${(error as Error).message}`;
+      if (error instanceof FormulaPendingError) throw new FormulaPendingError(named);
+      throw new Error(named);
+    }
+  }
+
+  /** The amounts per second the stocks change by, in a moment. */
+  private ratesIn(moment: Moment, stocks: StockPlace[]) {
+    const nodes = stocks.map((stock) => this.stockNode(stock));
+    return (values: number[]) => {
+      stocks.forEach((stock, index) => moment.stocks.set(stock.key, values[index]));
+      moment.memo.clear();
+      moment.failed.clear();
+      return stocks.map((stock, index) => this.stockPart(stock, nodes[index].rate) / secondsOf(nodes[index].per));
+    };
+  }
+
+  /**
+   * The starts of the stocks, in the moment the span begins: calculated where
+   * a start is given (one may read another), and for `starts at steady` the
+   * amounts at which nothing would change under the conditions of that
+   * moment. `guess` stands in for a start that is not known.
+   */
+  private startIn(moment: Moment, stocks: StockPlace[], guess: boolean): number[] {
+    const starts = new Map<string, number>();
+    const byKey = new Map(stocks.map((stock) => [stock.key, stock]));
+    const steady = stocks.filter((stock) => !this.stockNode(stock).start);
+    const busy = new Set<string>();
+    const steadyKeys = new Set(steady.map((stock) => stock.key));
+    moment.start = (key) => {
+      const known = starts.get(key);
+      if (known !== undefined) return known;
+      const stock = byKey.get(key);
+      if (!stock) return undefined;
+      if (steadyKeys.has(key)) return 1;
+      const label = `"${stock.attribute.name}" of ${stock.element.name || "an element"}`;
+      if (busy.has(key)) throw new Error(`The start of ${label} depends on itself.`);
+      busy.add(key);
+      try {
+        const start = this.stockPart(stock, this.stockNode(stock).start!);
+        starts.set(key, start);
+        return start;
+      } catch (error) {
+        if (!guess) throw error;
+        starts.set(key, 1);
+        return 1;
+      } finally {
+        busy.delete(key);
+      }
+    };
+    try {
+      for (const stock of stocks) if (!steadyKeys.has(stock.key)) moment.start(stock.key);
+    } finally {
+      delete moment.start;
+    }
+    starts.forEach((value, key) => moment.stocks.set(key, value));
+    if (steady.length > 0 && !guess) {
+      const found = this.settleIn(moment, steady, steady.map(() => 1));
+      steady.forEach((stock, index) => starts.set(stock.key, found[index]));
+    }
+    moment.memo.clear();
+    moment.failed.clear();
+    return stocks.map((stock) => starts.get(stock.key) ?? 1);
+  }
+
+  /** The amounts at which none of these stocks changes, in a moment. */
+  private settleIn(moment: Moment, stocks: StockPlace[], start: number[]): number[] {
+    const rates = this.ratesIn(moment, stocks);
+    const sizes = (values: number[]) => values.map((value) => Math.abs(value));
+    let settled = settle(rates, start, sizes(start));
+    // Once more from there, now that the size of each amount is known.
+    if ("values" in settled) {
+      const again = settle(rates, settled.values, sizes(settled.values));
+      if ("values" in again) settled = again;
+    }
+    if ("values" in settled) return settled.values;
+    if (settled.problem !== "never") throw new Error(settled.problem);
+    const stock = stocks[settled.index!];
+    const { per } = this.stockNode(stock);
+    const rate = settled.rate! * secondsOf(per);
+    throw new Error(
+      `"${stock.attribute.name}" of ${stock.element.name || "an element"} never settles: it goes on changing by ${Number(rate.toPrecision(4))} per ${per}, whatever the amounts are`,
+    );
+  }
+
+  /** The value of a stock in a balance space without a time span: where its space comes to rest. */
+  private atRest(space: GraphSpace, key: string): number {
+    const stocks = this.stocksOf(space.members).filter((stock) => !this.clockOfElement.has(stock.element.id) && this.restingSpace.get(stock.element.id) === space);
+    // A loop being solved around this has guesses among its values: they are not looked at.
+    const outer = this.solving ? this.moments.map((moment) => ({ ...moment, memo: new Map<string, Memo>(), failed: new Map() })) : this.moments;
+    const moment: Moment = { clock: null, time: 0, before: false, stocks: new Map(), memo: new Map(), failed: new Map() };
+    const own = 1 << outer.length;
+    let reads = (own - 1) | (this.clocks.length > 0 && !this.inSpan() ? AT_END : 0);
+    try {
+      const solved = this.aside([...outer, moment], () => this.settleIn(moment, stocks, this.startIn(moment, stocks, true)));
+      reads = solved.reads & ~own;
+      this.rememberAt(reads, stocks.map((stock, index) => [stock.key, { value: solved.result[index] }]));
+      this.touch(reads);
+      return solved.result[stocks.findIndex((stock) => stock.key === key)];
+    } catch (error) {
+      const told = this.spaceError(space, error, null);
+      this.rememberAt(reads, stocks.map((stock) => [stock.key, { error: told }]));
+      this.touch(reads);
+      throw told;
+    }
+  }
+
+  private rememberAt(reads: number, memos: Array<[string, Memo]>) {
+    const map = this.layerFor(reads).memo;
+    for (const [key, memo] of memos) map.set(key, reads ? { ...memo, reads } : memo);
+  }
+
+  private spaceError(space: GraphSpace, error: unknown, time: string | null): Error {
+    const message = `${time ? `At ${time}: ` : ""}${(error as Error).message.replace(/\.$/, "")}.`;
+    const told = `The stocks of balance space "${space.name}" have no values. ${message}`;
+    this.spaceErrors.set(space.id, { spaceId: space.id, space: space.name, message });
+    return isFormulaPending(error) ? new FormulaPendingError(told) : new Error(told);
+  }
+
+  /** The stocks of the spaces that share a time span, followed over it. */
+  private follow(clock: Clock): Followed | { error: unknown } {
+    const known = this.runs.get(clock);
+    if (known === "running") return { error: new Error("The balance space's stocks depend on where they end.") };
+    if (known) return known;
+    this.runs.set(clock, "running");
+    const stocks = this.stocksOf(clock.spaces.flatMap((space) => space.members));
+    const same = rememberedRuns.get(this.fingerprint(clock));
+    if (same) {
+      this.runs.set(clock, { clock, stocks, points: same, moments: [] });
+      return this.runs.get(clock) as Followed;
+    }
+    const savedJumps = this.jumps;
+    const jumps = new Set<number>();
+    this.jumps = jumps;
+    let result: Followed | { error: unknown };
+    try {
+      const moment: Moment = { clock, time: 0, before: false, stocks: new Map(), memo: new Map(), failed: new Map() };
+      const points = this.aside([moment], () => {
+        const start = this.startIn(moment, stocks, false);
+        const calculate = this.ratesIn(moment, stocks);
+        const rates = (time: number, values: number[], before: boolean) => {
+          moment.time = time;
+          moment.before = before;
+          return calculate(values);
+        };
+        const sorted = () => Array.from(jumps).sort((a, b) => a - b);
+        const nextBreak = (time: number) => sorted().find((jump) => jump > time) ?? null;
+        const first = rates(0, start, false);
+        // How large an amount is: as it starts, or what flows in over a thousandth of the span.
+        const typical = start.map((value, index) => Math.max(Math.abs(value), (Math.abs(first[index]) * clock.span) / 1000));
+        const run = (sizes: number[]) => followOverTime({ start, span: clock.span, step: clock.step, typical: sizes, rates, nextBreak });
+        const followed = run(typical);
+        // An amount that starts at 0 with nothing flowing in was taken to be about 1: again, now that its size is known.
+        const largest = start.map((_, index) => Math.max(...followed.map((point) => Math.abs(point.values[index]))));
+        const wrong = typical.some((size, index) => size === 0 && largest[index] > 0 && largest[index] < 100);
+        return wrong ? run(typical.map((size, index) => size || largest[index])) : followed;
+      }).result;
+      result = { clock, stocks, points, moments: [] };
+      rememberRun(this.fingerprint(clock), points);
+    } catch (error) {
+      const at = error instanceof TimeSolverError && error.time > 0 ? timeText(error.time, clock.unit) : null;
+      const cause = error instanceof TimeSolverError ? (error.reason ?? error) : error;
+      const told = clock.spaces.map((space) => this.spaceError(space, cause, at));
+      result = { error: told[0] };
+    } finally {
+      this.jumps = savedJumps;
+    }
+    if (this.joins.size > 0) {
+      // One of them was read on the way: all of them once more, as one.
+      for (const other of Array.from(this.joins)) {
+        clock.spaces.push(...other.spaces);
+        clock.step = Math.min(clock.step, other.step);
+        this.runs.delete(other);
+        this.clocks = this.clocks.filter((candidate) => candidate !== other);
+        this.clockOfElement.forEach((place, id) => {
+          if (place.clock === other) this.clockOfElement.set(id, { ...place, clock });
+        });
+      }
+      this.joins.clear();
+      this.spansNear.clear();
+      for (const space of clock.spaces) this.spaceErrors.delete(space.id);
+      this.runs.delete(clock);
+      return this.follow(clock);
+    }
+    this.runs.set(clock, result);
+    return result;
+  }
+
+  /**
+   * All a span's course can depend on: the model without its calculated
+   * values. The editor calculates again whenever the model changes, and most
+   * changes (a value written back, a description, a move) are none to this.
+   */
+  private fingerprint(clock: Clock): string {
+    this.modelText ??= JSON.stringify([
+      this.graph.elements.map(({ id, name, type, typeId, attributes }) => [id, name, type, typeId, attributes.map(contentOf)]),
+      this.graph.relationships.map(({ attributes, ...relationship }) => [relationship, attributes?.map(contentOf)]),
+      Array.from(this.typeParents ?? [], ([id, parents]) => [id, Array.from(parents)]),
+      Array.from(this.typeNames ?? []),
+      this.graph.spaces?.map(({ id, members, time }) => [id, members, time]),
+    ]);
+    return `${JSON.stringify(clock.spaces.map((space) => space.id))}\u0000${this.modelText}`;
+  }
+
+  private modelText: string | null = null;
+
+  /** Runs `work` with the model as it is at a point of a followed span. */
+  private atPoint<T>(run: Followed, index: number, work: () => T): T {
+    const point = run.points[index];
+    const moment = (run.moments[index] ??= {
+      ...this.momentOf(run, point.time, point.values, point.before || index === run.points.length - 1),
+      rates: new Map(run.stocks.map((stock, at) => [stock.key, point.rates[at]])),
+    });
+    return this.aside([moment], work).result;
+  }
+
+  private momentOf(run: Followed, time: number, values: number[], before = false): Moment {
+    return {
+      clock: run.clock,
+      time,
+      before,
+      stocks: new Map(run.stocks.map((stock, index) => [stock.key, values[index]])),
+      memo: new Map(),
+      failed: new Map(),
+    };
+  }
+
+  /** The span an expression about time is meant for, and the unit it counts it in. */
+  private clockAt(element: GraphElement): { clock: Clock; unit: TimeUnit } {
+    const during = this.moments.find((moment) => moment.clock)?.clock;
+    const own = this.clockOfElement.get(element.id);
+    if (own) return own;
+    const clock = during ?? this.spanNear(element.id);
+    if (clock) return { clock, unit: clock.unit };
+    throw new FormulaPendingError(
+      this.clocks.length > 1
+        ? `${element.name || "The element"} is in none of the balance spaces with a time span and is not related to one alone, so it is not said which time is meant.`
+        : `Time only passes in a balance space with a time span, and ${element.name || "the element"} is in none.`,
+    );
+  }
+
+  private readonly spansNear = new Map<string, Clock | null>();
+  /**
+   * The span an element outside every balance space is looked at over: that
+   * of the spaces it is related to, over other elements outside if need be
+   * (the feed of a loop is in the loop's time), or that of all of them. Null
+   * when those spans differ.
+   */
+  private spanNear(elementId: string): Clock | null {
+    const all = this.sameSpan(this.clocks);
+    if (all || this.clocks.length === 0) return all;
+    const known = this.spansNear.get(elementId);
+    if (known !== undefined) return known;
+    const seen = new Set([elementId]);
+    const reached = new Set<Clock>();
+    for (let ring = [elementId]; ring.length > 0 && reached.size === 0; ) {
+      const next: string[] = [];
+      for (const id of ring) {
+        const others = [...(this.outgoing.get(id) ?? []).map(({ target }) => target), ...(this.incoming.get(id) ?? []).map(({ source }) => source)];
+        for (const other of others) {
+          if (seen.has(other)) continue;
+          seen.add(other);
+          const place = this.clockOfElement.get(other);
+          if (place) reached.add(place.clock);
+          else next.push(other);
+        }
+      }
+      ring = next;
+    }
+    const found = this.sameSpan(Array.from(reached));
+    this.spansNear.set(elementId, found);
+    return found;
+  }
+
+  /** These spaces' span, when they all have the same. */
+  private sameSpan([first, ...others]: Clock[]): Clock | null {
+    return first && others.every((clock) => Math.abs(clock.span - first.span) <= 1e-9 * first.span) ? first : null;
+  }
+
+  private overSpan(node: TimeExpr, frame: Frame): FormulaValue {
+    const { clock, unit } = this.clockAt(frame.focus);
+    const index = this.moments.findIndex((moment) => moment.clock);
+    if (node.kind === "time") {
+      const seconds = secondsOf(node.unit ?? unit);
+      if (index < 0) this.touch(AT_END);
+      if (index < 0) return (clock.span + this.timeShift) / seconds;
+      this.touch((1 << index) | OWN_SPAN);
+      return (this.moments[index].time + this.timeShift) / seconds;
+    }
+    const run = this.runs.get(clock) === "running" ? null : this.follow(clock);
+    if (!run) throw new Error("A value over the whole time span cannot be read by what is followed over it.");
+    if ("error" in run) throw run.error;
+    const inner: Frame = { ...frame, explanations: null };
+    if (node.kind === "when") return this.firstTime(run, () => this.truth(node.condition, inner, true) === true) / secondsOf(node.unit ?? unit);
+    const value = () => this.valueIn(node.value, inner);
+    if (node.kind === "moment") {
+      if (node.at === "start") return this.atPoint(run, 0, value);
+      if (node.at === "end") return this.atPoint(run, run.points.length - 1, value);
+      const time = numberOf(this.valueIn(node.at, inner)) * secondsOf(node.unit ?? unit);
+      if (time < 0 || time > clock.span * (1 + 1e-12)) {
+        throw new Error(`${timeText(time, node.unit ?? unit)} is not in the balance space's time span of 0 to ${timeText(clock.span, clock.unit)}.`);
+      }
+      return this.atTime(run, time, value);
+    }
+    const amounts = run.points.map((_, at) => this.atPoint(run, at, () => numberOf(value())));
+    if (node.fn === "min") return Math.min(...amounts);
+    if (node.fn === "max") return Math.max(...amounts);
+    const [total] = this.integrals(run, () => [numberOf(value())]);
+    return node.fn === "avg" ? total / clock.span : total / secondsOf(node.unit ?? unit);
+  }
+
+  /** What values add up to over a span, a second each: Simpson's rule on each step, with the stocks in the middle of it. */
+  private integrals(run: Followed, read: () => number[]): number[] {
+    const { points } = run;
+    const at = points.map((_, index) => this.atPoint(run, index, read));
+    const totals = at[0].map(() => 0);
+    for (let index = 1; index < points.length; index += 1) {
+      const [from, to] = [points[index - 1].time, points[index].time];
+      if (to <= from) continue;
+      const middle = this.atTime(run, (from + to) / 2, read, index);
+      totals.forEach((_, value) => (totals[value] += ((to - from) / 6) * (at[index - 1][value] + 4 * middle[value] + at[index][value])));
+    }
+    return totals;
+  }
+
+  /** The model at any time of a followed span. */
+  private atTime<T>(run: Followed, time: number, work: () => T, hint?: number): T {
+    const { points } = run;
+    const next = hint ?? points.findIndex((point) => point.time > time);
+    if (next < 0) return this.atPoint(run, points.length - 1, work);
+    if (points[next - 1]?.time === time) return this.atPoint(run, next - 1, work);
+    return this.aside([this.momentOf(run, time, between(points[next - 1], points[next], time))], work).result;
+  }
+
+  /** The first moment, in seconds, at which `holds` does. */
+  private firstTime(run: Followed, holds: () => boolean): number {
+    const { points } = run;
+    const at = points.findIndex((_, index) => this.atPoint(run, index, holds));
+    if (at < 0) throw new FormulaPendingError(`The condition does not hold at any moment of the time span of ${timeText(run.clock.span, run.clock.unit)}.`);
+    if (at === 0 || points[at].time === points[at - 1].time) return points[at].time;
+    let [low, high] = [points[at - 1].time, points[at].time];
+    while (high - low > 1e-10 * run.clock.span) {
+      const middle = (low + high) / 2;
+      if (this.aside([this.momentOf(run, middle, between(points[at - 1], points[at], middle))], holds).result) high = middle;
+      else low = middle;
+    }
+    return high;
+  }
+
+  /**
+   * A comparison with the time, `time < 6`: at 6 it turns, so just before 6
+   * it still holds. The moment it turns is noted, so that the solver stops
+   * there. Null when it is not a comparison of numbers.
+   */
+  private comparesTime(left: Expr, operator: ConditionOperator, right: Expr, frame: Frame): Verdict | null {
+    const index = this.moments.findIndex((moment) => moment.clock);
+    if (operator === "contains") return null;
+    const { clock, unit } = this.clockAt(frame.focus);
+    const moment = index < 0 ? null : this.moments[index];
+    // Far below what a time is given to, far above the rounding of its calculation.
+    const instant = 1e-9 * clock.span;
+    const nudge = moment === null || moment.before ? -instant : 0;
+    const difference = (shift: number): number => {
+      const saved = this.timeShift;
+      this.timeShift = shift;
+      try {
+        return numberOf(this.valueIn(left, frame)) - numberOf(this.valueIn(right, frame));
+      } finally {
+        this.timeShift = saved;
+      }
+    };
+    const now = difference(nudge);
+    if (moment && this.jumps) this.noteJump(left, right, frame, moment, clock, difference);
+    // Two times are the same when less than an instant apart, in the unit they are compared in.
+    const same = instant / secondsOf(unit) / 10;
+    const compared = Math.abs(now) <= same ? 0 : now;
+    return compareNumbers(compared, operator as ComparisonOperator, 0);
+  }
+
+  /** Notes when a comparison with the time turns, where its sides are straight lines over time. */
+  private noteJump(left: Expr, right: Expr, frame: Frame, moment: Moment, clock: Clock, difference: (shift: number) => number) {
+    const at = `${frame.own.id}\u0000${frame.focus.id}\u0000${(frame.focus as RelatedElement).via?.id ?? ""}`;
+    const known = this.jumpOf.get(left) ?? new Map<string, number>();
+    this.jumpOf.set(left, known);
+    const noted = known.get(at);
+    if (noted !== undefined && noted > moment.time) {
+      this.jumps!.add(noted);
+      return;
+    }
+    const here = difference(0);
+    const reach = 0.01 * clock.span;
+    const slope = (difference(reach) - here) / reach;
+    if (slope === 0 || !Number.isFinite(slope)) return;
+    const turn = -here / slope;
+    if (turn <= 1e-11 * clock.span || moment.time + turn >= clock.span) return;
+    if (Math.abs(difference(turn)) > 1e-9 * Math.max(Math.abs(here), Math.abs(slope) * clock.span)) return;
+    // As a person would write it: 8100 s, not 8099.999999999993 s.
+    const jump = Number((moment.time + turn).toPrecision(13));
+    // The same moment written in several formulas is one, whatever the rounding.
+    const same = Array.from(this.jumps!).find((other) => Math.abs(other - jump) < 1e-10 * clock.span) ?? jump;
+    known.set(at, same);
+    this.jumps!.add(same);
+  }
+
+  /** Why the stocks of balance spaces have no values, a line for each space. */
+  spaceProblems(): SpaceProblem[] {
+    if (!this.settledSpaces) this.settleSpaces();
+    return Array.from(this.spaceErrors.values());
+  }
+
+  /** The stocks that are in no balance space, so that nothing says how they are looked at. */
+  stocksWithoutSpace(): Array<{ element: GraphElement; attribute: GraphAttribute }> {
+    return this.stocksOf(this.elements.keys()).filter(({ element }) => !this.clockOfElement.has(element.id) && !this.restingSpace.has(element.id));
+  }
+
+  /** The unit time is counted in for an element: its balance space's; null when it is in none with a time span. */
+  timeUnitOf(elementId: string): TimeUnit | null {
+    return this.clockOfElement.get(elementId)?.unit ?? this.spanNear(elementId)?.unit ?? null;
+  }
+
+  /** The followed span a space shares, with the unit the space counts it in; null at rest or when it could not be followed. */
+  private runOf(spaceId: string): { run: Followed; unit: TimeUnit } | null {
+    if (!this.settledSpaces) this.settleSpaces();
+    const clock = this.clocks.find((candidate) => candidate.spaces.some((space) => space.id === spaceId));
+    if (!clock) return null;
+    const run = this.follow(clock);
+    return "error" in run ? null : { run, unit: clock.spaces.find((space) => space.id === spaceId)!.time.unit };
+  }
+
+  /**
+   * Looks at the model at every moment of a space's span: `look` is called
+   * once for each, in order, with the time in the space's unit, and reads the
+   * calculator as usual. It stops the walk by returning false. A moment at
+   * which rates jump is looked at twice, just before and from it on.
+   */
+  overTime(spaceId: string, look: (time: number, index: number) => boolean | void): boolean {
+    const found = this.runOf(spaceId);
+    if (!found) return false;
+    const { run, unit } = found;
+    for (let index = 0; index < run.points.length; index += 1) {
+      if (this.atPoint(run, index, () => look(run.points[index].time / secondsOf(unit), index)) === false) break;
+    }
+    return true;
+  }
+
+  /** What `read` gives, added up over a space's span in the space's unit of time. */
+  integrate(spaceId: string, read: () => number[]): number[] {
+    const found = this.runOf(spaceId);
+    return found ? this.integrals(found.run, read).map((total) => total / secondsOf(found.unit)) : [];
+  }
+
+  /**
+   * How fast an attribute changes, a second, at the moment `overTime` looks
+   * at: a stock by its rate, and a value calculated from stocks by what it
+   * gives a little before and after along the way the stocks move. 0 at rest.
+   */
+  changeOf(elementId: string, attributeId: string): number {
+    const moment = this.moments.find((candidate) => candidate.clock);
+    if (!moment?.rates) return 0;
+    const exact = moment.rates.get(this.key(elementId, attributeId));
+    if (exact !== undefined) return exact;
+    const entries = Array.from(moment.stocks).map(([key, value]) => ({ key, value, rate: moment.rates!.get(key) ?? 0 }));
+    const { span } = moment.clock!;
+    // An amount that starts from 0 is measured by what flows in over a moment.
+    const fastest = Math.max(0, ...entries.map(({ value, rate }) => (rate === 0 ? 0 : Math.abs(rate) / Math.max(Math.abs(value), Math.abs(rate) * span * 1e-3))));
+    if (fastest === 0) return 0;
+    const step = 1e-3 / fastest;
+    const moved = (by: number) => {
+      const stocks = new Map(entries.map(({ key, value, rate }) => [key, value + by * rate]));
+      return this.aside([{ ...moment, stocks, memo: new Map(), failed: new Map() }], () => numberOf(this.value(elementId, attributeId))).result;
+    };
+    const after = moved(step);
+    try {
+      return (after - moved(-step)) / (2 * step);
+    } catch {
+      // Before it there is nothing to calculate: an amount below 0.
+      return (after - moved(0)) / step;
+    }
+  }
+
+  /**
+   * Looks at what changes over a time span at every moment of it, first to
+   * last, until `look` returns true (done with this item). Items that `read`
+   * finds the same at all times are left out: whether one moves is tried at
+   * a few moments. So are those that read a space with another span, whose
+   * moments are not these. The moment comes in words ("At 3 h"). Gives the
+   * items that move.
+   */
+  overMoments<T>(items: T[], read: (item: T) => unknown, look: (item: T, moment: string) => boolean | void): Set<T> {
+    if (!this.settledSpaces) this.settleSpaces();
+    const moving = new Set<T>();
+    for (const clock of this.clocks) {
+      const run = this.follow(clock);
+      if ("error" in run) continue;
+      const last = run.points.length - 1;
+      const movesAt = (item: T, index: number) =>
+        this.atPoint(run, index, () => {
+          try {
+            read(item);
+          } catch {
+            // What it read before it failed is what counts.
+          }
+          const { reads } = this.stack[0];
+          this.stack[0].reads = 0;
+          return (reads & OWN_SPAN) !== 0 && (reads & OTHER_SPAN) === 0;
+        });
+      let watched = items.filter((item) => [0, Math.floor(last / 2), last].some((index) => movesAt(item, index)));
+      for (const item of watched) moving.add(item);
+      for (let index = 0; index <= last && watched.length > 0; index += 1) {
+        const moment = `At ${timeText(run.points[index].time, clock.unit)}`;
+        watched = watched.filter((item) => !this.atPoint(run, index, () => look(item, moment)));
+      }
+    }
+    return moving;
+  }
+
+  /** What `read` gives with the model as it is at one time of a space's span (in the space's unit); null when there is none. */
+  atMoment<T>(spaceId: string, time: number, read: () => T): T | null {
+    const found = this.runOf(spaceId);
+    if (!found) return null;
+    const seconds = Math.min(Math.max(time * secondsOf(found.unit), 0), found.run.clock.span);
+    return this.atTime(found.run, seconds, read);
+  }
+
+  /** An attribute's values over a space's span. */
+  curve(spaceId: string, elementId: string, attributeId: string): CurvePoint[] {
+    const points: CurvePoint[] = [];
+    this.overTime(spaceId, (time) => {
+      let value: number | null = null;
+      try {
+        value = numberOf(this.value(elementId, attributeId));
+      } catch {
+        // Empty at this moment.
+      }
+      points.push({ time, value });
+    });
+    return points;
+  }
+
   /** An element of the graph. */
   element(id: string): GraphElement | undefined {
     return this.elements.get(id);
@@ -1492,6 +2529,21 @@ export class RelatedCalculator {
    * element's frame, `own [x]` is read when it is reached.
    */
   private resolveAll(node: Expr, frame: Frame): Resolutions {
+    if (this.moments.length === 0) return this.resolveEach(node, frame);
+    // What a reference means does not change over time, only its value.
+    const key = `${frame.own.id}\u0000${frame.exclude ?? ""}\u0000${frame.reads ?? ""}\u0000${frame.top}`;
+    let ofNode = this.resolvedInMoments.get(node);
+    if (!ofNode) this.resolvedInMoments.set(node, (ofNode = new WeakMap()));
+    let ofFocus = ofNode.get(frame.focus);
+    if (!ofFocus) ofNode.set(frame.focus, (ofFocus = new Map()));
+    let resolved = ofFocus.get(key);
+    if (!resolved) ofFocus.set(key, (resolved = this.resolveEach(node, frame)));
+    return resolved;
+  }
+
+  private readonly resolvedInMoments = new WeakMap<Expr, WeakMap<GraphElement, Map<string, Resolutions>>>();
+
+  private resolveEach(node: Expr, frame: Frame): Resolutions {
     const resolved: Resolutions = new Map();
     for (const reference of frameReferences(node)) {
       if (!frame.top && reference.scope === "own") continue;
@@ -1554,6 +2606,7 @@ export class RelatedCalculator {
         return parseMultiselectValue(attribute.value).length;
       },
       bound: (reference, which) => rangeBound(attributeOf(reference), which),
+      span: (node) => this.overSpan(node, frame),
     };
   }
 
@@ -1714,6 +2767,10 @@ export class RelatedCalculator {
    */
   private compares(node: CompareExpr, frame: Frame, strict: boolean): Verdict {
     const { operator } = node;
+    if (node.right && (readsTime(node.left) || readsTime(node.right))) {
+      const answer = this.comparesTime(node.left, operator, node.right, frame);
+      if (answer !== null) return answer;
+    }
     const left = plainOf(node.left);
     const right = node.right ? plainOf(node.right) : null;
     if (left && (right || !node.right)) return this.comparesEntered(operator, left, right, frame, strict);
@@ -1955,8 +3012,19 @@ export function graphFromFlows(flows: FlowLike[]): { elements: GraphElement[]; r
 }
 
 /** Whether any element of the graph has a Related Formula. */
-export const hasRelatedFormulas = (elements: Array<{ attributes: Array<{ type?: string }> }>) =>
-  elements.some((element) => element.attributes.some((attribute) => attribute.type === "related"));
+export const hasRelatedFormulas = (elements: Array<{ attributes: Array<{ type?: string; formula?: unknown }> }>) =>
+  elements.some((element) => element.attributes.some(readsModel));
+
+/**
+ * Whether an attribute's value takes more than its own element to calculate:
+ * related elements, or the time of a balance space. A Derived Formula that
+ * says "time" or "at 6 h" does; the words inside an attribute's name or a
+ * text do not count.
+ */
+export const readsModel = (attribute: { type?: string; formula?: unknown }): boolean =>
+  attribute.type === "related" ||
+  attribute.type === "stock" ||
+  (attribute.type === "derived" && typeof attribute.formula === "string" && /\b(time|at)\b/i.test(attribute.formula.replace(/\[[^\]]*\]|"[^"]*"/g, " ")));
 
 /**
  * An element's stored data with the values of its calculated attributes
@@ -1985,8 +3053,9 @@ export function withoutCalculatedValues(data: unknown): unknown {
 export function withCalculatedValues<F extends FlowLike>(
   flows: F[],
   knowledge?: Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs">,
+  spaces?: GraphSpace[],
 ): F[] {
-  const graph = graphFromFlows(flows);
+  const graph: RelatedGraph = { ...graphFromFlows(flows), spaces };
   if (!hasRelatedFormulas(graph.elements)) return flows;
   const calculator = new RelatedCalculator(
     knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs) : graph,

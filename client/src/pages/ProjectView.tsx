@@ -274,6 +274,7 @@ export default function ProjectView() {
           metamodelSetup: null,
           symbols: [],
           sheets: [],
+          balanceSpaces: [],
           shareToken: null,
           createdAt: null,
           updatedAt: null,

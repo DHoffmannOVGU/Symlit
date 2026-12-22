@@ -16,7 +16,7 @@ export interface AttributeRange {
 }
 
 /** Numbers have a range: entered ones, and calculated ones, where it is a limit on the result (#309). */
-export const canHaveRange = (type: string | undefined) => type === "number" || type === "derived" || type === "related";
+export const canHaveRange = (type: string | undefined) => type === "number" || type === "derived" || type === "related" || type === "stock";
 
 const numberText = (raw: unknown): string | undefined => {
   if (typeof raw === "number") return Number.isFinite(raw) ? String(raw) : undefined;
@@ -99,11 +99,17 @@ export function rangeProblem(attribute: RangeCheckAttribute): string | null {
  */
 export function outOfRangeIssues(
   elements: Array<{ id: string; attributes?: RangeCheckAttribute[] | null }>,
-  calculator?: Pick<RelatedCalculator, "calculatedValues" | "element">,
+  calculator?: Pick<RelatedCalculator, "calculatedValues" | "element"> & Partial<Pick<RelatedCalculator, "overMoments" | "value">>,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  const during = calculator ? outOfRangeDuring(elements, calculator) : new Map<RangeCheckAttribute, string>();
   for (const element of elements) {
     for (const attribute of element.attributes ?? []) {
+      const sometime = during.get(attribute);
+      if (sometime) {
+        issues.push({ type: "node", id: element.id, message: `"${(attribute.name ?? "").trim() || "An attribute"}": ${sometime}.` });
+        continue;
+      }
       const calculated = attribute.type !== "number" && !!attribute.id && !!cleanRange(attribute.range);
       const value =
         calculated && calculator?.element(element.id) ? calculator.calculatedValues(element.id).get(attribute.id!) : attribute.value;
@@ -113,6 +119,49 @@ export function outOfRangeIssues(
     }
   }
   return issues;
+}
+
+/** Of the solver's last digits: a tank filled to its brim is not over it. */
+const SPAN_TOLERANCE = 1e-6;
+
+/** What is outside its range at some moment of a balance space's time span, with the first moment it is. */
+function outOfRangeDuring(
+  elements: Array<{ id: string; attributes?: RangeCheckAttribute[] | null }>,
+  calculator: Partial<Pick<RelatedCalculator, "overMoments" | "value">>,
+): Map<RangeCheckAttribute, string> {
+  const found = new Map<RangeCheckAttribute, string>();
+  if (!calculator.overMoments || !calculator.value) return found;
+  type Watched = { id: string; attribute: RangeCheckAttribute };
+  const read = ({ id, attribute }: Watched) => {
+    try {
+      return calculator.value!(id, attribute.id!);
+    } catch {
+      return null;
+    }
+  };
+  const watched: Watched[] = elements.flatMap((element) =>
+    (element.attributes ?? [])
+      .filter((attribute) => attribute.type !== "number" && !!attribute.id && canHaveRange(attribute.type) && !!cleanRange(attribute.range))
+      .map((attribute) => ({ id: element.id, attribute })),
+  );
+  if (watched.length === 0) return found;
+  // How large each gets: what counts as a rounding of a bound at 0.
+  const largest = new Map(watched.map((item) => [item, 0]));
+  calculator.overMoments(watched, read, (item) => {
+    const value = read(item);
+    if (typeof value === "number") largest.set(item, Math.max(largest.get(item)!, Math.abs(value)));
+  });
+  calculator.overMoments(watched, read, (item, moment) => {
+    const { attribute } = item;
+    const value = read(item);
+    if (typeof value !== "number" || found.has(attribute)) return false;
+    const range = cleanRange(attribute.range)!;
+    const near = [range.min, range.max].some((bound) => bound !== undefined && Math.abs(value - Number(bound)) <= SPAN_TOLERANCE * largest.get(item)!);
+    const problem = near ? null : rangeProblem({ ...attribute, value: Number(value.toPrecision(6)) });
+    if (problem) found.set(attribute, `${moment}, ${problem}`);
+    return !!problem;
+  });
+  return found;
 }
 
 /**

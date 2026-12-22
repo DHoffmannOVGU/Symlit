@@ -99,6 +99,13 @@
       "when": 1797509763456,
       "tag": "0013_project_share_token",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797876924063,
+      "tag": "0014_project_balance_spaces",
+      "breakpoints": true
     }
   ]
 }

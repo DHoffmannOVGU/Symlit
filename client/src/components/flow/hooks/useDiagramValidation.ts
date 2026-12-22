@@ -1,3 +1,5 @@
+import { readBalanceSpaces } from "@shared/balance-spaces";
+import { useProject } from "@/hooks/use-projects";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
 import { outOfRangeIssues, outOfRangeRelationshipIssues } from "@shared/attribute-range";
@@ -7,10 +9,10 @@ import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
-import { formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
-import { graphElementOf, graphRelationshipOf, RelatedCalculator } from "@shared/related-formula";
+import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
-import { modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
@@ -35,7 +37,8 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
+  const { projectId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
+  const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
   const [validationOpen, setValidationOpen] = useState(false);
@@ -199,7 +202,7 @@ export function useDiagramValidation({
     issues.push(...unknownIconIssues(nodes, symbolIds()));
     // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
     const graph = ruleGraph ?? { elements: nodes.map(graphElementOf), relationships: [] };
-    const calculator = new RelatedCalculator(graph);
+    const calculator = calculatorFor(graph);
     issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes })), calculator));
     issues.push(
       ...outOfRangeRelationshipIssues(
@@ -228,6 +231,8 @@ export function useDiagramValidation({
       issues.push(...duplicateValueIssues(typeNodes, parentMap, ruleGraph.elements, nodes.map((node) => node.id)));
       // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
       issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
+      // A balance space whose conserved quantity does not come out as it goes in.
+      issues.push(...balanceSpaceIssues(readBalanceSpaces(project?.balanceSpaces), ruleGraph, calculator, nodes.map((node) => node.id)));
       // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
       issues.push(...comparisonAdviceIssues(ruleGraph, calculator, nodes.map((node) => node.id), modelRules));
     }
@@ -246,6 +251,7 @@ export function useDiagramValidation({
     relationEdges,
     ruleGraph,
     symbols,
+    project?.balanceSpaces,
   ]);
 
   // Pressed before the metamodel's types are here, Validate waits for them:

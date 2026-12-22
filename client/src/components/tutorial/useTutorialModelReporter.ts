@@ -153,7 +153,7 @@ const describeAttributes = (stored: NodeAttribute[]): TutorialAttribute[] => {
       unit: attribute.unit ?? "",
       formula: derived
         ? getDisplayFormula(attribute.formula ?? "", attributes, attribute.id)
-        : attribute.type === "related"
+        : attribute.type === "related" || attribute.type === "stock"
           ? displayRelatedFormula(attribute.formula ?? "", relatedFormulaContext(null, "", attributes, attribute.id))
           : "",
       references,

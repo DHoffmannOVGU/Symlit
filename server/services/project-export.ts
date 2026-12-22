@@ -2,6 +2,7 @@ import { relationshipKey } from "@shared/relationship-copies";
 import type { Project } from "@shared/schema";
 import { metamodelKnowledge } from "./relationship-links";
 import type { ProjectExportOptions } from "@shared/routes";
+import { readBalanceSpaces } from "@shared/balance-spaces";
 import { withCalculatedValues } from "@shared/related-formula";
 import { storage } from "../storage";
 import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
@@ -109,6 +110,7 @@ export async function buildProjectExport(
           views: withCalculatedValues(
             stored.views,
             await metamodelKnowledge((stored.project.referencedMetamodels as number[] | null) ?? []),
+            readBalanceSpaces(stored.project.balanceSpaces),
           ),
         }
       : stored;
@@ -276,6 +278,10 @@ export async function buildProjectExport(
             ...(exportData.project.symbols.length > 0 ? { symbols: exportData.project.symbols } : {}),
             // Sheets are part of what the project defines, like its rules.
             ...(exportData.project.sheets.length > 0 ? { sheets: exportData.project.sheets } : {}),
+            // Balance spaces name elements, so they go only where the elements go.
+            ...(options.includeElements && exportData.project.balanceSpaces.length > 0
+              ? { balanceSpaces: exportData.project.balanceSpaces }
+              : {}),
           },
       views: serializeViews(selectedViews),
       ...(patterns ? { patterns } : {}),

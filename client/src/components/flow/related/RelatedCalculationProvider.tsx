@@ -1,10 +1,14 @@
 import { isConstraining, parseRelationshipMultiplicity } from "@shared/multiplicity";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { readBalanceSpaces } from "@shared/balance-spaces";
+import { calculatorFor } from "@shared/model-rules";
 import { api } from "@shared/routes";
+import { useProject } from "@/hooks/use-projects";
 import {
   graphElementOf,
   hasRelatedFormulas,
+  readsModel,
   isCalculatedAttribute,
   RelatedCalculator,
   graphRelationshipOf,
@@ -145,6 +149,10 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     enabled: enabled && Number.isFinite(projectId),
   });
 
+  const { data: project } = useProject(projectId);
+  // Stocks are followed over the time of the balance space they are in.
+  const spaces = useMemo(() => (calculates ? readBalanceSpaces(project?.balanceSpaces) : []), [calculates, project?.balanceSpaces]);
+
   /** The saved project with the open diagram as it is now. */
   const graph = useMemo<RelatedGraph | null>(() => {
     if (!graphQuery.data) return null;
@@ -163,10 +171,10 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       ...own,
     ];
     // Which metamodel relationship each one is, where it does not say: worked out as validation does.
-    return linkRelationships({ elements: Array.from(elements.values()), relationships }, relationEdges, parentMap, typeNames, sameAs);
-  }, [edges, graphQuery.data, nodes, parentMap, relationEdges, sameAs, typeNames, viewId]);
+    return linkRelationships({ elements: Array.from(elements.values()), relationships, spaces }, relationEdges, parentMap, typeNames, sameAs);
+  }, [edges, graphQuery.data, nodes, parentMap, relationEdges, sameAs, spaces, typeNames, viewId]);
 
-  const calculator = useMemo(() => (graph ? new RelatedCalculator(graph) : null), [graph]);
+  const calculator = useMemo(() => (graph ? calculatorFor(graph) : null), [graph]);
 
   const ruleGraph = useMemo<RelatedGraph>(() => {
     const base: RelatedGraph = graph ?? {
@@ -185,7 +193,7 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     const updates = new Map<string, Map<string, string>>();
     for (const node of nodes) {
       const attributes = node.data?.attributes ?? [];
-      if (!attributes.some((attribute) => attribute.type === "related")) continue;
+      if (!attributes.some(readsModel)) continue;
       const values = calculator.calculatedValues(node.id);
       const changed = attributes.some(
         (attribute) => isCalculatedAttribute(attribute) && (values.get(attribute.id) ?? "") !== String(attribute.value ?? ""),
@@ -220,7 +228,7 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
         attributes: attributes as GraphAttribute[],
       };
       const elements = [...graph.elements.filter((element) => element.id !== nodeId), draft];
-      const calculator = new RelatedCalculator({ elements, relationships: graph.relationships });
+      const calculator = new RelatedCalculator({ ...graph, elements });
       // The unit it works out, and units that do not fit (#56).
       return { ...calculator.explain(nodeId, attributeId), units: formulaUnitsOf(calculator, nodeId, attributeId) };
     },

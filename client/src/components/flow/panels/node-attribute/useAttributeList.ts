@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
-import { RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
+import { readsModel, RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
 import { NotComparableError } from "@shared/value-comparison";
 import type { NodeAttribute } from "../../types";
 import {
@@ -133,17 +133,17 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
       return { calculatedUnit: unit, unitProblems: problems };
     };
     attributes.forEach((attr) => {
-      if (attr.type !== "related") return;
+      if (!readsModel(attr)) return;
       const state = relatedState?.(attr, readable);
       if (state) next.set(attr.id, state);
     });
     // A Derived Formula reads a Related Formula's value as calculated over the model,
     // as the table does, not the stored one, which is empty (#247).
     const calculated = readable.map((attr) =>
-      attr.type === "related" ? { ...attr, value: next.get(attr.id)?.value ?? "" } : attr,
+      readsModel(attr) ? { ...attr, value: next.get(attr.id)?.value ?? "" } : attr,
     );
     attributes.forEach((attr) => {
-      if (attr.type !== "derived") return;
+      if (attr.type !== "derived" || readsModel(attr)) return;
       try {
         const formula = getStoredFormulaFromDisplay(
           formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", readable, attr.id),
@@ -242,7 +242,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
               ? options?.includes(chosen[0] ?? "")
                 ? chosen[0]
                 : defaultValueForType(type, options)
-              : type === "derived" || type === "related"
+              : type === "derived" || type === "related" || type === "stock"
                 ? ""
                 : attr.type === "multiselect"
                   ? chosen.join(", ") || defaultValueForType(type)
@@ -251,9 +251,9 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
           ...attr,
           type,
           value: nextValue,
-          unit: type === "number" || type === "derived" || type === "related" ? attr.unit : "",
+          unit: type === "number" || type === "derived" || type === "related" || type === "stock" ? attr.unit : "",
           // Both formulas store references by id: between them, the formula carries over.
-          formula: type === "related" || type === "derived" ? (attr.formula ?? "") : undefined,
+          formula: type === "related" || type === "derived" || type === "stock" ? (attr.formula ?? "") : undefined,
           options,
         });
       }),
@@ -311,7 +311,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     attributes
       .filter((attr) => attr.name.trim())
       .map((attr) => {
-        if (attr.type === "related") {
+        if (attr.type === "related" || attr.type === "stock") {
           // Linked again with what is known now (the project's relationships may have loaded since it was typed).
           const draft = formulaDrafts[attr.id];
           const formula =
@@ -344,7 +344,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
   };
 
   const hasFormulaErrors = attributes.some(
-    (attr) => (attr.type === "derived" || attr.type === "related") && !!derivedAttributeState.get(attr.id)?.error,
+    (attr) => (attr.type === "derived" || attr.type === "related" || attr.type === "stock") && !!derivedAttributeState.get(attr.id)?.error,
   );
 
   return {

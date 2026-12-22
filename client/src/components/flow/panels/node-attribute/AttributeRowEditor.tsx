@@ -132,7 +132,7 @@ export function AttributeRowEditor({
       ? attributes
           .filter(
             (candidate) =>
-              candidate.id !== attr.id && candidate.name.trim().length > 0,
+              (candidate.id !== attr.id || attr.type === "stock") && candidate.name.trim().length > 0,
           )
           .filter((candidate) =>
             candidate.name
@@ -332,7 +332,7 @@ export function AttributeRowEditor({
                 )}
               </div>
             </div>
-          ) : attr.type === "related" ? (
+          ) : attr.type === "related" || attr.type === "stock" ? (
             <RelatedFormulaEditor
               nodeId={nodeId}
               index={index}

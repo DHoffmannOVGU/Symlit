@@ -151,7 +151,7 @@ export function formulasOwnToElement(
 ): Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> {
   return withTypeAttributes(elementAttributes, typeId, types, parentMap).filter(
     ({ attribute, typeAttribute }) =>
-      (attribute.type === "derived" || attribute.type === "related") &&
+      (attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock") &&
       (attribute.formula ?? "").trim() !== (typeAttribute.formula ?? "").trim(),
   );
 }
