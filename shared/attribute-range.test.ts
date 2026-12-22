@@ -82,7 +82,12 @@ test("lowest() and highest() parse, print and read a Number's range; without a b
           { id: "heaviest", name: "heaviest", type: "related", value: "", formula: 'highest([payload]) + sum(highest([mass]) of "consists of")' },
           { id: "lightest payload", name: "lightest payload", type: "derived", value: "", formula: "lowest([payload])" },
           { id: "fallback", name: "fallback", type: "derived", value: "", formula: "ifempty(lowest([payload]), 0)" },
-          { id: "wrong", name: "wrong", type: "derived", value: "", formula: "highest([worst range])" },
+          { id: "wrong", name: "wrong", type: "derived", value: "", formula: "highest([colour])" },
+          { id: "colour", name: "colour", type: "string", value: "red" },
+          { id: "law", name: "scaling law", type: "derived", value: "", formula: "[payload] * 2", range: { max: "128" } },
+          { id: "worst law", name: "worst law", type: "derived", value: "", formula: "highest([scaling law])" },
+          { id: "best law", name: "best law", type: "derived", value: "", formula: "lowest([scaling law])" },
+          { id: "worst of worst", name: "worst of worst", type: "derived", value: "", formula: "highest([worst range])" },
         ],
       },
       { id: "pack", name: "Pack", type: "Battery", attributes: [ranged("mass", "3.9", { min: "2.1", max: "4.3" })] },
@@ -101,5 +106,9 @@ test("lowest() and highest() parse, print and read a Number's range; without a b
   // Only a highest value is given: the value itself is the lowest (#389).
   assert.equal(calculator.value("bike", "lightest payload"), 100);
   assert.equal(calculator.value("bike", "fallback"), 100);
-  assert.throws(() => calculator.value("bike", "wrong"), /reads the range of a Number attribute; "worst range" is not one/);
+  assert.throws(() => calculator.value("bike", "wrong"), /reads the range of a number, entered or calculated; "colour" is not one/);
+  // A calculated value has bounds too, and without them its own value (#457).
+  assert.equal(calculator.value("bike", "worst law"), 128);
+  assert.equal(calculator.value("bike", "best law"), 200);
+  assert.equal(calculator.value("bike", "worst of worst"), 68);
 });

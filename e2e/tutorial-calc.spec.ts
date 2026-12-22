@@ -68,7 +68,7 @@ test("Calculate with attributes: formulas on a type, results on every job, a rul
   await page.getByTestId(`button-attr-open-${machineCost}`).click();
   await page.getByTestId(`input-attr-formula-${machineCost}`).fill("[print time] * [machine rate]");
   // On the type the result cannot be calculated yet, and that does not block anything.
-  await expect(page.getByTestId("attribute-editor-dialog")).toContainText('Not calculated yet: "print time" has no value yet.');
+  await expect(page.getByTestId("attribute-editor-dialog")).toContainText('Not calculated yet: "print time" of this element has no value yet.');
   await page.getByTestId("button-attribute-done").click();
   await saveEditor(page);
   await expectDone(page, "add-machine-cost");

@@ -1,5 +1,7 @@
 import { newNodeId } from "@/lib/ids";
 import { useCallback, useEffect, useRef } from "react";
+import { useToast } from "@/hooks/use-toast";
+import { PASTE_OFFSET, pastedRelationships, relationshipsBetween } from "../utils/copied-relationships";
 import type { CopiedNodeSnapshot } from "./diagramCanvasTypes";
 import type {
   DiagramEdge,
@@ -11,6 +13,7 @@ interface UseDiagramClipboardArgs {
   edges: DiagramEdge[];
   selectedNodes: Node[];
   setNodes: (updater: (current: Node[]) => Node[]) => void;
+  setEdges: (updater: (current: DiagramEdge[]) => DiagramEdge[]) => void;
   setSelectedNodeId: (id: string | null) => void;
   setSelectedEdgeId: (id: string | null) => void;
   takeSnapshot: (nodes: Node[], edges: DiagramEdge[]) => void;
@@ -29,7 +32,8 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
 };
 
 /**
- * Copy/paste behaviour for canvas selections, plus the global Ctrl/Cmd+C/V
+ * Copy/paste behaviour for canvas selections (the elements and the
+ * relationships between them), plus the global Ctrl/Cmd+C/V
  * keyboard listener that drives it. Snapshots are kept in a ref local to the
  * hook so paste survives re-renders and unmounts of the host component.
  */
@@ -38,11 +42,14 @@ export function useDiagramClipboard({
   edges,
   selectedNodes,
   setNodes,
+  setEdges,
   setSelectedNodeId,
   setSelectedEdgeId,
   takeSnapshot,
 }: UseDiagramClipboardArgs): UseDiagramClipboardResult {
+  const { toast } = useToast();
   const copiedNodesRef = useRef<CopiedNodeSnapshot[]>([]);
+  const copiedEdgesRef = useRef<ReturnType<typeof relationshipsBetween>>({ between: [], leadingOut: 0 });
 
   const handleCopySelectedNodesToClipboard = useCallback(() => {
     if (selectedNodes.length === 0) return false;
@@ -71,8 +78,10 @@ export function useDiagramClipboard({
       };
     });
 
+    copiedEdgesRef.current = relationshipsBetween(edges, new Set(selectedNodes.map((node) => node.id)));
+
     return true;
-  }, [selectedNodes]);
+  }, [edges, selectedNodes]);
 
   const handlePasteCopiedNodes = useCallback(() => {
     const copiedNodes = copiedNodesRef.current;
@@ -99,8 +108,8 @@ export function useDiagramClipboard({
         id: nextId,
         type: node.type,
         position: {
-          x: node.position.x + 40,
-          y: node.position.y + 40,
+          x: node.position.x + PASTE_OFFSET,
+          y: node.position.y + PASTE_OFFSET,
         },
         ...(nextParentId
           ? { parentId: nextParentId, extent: "parent" as const }
@@ -119,15 +128,26 @@ export function useDiagramClipboard({
       ...current.map((node) => ({ ...node, selected: false })),
       ...nextNodes,
     ]);
+    const { between, leadingOut } = copiedEdgesRef.current;
+    const nextEdges = pastedRelationships(between, copiedNodes, idMap);
+    if (nextEdges.length > 0) setEdges((current) => [...current, ...nextEdges]);
+    if (leadingOut > 0) {
+      toast({
+        title: leadingOut === 1 ? "1 relationship was not copied" : `${leadingOut} relationships were not copied`,
+        description: "Only relationships between the copied elements are pasted, not those that lead to other elements.",
+      });
+    }
     setSelectedEdgeId(null);
     setSelectedNodeId(nextNodes[0]?.id ?? null);
   }, [
     edges,
     nodes,
+    setEdges,
     setNodes,
     setSelectedEdgeId,
     setSelectedNodeId,
     takeSnapshot,
+    toast,
   ]);
 
   useEffect(() => {

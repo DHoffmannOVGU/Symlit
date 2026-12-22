@@ -4,6 +4,9 @@
 - [Getting started](Getting-Started)
 - [Concepts](Concepts)
 
+**Guided tutorials**
+- [Will it all fit on the trailer?](Tutorial-Load-a-Trailer)
+
 **Using Symlit**
 - [Projects](Projects)
 - [Metamodels](Metamodels)

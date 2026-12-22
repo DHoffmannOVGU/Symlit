@@ -15,6 +15,7 @@ export function operatorsFor(field: RuleBuilderComparison["field"], type: string
     case "number":
     case "derived":
     case "related":
+    case "stock":
       return ["equals", "not-equals", "less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal", ...SET_OPERATORS];
     case "boolean":
       return ["is-true", "is-false", ...SET_OPERATORS];

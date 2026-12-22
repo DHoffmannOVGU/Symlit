@@ -4,7 +4,7 @@ import type { ValidationIssue, ValidationTypeNode } from "./model-validation";
 
 const labelOf = (kind: string | undefined) =>
   ATTRIBUTE_KIND_LABELS[(kind ?? "string") as keyof typeof ATTRIBUTE_KIND_LABELS] ?? kind ?? "Text";
-const isCalculated = (kind: string | undefined) => kind === "derived" || kind === "related";
+const isCalculated = (kind: string | undefined) => kind === "derived" || kind === "related" || kind === "stock";
 
 /**
  * Types that have an entered attribute where a supertype calculates one of

@@ -1,5 +1,5 @@
 import { cleanRange, sameRange, type AttributeRange } from "./attribute-range";
-import { formulaReferenceNames, readFormula } from "./expression";
+import { formulaReferenceNames, readFormula, readOptionsOf } from "./expression";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { resolveAttributeReference, type GraphAttribute } from "./related-formula";
 
@@ -77,7 +77,7 @@ export function inheritedAttributes(
   };
 }
 
-const isCalculated = (attribute: StoredAttribute) => attribute.type === "derived" || attribute.type === "related";
+const isCalculated = (attribute: StoredAttribute) => attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock";
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const storedAttributes = (data: unknown): StoredAttribute[] => {
   const attributes = data && typeof data === "object" ? (data as { attributes?: unknown }).attributes : undefined;
@@ -90,8 +90,8 @@ const storedAttributes = (data: unknown): StoredAttribute[] => {
  * An element's attributes, as a file gives them, tied to the attributes of
  * its type they stand for (the same id, or the same name and kind), as an
  * element made in the editor has them, so that they follow the type's later
- * changes (#308). A file that writes only values leaves a range out: such an
- * attribute takes the type's. One that says already where it comes from stays
+ * changes (#308). A file that writes only values leaves a range, or the list it
+ * has a value for each entry of, out: such an attribute takes the type's. One that says already where it comes from stays
  * as it is. The same list when nothing changes.
  */
 export function linkedToTypeAttributes(
@@ -116,12 +116,13 @@ export function linkedToTypeAttributes(
     if (!definition || definition.attribute.type !== attribute.type) return raw;
     changed = true;
     const range = "range" in attribute ? undefined : cleanRange(definition.attribute.range);
-    return { ...attribute, ...(range ? { range } : {}), inheritedFrom: { nodeId: definition.nodeId, attrId: definition.attribute.id } };
+    const per = "per" in attribute ? undefined : definition.attribute.per;
+    return { ...attribute, ...(range ? { range } : {}), ...(per ? { per } : {}), inheritedFrom: { nodeId: definition.nodeId, attrId: definition.attribute.id } };
   });
   return changed ? next : own;
 }
 
-/** An attribute of a type whose formula, unit (#280) or range (#308) a save changed. */
+/** An attribute of a type whose formula, unit (#280), range (#308) or list (#473) a save changed. */
 export interface TypeAttributeChange {
   /** The type's element id, and as a model's elements name it (`mm:<metamodel>:<id>`). */
   typeIds: string[];
@@ -129,10 +130,12 @@ export interface TypeAttributeChange {
   formula?: { before: string; after: string };
   unit?: { before: string; after: string };
   range?: { before: AttributeRange | undefined; after: AttributeRange | undefined };
+  /** The list it has a value for each entry of, by id; "" for none. */
+  per?: { before: string; after: string };
 }
 
 /**
- * The attributes of a type (matched by id) whose range, or for calculated
+ * The attributes of a type (matched by id) whose range or list, or for calculated
  * ones formula or unit, differ between its stored and its saved data. A new or
  * removed attribute, or one of another kind than before, is not a change to
  * follow.
@@ -157,7 +160,9 @@ export function changedTypeAttributes(
     const [formerUnit, unit] = [textOf(previous.unit), textOf(attribute.unit)];
     if (isCalculated(attribute) && formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
     if (isCalculated(attribute) && formerUnit !== unit) change.unit = { before: formerUnit, after: unit };
-    if (change.formula || change.unit || change.range) changes.push(change);
+    const [formerList, list] = [textOf(previous.per), textOf(attribute.per)];
+    if (formerList !== list) change.per = { before: formerList, after: list };
+    if (change.formula || change.unit || change.range || change.per) changes.push(change);
   }
   return changes;
 }
@@ -165,7 +170,7 @@ export function changedTypeAttributes(
 /** Whether a formula can be calculated with these attributes: every attribute it reads is there. */
 function readsExistingAttributes(formula: string, type: unknown, attributes: StoredAttribute[], ownId: unknown): boolean {
   try {
-    const node = readFormula(formula, { related: type === "related" });
+    const node = readFormula(formula, readOptionsOf(type as string));
     const candidates = attributes.filter((attribute) => typeof attribute.id === "string") as unknown as GraphAttribute[];
     for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, candidates, String(ownId));
     return true;
@@ -175,8 +180,8 @@ function readsExistingAttributes(formula: string, type: unknown, attributes: Sto
 }
 
 /**
- * An element's attributes with its type's changed formulas, units (#280) and
- * ranges (#308) taken over, where the element's copy still has the type's previous one.
+ * An element's attributes with its type's changed formulas, units (#280),
+ * ranges (#308) and lists (#473) taken over, where the element's copy still has the type's previous one.
  * A copy whose formula (or unit, or range) differs from the type's previous one was
  * changed on purpose and keeps it, and so does one that lacks an attribute
  * the new formula reads (added to the type later; the element panel offers
@@ -205,6 +210,11 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
     if (change.range && sameRange(attribute.range, change.range.before)) {
       const { range: _previous, ...rest } = updated;
       updated = change.range.after ? { ...rest, range: change.range.after } : rest;
+    }
+    // What it held before stays with it, in case the list is taken away again.
+    if (change.per && textOf(attribute.per) === change.per.before) {
+      const { per: _former, ...rest } = updated;
+      updated = change.per.after ? { ...rest, per: change.per.after } : rest;
     }
     if (change.unit && isCalculated(attribute) && textOf(attribute.unit) === change.unit.before) {
       updated = { ...updated, unit: change.unit.after };

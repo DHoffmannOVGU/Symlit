@@ -339,3 +339,21 @@ test("reports list, multiselect and date values the attribute cannot hold (#150)
   // February has no 30th.
   assert.equal(messages([zones(""), opened("2022-02-30")]).length, 1);
 });
+
+test("without a metamodel, any relationship between built-in types is fine (#487)", () => {
+  const model = (source: string, target: string) => ({
+    nodes: [
+      { id: "a", type: "part", data: { label: "Bike", typeId: source } },
+      { id: "b", type: "part", data: { label: "Frame", typeId: target } },
+    ],
+    edges: [{ id: "e", source: "a", target: "b", edgeType: "composition", data: { label: "consists of" } }],
+  });
+  const builtIn = {
+    typeNodes: [{ id: "__default_part__", label: "Object" }, { id: "__default_action__", label: "Process" }],
+    relationEdges: [],
+    parentMap: new Map<string, Set<string>>(),
+  };
+  assert.deepEqual(validateInstanceModel(model("__default_part__", "__default_action__"), builtIn), []);
+  // A metamodel's own types still take only the relationships it has.
+  assert.match(validateInstanceModel(model("component", "device"), metamodel)[0].message, /is not allowed for Component → Device/);
+});

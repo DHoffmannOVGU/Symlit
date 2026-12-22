@@ -17,11 +17,14 @@
  * id where a name stands for one of them, so renames are followed).
  */
 import type { ModelRuleCondition } from "./contracts";
+import { displayEntryNames, storedEntry } from "./related-formula";
+import type { ValueList } from "./value-lists";
 import {
   comparisons,
   literalValue,
   namedSelectors,
   pathExpressions,
+  pickedEntries,
   printExpression,
   readCondition,
   scopedReferences,
@@ -286,6 +289,8 @@ export interface RuleTextContext {
   relationCandidates: (name: string, direction: RelatedSelector["direction"]) => string[];
   /** A metamodel relationship's name now; undefined when it cannot be found. */
   relationName: (id: string) => string | undefined;
+  /** The lists whose entries a condition can name: `[flow] for "NH3"`. */
+  lists?: ValueList[];
 }
 
 interface RuleSpans {
@@ -377,6 +382,7 @@ export function storeRuleCondition(text: string, context: RuleTextContext): stri
       const value = linkedType(type.value, context.types);
       return { ...type, replacement: value ? `"${TYPE_PREFIX}${value}"` : null };
     }),
+    ...(condition ? pickedEntries(condition) : []).map((picked) => ({ ...picked, replacement: storedEntry(picked.entry, context.lists) })),
   ]);
 }
 
@@ -418,6 +424,10 @@ export function displayRuleCondition(
       .replace(/"rel:([^"]+)"/g, (match, id: string) => relationship(id) ?? match)
       .replace(/"type:([^"]+)"/g, (match, value: string) => type(value) ?? match);
   }
+  const entry = (name: string) => {
+    const shown = displayEntryNames(`"${name}"`, context.lists);
+    return shown === `"${name}"` ? null : shown;
+  };
   const spans = ruleSpans(condition);
   return rewrite(stored, [
     ...spans.references.map((reference) => {
@@ -435,6 +445,7 @@ export function displayRuleCondition(
       ...span,
       replacement: span.value.startsWith(TYPE_PREFIX) ? type(span.value.slice(TYPE_PREFIX.length)) : null,
     })),
+    ...(condition ? pickedEntries(condition) : []).map((picked) => ({ ...picked, replacement: entry(picked.entry) })),
   ]);
 }
 

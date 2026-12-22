@@ -8,6 +8,7 @@
  */
 import type { ValidationIssue } from "./model-validation";
 import { type RangeBound } from "./formula";
+import { unfoldAttributes, type ValueList } from "./value-lists";
 import type { GraphAttribute, RelatedCalculator, RelatedGraph } from "./related-formula";
 
 export interface AttributeRange {
@@ -16,7 +17,7 @@ export interface AttributeRange {
 }
 
 /** Numbers have a range: entered ones, and calculated ones, where it is a limit on the result (#309). */
-export const canHaveRange = (type: string | undefined) => type === "number" || type === "derived" || type === "related";
+export const canHaveRange = (type: string | undefined) => type === "number" || type === "derived" || type === "related" || type === "stock";
 
 const numberText = (raw: unknown): string | undefined => {
   if (typeof raw === "number") return Number.isFinite(raw) ? String(raw) : undefined;
@@ -92,6 +93,15 @@ export function rangeProblem(attribute: RangeCheckAttribute): string | null {
   return null;
 }
 
+/** What is wrong with an attribute that has a value for each entry of a list: the first entry's problem, with its name; or null. */
+export function entriesRangeProblem(attribute: RangeCheckAttribute & { id: string; name: string }, lists: ValueList[]): string | null {
+  for (const { of, ...each } of unfoldAttributes<GraphAttribute>([attribute as GraphAttribute], lists)) {
+    const problem = of && rangeProblem(each);
+    if (problem) return `for ${of.entry.name}, ${problem}`;
+  }
+  return null;
+}
+
 /**
  * One issue per attribute of the given elements whose value lies outside its
  * range, or whose range runs backwards. A calculated value is the one the
@@ -99,11 +109,17 @@ export function rangeProblem(attribute: RangeCheckAttribute): string | null {
  */
 export function outOfRangeIssues(
   elements: Array<{ id: string; attributes?: RangeCheckAttribute[] | null }>,
-  calculator?: Pick<RelatedCalculator, "calculatedValues" | "element">,
+  calculator?: Pick<RelatedCalculator, "calculatedValues" | "element"> & Partial<Pick<RelatedCalculator, "overMoments" | "value">>,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  const during = calculator ? outOfRangeDuring(elements, calculator) : new Map<RangeCheckAttribute, string>();
   for (const element of elements) {
     for (const attribute of element.attributes ?? []) {
+      const sometime = during.get(attribute);
+      if (sometime) {
+        issues.push({ type: "node", id: element.id, message: `"${(attribute.name ?? "").trim() || "An attribute"}": ${sometime}.` });
+        continue;
+      }
       const calculated = attribute.type !== "number" && !!attribute.id && !!cleanRange(attribute.range);
       const value =
         calculated && calculator?.element(element.id) ? calculator.calculatedValues(element.id).get(attribute.id!) : attribute.value;
@@ -115,6 +131,49 @@ export function outOfRangeIssues(
   return issues;
 }
 
+/** Of the solver's last digits: a tank filled to its brim is not over it. */
+const SPAN_TOLERANCE = 1e-6;
+
+/** What is outside its range at some moment of a balance space's time span, with the first moment it is. */
+function outOfRangeDuring(
+  elements: Array<{ id: string; attributes?: RangeCheckAttribute[] | null }>,
+  calculator: Partial<Pick<RelatedCalculator, "overMoments" | "value">>,
+): Map<RangeCheckAttribute, string> {
+  const found = new Map<RangeCheckAttribute, string>();
+  if (!calculator.overMoments || !calculator.value) return found;
+  type Watched = { id: string; attribute: RangeCheckAttribute };
+  const read = ({ id, attribute }: Watched) => {
+    try {
+      return calculator.value!(id, attribute.id!);
+    } catch {
+      return null;
+    }
+  };
+  const watched: Watched[] = elements.flatMap((element) =>
+    (element.attributes ?? [])
+      .filter((attribute) => attribute.type !== "number" && !!attribute.id && canHaveRange(attribute.type) && !!cleanRange(attribute.range))
+      .map((attribute) => ({ id: element.id, attribute })),
+  );
+  if (watched.length === 0) return found;
+  // How large each gets: what counts as a rounding of a bound at 0.
+  const largest = new Map(watched.map((item) => [item, 0]));
+  calculator.overMoments(watched, read, (item) => {
+    const value = read(item);
+    if (typeof value === "number") largest.set(item, Math.max(largest.get(item)!, Math.abs(value)));
+  });
+  calculator.overMoments(watched, read, (item, moment) => {
+    const { attribute } = item;
+    const value = read(item);
+    if (typeof value !== "number" || found.has(attribute)) return false;
+    const range = cleanRange(attribute.range)!;
+    const near = [range.min, range.max].some((bound) => bound !== undefined && Math.abs(value - Number(bound)) <= SPAN_TOLERANCE * largest.get(item)!);
+    const problem = near ? null : rangeProblem({ ...attribute, value: Number(value.toPrecision(6)) });
+    if (problem) found.set(attribute, `${moment}, ${problem}`);
+    return !!problem;
+  });
+  return found;
+}
+
 /**
  * The same for the attributes of relationships (#353): a mark of 11 where the
  * range is 1 to 10. The issue names the relationship by its two ends.
@@ -122,7 +181,7 @@ export function outOfRangeIssues(
 export function outOfRangeRelationshipIssues(
   relationships: Array<{ id: string; source: string; target: string; name?: string; attributes?: RangeCheckAttribute[] | null }>,
   graph: Pick<RelatedGraph, "elements">,
-  calculator?: Pick<RelatedCalculator, "currentValue">,
+  calculator?: Pick<RelatedCalculator, "currentValue" | "link">,
 ): ValidationIssue[] {
   if (!relationships.some((relationship) => relationship.attributes?.some((attribute) => cleanRange(attribute?.range)))) return [];
   const names = new Map(graph.elements.map((element) => [element.id, element.name.trim()]));
@@ -132,7 +191,7 @@ export function outOfRangeRelationshipIssues(
     const attributes = relationship.attributes ?? [];
     for (const attribute of attributes) {
       if (!cleanRange(attribute.range)) continue;
-      const link = { id: `range:${relationship.id}`, name: relationship.name ?? "", type: "", attributes: attributes as GraphAttribute[] };
+      const link = calculator?.link(relationship.id) ?? { id: `range:${relationship.id}`, name: relationship.name ?? "", type: "", attributes: attributes as GraphAttribute[] };
       const value = calculator ? calculator.currentValue(link, attribute as GraphAttribute) : attribute.value;
       const problem = rangeProblem({ ...attribute, value });
       if (!problem) continue;
@@ -149,16 +208,16 @@ export function outOfRangeRelationshipIssues(
 
 /**
  * What `lowest([x])` and `highest([x])` give: the bound of the attribute's
- * range, as a number. Only an entered Number has a range; undefined when that
- * bound is not set, and the attribute's value stands for it.
+ * range, as a number, entered or calculated (#457); undefined when that bound
+ * is not set, and the attribute's value stands for it.
  */
 export function rangeBound(
   attribute: { name?: string; type?: string; range?: unknown },
   which: RangeBound,
   displayName = attribute.name ?? "",
 ): number | undefined {
-  if (attribute.type !== "number") {
-    throw new Error(`${which}([${displayName}]) reads the range of a Number attribute; "${displayName}" is not one.`);
+  if (!canHaveRange(attribute.type)) {
+    throw new Error(`${which}([${displayName}]) reads the range of a number, entered or calculated; "${displayName}" is not one.`);
   }
   const bound = cleanRange(attribute.range)?.[which === "lowest" ? "min" : "max"];
   return bound === undefined ? undefined : Number(bound);

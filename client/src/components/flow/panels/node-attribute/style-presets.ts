@@ -14,10 +14,12 @@ export const attributeTypes = [
   { value: "number", label: "Number" },
   { value: "derived", label: "Derived Formula" },
   { value: "related", label: "Related Formula" },
+  { value: "stock", label: "Stock" },
   { value: "boolean", label: "Yes/No" },
   { value: "date", label: "Date" },
   { value: "list", label: "List" },
   { value: "multiselect", label: "Multiselect" },
+  { value: "table", label: "Table" },
 ];
 
 export const sanitizeAttributeOptions = (options?: string[]) =>
