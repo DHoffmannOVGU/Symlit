@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useReactFlow } from "@xyflow/react";
+import { useRef } from "react";
 import { EdgeLabelRenderer } from "./EdgeLabelPortal";
 import {
   clamp,
@@ -7,6 +6,7 @@ import {
   type EdgeAnchor,
   type NodeRect,
 } from "../utils/edge-utils";
+import { useEdgeDrag } from "./useEdgeDrag";
 
 export const StraightEdgeDragHandle = ({
   edgeId,
@@ -31,8 +31,6 @@ export const StraightEdgeDragHandle = ({
   pathType?: string;
   onDraggingChange?: (dragging: boolean) => void;
 }) => {
-  const { screenToFlowPosition, setEdges } = useReactFlow();
-  const [dragging, setDragging] = useState(false);
   const dragState = useRef<{
     startPoint: { x: number; y: number };
     sourceOffset: number;
@@ -64,79 +62,23 @@ export const StraightEdgeDragHandle = ({
   const isVertical = isVerticalSides;
   const isHorizontal = isHorizontalSides;
 
-  const updateOffsets = useCallback(
-    (sourceOffset: number, targetOffset: number) => {
-      setEdges((eds) =>
-        eds.map((edge) =>
-          edge.id === edgeId
-            ? {
-                ...edge,
-                data: {
-                  ...(edge.data || {}),
-                  sourceAnchor: { ...sourceAnchor, offset: sourceOffset },
-                  targetAnchor: { ...targetAnchor, offset: targetOffset },
-                },
-              }
-            : edge,
-        ),
-      );
+  const { start } = useEdgeDrag(
+    edgeId,
+    (point) => {
+      const from = dragState.current;
+      if (!from || !sourceRect || !targetRect || (!isVertical && !isHorizontal)) return null;
+      const [delta, sourceLength, targetLength] = isVertical
+        ? [point.x - from.startPoint.x, sourceRect.width, targetRect.width]
+        : [point.y - from.startPoint.y, sourceRect.height, targetRect.height];
+      return {
+        data: {
+          sourceAnchor: { ...sourceAnchor, offset: clamp(from.sourceOffset + delta / (sourceLength || 1)) },
+          targetAnchor: { ...targetAnchor, offset: clamp(from.targetOffset + delta / (targetLength || 1)) },
+        },
+      };
     },
-    [edgeId, setEdges, sourceAnchor, targetAnchor],
+    onDraggingChange,
   );
-
-  useEffect(() => {
-    if (!dragging) return;
-
-    const handleMove = (event: PointerEvent) => {
-      if (!dragState.current || !sourceRect || !targetRect) return;
-      const currentPoint = screenToFlowPosition({
-        x: event.clientX,
-        y: event.clientY,
-      });
-      const deltaX = currentPoint.x - dragState.current.startPoint.x;
-      const deltaY = currentPoint.y - dragState.current.startPoint.y;
-
-      if (isVertical) {
-        const sourceWidth = sourceRect.width || 1;
-        const targetWidth = targetRect.width || 1;
-        updateOffsets(
-          clamp(dragState.current.sourceOffset + deltaX / sourceWidth),
-          clamp(dragState.current.targetOffset + deltaX / targetWidth),
-        );
-      } else if (isHorizontal) {
-        const sourceHeight = sourceRect.height || 1;
-        const targetHeight = targetRect.height || 1;
-        updateOffsets(
-          clamp(dragState.current.sourceOffset + deltaY / sourceHeight),
-          clamp(dragState.current.targetOffset + deltaY / targetHeight),
-        );
-      }
-    };
-
-    const handleUp = () => {
-      setDragging(false);
-      dragState.current = null;
-    };
-
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleUp);
-    return () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
-    };
-  }, [
-    dragging,
-    isHorizontal,
-    isVertical,
-    screenToFlowPosition,
-    sourceRect,
-    targetRect,
-    updateOffsets,
-  ]);
-
-  useEffect(() => {
-    onDraggingChange?.(dragging);
-  }, [dragging, onDraggingChange]);
 
   if (
     !selected ||
@@ -162,17 +104,11 @@ export const StraightEdgeDragHandle = ({
           cursor,
         }}
         onPointerDown={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
           dragState.current = {
-            startPoint: screenToFlowPosition({
-              x: event.clientX,
-              y: event.clientY,
-            }),
+            startPoint: start(event),
             sourceOffset: sourceAnchor.offset,
             targetOffset: targetAnchor.offset,
           };
-          setDragging(true);
         }}
       />
     </EdgeLabelRenderer>

@@ -31,7 +31,7 @@ function useAddCopies() {
   const store = useDiagramStoreApi();
   return useCallback(
     (offered: Offered[]) => {
-      const { nodes, edges, setEdges } = store.getState();
+      const { nodes, edges, setEdges, takeSnapshot } = store.getState();
       const placed = new Set(nodes.map((node) => node.id));
       const shown = new Set(edges.map((edge) => relationshipKey(edge)));
       const fresh = offered.filter(
@@ -39,6 +39,7 @@ function useAddCopies() {
       );
       if (fresh.length === 0) return 0;
       const graph = toCanvasGraph({ nodes: [], edges: fresh.map((item) => item.copy) } as never);
+      takeSnapshot();
       setEdges([...edges, ...graph.edges]);
       return fresh.length;
     },
