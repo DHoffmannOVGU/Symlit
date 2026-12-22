@@ -1,10 +1,12 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { AggregateExplanation } from "@shared/related-formula";
+import { isCalculatedAttribute, type AggregateExplanation } from "@shared/related-formula";
 import { DateInput } from "./DateInput";
 import { RelatedFormulaEditor } from "./RelatedFormulaEditor";
 import { MultiselectValue } from "./MultiselectValue";
+import { TableValueEditor } from "./TableValueEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -23,6 +25,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { canBePerEntry, isPerEntry, type ValueList } from "@shared/value-lists";
+import { EntryValues, type EntryResult } from "./EntryValues";
 import type { NodeAttribute } from "../../types";
 import {
   attributeTypes,
@@ -36,6 +40,9 @@ import {
 import type { FormulaAutocompleteState } from "./formula-utils";
 import { UnitPicker } from "./UnitPicker";
 import { FormulaUnitNote } from "./FormulaUnitNote";
+
+/** The choice of one value in the "Holds" list; no list has this id. */
+const ONE_VALUE = "one";
 
 export type DerivedAttributeStateMap = globalThis.Map<
   string,
@@ -52,6 +59,8 @@ export type DerivedAttributeStateMap = globalThis.Map<
     calculatedUnit?: string;
     /** Where units in the formula do not fit (kg + m, MWh shown as GWh). */
     unitProblems?: string[];
+    /** With a value for each entry of a list: what it gives for each, by the entry's id. */
+    entries?: Record<string, EntryResult>;
   }
 >;
 
@@ -80,6 +89,10 @@ export interface AttributeRowEditorProps {
     value: string,
   ) => void;
   onAttributeTypeChange: (id: string, type: NodeAttribute["type"]) => void;
+  /** The lists an attribute can have a value for each entry of (#473). */
+  lists: ValueList[];
+  onPerChange: (id: string, listId: string | undefined) => void;
+  onEntryValuesChange: (id: string, values: Record<string, string>) => void;
   onListOptionDraftChange: (id: string, value: string) => void;
   onAddListOption: (id: string) => void;
   onRemoveListOption: (id: string, option: string) => void;
@@ -116,6 +129,9 @@ export function AttributeRowEditor({
   formulaTextareaRefs,
   onAttributeChange,
   onAttributeTypeChange,
+  lists,
+  onPerChange,
+  onEntryValuesChange,
   onListOptionDraftChange,
   onAddListOption,
   onRemoveListOption,
@@ -132,7 +148,7 @@ export function AttributeRowEditor({
       ? attributes
           .filter(
             (candidate) =>
-              candidate.id !== attr.id && candidate.name.trim().length > 0,
+              (candidate.id !== attr.id || attr.type === "stock") && candidate.name.trim().length > 0,
           )
           .filter((candidate) =>
             candidate.name
@@ -142,6 +158,31 @@ export function AttributeRowEditor({
           )
           .slice(0, 8)
       : [];
+
+  const list = lists.find(({ id }) => id === attr.per);
+  const state = derivedAttributeState.get(attr.id);
+  const entryFields = (calculated: boolean) =>
+    list ? (
+      <EntryValues
+        attr={attr}
+        list={list}
+        calculated={calculated}
+        results={state?.entries}
+        label={attributeValueLabel}
+        testId={`input-attr-entries-${index}`}
+        onChange={(values) => onEntryValuesChange(attr.id, values)}
+      />
+    ) : null;
+  const listsRead = lists.filter(({ id }) => attributes.some((candidate) => candidate.per === id));
+  const example = listsRead.flatMap(({ entries }) => entries)[0];
+  // How formulas read attributes with a value for each entry, once there are any.
+  const listSyntax =
+    isCalculatedAttribute(attr) && example ? (
+      <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`list-syntax-${index}`}>
+        An attribute with a value for each of {listsRead.map(({ name }) => name).join(", ")} is read for the entry being calculated;{" "}
+        <code>[flow] for &quot;{example.name}&quot;</code> reads one entry, <code>sum([flow])</code> goes over all of them.
+      </p>
+    ) : null;
 
   return (
     <div className="space-y-4" data-testid={`attribute-row-${index}`}>
@@ -209,7 +250,33 @@ export function AttributeRowEditor({
             />
           </div>
 
-          {onUniqueChange && canBeUnique(attr.type) ? (
+          {canBePerEntry(attr.type) && (lists.length > 0 || isPerEntry(attr)) ? (
+            <div className="space-y-1">
+              <Label className="text-xs">Holds</Label>
+              {attr.inheritedFrom ? (
+                // Which it is belongs to the type: its elements' copies follow it.
+                <p className="text-sm" data-testid={`text-attr-holds-${index}`}>
+                  {isPerEntry(attr) ? `A value for each of ${list?.name ?? "a list that is not there"}` : "One value"}, as its type says
+                </p>
+              ) : (
+                <Select value={attr.per ?? ONE_VALUE} onValueChange={(value) => onPerChange(attr.id, value === ONE_VALUE ? undefined : value)}>
+                  <SelectTrigger className="h-9 text-sm" data-testid={`select-attr-holds-${index}`}>
+                    <SelectValue placeholder="A value for each entry of a list that is not there" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ONE_VALUE}>One value</SelectItem>
+                    {lists.map(({ id, name }) => (
+                      <SelectItem key={id} value={id}>
+                        A value for each of {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+          ) : null}
+
+          {onUniqueChange && canBeUnique(attr.type) && !isPerEntry(attr) ? (
             <label className="flex items-start gap-2 text-sm" htmlFor={`attr-unique-${attr.id}`}>
               <Checkbox
                 id={`attr-unique-${attr.id}`}
@@ -332,7 +399,15 @@ export function AttributeRowEditor({
                 )}
               </div>
             </div>
-          ) : attr.type === "related" ? (
+          ) : attr.type === "table" ? (
+            <TableValueEditor
+              value={attr.value ?? ""}
+              label={attributeValueLabel}
+              index={index}
+              onChange={(value) => onAttributeChange(attr.id, "value", value)}
+            />
+          ) : attr.type === "related" || attr.type === "stock" ? (
+            <>
             <RelatedFormulaEditor
               nodeId={nodeId}
               index={index}
@@ -343,7 +418,10 @@ export function AttributeRowEditor({
               onDraftChange={(text) => setFormulaDrafts((prev) => ({ ...prev, [attr.id]: text }))}
               onStoredChange={(formula) => onAttributeChange(attr.id, "formula", formula)}
               onAutoResize={onAutoResize}
+              entries={state?.entries ? entryFields(true) : null}
             />
+            {listSyntax}
+            </>
           ) : attr.type === "derived" ? (
             <div className="space-y-3">
               <div className="space-y-1">
@@ -533,6 +611,7 @@ export function AttributeRowEditor({
                   such as min, max, sum, avg or round([x], 1). Other attributes
                   of this element go in square brackets, by name.
                 </p>
+                {listSyntax}
                 {extractFormulaReferences(
                   formulaDrafts[attr.id] ??
                     getDisplayFormula(attr.formula ?? "", attributes, attr.id),
@@ -583,6 +662,8 @@ export function AttributeRowEditor({
                     data-testid={`input-attr-value-${index}`}
                   >
                     {derivedAttributeState.get(attr.id)?.error ||
+                      (state?.entries ? entryFields(true) : null) ||
+                      state?.note ||
                       derivedAttributeState.get(attr.id)?.value ||
                       (derivedAttributeState.get(attr.id)?.pending
                         ? `Not calculated yet: ${derivedAttributeState.get(attr.id)?.pending}`
@@ -615,7 +696,9 @@ export function AttributeRowEditor({
             >
               <div className="space-y-1">
                 <Label className="text-xs">{attributeValueLabel}</Label>
-                {attr.type === "boolean" ? (
+                {isPerEntry(attr) ? (
+                  entryFields(false) ?? <p className="text-xs text-destructive">The list it has values for is not there any more. Choose what it holds.</p>
+                ) : attr.type === "boolean" ? (
                   <ToggleGroup
                     type="single"
                     value={attr.value === "true" ? "true" : "false"}
@@ -660,23 +743,14 @@ export function AttributeRowEditor({
                     data-testid={`input-attr-value-${index}`}
                   />
                 ) : (
-                  <Input
-                    type="number"
+                  <NumberInput
                     value={attr.value}
-                    onChange={(e) =>
-                      onAttributeChange(attr.id, "value", e.target.value)
-                    }
+                    onValueChange={(value) => onAttributeChange(attr.id, "value", value)}
                     placeholder="e.g. 150"
                     className="h-8 text-sm"
                     data-testid={`input-attr-value-${index}`}
                   />
                 )}
-                {attr.type === "number" && notANumber(attr.value) ? (
-                  // A number field cannot show text (from an import): say what it holds.
-                  <p className="text-xs text-destructive" data-testid={`text-attr-not-number-${index}`}>
-                    Holds "{String(attr.value).trim()}", which is not a number. Formulas and rules cannot use it: enter the number alone.
-                  </p>
-                ) : null}
               </div>
               {attr.type === "number" ? (
                 <div className="space-y-1">
@@ -692,10 +766,4 @@ export function AttributeRowEditor({
           )}
     </div>
   );
-}
-
-/** A number attribute's value that is set but is not a number ("78 Ah"). */
-function notANumber(value: unknown): boolean {
-  const raw = value == null ? "" : String(value).trim();
-  return raw !== "" && !Number.isFinite(Number(raw));
 }

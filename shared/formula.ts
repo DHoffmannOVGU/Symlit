@@ -9,6 +9,7 @@
  */
 import type { Expr, ReferenceExpr } from "./expression";
 import { parseIsoDate } from "./value-comparison";
+import { interpolateInTable, isTableFunction, keysAndColumn, lookupInTable, parseLookupTable, stepInTable, turningPoints } from "./lookup-table";
 
 /**
  * A formula that is written correctly but cannot give a number yet: one of
@@ -39,15 +40,35 @@ export const isFormulaPending = (error: unknown): error is FormulaPendingError =
   error instanceof FormulaPendingError;
 
 /**
- * Not calculated because a related element's calculated value cannot be
- * calculated (an input missing further up a chain), as opposed to nothing to
- * take (no related element) or an input left empty. Still pending, so it does
- * not stop saving, but ifempty does not fall back on it: a running balance
- * would silently restart after a gap (#279).
+ * Not calculated because a related element has no value for what is taken of
+ * it (an input left empty, or missing further up a chain), as opposed to
+ * nothing to take (no related element). Still pending, so it does not stop
+ * saving, but it does not count as "empty" (see isEmptyValue): a running
+ * balance would silently restart after a gap, and a total show 0 (#279).
  */
 export class FormulaGapError extends FormulaPendingError {
   readonly gap = true;
 }
+
+/**
+ * Whether an error means that there is no value to take, which is what
+ * `ifempty` falls back on and what `is set` answers no to (#372): an empty
+ * input, or no related element. A gap further up a chain is not that.
+ */
+export const isEmptyValue = (error: unknown): boolean => isFormulaPending(error) && !(error instanceof FormulaGapError);
+
+/**
+ * A value that a calculation cannot take: a text added to a number, two
+ * dates added, a 31 February. Not a state that passes, so Validate reports it.
+ */
+export class UnusableValueError extends Error {}
+
+/**
+ * A division by zero: every input has a value, but there is no result. Still
+ * pending, so it does not stop saving. A rule that divides by zero could not
+ * be checked, unlike one that reads an empty value (#456).
+ */
+export class DivisionByZeroError extends FormulaPendingError {}
 
 /**
  * A date a formula gives (#165): days since 1970-01-01 UTC, as a date reads
@@ -106,9 +127,9 @@ function shownNumber(value: number): number {
 
 const TEXT_RESULT_EXAMPLE = 'as in if([hardness] < 8.4, "soft", "hard")';
 
-/** The error for a text in quotes where a calculation needs a number. */
+/** The error for a text where a calculation needs a number. */
 const textInCalculation = (text: string) =>
-  new Error(`Text in quotes cannot be calculated with: ${quoteText(text)}. A text can only be what a formula gives, ${TEXT_RESULT_EXAMPLE}.`);
+  new UnusableValueError(`${quoteText(text)} is a text and cannot be calculated with. A text can only be what a formula gives, ${TEXT_RESULT_EXAMPLE}.`);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -133,6 +154,49 @@ export function numberOf(value: FormulaValue): number {
   const dated = withDateText(value);
   if (typeof dated === "string") throw textInCalculation(dated);
   return dated instanceof FormulaDate ? dated.days : dated;
+}
+
+const isDate = (value: FormulaValue): value is FormulaDate => value instanceof FormulaDate;
+
+/** The calendar day a date falls on, in UTC as dates are stored. */
+const calendarDay = (days: number) => {
+  const date = new Date(days * DAY_MS);
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+};
+
+/** A date from its year, month and day; a day the month does not have is a mistake. */
+function dateOf(year: number, month: number, day: number): number {
+  const time = parseIsoDate(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+  if (time === null) throw new UnusableValueError(`date: there is no day ${day} in month ${month} of year ${year}.`);
+  return time / DAY_MS;
+}
+
+/**
+ * A date so many calendar months later (or earlier), on the same day of the
+ * month, or on the month's last day when it is shorter: 31 January and one
+ * month is 28 February.
+ */
+function addMonths(days: number, months: number): number {
+  if (!Number.isInteger(months)) throw new UnusableValueError("addmonths: the number of months must be a whole number.");
+  const { year, month, day } = calendarDay(days);
+  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+  return Date.UTC(year, month - 1 + months, Math.min(day, lastDay)) / DAY_MS + (days - Math.floor(days));
+}
+
+/** The whole calendar months from one date to another: the most that can be added to the first without passing the second. */
+function monthsBetween(from: number, to: number): number {
+  if (to < from) return -monthsBetween(to, from);
+  const [a, b] = [calendarDay(from), calendarDay(to)];
+  const months = (b.year - a.year) * 12 + b.month - a.month;
+  return addMonths(from, months) > to ? months - 1 : months;
+}
+
+/** Refuses a date where only a number makes sense: a date times two, two dates added. */
+function notADate(value: FormulaValue): FormulaValue {
+  if (!isDate(value)) return value;
+  throw new UnusableValueError(
+    "A date can only have days added or taken away, or another date taken from it: [end] - [start] is the days between.",
+  );
 }
 
 /** Which end of a Number's range `lowest(…)` and `highest(…)` read. */
@@ -188,9 +252,34 @@ interface FormulaFunction {
   minArgs: number;
   maxArgs: number;
   apply: (args: number[]) => number;
+  /** How many of its first values must be dates. */
+  dates?: number;
+  /** It gives a date. */
+  givesDate?: boolean;
 }
 
 const ROUNDING_DIGITS_LIMIT = 10;
+
+const wholeNumber = (name: string, value: number) => {
+  if (!Number.isInteger(value) || value < 0) throw new UnusableValueError(`${name}: ${numberLiteral(value)} is not a whole number from 0.`);
+  return value;
+};
+
+function factorial(n: number): number {
+  let product = 1;
+  for (let factor = 2; factor <= n && Number.isFinite(product); factor += 1) product *= factor;
+  return product;
+}
+
+/** In how many ways k of n can be chosen. */
+function combinations(n: number, k: number): number {
+  if (k > n) return 0;
+  const fewer = Math.min(k, n - k);
+  let ways = 1;
+  // Stays whole at every step: ways is comb(n - fewer + step, step).
+  for (let step = 1; step <= fewer && Number.isFinite(ways); step += 1) ways = Math.round((ways * (n - fewer + step)) / step);
+  return ways;
+}
 
 const roundTo = (value: number, digits: number) => {
   if (!Number.isInteger(digits) || digits < 0 || digits > ROUNDING_DIGITS_LIMIT) {
@@ -278,7 +367,7 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
   ifempty: {
     signature: "ifempty(x, default)",
     description:
-      "x, or default when x has nothing to take (an empty input, max over no related elements); not when a related element's value cannot be calculated",
+      "x, or default when x has nothing to take (an empty input, max over no related elements); not when a related element has no value",
     minArgs: 2,
     maxArgs: 2,
     // Calculated lazily by evaluateFormula: the default only when x has no value.
@@ -383,6 +472,97 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     minArgs: 0,
     maxArgs: 0,
     apply: () => today().days,
+    givesDate: true,
+  },
+  year: {
+    signature: "year(date)",
+    description: "the year of a date: sum([amount] of \"spreads\" where year([date]) = own [fertiliser year])",
+    minArgs: 1,
+    maxArgs: 1,
+    dates: 1,
+    apply: ([date]) => calendarDay(date).year,
+  },
+  month: {
+    signature: "month(date)",
+    description: "the month of a date, 1 to 12: month([date]) >= 11 or month([date]) = 1 is November to January of any year",
+    minArgs: 1,
+    maxArgs: 1,
+    dates: 1,
+    apply: ([date]) => calendarDay(date).month,
+  },
+  day: {
+    signature: "day(date)",
+    description: "the day of the month of a date, 1 to 31",
+    minArgs: 1,
+    maxArgs: 1,
+    dates: 1,
+    apply: ([date]) => calendarDay(date).day,
+  },
+  date: {
+    signature: "date(year, month, day)",
+    description: "a date from its parts: date(year([harvest]) + 1, 1, 1)",
+    minArgs: 3,
+    maxArgs: 3,
+    givesDate: true,
+    apply: ([year, month, day]) => dateOf(year, month, day),
+  },
+  months: {
+    signature: "months(from, to)",
+    description: "the whole calendar months from one date to another: 12 from 2026-05-12 to 2027-05-12",
+    minArgs: 2,
+    maxArgs: 2,
+    dates: 2,
+    apply: ([from, to]) => monthsBetween(from, to),
+  },
+  addmonths: {
+    signature: "addmonths(date, n)",
+    description: "the date n calendar months later, on the month's last day when it is shorter",
+    minArgs: 2,
+    maxArgs: 2,
+    dates: 1,
+    givesDate: true,
+    apply: ([date, count]) => addMonths(date, count),
+  },
+  factorial: {
+    signature: "factorial(n)",
+    description: "n!, the product of the whole numbers from 1 to n",
+    minArgs: 1,
+    maxArgs: 1,
+    apply: ([n]) => finite(factorial(wholeNumber("factorial", n)), "factorial: the result is too large."),
+  },
+  comb: {
+    signature: "comb(n, k)",
+    description: "in how many ways k of n can be chosen: comb(3, 2) * [p]^2 * (1 - [p]) is exactly 2 of 3 working",
+    minArgs: 2,
+    maxArgs: 2,
+    apply: ([n, k]) => finite(combinations(wholeNumber("comb", n), wholeNumber("comb", k)), "comb: the result is too large."),
+  },
+  lookup: {
+    signature: 'lookup([table], a, b, …) or lookup([table], a, b, …, "column")',
+    description:
+      "from a Table attribute, the next column's cell of the first row whose cells match a, b, …: a number, a range such as 9..10 or >= 7, a text, or * for any (#222)",
+    minArgs: 2,
+    maxArgs: Infinity,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
+  interpolate: {
+    signature: "interpolate([table], x) or interpolate([table], x, y)",
+    description:
+      "from a Table attribute of points (first column) and values (second), the value at x on straight lines between the points, flat beyond the ends; with x and y, over a grid of three columns (#222)",
+    minArgs: 2,
+    maxArgs: 4,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
+  },
+  step: {
+    signature: 'step([table], x) or step([table], x, "column")',
+    description:
+      "from a Table attribute, the value of the last row whose first cell is not above x: it holds until the next row starts, as in a schedule or a tariff; a column's name in quotes picks one of several values",
+    minArgs: 2,
+    maxArgs: 3,
+    // Calculated by evaluateFormula, which hands it the table's text.
+    apply: () => Number.NaN,
   },
   log: {
     signature: "log(x) or log(x, base)",
@@ -404,7 +584,7 @@ const finite = (value: number, message: string) => {
 
 /** x ^ y. Zero to a negative power divides by zero, so it is pending, as a division by zero is. */
 function power(base: number, exponent: number): number {
-  if (base === 0 && exponent < 0) throw new FormulaPendingError("Cannot divide by zero (0 to a negative power).");
+  if (base === 0 && exponent < 0) throw new DivisionByZeroError("Cannot divide by zero (0 to a negative power).");
   if (base < 0 && !Number.isInteger(exponent)) {
     throw new Error("^: a negative value has no power with a fractional exponent.");
   }
@@ -511,20 +691,23 @@ export interface FormulaScope {
   holds?(condition: Expr): boolean;
   /** A value over related elements: an aggregate, or a share of routes. */
   related?(node: Extract<Expr, { kind: "aggregate" | "share" }>): FormulaValue;
+  /** The time of a balance space's span, or a value looked at over it (`max([level] over time)`). */
+  span?(node: Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>): FormulaValue;
+  /** A value looked up in a table whose result turns at `points`: given when it follows the time, whose turns are then met exactly. */
+  key?(node: Expr, points: () => number[], jumps: boolean): FormulaValue | undefined;
+  /** sum, min, max or avg of one value that is there for each entry of a list: the value for each; null for any other. */
+  entries?(node: Extract<Expr, { kind: "call" }>): Expr[] | null;
   /** How many options of a multiselect attribute are chosen: `count([zones])`. */
   chosen?(reference: ReferenceExpr): number;
-  /**
-   * The lowest or highest value of a Number attribute's range; throws a
-   * FormulaPendingError when the range has no such bound.
-   */
-  bound?(reference: ReferenceExpr, which: RangeBound): number;
+  /** The lowest or highest value of a Number attribute's range; undefined when it has none, and its value is meant. */
+  bound?(reference: ReferenceExpr, which: RangeBound): number | undefined;
 }
 
 /**
  * Calculates a formula's structure (as shared/expression.ts reads it) with
  * the values `scope` gives. Only the branch of `if(…)` that is taken is
- * calculated (#148), and `ifempty` only falls back when its value is not
- * calculated yet. Dividing by zero is pending, not an error.
+ * calculated (#148), and `ifempty` only falls back when there is no value to
+ * take (isEmptyValue). Dividing by zero is pending, not an error.
  */
 export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
   const evaluate = (current: Expr): FormulaValue => {
@@ -539,30 +722,32 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
         if (!scope.field) throw new Error(`An element's ${current.field} cannot be read here.`);
         return scope.field(current);
       case "negate":
-        return -numberOf(evaluate(current.operand));
+        return -numberOf(notADate(withDateText(evaluate(current.operand))));
       case "binary": {
         const leftValue = withDateText(evaluate(current.left));
         const rightValue = withDateText(evaluate(current.right));
         const left = numberOf(leftValue);
         const right = numberOf(rightValue);
-        const leftDate = leftValue instanceof FormulaDate;
-        const rightDate = rightValue instanceof FormulaDate;
-        // A date plus or minus days is a date; two dates' difference is days (#165).
-        if (current.operator === "+") return leftDate !== rightDate ? new FormulaDate(left + right) : withoutNoise(left + right, left);
-        if (current.operator === "-") return leftDate && !rightDate ? new FormulaDate(left - right) : withoutNoise(left - right, left);
+        // A date plus or minus days is a date; two dates' difference is days (#165). Nothing else is meant with a date (#430).
+        if (current.operator === "+" && isDate(leftValue) !== isDate(rightValue)) return new FormulaDate(left + right);
+        if (current.operator === "-" && isDate(leftValue)) return isDate(rightValue) ? withoutNoise(left - right, left) : new FormulaDate(left - right);
+        notADate(leftValue);
+        notADate(rightValue);
+        if (current.operator === "+") return withoutNoise(left + right, left);
+        if (current.operator === "-") return withoutNoise(left - right, left);
         if (current.operator === "*") return left * right;
         if (current.operator === "^") return power(left, right);
-        if (right === 0) throw new FormulaPendingError("Cannot divide by zero.");
+        if (right === 0) throw new DivisionByZeroError("Cannot divide by zero.");
         return left / right;
       }
       case "call": {
         if (current.name === "ifempty") {
-          // Only a value not calculated yet falls back (#163); a mistake still shows,
-          // and so does a gap further up a chain (#279).
+          // Only a value that is not there falls back (#163); a mistake still shows,
+          // and so does a related element without a value (#279).
           try {
             return evaluate(current.args[0]);
           } catch (error) {
-            if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
+            if (!isEmptyValue(error)) throw error;
             return evaluate(current.args[1]);
           }
         }
@@ -574,9 +759,16 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
         }
         if (current.name === "lowest" || current.name === "highest") {
           if (!scope.bound || first?.kind !== "reference") throw new Error(`${current.name}([attribute]) cannot be calculated here.`);
-          return scope.bound(first, current.name);
+          // A value without a range is its own lowest and highest (#389).
+          return scope.bound(first, current.name) ?? scope.value(first);
         }
-        return applyFunction(current.name, current.args.map(evaluate));
+        if (isTableFunction(current.name)) {
+          return applyTableFunction(current.name, first, evaluate(first), (points) =>
+            current.args.slice(1).map((key, index) => scope.key?.(key, () => points(index), current.name !== "interpolate") ?? evaluate(key)),
+          );
+        }
+        // sum([flow]), where [flow] has a value for each entry of a list: over the list (#473).
+        return applyFunction(current.name, (scope.entries?.(current) ?? current.args).map(evaluate));
       }
       case "if":
         if (!scope.holds) throw new Error("if(…) cannot be calculated here.");
@@ -585,12 +777,53 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
       case "share":
         if (!scope.related) throw new Error(RELATED_ONLY_MESSAGE);
         return scope.related(current);
+      case "time":
+      case "span":
+      case "moment":
+      case "when":
+        if (!scope.span) throw new FormulaPendingError("Time only passes in a balance space with a time span.");
+        return scope.span(current);
+      case "stock":
+        throw new Error("A Stock is followed by its balance space.");
       default:
         // A condition where a value stands: reading the formula refuses it.
         throw new Error("Yes or no cannot be calculated with. To turn a condition into a number, write if(…, 1, 0).");
     }
   };
   return evaluate(node);
+}
+
+/**
+ * lookup, interpolate and step (#222): the first value is a table's text (a Table
+ * attribute, or one taken from a related element with only(…)), the others
+ * are what is looked up. A date looked up counts as its days.
+ */
+function applyTableFunction(
+  name: string,
+  tableNode: Expr | undefined,
+  table: FormulaValue,
+  keysAt: (points: (key: number) => number[]) => FormulaValue[],
+): FormulaValue {
+  // The table by its name: the attribute itself, or the one only(…) takes from a related element.
+  const named = tableNode?.kind === "aggregate" ? tableNode.value : tableNode;
+  const shown = named?.kind === "reference" ? `[${named.name}]` : "the table";
+  if (typeof table !== "string" || dateText(table) !== null) {
+    throw new Error(`${name}: ${shown} is not a table. Its first value is a Table attribute, as in ${FORMULA_FUNCTIONS[name].signature}, or only([table] of "relationship") for a related element's.`);
+  }
+  const parsed = parseLookupTable(table);
+  const given = keysAt((key) => turningPoints(parsed, key)).map((value) => {
+    const dated = withDateText(value);
+    return dated instanceof FormulaDate ? dated.days : dated;
+  });
+  if (name === "lookup") return lookupInTable(parsed, given, shown);
+  const { keys, column } = keysAndColumn(parsed, given);
+  const unread = keys.find((key) => typeof key === "string");
+  if (unread !== undefined) {
+    throw new Error(`${name}: "${unread}" is not a number, nor a column of values of ${shown}. Its columns are ${parsed.columns.join(", ")}.`);
+  }
+  if (name === "interpolate") return interpolateInTable(parsed, keys.map(numberOf), shown, column);
+  if (keys.length !== 1) throw new Error("step takes a table and one value, and may name a column: step([day], time in h, \"price\").");
+  return stepInTable(parsed, numberOf(keys[0]), column, shown);
 }
 
 /**
@@ -602,11 +835,13 @@ function applyFunction(name: string, given: FormulaValue[]): FormulaValue {
   const fn = Object.hasOwn(FORMULA_FUNCTIONS, name) ? FORMULA_FUNCTIONS[name] : undefined;
   if (!fn) throw new Error(`Unknown function "${name}".`);
   const args = given.map(withDateText);
+  const notDate = args.slice(0, fn.dates ?? 0).find((arg) => !isDate(arg));
+  if (notDate !== undefined) throw new UnusableValueError(`${name} takes a date, not ${formatFormulaValue(notDate)}: ${fn.signature}.`);
   const value = fn.apply(args.map(numberOf));
   const keepsDate =
-    name === "today" ||
-    ((name === "min" || name === "max") && args.every((arg) => arg instanceof FormulaDate)) ||
-    ((name === "round" || name === "floor" || name === "ceil") && args[0] instanceof FormulaDate);
+    fn.givesDate ||
+    ((name === "min" || name === "max") && args.every(isDate)) ||
+    ((name === "round" || name === "floor" || name === "ceil") && isDate(args[0]));
   return keepsDate ? new FormulaDate(value) : value;
 }
 

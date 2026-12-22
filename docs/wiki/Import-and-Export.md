@@ -69,7 +69,8 @@ requirement stands (not allocated, not verified, in verification, verified, fail
 sheets over the same model: fulfilment by stakeholder need, down to each verification and what
 it measured, and allocation by system element, read against *satisfied by*. **Process FMEA**: its metamodel calculates the severity of a
 failure mode from its worst effect, the detection of a cause from its best control (10 while
-nothing detects it) and the RPN, and its sheet is the FMEA form.
+nothing detects it), the RPN and the action priority (looked up in the cause's AP table, see
+[Lookup tables](Metamodels#lookup-tables)), and its sheet is the FMEA form.
 
 A formula of a type that gives nothing (as opposed to a value not entered yet) is listed above
 the table with its reason, instead of leaving an unexplained empty cell.

@@ -1,3 +1,4 @@
+import { BALANCES_EVENT } from "@/components/balance/balance-selection";
 import { SidebarProjectHeader } from "./sidebar-parts/SidebarProjectHeader";
 import { SidebarTabsContent } from "./sidebar-parts/SidebarTabsContent";
 import { SidebarFooterActions } from "./sidebar-parts/SidebarFooterActions";
@@ -32,6 +33,8 @@ import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // Loads when first opened (it brings the form library).
 const SheetsDialog = lazyNamed(() => import("@/components/sheets/SheetsDialog"), "SheetsDialog");
+const BalanceSpacesDialog = lazyNamed(() => import("@/components/balance/BalanceSpacesDialog"), "BalanceSpacesDialog");
+const ValueListsDialog = lazyNamed(() => import("@/components/lists/ValueListsDialog"), "ValueListsDialog");
 const EditViewDialog = lazyNamed(() => import("@/components/layout/EditViewDialog"), "EditViewDialog");
 import { Sidebar as ShadcnSidebar, useSidebar } from "@/components/ui/sidebar";
 import {
@@ -111,6 +114,18 @@ export function Sidebar({
     useState<boolean>(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [sheetsDialogOpen, setSheetsDialogOpen] = useState(false);
+  const [balanceDialogOpen, setBalanceDialogOpen] = useState(false);
+  const [listsDialogOpen, setListsDialogOpen] = useState(false);
+  const [balanceSpaceId, setBalanceSpaceId] = useState<string | undefined>(undefined);
+  // A balance space's frame in the diagram opens the dialog on that space.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      setBalanceSpaceId((event as CustomEvent<{ spaceId?: string }>).detail?.spaceId);
+      setBalanceDialogOpen(true);
+    };
+    window.addEventListener(BALANCES_EVENT, onOpen);
+    return () => window.removeEventListener(BALANCES_EVENT, onOpen);
+  }, []);
   const { isExporting, exportProject } = useProjectExport(projectId);
   const {
     draggedViewId,
@@ -420,6 +435,11 @@ export function Sidebar({
           canSeeModelRules={canSeeModelRules}
           setExportDialogOpen={setExportDialogOpen}
           setSheetsDialogOpen={setSheetsDialogOpen}
+          setBalanceDialogOpen={(open) => {
+            setBalanceSpaceId(undefined);
+            setBalanceDialogOpen(open);
+          }}
+          setListsDialogOpen={setListsDialogOpen}
           handleLinkClick={handleLinkClick}
         />
       </ShadcnSidebar>
@@ -446,6 +466,21 @@ export function Sidebar({
           projectType={projectType ?? "metamodel"}
           canEdit={visibleRole !== "viewer"}
         />
+      </MountWhenOpened>
+
+      <MountWhenOpened open={balanceDialogOpen}>
+        <BalanceSpacesDialog
+          open={balanceDialogOpen}
+          onOpenChange={setBalanceDialogOpen}
+          projectId={projectId}
+          canEdit={visibleRole !== "viewer"}
+          onSaveDiagram={isDiagramDirty && currentViewId ? () => dispatchDiagramEvent("diagram-save-request", { viewId: currentViewId }) : undefined}
+          initialSpaceId={balanceSpaceId}
+        />
+      </MountWhenOpened>
+
+      <MountWhenOpened open={listsDialogOpen}>
+        <ValueListsDialog open={listsDialogOpen} onOpenChange={setListsDialogOpen} projectId={projectId} canEdit={visibleRole !== "viewer"} />
       </MountWhenOpened>
 
       <MountWhenOpened open={!!editingView}>

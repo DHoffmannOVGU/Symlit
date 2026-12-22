@@ -31,6 +31,7 @@ import {
 } from "@shared/timeline";
 import { db } from "../db";
 import { chunks } from "./chunks";
+import { readBalanceSpaces, type BalanceSpace } from "@shared/balance-spaces";
 import { type FlowLike, graphFromFlows, isCalculatedAttribute, linkRelationships, RelatedCalculator } from "@shared/related-formula";
 import { metamodelKnowledge } from "./relationship-links";
 import {
@@ -477,7 +478,7 @@ async function undoOpsTo(tx: Transaction, projectId: number, target: number) {
 
 async function requireProject(tx: Transaction, projectId: number) {
   const [project] = await tx
-    .select({ id: projects.id, referencedMetamodels: projects.referencedMetamodels })
+    .select({ id: projects.id, referencedMetamodels: projects.referencedMetamodels, balanceSpaces: projects.balanceSpaces })
     .from(projects)
     .where(eq(projects.id, projectId));
   if (!project) throw new TimelineError("Project not found", 404);
@@ -556,14 +557,14 @@ const hasCalculatedAttribute = (data: unknown) => {
 async function calculatedValuesOf(
   flows: FlowLike[],
   flow: FlowLike,
-  project: { referencedMetamodels: number[] | null },
+  project: { referencedMetamodels: number[] | null; balanceSpaces: BalanceSpace[] },
 ): Promise<Record<string, Record<string, string>>> {
   const result: Record<string, Record<string, string>> = {};
   if (!flow.nodes.some((node) => hasCalculatedAttribute(node.data))) return result;
   try {
     const knowledge = await metamodelKnowledge(project.referencedMetamodels ?? []);
     const calculator = new RelatedCalculator(
-      linkRelationships(graphFromFlows(flows), knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs),
+      linkRelationships({ ...graphFromFlows(flows), spaces: readBalanceSpaces(project.balanceSpaces) }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists),
     );
     for (const node of flow.nodes) {
       const values = calculator.calculatedValues(node.id);

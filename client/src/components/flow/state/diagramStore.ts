@@ -93,6 +93,16 @@ export interface DiagramState {
 }
 
 /**
+ * Whether these changes are the first step of resizing an element by hand, which is one undo step.
+ * React Flow marks the element as `resizing` with that step, until the handle is let go.
+ */
+const startsResize = (changes: NodeChange<DiagramNode>[], nodes: DiagramNode[]) =>
+  changes.some(
+    (change) =>
+      change.type === "dimensions" && change.resizing === true && !nodes.find((node) => node.id === change.id)?.resizing,
+  );
+
+/**
  * Marks exactly the item with this id as selected. Only items whose selection
  * changes are copied, and the list itself is kept when none does: the canvas
  * keeps the displayed copy of every unchanged element (useCanvasDisplayGraph),
@@ -128,7 +138,10 @@ export function createDiagramStore() {
     edges: [],
     setNodes: (updater) => set((state) => ({ nodes: resolve(updater, state.nodes) })),
     setEdges: (updater) => set((state) => ({ edges: resolve(updater, state.edges) })),
-    onNodesChange: (changes) => set((state) => ({ nodes: applyNodeChanges(changes, state.nodes) })),
+    onNodesChange: (changes) => {
+      if (startsResize(changes, get().nodes)) get().takeSnapshot();
+      set((state) => ({ nodes: applyNodeChanges(changes, state.nodes) }));
+    },
     onEdgesChange: (changes) => set((state) => ({ edges: applyEdgeChanges(changes, state.edges) })),
 
     past: [],

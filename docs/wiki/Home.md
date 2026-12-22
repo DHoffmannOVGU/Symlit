@@ -12,6 +12,11 @@ cloud services.
 - **[Getting started](Getting-Started):** install, run, and take a guided tutorial.
 - **[Concepts](Concepts):** metamodels, models, elements, relationships, diagrams.
 
+## Guided tutorials
+
+- **[Will it all fit on the trailer?](Tutorial-Load-a-Trailer):** from an empty project to a model
+  that adds up a load and says when it is too much. No previous knowledge needed.
+
 ## Using Symlit
 
 - **[Projects](Projects):** create, duplicate, import and delete projects; templates.

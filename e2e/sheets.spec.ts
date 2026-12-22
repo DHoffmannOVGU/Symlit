@@ -13,7 +13,7 @@ test("the Process FMEA sheet shows one row per cause, can be changed beside the 
   await page.getByTestId("button-sheets").click();
   const table = page.getByTestId("sheet-table");
   await expect(table.locator("thead th")).toHaveText([
-    "Process step", "Failure mode", "Effects", "S", "Cause", "O", "Controls", "D", "RPN",
+    "Process step", "Failure mode", "Effects", "S", "Cause", "O", "Controls", "D", "RPN", "AP",
     "Action", "Responsible", "Due", "Status",
   ]);
   await expect(table.locator("tbody tr")).toHaveCount(11);
@@ -22,23 +22,25 @@ test("the Process FMEA sheet shows one row per cause, can be changed beside the 
   const worn = table.locator("tbody tr", { hasText: "Worn bit" });
   await expect(worn.getByRole("cell").last()).toBeVisible();
   await expect(worn).toContainText("108");
+  // The action priority is looked up in the type's AP table: severity 9, occurrence 4, detection 3 is high (#222).
+  await expect(worn.getByRole("cell", { name: "H", exact: true })).toBeVisible();
   await expect(page.getByTestId("sheet-problems")).toHaveCount(0);
 
   // The definition is edited beside the table, which follows before anything is saved.
   await page.getByTestId("button-sheet-edit").click();
   await page.getByTestId("button-sheet-add-column-2").click();
-  await page.getByTestId("input-sheet-header-2-5").fill("Number of controls");
-  await page.getByTestId("input-sheet-value-2-5").fill('count(of "detected by")');
-  await expect(table.locator("thead th")).toHaveCount(14);
+  await page.getByTestId("input-sheet-header-2-6").fill("Number of controls");
+  await page.getByTestId("input-sheet-value-2-6").fill('count(of "detected by")');
+  await expect(table.locator("thead th")).toHaveCount(15);
   await expect(table.locator("tbody tr", { hasText: "Wrong screwing program" })).toContainText("36");
   // A formula that does not read is said, and the sheet cannot be saved empty-handed.
-  await page.getByTestId("input-sheet-value-2-5").fill("sum(");
+  await page.getByTestId("input-sheet-value-2-6").fill("sum(");
   await expect(page.getByTestId("sheet-problems")).toContainText('Column "Number of controls"');
-  await page.getByTestId("input-sheet-value-2-5").fill('count(of "detected by")');
+  await page.getByTestId("input-sheet-value-2-6").fill('count(of "detected by")');
   await expect(page.getByTestId("sheet-problems")).toHaveCount(0);
   await page.getByTestId("button-sheet-save").click();
   await expect(page.getByTestId("sheet-editor")).toHaveCount(0);
-  await expect(table.locator("thead th")).toHaveCount(14);
+  await expect(table.locator("thead th")).toHaveCount(15);
 
   const download = page.waitForEvent("download");
   await page.getByTestId("button-sheet-download").click();

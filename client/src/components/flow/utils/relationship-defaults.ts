@@ -21,7 +21,7 @@ export function typeIdOf(node: DiagramNode | undefined, typeMetaById: Map<string
   return typeMetaById.has(node.id) ? node.id : undefined;
 }
 
-/** Relationships the metamodel defines between these types (or their supertypes). */
+/** Relationships the metamodel defines between these types, or the types they fit (`parentMap`: supertypes and Same as). */
 export function allowedRelations(
   sourceTypeId: string | undefined,
   targetTypeId: string | undefined,

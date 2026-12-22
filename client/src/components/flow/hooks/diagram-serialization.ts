@@ -100,7 +100,8 @@ const comparedNodeDataJson = (node: SerializableNode, type: string) => {
 const comparedEdgeJson = (edge: SerializableEdge) => {
   const known = edgeJson.get(edge);
   if (known !== undefined) return known;
-  const data = isRecord(edge.data) ? edge.data : {};
+  const uncalculated = withoutCalculatedValues(edge.data);
+  const data = isRecord(uncalculated) ? uncalculated : {};
   const edgeType = normalizeEdgeType(edge.edgeType ?? edge.type ?? data.edgeType);
   const json = JSON.stringify(
     canonical({

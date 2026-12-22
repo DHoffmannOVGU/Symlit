@@ -1,8 +1,10 @@
 import { relationshipKey } from "@shared/relationship-copies";
 import type { Project } from "@shared/schema";
-import { metamodelKnowledge } from "./relationship-links";
+import { unfoldAttributes, isPerEntry, type ValueList } from "@shared/value-lists";
+import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import type { ProjectExportOptions } from "@shared/routes";
-import { withCalculatedValues } from "@shared/related-formula";
+import { readBalanceSpaces } from "@shared/balance-spaces";
+import { displayEntryNames, withCalculatedValues, type GraphAttribute } from "@shared/related-formula";
 import { storage } from "../storage";
 import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
 import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile } from "@shared/ecore-import";
@@ -67,6 +69,37 @@ export interface ProjectExportFile {
  * Builds a project export as JSON or CSV. `canRead` decides whether a
  * referenced metamodel may be included; inaccessible ones are left out.
  */
+type ViewWithAttributes = { nodes: Array<{ data?: unknown }>; edges: Array<{ data?: unknown }> };
+
+/**
+ * Views as a format without lists can say them: an attribute with a value for
+ * each entry of a list (#473) is one attribute for each ("flow for H2"), as
+ * in tables, and formulas name the entries.
+ */
+function withEntriesAsAttributes<View extends ViewWithAttributes>(views: View[], lists: ValueList[]): View[] {
+  if (lists.length === 0) return views;
+  const attributesOf = (data: unknown) => {
+    const attributes = (data as { attributes?: unknown } | null | undefined)?.attributes;
+    return Array.isArray(attributes) ? (attributes as Array<GraphAttribute & { inheritedFrom?: { attrId?: string } }>) : [];
+  };
+  // Formulas read such an attribute by its own id, which none of the ones written has.
+  const names = new Map(views.flatMap((view) => [...view.nodes, ...view.edges]).flatMap(({ data }) => attributesOf(data).filter(isPerEntry).map(({ id, name }) => [id, name] as const)));
+  const formulaText = (formula: string) =>
+    displayEntryNames(formula, lists).replace(/\[attr:([^\]]+)\]/g, (reference, id: string) => (names.has(id) ? `[${names.get(id)}]` : reference));
+  const written = <Holder extends { data?: unknown }>(holder: Holder): Holder => {
+    const attributes = attributesOf(holder.data);
+    if (attributes.length === 0) return holder;
+    const next = unfoldAttributes(attributes, lists).map(({ of, ...attribute }) => ({
+      ...attribute,
+      ...(typeof attribute.formula === "string" ? { formula: formulaText(attribute.formula) } : {}),
+      // The type's attribute it is a copy of is written for each entry too.
+      ...(of && attribute.inheritedFrom?.attrId ? { inheritedFrom: { ...attribute.inheritedFrom, attrId: `${attribute.inheritedFrom.attrId}@${of.entry.id}` } } : {}),
+    }));
+    return { ...holder, data: { ...(holder.data as object), attributes: next } };
+  };
+  return views.map((view) => ({ ...view, nodes: view.nodes.map(written), edges: view.edges.map(written) }));
+}
+
 /** A file can be passed on: it must not carry the project's public link. */
 function withoutShareToken(project: Project): Omit<Project, "shareToken"> {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -82,21 +115,23 @@ export async function buildProjectExport(
   const stored = await storage.getProjectExportData(projectId);
   const fileSafeName = stored.project.name.replace(/[^a-z0-9-_]+/gi, "_");
 
+  const lists = await valueListsOf(stored.project);
   if (options.format === "ecore" || options.format === "xmi") {
+    const listed = <Source extends EcoreSourceProject>(source: Source): Source => ({ ...source, views: withEntriesAsAttributes(source.views, lists) });
     const referenced = (stored.project.referencedMetamodels as number[] | null) ?? [];
     if (stored.project.projectType === "metamodel") {
       if (options.format === "xmi") throw new ProjectExportError("A metamodel is exported as Ecore; XMI is for models.");
-      const body = metamodelToEcore(stored, await collectMetamodels(referenced, canRead, [projectId]));
+      const body = metamodelToEcore(listed(stored), (await collectMetamodels(referenced, canRead, [projectId])).map(listed));
       return { filename: `${fileSafeName}.ecore`, contentType: "application/xml; charset=utf-8", body };
     }
-    const metamodels = await collectMetamodels(referenced, canRead, [projectId]);
+    const metamodels = (await collectMetamodels(referenced, canRead, [projectId])).map(listed);
     if (metamodels.length === 0) throw new ProjectExportError("This model uses no metamodel, so there is no Ecore model for it.");
     if (options.format === "ecore") {
       const [first, ...rest] = metamodels;
       const body = metamodelToEcore(first, rest);
       return { filename: `${first.project.name.replace(/[^a-z0-9-_]+/gi, "_")}.ecore`, contentType: "application/xml; charset=utf-8", body };
     }
-    const body = modelToXmi(stored, metamodels);
+    const body = modelToXmi(listed(stored), metamodels);
     return { filename: `${fileSafeName}.xmi`, contentType: "application/xml; charset=utf-8", body };
   }
   // A model's calculated values are worked out over the whole project, as the editor shows
@@ -109,6 +144,7 @@ export async function buildProjectExport(
           views: withCalculatedValues(
             stored.views,
             await metamodelKnowledge((stored.project.referencedMetamodels as number[] | null) ?? []),
+            readBalanceSpaces(stored.project.balanceSpaces),
           ),
         }
       : stored;
@@ -119,6 +155,8 @@ export async function buildProjectExport(
   const selectedViews = exportData.views.filter(
     (view) => !selectedViewIds || selectedViewIds.has(view.id),
   );
+  // JSON carries the lists; a table of rows has an attribute for each entry.
+  const listedViews = options.format === "json" ? selectedViews : withEntriesAsAttributes(selectedViews, lists);
   const modelKind =
     exportData.project.projectType === "metamodel"
       ? "metamodel"
@@ -127,7 +165,7 @@ export async function buildProjectExport(
         : "method-model";
 
   if (options.format === "elements-csv") {
-    const rows = selectedViews.flatMap((view) =>
+    const rows = listedViews.flatMap((view) =>
       view.nodes.map((node) => {
         const data = (node.data ?? {}) as Record<string, unknown>;
         return [
@@ -168,7 +206,7 @@ export async function buildProjectExport(
   if (options.format === "relationships-csv") {
     // A relationship shown in several diagrams is one row: its first copy (#130).
     const listed = new Set<string>();
-    const rows = selectedViews.flatMap((view) =>
+    const rows = listedViews.flatMap((view) =>
       view.edges.filter((edge) => !listed.has(relationshipKey(edge)) && listed.add(relationshipKey(edge))).map((edge) => {
         const data = (edge.data ?? {}) as Record<string, unknown>;
         return [
@@ -276,6 +314,12 @@ export async function buildProjectExport(
             ...(exportData.project.symbols.length > 0 ? { symbols: exportData.project.symbols } : {}),
             // Sheets are part of what the project defines, like its rules.
             ...(exportData.project.sheets.length > 0 ? { sheets: exportData.project.sheets } : {}),
+            // Attributes name the lists they have values for by id.
+            ...(exportData.project.valueLists.length > 0 ? { valueLists: exportData.project.valueLists } : {}),
+            // Balance spaces name elements, so they go only where the elements go.
+            ...(options.includeElements && exportData.project.balanceSpaces.length > 0
+              ? { balanceSpaces: exportData.project.balanceSpaces }
+              : {}),
           },
       views: serializeViews(selectedViews),
       ...(patterns ? { patterns } : {}),

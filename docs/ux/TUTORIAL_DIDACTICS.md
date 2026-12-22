@@ -124,7 +124,7 @@ Ordered by how much they limit learning.
 ### B. The key concepts are told, not shown
 
 5. **Validation never finds anything.** The starting model is valid and the learner is steered
-   towards a valid addition, so "Run validation and read the result" shows "No issues found". The
+   towards a valid addition, so "Run validation and read the result" shows "No issues in this diagram". The
    learner does not see what an issue looks like, how it leads to an element, or how to fix it.
 6. **Model rules are opened, not used.** The template has no rules (`"modelRules": []`). The lesson
    text mentions "every Battery needing a capacity" as an example, but no such rule exists, none is

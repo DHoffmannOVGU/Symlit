@@ -264,7 +264,8 @@ test("name of \"…\" reads with and without brackets (#189)", async () => {
 });
 
 test("a rule for a type looks at elements of a type that is Same as it (#68)", async () => {
-  const { linkRelationships, sameAsPairsOf } = await import("./related-formula");
+  const { linkRelationships } = await import("./related-formula");
+  const { sameAsOf } = await import("./same-as");
   const graph: RelatedGraph = {
     elements: [
       { id: "ann", name: "Ann", type: "Staff member", typeId: "staff", attributes: [{ id: "h", name: "hours", type: "number", value: "50" }] },
@@ -277,7 +278,7 @@ test("a rule for a type looks at elements of a type that is Same as it (#68)", a
     { id: "same", edgeType: "equivalence", sourceTypeId: "team", targetTypeId: "staff" },
     { id: "gen", edgeType: "generalization", sourceTypeId: "staff", targetTypeId: "person" },
   ];
-  const linked = linkRelationships(graph, [], new Map([["staff", new Set(["person"])]]), new Map([["staff", "Staff member"], ["team", "Nurse team"], ["person", "Person"]]), sameAsPairsOf(relations));
+  const linked = linkRelationships(graph, [], new Map([["staff", new Set(["person"])]]), new Map([["staff", "Staff member"], ["team", "Nurse team"], ["person", "Person"]]), sameAsOf(relations, () => []));
   const nodes = graph.elements.map((element) => ({ id: element.id, type: "part", data: { label: element.name, typeId: element.typeId, type: element.type } }));
   const rule = (targetType: string, expression = "[hours] > 40") =>
     ({ id: targetType, name: "Over 40 hours", enabled: true, targetType, expression, outcome: { kind: "issue", severity: "warning" } }) as ModelRule;

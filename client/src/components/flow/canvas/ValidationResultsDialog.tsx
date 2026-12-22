@@ -1,4 +1,5 @@
 import type { ValidationIssue } from "@shared/model-validation";
+import type { OtherDiagramIssues } from "../hooks/useDiagramValidation";
 import { useReactFlow } from "@xyflow/react";
 import { AlertTriangle, Info, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,9 @@ export interface ValidationResultsDialogProps {
   applyIssueHighlights: (enable: boolean, issues?: ValidationIssue[]) => void;
   /** Runs validation again (after fixing something). */
   handleValidate: () => void;
+  /** The project's other diagrams that have issues: they are not in this list (#486). */
+  otherDiagrams: OtherDiagramIssues[];
+  openDiagram: (viewId: number) => void;
 }
 
 /**
@@ -30,6 +34,8 @@ export function ValidationResultsDialog({
   setHighlightIssues,
   applyIssueHighlights,
   handleValidate,
+  otherDiagrams,
+  openDiagram,
 }: ValidationResultsDialogProps) {
   const { fitView } = useReactFlow();
   const selectNode = useDiagramStore((state) => state.selectNode);
@@ -83,7 +89,7 @@ export function ValidationResultsDialog({
         ) : (
           <Info className="h-4 w-4 shrink-0 text-muted-foreground" />
         )}
-        <h2 className="flex-1 text-sm font-semibold">{title} found</h2>
+        <h2 className="flex-1 text-sm font-semibold">{title} in this diagram</h2>
         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={close} aria-label="Close validation issues">
           <X className="h-4 w-4" />
         </Button>
@@ -112,6 +118,19 @@ export function ValidationResultsDialog({
           </li>
         ))}
       </ol>
+      {otherDiagrams.length > 0 ? (
+        <div className="max-h-24 overflow-y-auto border-t px-3 py-2 text-xs text-muted-foreground" data-testid="validation-other-diagrams">
+          Other diagrams with issues:{" "}
+          {otherDiagrams.map((diagram, index) => (
+            <span key={diagram.viewId}>
+              {index > 0 ? ", " : ""}
+              <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => openDiagram(diagram.viewId)}>
+                {diagram.name} ({diagram.issues})
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
       <footer className="flex items-center justify-between gap-2 border-t px-3 py-2">
         <Button
           variant="ghost"

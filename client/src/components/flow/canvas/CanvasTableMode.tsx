@@ -1,4 +1,6 @@
 import type { NodeAttribute } from "../types";
+import { isPerEntry, withValue } from "@shared/value-lists";
+import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "../panels/node-attribute/MultiselectValue";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
@@ -19,6 +21,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -42,6 +45,7 @@ import type { ProjectType } from "@shared/schema";
 import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
 import { elementInk, elementTint, withAlpha } from "@/lib/element-colors";
+import { isCalculatedAttribute } from "@shared/related-formula";
 import { canHaveRange, rangeProblem, rangeText } from "@shared/attribute-range";
 
 export type NodeTableRow = {
@@ -133,12 +137,19 @@ function AttributeCell({
   const { pendingReason } = useRelatedCalculation();
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
   const unit =
-    attribute.type === "number" || attribute.type === "derived" || attribute.type === "related" ? attribute.unit?.trim() : "";
+    attribute.type === "number" || isCalculatedAttribute(attribute) ? attribute.unit?.trim() : "";
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
   const fieldClass =
     "h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300";
   let field: React.ReactNode;
-  if (attribute.type === "derived" || attribute.type === "related") {
+  if (isPerEntry(attribute)) {
+    // Its list is not there any more; with it, the attribute has a column for each entry (useCanvasTableRows).
+    field = (
+      <span className="px-2 text-sm text-muted-foreground" title="It has values for a list that is not there any more">
+        –
+      </span>
+    );
+  } else if (isCalculatedAttribute(attribute)) {
     // Calculated from other attributes, or from related elements: shown, not edited.
     // Empty, it says what it waits for (#214).
     const pending = attribute.value ? null : pendingReason(elementId, attribute.id);
@@ -148,13 +159,22 @@ function AttributeCell({
         title={
           pending
             ? `Not calculated yet: ${pending}`
-            : attribute.type === "related"
-              ? "Calculated over related elements"
-              : "Calculated by a formula"
+            : attribute.type === "stock"
+              ? "A stock, calculated in its balance space"
+              : attribute.type === "related"
+                ? "Calculated over related elements"
+                : "Calculated by a formula"
         }
         data-pending={pending ? "true" : undefined}
       >
         {attribute.value || "–"}
+      </span>
+    );
+  } else if (attribute.type === "table") {
+    // A table is edited in the element's attribute editor (#222).
+    field = (
+      <span className="px-2 text-sm text-muted-foreground" title="A table: edit it in the element's attributes">
+        {describeLookupTable(String(attribute.value ?? ""))}
       </span>
     );
   } else if (attribute.type === "multiselect") {
@@ -206,17 +226,30 @@ function AttributeCell({
         aria-label={attribute.name}
       />
     );
+  } else if (attribute.type === "number") {
+    field = (
+      <NumberInput
+        value={attribute.value}
+        disabled={disabled}
+        onFocus={onBegin}
+        onClick={stop}
+        onKeyDown={stop}
+        onValueChange={(value) => onChange(attribute.id, value)}
+        className={cn(fieldClass, "w-24")}
+        aria-label={attribute.name}
+      />
+    );
   } else {
     field = (
       <Input
-        type={attribute.type === "number" ? "number" : "text"}
+        type="text"
         value={attribute.value}
         disabled={disabled}
         onFocus={onBegin}
         onClick={stop}
         onKeyDown={stop}
         onChange={(event) => onChange(attribute.id, event.target.value)}
-        className={cn(fieldClass, attribute.type === "number" ? "w-24" : "min-w-[120px]")}
+        className={cn(fieldClass, "min-w-[120px]")}
         aria-label={attribute.name}
       />
     );
@@ -893,11 +926,7 @@ export function ConnectedCanvasTableMode(
                 ...node.data,
                 // Formulas that use this value give a new result at once:
                 // the table, rules and exports read the stored result.
-                attributes: recalculateDerivedAttributes(
-                  (node.data.attributes ?? []).map((attr) =>
-                    attr.id === attributeId ? { ...attr, value } : attr,
-                  ),
-                ),
+                attributes: recalculateDerivedAttributes(withValue(node.data.attributes ?? [], attributeId, value)),
               },
             }
           : node,

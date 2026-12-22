@@ -47,6 +47,7 @@ export function CanvasToolbar({
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
   const setEdges = useDiagramStore((state) => state.setEdges);
+  const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   const undo = useDiagramStore((state) => state.undo);
   const redo = useDiagramStore((state) => state.redo);
   const canUndo = useDiagramStore((state) => state.past.length > 0);
@@ -58,6 +59,7 @@ export function CanvasToolbar({
     if (!selectedEdge) return;
     const patch = computeStraightenedEdge(selectedEdge, nodes);
     if (!patch) return;
+    takeSnapshot();
     setEdges((current) =>
       current.map((edge) =>
         edge.id === selectedEdge.id
@@ -65,7 +67,7 @@ export function CanvasToolbar({
           : edge,
       ),
     );
-  }, [nodes, selectedEdge, setEdges]);
+  }, [nodes, selectedEdge, setEdges, takeSnapshot]);
 
   const {
     snapNodesEnabled,
