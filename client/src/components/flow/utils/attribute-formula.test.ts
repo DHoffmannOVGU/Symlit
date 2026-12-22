@@ -69,7 +69,7 @@ test("an input without a value means not calculable yet, not zero and not a mist
   const empty = [number("mass", "mass", ""), number("price", "price", "10")];
   assert.throws(
     () => calc("[mass] * [price]", empty),
-    (error) => isFormulaPending(error) && /"mass" has no value yet/.test((error as Error).message),
+    (error) => isFormulaPending(error) && /"mass" of this element has no value yet/.test((error as Error).message),
   );
   // The same for a division by zero, which an empty or zero input produces.
   assert.throws(() => calc("[price] / 0", empty), isFormulaPending);
@@ -99,10 +99,23 @@ test("mistakes in a formula are errors, and say what is wrong", () => {
   assert.match(message("round([mass], 0.5)"), /decimals/);
   assert.match(message("sqrt(-4)"), /negative/);
   assert.match(message(""), /required/);
-  assert.match(message("[rush] + 1", [{ id: "rush", name: "rush", value: "true", unit: "", type: "boolean" }]), /not numeric/);
-  // A formula cannot refer to itself, directly or in a circle.
+  assert.match(message("[rush] + 1", [{ id: "rush", name: "rush", value: "true", unit: "", type: "boolean" }]), /"rush" of this element holds "true", which is not a number/);
+  assert.match(message("[capacity] * 3.7", [number("capacity", "capacity", "78 Ah")]), /"capacity" of this element holds "78 Ah", which is not a number/);
+  // A formula cannot refer to itself, directly or in a circle that does not settle.
   const circle = [derived("a", "a", "[b] + 1"), derived("b", "b", "[a] + 1")];
   assert.throws(() => evaluateDerivedAttribute(circle[0], circle), /Circular/);
+});
+
+test("the editor calculates as Validate and exports do: a loop that settles has a value (#269)", () => {
+  const loop = [number("in", "in", "10"), derived("x", "x", "[in] + [y]"), derived("y", "y", "[x] * 0.5")];
+  assert.equal(evaluateDerivedAttribute(loop[1], loop).value, 20);
+  assert.deepEqual(
+    recalculateDerivedAttributes(loop).map((attribute) => attribute.value),
+    ["10", "20", "10"],
+  );
+  // A value read twice per step is calculated once: a long chain stays quick.
+  const chain = [number("a0", "a0", "1"), ...Array.from({ length: 40 }, (_, index) => derived(`a${index + 1}`, `a${index + 1}`, `[a${index}] + [a${index}]`))];
+  assert.equal(evaluateDerivedAttribute(chain[40], chain).value, 2 ** 40);
 });
 
 test("results are shown without rounding noise", () => {
