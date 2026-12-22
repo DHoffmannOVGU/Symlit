@@ -5,6 +5,7 @@ import type { AppConfig } from "../config";
 import { registerAiRoutes } from "./ai";
 import { registerExportRoutes } from "./export";
 import { registerFlowRoutes } from "./flow";
+import { registerHowSureRoutes } from "./how-sure";
 import { registerPatternRoutes } from "./patterns";
 import { registerProjectRoutes } from "./projects";
 import { registerProjectTemplateRoutes } from "./project-templates";
@@ -59,6 +60,8 @@ export async function registerRoutes(
   registerFlowRoutes(app);
   registerTimelineRoutes(app);
   registerShareRoutes(app, config);
+  // Experiment: how sure is this number.
+  registerHowSureRoutes(app);
 
   // Terminal handler for /api/*: must be registered after every real route
   // above and before the SPA/vite catch-all (server/index.ts), so unmatched
