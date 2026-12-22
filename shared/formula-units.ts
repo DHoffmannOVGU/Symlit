@@ -399,14 +399,34 @@ export class FormulaUnits {
       }
     };
     if (node.kind === "share") return this.share(owner, node, ofCandidate, own, warn);
+    const nested = this.nested(own, warn);
     for (const condition of [step.where, node.kind === "quantified" ? node.has : null]) {
       if (!condition) continue;
-      for (const candidate of related) checkCondition(condition, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn);
+      for (const candidate of related) checkCondition(condition, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn);
     }
     if (node.kind === "quantified") return UNKNOWN;
     if (node.fn === "count") return plain();
     if (node.fn === "list" || !node.value) return UNKNOWN;
     return this.summed(node.fn, node.value, related, ofCandidate, own, warn);
+  }
+
+  /**
+   * The unit of an aggregate inside another, on one of the related elements,
+   * as its value is calculated (#459); `own` stays the formula's element. What
+   * does not fit in it is said for the first element only: it is one mistake.
+   */
+  private nested(own: (name: string) => InferredUnit, warn: (message: string) => void) {
+    const told = new Set<AggregateExpr | ShareExpr | QuantifiedExpr>();
+    return (candidate: RelatedElement): UnitSources["related"] =>
+      (inner) => {
+        const problems: string[] = [];
+        const unit = this.related(candidate, inner, own, (message) => problems.push(message));
+        if (problems.length > 0 && !told.has(inner)) {
+          told.add(inner);
+          problems.forEach(warn);
+        }
+        return unit;
+      };
   }
 
   /**
@@ -449,9 +469,10 @@ export class FormulaUnits {
     warn: (message: string) => void,
   ): InferredUnit {
     // Each related element's value, in its units; they must agree to be added up.
+    const nested = this.nested(own, warn);
     const values = related.map((candidate) => ({
       candidate,
-      unit: inferUnit(value, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn),
+      unit: inferUnit(value, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn),
     }));
     const withUnit = values.filter((value): value is { candidate: RelatedElement; unit: InferredUnit & { kind: "unit" } } => value.unit.kind === "unit");
     if (withUnit.length === 0) return values.some((value) => value.unit.kind === "plain") ? plain(values[0].unit.kind === "plain" ? values[0].unit.factor : 1) : UNKNOWN;

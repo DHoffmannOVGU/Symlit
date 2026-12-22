@@ -80,6 +80,8 @@ export interface ValidationMetamodel {
   typeNodes: ValidationTypeNode[];
   relationEdges: ValidationRelationEdge[];
   parentMap: Map<string, Set<string>>;
+  /** Which types an element fits, with Same as (shared/same-as.ts); without it, `parentMap`. */
+  fitMap?: Map<string, Set<string>>;
   /**
    * The attributes that Related Formulas and rules read from other elements
    * (see readAttributeKeys). An element missing one of its type's attributes
@@ -224,8 +226,8 @@ function realizeEdges(
       return;
     }
 
-    const sourceAncestors = getTypeAncestors(sourceTypeId, metamodel.parentMap);
-    const targetAncestors = getTypeAncestors(targetTypeId, metamodel.parentMap);
+    const sourceAncestors = getTypeAncestors(sourceTypeId, metamodel.fitMap ?? metamodel.parentMap);
+    const targetAncestors = getTypeAncestors(targetTypeId, metamodel.fitMap ?? metamodel.parentMap);
     const matchingMetaEdges = metamodel.relationEdges.filter(
       (meta) =>
         !!meta.sourceTypeId &&
@@ -382,6 +384,7 @@ function checkMultiplicities(
     .map((node) => ({
       node,
       ancestors: getTypeAncestors(node.data!.typeId!, metamodel.parentMap),
+      fits: getTypeAncestors(node.data!.typeId!, metamodel.fitMap ?? metamodel.parentMap),
     }));
 
   for (const { meta, source, target } of constrained) {
@@ -404,12 +407,14 @@ function checkMultiplicities(
       direction: "to" | "from",
     ) => {
       if (!isConstraining(range)) return;
-      for (const { node, ancestors } of typedParts) {
-        if (!ancestors.has(ownTypeId)) continue;
+      for (const { node, ancestors, fits } of typedParts) {
+        if (!fits.has(ownTypeId)) continue;
         const own = instances.filter((edge) =>
           direction === "to" ? edge.source === node.id : edge.target === node.id,
         );
         const count = own.length;
+        // What a type that is only Same as its own defines is open to it, not asked of it.
+        if (count === 0 && !ancestors.has(ownTypeId)) continue;
         if (count >= range.min && (range.max === null || count <= range.max)) continue;
         issues.push({
           type: "node",

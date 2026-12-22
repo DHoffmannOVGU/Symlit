@@ -79,11 +79,11 @@ element:
   calculated. The condition compares as `where` does: an empty number compared by size (`<`, `>`)
   makes the result *not calculated yet*.
 - `count([zones])`: how many options of a Multiselect attribute are chosen (0 when none).
-- `lowest([consumption])` and `highest([consumption])`: the lowest and highest value of a Number's
-  **range**, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
+- `lowest([consumption])` and `highest([consumption])`: the lowest and highest value of the
+  **range** of a number, entered or calculated, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
   aggregate they read the related element's range: `sum(highest([mass]) of "consists of")`. Where a
   bound is not set, the value itself counts: a value without a range is its own lowest and highest.
-  On an attribute that is not a Number they are a mistake.
+  On an attribute of another kind they are a mistake.
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
   A date plus or minus days is a date: `[brew date] + [lead time] / 24` gives `2027-01-03T12:00`,
@@ -273,11 +273,15 @@ used wherever the general type is allowed) and its **attributes** (a new element
 well as the specialised type's own; an attribute the specialised type defines itself wins). The
 style is not inherited: each type has its own.
 
-**Same as** says that two types, often from metamodels made separately, mean the same thing. Model
-rules treat them as each other's supertype: a rule for Staff member also looks at Nurse team
-elements when Nurse team is Same as Staff member, and `type = "Staff member"` holds for them. It
-converts nothing: attributes keep their own names and units (say in its correspondences which
-ones match).
+**Same as** says that two types, often from metamodels made separately, mean the same thing. An
+element of one is accepted where the other is: in the allowed relationships (its multiplicity
+counts once such a relationship is drawn), in a pattern's slots and in model rules. A rule for Staff
+member also looks at Nurse team elements when Nurse team is Same as Staff member, and
+`type = "Staff member"` holds for them. The rule reads an attribute of the other type by the one its
+correspondences say is **the same**, or by one of the same name. Where there is neither (a *similar*
+one is not the same), Validate says that the rule could not be checked, rather than that the value is
+missing. Same as converts nothing and passes no attributes on: values keep their units, and formulas
+still read each type's own attribute names.
 
 ### Attributes on relationships
 

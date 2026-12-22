@@ -37,7 +37,7 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy } = useDiagramModel();
+  const { projectId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
   const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
@@ -189,6 +189,7 @@ export function useDiagramValidation({
         typeNodes,
         relationEdges,
         parentMap,
+        fitMap,
         readAttributes: readAttributeKeys(ruleGraph?.elements ?? nodes.map((node) => ({ attributes: node.data?.attributes })), modelRules),
       },
       // Multiplicities count the relationships of all the model's diagrams, as formulas and rules do.
@@ -242,6 +243,7 @@ export function useDiagramValidation({
     edges,
     nodes,
     parentMap,
+    fitMap,
     projectType,
     modelRules,
     inheritedModelRuleIds,

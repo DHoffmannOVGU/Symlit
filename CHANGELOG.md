@@ -23,6 +23,14 @@
   what the space comes to hold, and Validate checks rules and ranges over the whole span and says when
   they are first broken. Values shown elsewhere are those at the end of the span. The Unknown attribute
   of the design is not built yet.
+- **Same as** (#382, part of #381): elements of a type fit the relationships and
+  pattern slots of the types it is Same as, and a rule reads them by the
+  attributes said to be the same. Where there is none, Validate says that the
+  rule could not be checked instead of reporting a missing value.
+- **Paste** brings the relationships between the copied elements along, with
+  their values (part of #466), and says how many lead elsewhere and were left out.
+- `lowest()` and `highest()` read the range of a calculated value too (#457), and
+  units are checked through an aggregate inside another (#459).
 - **Dates and counting in formulas** (#401, #446, part of #432): `year`, `month`, `day` and
   `date(year, month, day)`, whole calendar months with `months(from, to)` and
   `addmonths(date, n)`, and `comb(n, k)` and `factorial(n)`.
