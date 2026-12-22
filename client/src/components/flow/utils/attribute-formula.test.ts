@@ -278,5 +278,7 @@ test("lowest() and highest() read the range of a Number in the element panel", (
   const consumption: NodeAttribute = { ...number("c", "consumption", "12"), range: { min: "8", max: "20" } };
   assert.equal(calc("round(900 / highest([consumption]))", [consumption]), 45);
   assert.equal(calc("900 / lowest([consumption])", [consumption]), 112.5);
-  assert.throws(() => calc("lowest([consumption])", [number("c", "consumption", "12")]), (error: unknown) => isFormulaPending(error));
+  // Without a range, a value is its own lowest and highest; without a value there is none (#389).
+  assert.equal(calc("lowest([consumption])", [number("c", "consumption", "12")]), 12);
+  assert.throws(() => calc("lowest([consumption])", [number("c", "consumption", "")]), (error: unknown) => isFormulaPending(error));
 });

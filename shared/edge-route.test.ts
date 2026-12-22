@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fitRoute, routeLabelPoint, routePath, simplifyRoute, ROUTE_TOLERANCE } from "./edge-route";
+import { applyEdgeLayout, fitRoute, routeLabelPoint, routePath, simplifyRoute, ROUTE_TOLERANCE } from "./edge-route";
 
 const isRightAngled = (points: Array<{ x: number; y: number }>) =>
   points.every((point, index) => index === 0 || point.x === points[index - 1].x || point.y === points[index - 1].y);
@@ -88,4 +88,27 @@ test("the path rounds corners and the label goes on the longest segment", () => 
   assert.ok(path.includes("Q 0,40"));
   assert.ok(path.endsWith("L 200,40"));
   assert.deepEqual(routeLabelPoint(points), { x: 100, y: 40 });
+});
+
+test("Magic layout's answer sets a relationship's sides and route and keeps its other data", () => {
+  const edge = { id: "e", source: "a", target: "b", sourceHandle: "right", targetHandle: "left", data: { label: "consists of", pathType: "bezier" } };
+  const route = { points: [{ x: 0, y: 0 }, { x: 0, y: 90 }] };
+  const layout = {
+    sourceHandle: "bottom" as const,
+    targetHandle: "top" as const,
+    sourceAnchor: { side: "bottom" as const, offset: 0.5 },
+    targetAnchor: { side: "top" as const, offset: 0.5 },
+    route,
+  };
+  const applied = applyEdgeLayout(edge, layout);
+  assert.deepEqual(applied, {
+    ...edge,
+    sourceHandle: "bottom",
+    targetHandle: "top",
+    data: { label: "consists of", pathType: "smoothstep", sourceAnchor: layout.sourceAnchor, targetAnchor: layout.targetAnchor, route },
+  });
+  // Not part of the next layout (it now ends inside another element): the earlier route goes, the rest stays.
+  const { route: _route, ...rest } = applied.data as typeof applied.data & { route: unknown };
+  assert.deepEqual(applyEdgeLayout(applied, undefined), { ...applied, data: rest });
+  assert.equal(applyEdgeLayout(edge, undefined), edge);
 });

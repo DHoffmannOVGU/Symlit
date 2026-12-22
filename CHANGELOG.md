@@ -3,6 +3,25 @@
 ## Unreleased
 
 ### Added
+- **Dates and counting in formulas** (#401, #446, part of #432): `year`, `month`, `day` and
+  `date(year, month, day)`, whole calendar months with `months(from, to)` and
+  `addmonths(date, n)`, and `comb(n, k)` and `factorial(n)`.
+- **Validate** reports a rule that compares different units (#410), a rule or
+  formula that compares a list with a value that is not one of its options (#421),
+  a text added to a number (#390), and an `ifempty` around `sum` or `count`,
+  whose default is never used (#415).
+- **The table sorts by a column** (part of #332): a click on a heading sorts the
+  elements or relationships by it, a second click the other way round, a third
+  as before. Empty cells come last, and rows stay where they are while a value
+  is being typed.
+- **More units** (#324, #325, #365, #404, #437): money with prefixes and words
+  (k€, Mio. €, bn $), mol, Wp, cal, and the units of building physics
+  (W/m²K, kKh). K, °C and °F convert with their zero points in unit checks:
+  a Celsius value where kelvins are meant is reported with what to add.
+- **Ranges** (#308, #309, #353): a range can be given to a calculated
+  attribute too, ranges on relationships are checked, and a range changed on a
+  type reaches the elements that had the type's. An element with a range of its
+  own keeps it; its panel says so and offers the type's.
 - **Metamodel library**: verified metamodels every user can copy and own,
   under **Library** on the project list and from the New project dialog:
   PPR (product, process, resource), Requirements and Process FMEA. Each
@@ -293,6 +312,15 @@
   the panel, as Validate and exports already calculated it, and messages are
   the same in both places: `"capacity" of this element holds "78 Ah", which
   is not a number.` (#269)
+- **Empty values in formulas** (#279, #372): when there are related elements
+  and one of them has no value to take, or a `where` cannot be decided for it,
+  the result stays empty and names the element and attribute, instead of
+  `ifempty` giving its default. Some values that showed 0 become empty with a
+  reason; `sum(ifempty([x], 0) of "…")` gives a default per element. `[x] is
+  set` is no for a value there is nothing for (the end of a chain).
+- `lowest([x])` and `highest([x])` of a value without a range give the value (#389).
+- Adding two dates, or multiplying one, is a mistake instead of a number of
+  days since 1970 (#430).
 - Fewer dependencies: `framer-motion`, `react-hook-form`, `@hookform/resolvers`,
   `date-fns`, `drizzle-zod`, `@tailwindcss/vite` and `@tailwindcss/typography`
   are gone (70 packages in the lockfile, among them an unused native SQLite
@@ -343,6 +371,32 @@
   available under Apache-2.0.
 
 ### Fixed
+- **A rule whose own calculation fails says so** (#456): a division by zero, a
+  square root of a negative or a text in a calculation made the comparison
+  silently not hold, and with `not` in front it held. Validate (editor and API)
+  now lists the rule as "could not be checked" for the element, with the
+  calculation and why, and the rule does not hold under `not`, `none of` or
+  `all of` either. The same goes for a calculated attribute without a value
+  under `not`. A guard that decides the condition (`[ohmic power] > 0 and …`)
+  leaves nothing to report.
+- **Validate names mistakes that passed without a word:** a rule whose target
+  is a relationship or no type at all (part of #400); an attribute of an
+  unknown kind (#196; `text`, `bool` and `yesno` in a file are read as the kind
+  they mean); an entered attribute that takes the place of one the supertype
+  calculates (#255); and an element that stands for many through a quantity,
+  added up once over another relationship (part of #316).
+- **Formulas of a subtype read what it inherits** (#358): the type editor called
+  them invalid and could not save the type, and Validate reported them on the
+  metamodel, though the model calculated them correctly.
+- **Validate waits for the metamodel** (#438): pressed before it was loaded, it
+  reported every element as having a missing type. When the metamodel cannot be
+  loaded, it says that the model was not checked.
+- **Sheets say why they are empty** (#341): a level whose relationship runs the
+  other way or does not exist, and a column for an attribute nothing has.
+- **Dates with a time of day are shown** (part of #420), in a date and time field,
+  where the panel and the table showed an empty date.
+- **Calculated values keep their digits** (#431): they were cut to six decimals,
+  so that 0.0000005 became 0. Values under 0.1 now keep six significant digits.
 - **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
   recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
   reported as not settling, leaving half its values empty. Repeating the loop

@@ -17,7 +17,7 @@
  * attribute without a unit fits anything. Nothing here changes a value: the
  * findings are warnings Validate shows.
  */
-import { literalValue, readFormula, type AggregateExpr, type Expr, type ReferenceExpr, type ShareExpr } from "./expression";
+import { literalValue, readFormula, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
   resolveAttributeReference,
@@ -36,10 +36,13 @@ import {
   parseUnit,
   sameDimension,
   sameScale,
+  temperatureConversion,
+  temperatureSum,
   unitPower,
   unitProduct,
   type Unit,
 } from "./unit-algebra";
+import { FORMULA_FUNCTIONS } from "./formula";
 
 /**
  * What a part of a formula is known to be: a value in a unit; a plain value
@@ -61,8 +64,8 @@ const plain = (factor = 1): InferredUnit => ({ kind: "plain", factor });
 export interface UnitSources {
   /** The unit of `[name]`: an attribute of the element the formula looks at. */
   reference(name: string): InferredUnit;
-  /** The unit of a value over related elements: an aggregate, or a share of routes. */
-  related(node: AggregateExpr | ShareExpr, warn: (message: string) => void): InferredUnit;
+  /** The unit of a value over related elements: an aggregate, or a share of routes. Of a phrase (any of …), only its conditions are checked. */
+  related(node: AggregateExpr | ShareExpr | QuantifiedExpr, warn: (message: string) => void): InferredUnit;
   /** The unit of `own [name]`: an attribute of the element the formula belongs to. */
   own(name: string): InferredUnit;
 }
@@ -83,7 +86,10 @@ function agree(left: InferredUnit, right: InferredUnit, doing: string, warn: (me
   // A number in the formula may carry a unit of its own (8760 h a year, 9.81 m/s²): then only the plain cases are checked.
   const unconverted = sameScale(left.factor, 1) && sameScale(right.factor, 1);
   if (!unconverted) return { kind: "unit", unit: a, factor };
-  if (!sameDimension(a, b)) {
+  const conversion = temperatureConversion(b, a);
+  if (conversion) {
+    warn(`it ${doing} temperatures in ${a.text} and ${b.text}, which count from different zero points (${b.text} to ${a.text}: ${conversion})`);
+  } else if (!sameDimension(a, b)) {
     warn(`it ${doing} ${a.text} and ${b.text}, which measure different things (${describeDimension(a)} and ${describeDimension(b)})`);
   } else if (!sameScale(a.scale, b.scale)) {
     warn(`it ${doing} ${a.text} and ${b.text} without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})`);
@@ -100,7 +106,25 @@ function times(left: InferredUnit, right: InferredUnit, power: 1 | -1): Inferred
   return { kind: "unit", unit: unitProduct(a, b, power), factor };
 }
 
+/**
+ * Temperatures added or subtracted (#324): a difference, or a temperature in
+ * the scale it was in. One a plain number is added to is in no known scale any
+ * more: the number may convert it ([T] + 273.15). Undefined for anything else.
+ */
+function temperaturesTogether(left: InferredUnit, right: InferredUnit, operator: "+" | "-"): InferredUnit | undefined {
+  const [value, other] = left.kind === "unit" ? [left, right] : [right, left];
+  if (value.kind !== "unit") return undefined;
+  if (other.kind === "plain") {
+    const { temperature, ...unit } = value.unit;
+    return temperature ? { ...value, unit } : undefined;
+  }
+  if (left.kind !== "unit" || right.kind !== "unit" || !sameScale(left.factor, 1) || !sameScale(right.factor, 1)) return undefined;
+  const unit = temperatureSum(left.unit, right.unit, operator);
+  return unit ? { kind: "unit", unit, factor: 1 } : undefined;
+}
+
 const DAYS = parseUnit("d")!;
+const MONTHS = parseUnit("months")!;
 
 /**
  * A value added to or taken from a date counts as days (#403). One in
@@ -115,14 +139,15 @@ function dateStep(step: InferredUnit, doing: "adds" | "subtracts", warn: (messag
     warn(`it ${doing} ${step.unit.text} ${to} a date, but only a time (in days) can be added to or taken from a date (${step.unit.text} is ${describeDimension(step.unit)})`);
   } else if (!sameScale(step.unit.scale, DAYS.scale)) {
     warn(
-      `it ${doing} a value in ${step.unit.text} ${to} a date, which counts it as days: multiply by ${formatFactor(conversionFactor(step.unit, DAYS))} to convert`,
+      `it ${doing} a value in ${step.unit.text} ${to} a date, which counts it as days: multiply by ${formatFactor(conversionFactor(step.unit, DAYS))} to convert` +
+        (sameScale(step.unit.scale, MONTHS.scale) ? ", or use addmonths(date, n) for calendar months" : ""),
     );
   }
 }
 
 const SAME_UNIT_FUNCTIONS = new Set(["min", "max", "sum", "avg", "ifempty"]);
 const FIRST_ARGUMENT_FUNCTIONS = new Set(["round", "floor", "ceil", "abs"]);
-const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg"]);
+const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin", "acos", "atan", "rad", "deg", "factorial", "comb"]);
 
 export function inferUnit(node: Expr, sources: UnitSources, warn: (message: string) => void): InferredUnit {
   const infer = (child: Expr) => inferUnit(child, sources, warn);
@@ -143,9 +168,12 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
           return { kind: "unit", unit: parseUnit("d")!, factor: 1 };
         }
         if (left.kind === "date" || right.kind === "date") {
-          if (left.kind !== right.kind) dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
+          if (left.kind === right.kind) return UNKNOWN; // Two dates added: the calculation refuses it (#430).
+          dateStep(left.kind === "date" ? right : left, node.operator === "+" ? "adds" : "subtracts", warn);
           return { kind: "date" };
         }
+        const temperature = temperaturesTogether(left, right, node.operator);
+        if (temperature) return temperature;
         return agree(left, right, node.operator === "+" ? "adds" : "subtracts", warn);
       }
       if (node.operator === "*") return times(left, right, 1);
@@ -158,7 +186,12 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
     }
     case "call": {
       const name = node.name.toLowerCase();
-      if (name === "today") return { kind: "date" };
+      if (FORMULA_FUNCTIONS[name]?.givesDate) {
+        node.args.forEach(infer);
+        return { kind: "date" };
+      }
+      if (name === "months") return { kind: "unit", unit: MONTHS, factor: 1 };
+      if (name === "year" || name === "month" || name === "day") return plain();
       if (name === "pi") return plain(Math.PI);
       // count([zones]) is a plain number; a bound of a range is in the attribute's own unit.
       const [first] = node.args;
@@ -211,6 +244,9 @@ export function checkCondition(condition: Expr, sources: UnitSources, warn: (mes
       if (!condition.right || literalValue(condition.left) !== null || literalValue(condition.right) !== null) return;
       agree(inferUnit(condition.left, sources, warn), inferUnit(condition.right, sources, warn), "compares", warn);
       return;
+    case "quantified":
+      sources.related(condition, warn);
+      return;
     default:
       return;
   }
@@ -218,15 +254,21 @@ export function checkCondition(condition: Expr, sources: UnitSources, warn: (mes
 
 /**
  * Whether the result fits the attribute's own unit. Units with a word of
- * their own ("doses") are left alone here: there is no telling whether
- * "kg CO2e" is meant to be kg.
+ * their own ("doses") are compared only when the words are the same ("kg
+ * CO2e" into "t CO2e"). Different words are left alone: there is no telling
+ * whether "kg CO2e" is meant to be kg, and the headcount (people) of the
+ * doctors' teams rightly fills an attribute in doctors.
  */
 export function resultUnitProblem(result: InferredUnit, declared: Unit | undefined): string | null {
   if (!declared || result.kind !== "unit") return null;
   const unit = result.unit;
-  if (hasOwnWords(declared) || hasOwnWords(unit)) return null;
   if (Number.isNaN(result.factor)) return null;
   const unconverted = sameScale(result.factor, 1);
+  if ((hasOwnWords(declared) || hasOwnWords(unit)) && !sameDimension(unit, declared)) return null;
+  const conversion = unconverted ? temperatureConversion(unit, declared) : null;
+  if (conversion) {
+    return `it gives a temperature in ${unit.text}, but the attribute is in ${declared.text}, which counts from another zero point: ${conversion} to convert`;
+  }
   // A number in the formula may carry a unit (8760 h a year): a quantity that differs is only reported without one.
   if (!sameDimension(unit, declared)) {
     if (!unconverted) return null;
@@ -289,14 +331,7 @@ export class FormulaUnits {
       const warn = (message: string) => {
         if (!problems.includes(message)) problems.push(message);
       };
-      const own = (name: string): InferredUnit => {
-        try {
-          return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, attribute.id));
-        } catch {
-          return UNKNOWN;
-        }
-      };
-      const result = inferUnit(node, { reference: own, own, related: (path, warnPath) => this.related(owner, path, own, warnPath) }, warn);
+      const result = inferUnit(node, this.sourcesOf(owner, attribute.id), warn);
       this.memo.set(key, { result, problems });
       return { result, problems };
     } finally {
@@ -304,9 +339,28 @@ export class FormulaUnits {
     }
   }
 
+  /** What does not fit in a rule's condition, for an element it looks at (#410). */
+  conditionProblems(owner: GraphElement, condition: Expr): string[] {
+    const problems = new Set<string>();
+    checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message));
+    return Array.from(problems);
+  }
+
+  /** Where an element's formula (of the attribute `exclude`) or a rule about it gets its units from. */
+  private sourcesOf(owner: GraphElement, exclude?: string): UnitSources {
+    const own = (name: string): InferredUnit => {
+      try {
+        return this.attributeUnit(owner, resolveAttributeReference(name, owner.attributes, exclude));
+      } catch {
+        return UNKNOWN;
+      }
+    };
+    return { reference: own, own, related: (path, warn) => this.related(owner, path, own, warn) };
+  }
+
   private related(
     owner: GraphElement,
-    node: AggregateExpr | ShareExpr,
+    node: AggregateExpr | ShareExpr | QuantifiedExpr,
     own: (name: string) => InferredUnit,
     warn: (message: string) => void,
   ): InferredUnit {
@@ -321,9 +375,11 @@ export class FormulaUnits {
       }
     };
     if (node.kind === "share") return this.share(owner, node, ofCandidate, own, warn);
-    if (step.where) {
-      for (const candidate of related) checkCondition(step.where, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn);
+    for (const condition of [step.where, node.kind === "quantified" ? node.has : null]) {
+      if (!condition) continue;
+      for (const candidate of related) checkCondition(condition, { reference: ofCandidate(candidate), own, related: () => UNKNOWN }, warn);
     }
+    if (node.kind === "quantified") return UNKNOWN;
     if (node.fn === "count") return plain();
     if (node.fn === "list" || !node.value) return UNKNOWN;
     return this.summed(node.fn, node.value, related, ofCandidate, own, warn);
@@ -379,10 +435,13 @@ export class FormulaUnits {
     for (const other of withUnit.slice(1)) {
       const a = first.unit.unit;
       const b = other.unit.unit;
-      if (sameDimension(a, b) && sameScale(a.scale, b.scale)) continue;
+      const conversion = temperatureConversion(b, a);
+      if (!conversion && sameDimension(a, b) && sameScale(a.scale, b.scale)) continue;
       warn(
         `it takes ${fn} over values in ${a.text} (${first.candidate.name || "an element"}) and ${b.text} (${other.candidate.name || "an element"})` +
-          (sameDimension(a, b) ? ` without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})` : ", which measure different things"),
+          (conversion
+            ? `, temperatures that count from different zero points (${b.text} to ${a.text}: ${conversion})`
+            : sameDimension(a, b) ? ` without converting (1 ${a.text} = ${formatFactor(conversionFactor(a, b))} ${b.text})` : ", which measure different things"),
       );
       break;
     }

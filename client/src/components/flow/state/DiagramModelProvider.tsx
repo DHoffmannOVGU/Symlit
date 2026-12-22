@@ -1,3 +1,4 @@
+import { inheritedAttributes } from "@shared/type-attributes";
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import type { ProjectType } from "@shared/schema";
 import {
@@ -12,7 +13,7 @@ import {
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { useFlow } from "@/hooks/use-flow";
 import { useView } from "@/hooks/use-views";
-import type { NodeData } from "../types";
+import type { NodeAttribute, NodeData } from "../types";
 import { useMetamodelParts } from "../hooks/useMetamodelParts";
 import { useDiagramStore } from "./DiagramStoreProvider";
 
@@ -118,6 +119,14 @@ function useDiagramModelValue({
     () => typeParentMap(availablePartDefEdges, availablePartDefNodes),
     [availablePartDefEdges, availablePartDefNodes],
   );
+  /** The attributes a type inherits, given its own: its formulas read them too. */
+  const inheritedBy = useMemo(() => {
+    const inherited = inheritedAttributes(
+      availablePartDefNodes.map((type) => ({ id: type.id, attributes: type.data?.attributes })),
+      parentMap,
+    );
+    return (typeId: string, own: unknown) => inherited(typeId, own) as unknown as NodeAttribute[];
+  }, [availablePartDefNodes, parentMap]);
   const relationEdges = useMemo(
     () => availablePartDefEdges.filter((edge) => !isTypeLevelRelationType(edge.edgeType)),
     [availablePartDefEdges],
@@ -160,6 +169,7 @@ function useDiagramModelValue({
       inheritedModelRuleIds,
       typeMetaById,
       parentMap,
+      inheritedBy,
       relationEdges,
       configuredRelationTypes,
       edgeTypeCycle,
@@ -179,6 +189,7 @@ function useDiagramModelValue({
       inheritedModelRuleIds,
       typeMetaById,
       parentMap,
+      inheritedBy,
       relationEdges,
       configuredRelationTypes,
       edgeTypeCycle,

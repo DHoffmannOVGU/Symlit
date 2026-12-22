@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { AggregateExplanation } from "@shared/related-formula";
+import { DateInput } from "./DateInput";
 import { RelatedFormulaEditor } from "./RelatedFormulaEditor";
 import { MultiselectValue } from "./MultiselectValue";
 import { Button } from "@/components/ui/button";
@@ -651,14 +652,21 @@ export function AttributeRowEditor({
                     rows={1}
                     data-testid={`input-attr-value-${index}`}
                   />
+                ) : attr.type === "date" ? (
+                  <DateInput
+                    value={attr.value}
+                    onChange={(e) => onAttributeChange(attr.id, "value", e.target.value)}
+                    className="h-8 text-sm"
+                    data-testid={`input-attr-value-${index}`}
+                  />
                 ) : (
                   <Input
-                    type={attr.type === "date" ? "date" : "number"}
+                    type="number"
                     value={attr.value}
                     onChange={(e) =>
                       onAttributeChange(attr.id, "value", e.target.value)
                     }
-                    placeholder={attr.type === "number" ? "e.g. 150" : ""}
+                    placeholder="e.g. 150"
                     className="h-8 text-sm"
                     data-testid={`input-attr-value-${index}`}
                   />

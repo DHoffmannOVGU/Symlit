@@ -1,18 +1,20 @@
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
-import { outOfRangeIssues } from "@shared/attribute-range";
+import { outOfRangeIssues, outOfRangeRelationshipIssues } from "@shared/attribute-range";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
-import type {
-} from "../types";
 import { formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
-import { graphElementOf, RelatedCalculator } from "@shared/related-formula";
+import { graphElementOf, graphRelationshipOf, RelatedCalculator } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
-import { modelRuleIssues } from "@shared/model-rules";
+import { modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
+import { unknownKindIssues } from "@shared/attribute-kinds";
+import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { uncountedElementIssues } from "@shared/counted-elements";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { unknownIconIssues } from "@shared/icon-check";
 import { symbolIdOf } from "@shared/symbols";
@@ -33,7 +35,7 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
+  const { projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
   const [validationOpen, setValidationOpen] = useState(false);
@@ -112,16 +114,41 @@ export function useDiagramValidation({
     [applyIssueHighlights, projectType, toast],
   );
 
-  const handleValidate = useCallback(() => {
+  const validate = useCallback(() => {
     const symbolIds = () => new Set(nodes.flatMap((node) => {
       const id = symbolIdOf(typeof node.data?.icon === "string" ? node.data.icon : null);
       return id && symbols.find(id) ? [id] : [];
     }));
+    const typeNodes = availablePartDefNodes.map((node) => {
+      const data = node.data;
+      return {
+        id: node.id,
+        label: data?.label || node.id,
+        abstract: data?.abstract === true,
+        attributes: Array.isArray(data?.attributes) ? data.attributes : [],
+      };
+    });
+    // An attribute of a kind there is not (#196).
+    const kindIssues = () => [
+      ...unknownKindIssues(nodes.map(graphElementOf)),
+      ...unknownKindIssues(edges.map((edge) => ({ ...graphRelationshipOf(edge), id: edge.id })), "edge"),
+    ];
+    // A rule for a relationship, or for a type that is not there, checks nothing (#400).
+    const targetIssues = () =>
+      ruleGraph
+        ? unknownRuleTargetIssues(modelRules, ruleGraph, { firstNodeId: nodes[0]?.id, relationNames: relationEdges.map((edge) => edge.label) })
+        : [];
     if (projectType === "metamodel") {
       showResult([
         ...modelRuleIssues(modelRules, nodes, edges, ruleGraph, { projectType }),
+        ...targetIssues(),
+        ...kindIssues(),
+        // A type's own attribute that takes the place of one it inherits (#255).
+        ...redefinedAttributeIssues(typeNodes, parentMap, nodes.map((node) => node.id)),
         // A type's formula that cannot give a value leaves it empty on every element (#162).
-        ...invalidFormulaIssues(nodes.map(graphElementOf)),
+        ...invalidFormulaIssues(
+          nodes.map(graphElementOf).map((type) => ({ ...type, inherited: inheritedBy(type.id, type.attributes) })),
+        ),
         ...unknownIconIssues(nodes, symbolIds()),
         // A type's default outside the range given for it.
         ...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes }))),
@@ -134,15 +161,6 @@ export function useDiagramValidation({
     const issues: ValidationIssue[] = modelRuleIssues(modelRules, nodes, edges, ruleGraph, {
       projectType,
       inheritedRuleIds: inheritedModelRuleIds,
-    });
-    const typeNodes = availablePartDefNodes.map((node) => {
-      const data = node.data;
-      return {
-        id: node.id,
-        label: data?.label || node.id,
-        abstract: data?.abstract === true,
-        attributes: Array.isArray(data?.attributes) ? data.attributes : [],
-      };
     });
     const structuralIssues = validateInstanceModel(
       {
@@ -174,14 +192,26 @@ export function useDiagramValidation({
       ruleGraph ? wholeModelOf(ruleGraph) : undefined,
     );
     issues.push(...structuralIssues);
+    issues.push(...targetIssues(), ...kindIssues());
     issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
     // An icon an element cannot show (a misspelt name, a missing symbol) shows the box (#57).
     issues.push(...unknownIconIssues(nodes, symbolIds()));
-    // A Number whose value lies outside the range given for it, or whose range runs backwards.
-    issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes }))));
+    // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
+    const graph = ruleGraph ?? { elements: nodes.map(graphElementOf), relationships: [] };
+    const calculator = new RelatedCalculator(graph);
+    issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes })), calculator));
+    issues.push(
+      ...outOfRangeRelationshipIssues(
+        edges.map((edge) => {
+          const { name, attributes } = graphRelationshipOf(edge);
+          return { id: edge.id, source: edge.source, target: edge.target, name, attributes };
+        }),
+        graph,
+        calculator,
+      ),
+    );
     // A loop of formulas leaves values empty: say so, rather than let them be blank.
     if (ruleGraph) {
-      const calculator = new RelatedCalculator(ruleGraph);
       // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
       issues.push(
         ...unmatchedAggregateIssues(ruleGraph, calculator, nodes.map((node) => node.id), {
@@ -189,12 +219,16 @@ export function useDiagramValidation({
           attributeNames: typeNodes.flatMap((type) => type.attributes.map((attribute: { name?: string }) => attribute.name)),
         }),
       );
+      // An element that stands for many, added up as one (#316).
+      issues.push(...uncountedElementIssues(ruleGraph, calculator, nodes.map((node) => node.id)));
       issues.push(...unevenShareIssues(calculator, nodes.map((node) => node.id)));
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
       // A value marked unique within its type, given to several elements of it (#190).
       issues.push(...duplicateValueIssues(typeNodes, parentMap, ruleGraph.elements, nodes.map((node) => node.id)));
       // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
       issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
+      // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
+      issues.push(...comparisonAdviceIssues(ruleGraph, calculator, nodes.map((node) => node.id), modelRules));
     }
     showResult(issues);
   }, [
@@ -206,10 +240,38 @@ export function useDiagramValidation({
     projectType,
     modelRules,
     inheritedModelRuleIds,
+    inheritedBy,
     relationEdges,
     ruleGraph,
     symbols,
   ]);
+
+  // Pressed before the metamodel's types are here, Validate waits for them:
+  // without them every element would have a type that is missing (#438).
+  const [waiting, setWaiting] = useState(false);
+  const handleValidate = useCallback(() => {
+    if (metamodelStatus === "ready") {
+      validate();
+      return;
+    }
+    setWaiting(true);
+    if (metamodelStatus === "loading") {
+      toast({ title: "Loading the metamodel…", description: "The model is checked as soon as its types are here." });
+    }
+  }, [metamodelStatus, toast, validate]);
+  useEffect(() => {
+    if (!waiting || metamodelStatus === "loading") return;
+    setWaiting(false);
+    if (metamodelStatus === "ready") {
+      validate();
+      return;
+    }
+    toast({
+      title: "The model was not checked",
+      description: "Its metamodel could not be loaded. Reload the page and validate again.",
+      variant: "destructive",
+    });
+  }, [metamodelStatus, toast, validate, waiting]);
 
   return {
     applyIssueHighlights,

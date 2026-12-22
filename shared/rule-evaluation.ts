@@ -7,7 +7,7 @@
  * it hold, and which attributes it reads that are nowhere.
  */
 import type { ModelRule } from "./contracts";
-import { frameReferences, type Expr, type ReferenceExpr } from "./expression";
+import { frameReferences, printExpression, type Expr, type ReferenceExpr } from "./expression";
 import {
   isCalculatedAttribute,
   resolveAttributeReference,
@@ -70,71 +70,77 @@ export function ruleHolds(condition: Expr | null, element: GraphElement, calcula
 }
 
 /**
- * The calculated values a rule reads for an element that cannot be
- * calculated, with why (#151): `"shortest station box" of M4 (None of the
- * related elements has a value to take.)`. Such a rule silently does not
- * hold for the element; Validate says it could not be checked. Values
- * entered empty are not listed: an empty value is a value a rule can test.
+ * Something a rule needs that cannot be calculated, and why: a calculated
+ * attribute it reads, or (`calculation`) a side of a comparison in the rule
+ * itself, whose text is then the `name`.
  */
-export function ruleBlockers(condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): string[] {
-  return ruleBlockerDetails(condition, element, calculator).map(
-    (blocker) => `"${blocker.attributeName}" of ${blocker.ownerName}${blocker.why ? ` (${blocker.why})` : ""}`,
-  );
-}
+export type RuleBlocker = { ownerId: string; ownerName: string; name: string; calculation: boolean; why: string };
 
-/** A calculated value a rule reads that cannot be calculated, and why. */
-export type RuleBlocker = { ownerId: string; ownerName: string; attributeName: string; why: string };
+/** How a message names it: an attribute in quotes, a calculation as the rule writes it. */
+export const blockerName = (blocker: Pick<RuleBlocker, "name" | "calculation">) =>
+  blocker.calculation ? `\`${blocker.name}\`` : `"${blocker.name}"`;
 
 /**
- * `ruleBlockers`, as parts. A side of an `and` that is false without any
- * missing value decides the condition, and so does a side of an `or` that
- * holds (#180): what the other side reads cannot change the result, so it
- * is not listed (`[spare price] is set and ...` for an element without one).
+ * What keeps a rule from being decided for an element (#151, #456):
+ * calculated values it reads that cannot be calculated (`"shortest station
+ * box" of M4: None of the related elements has a value to take`), and
+ * calculations of its own without a result (`[heating power] / [ohmic
+ * power]`: Cannot divide by zero). Such a rule does not hold for the
+ * element, also under `not`; Validate says it could not be checked. Values
+ * entered empty are not listed: an empty value is a value a rule can test.
+ *
+ * Nothing is listed when the rule is decided without them: by a side of an
+ * `and` that is false or a side of an `or` that holds (#180), such as
+ * `[spare price] is set and ...` for an element without one.
  */
-export function ruleBlockerDetails(condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): RuleBlocker[] {
+export function ruleBlockers(condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): RuleBlocker[] {
   const found = new Map<string, RuleBlocker>();
-  const check = (read: { owner: GraphElement; attribute: GraphAttribute } | null) => {
-    if (!read || !isCalculatedAttribute(read.attribute) || calculator.hasValue(read.owner, read.attribute)) return;
-    const { owner, attribute } = read;
-    const key = `${owner.id}\u0000${attribute.id}`;
+  const add = (owner: GraphElement, id: string, blocker: Pick<RuleBlocker, "name" | "calculation">, message = "") => {
+    const key = `${owner.id}\u0000${id}`;
     if (found.has(key)) return;
-    const why = calculator.explain(owner.id, attribute.id).problem?.message?.trim().replace(/\.$/, "") ?? "";
-    found.set(key, { ownerId: owner.id, ownerName: owner.name || "an element", attributeName: attribute.name, why });
+    found.set(key, { ownerId: owner.id, ownerName: owner.name || "an element", ...blocker, why: message.trim().replace(/\.$/, "") });
+  };
+  /** Adds the calculated values a side reads that cannot be calculated; whether there are any. */
+  const addUncalculated = (side: Expr, related: RelatedElement | null) => {
+    const reads = frameReferences(side)
+      .map((reference) => attributeRead(reference, element, related))
+      .filter((read) => read && isCalculatedAttribute(read.attribute) && !calculator.hasValue(read.owner, read.attribute));
+    for (const read of reads) {
+      const { owner, attribute } = read!;
+      add(owner, attribute.id, { name: attribute.name, calculation: false }, calculator.explain(owner.id, attribute.id).problem?.message);
+    }
+    return reads.length > 0;
   };
   /** `related`: the related element a `where` or `has` is about; null for the rule's own element. */
   const walk = (node: Expr | null, related: RelatedElement | null) => {
-    if (!node) return;
+    const focus = related ?? element;
+    if (!node || calculator.verdict(focus, node, element) !== undefined) return;
     switch (node.kind) {
       case "and":
-      case "or": {
-        if (!related) {
-          // A side that decides the result on its own leaves nothing to check.
-          const decides = (side: Expr) =>
-            ruleHolds(side, element, calculator) === (node.kind === "or") && ruleBlockerDetails(side, element, calculator).length === 0;
-          if (decides(node.left) || decides(node.right)) return;
-        }
+      case "or":
         walk(node.left, related);
         walk(node.right, related);
         return;
-      }
       case "not":
         walk(node.operand, related);
         return;
       case "compare":
-        // Without the attribute, the comparison is about a missing value: nothing to calculate.
-        for (const reference of comparedReferences(node)) check(attributeRead(reference, element, related));
+        for (const side of node.right ? [node.left, node.right] : [node.left]) {
+          if (addUncalculated(side, related)) continue;
+          const problem = calculator.calculationProblem(focus, side, element);
+          const name = printExpression(side);
+          if (problem !== null) add(focus, name, { name, calculation: true }, problem);
+        }
         return;
       case "reference":
-        check(attributeRead(node, element, related));
+        addUncalculated(node, related);
         return;
-      case "quantified": {
-        const [step] = node.path;
-        for (const candidate of calculator.related((related ?? element).id, step.selector)) {
-          walk(step.where, candidate);
+      case "quantified":
+        for (const candidate of calculator.phraseElements(node, focus, element).undecided) {
+          walk(node.path[0].where, candidate);
           walk(node.has, candidate);
         }
         return;
-      }
       default:
         return;
     }
@@ -233,7 +239,7 @@ function editDistance(a: string, b: string): number {
 }
 
 /** The known name closest to a misspelt one, when it is close enough to be a typo. */
-function closestName(name: string, known: Iterable<string>): string | null {
+export function closestName(name: string, known: Iterable<string>): string | null {
   const key = attributeKey(name);
   let best: { name: string; distance: number } | null = null;
   for (const candidate of Array.from(known)) {

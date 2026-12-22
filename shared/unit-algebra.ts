@@ -20,7 +20,16 @@ export interface Unit {
   scale: number;
   /** The unit as written, for messages. */
   text: string;
+  /**
+   * The temperature scale, when the unit is K, °C or °F alone (#324). They
+   * measure one quantity but count from different zero points, so a value in
+   * one is not a value in another. A difference of two temperatures has none:
+   * it is the same number of K as of °C.
+   */
+  temperature?: TemperatureScale;
 }
+
+export type TemperatureScale = "K" | "°C" | "°F";
 
 type BaseUnit = { dimension: Dimension; scale: number };
 
@@ -30,6 +39,7 @@ const T = "time";
 const I = "current";
 const TEMP = "temperature";
 const DATA = "data";
+const AMOUNT = "amount of substance";
 
 const base = (dimension: Dimension, scale = 1): BaseUnit => ({ dimension, scale });
 
@@ -56,11 +66,32 @@ const PREFIXABLE: Record<string, BaseUnit> = {
   bit: base({ [DATA]: 1 }),
   VA: base({ [M]: 1, [L]: 2, [T]: -3 }),
   var: base({ [M]: 1, [L]: 2, [T]: -3 }),
+  // Watt-peak, the nameplate of a solar module, is a power: kWp/kW is a plain ratio.
+  Wp: base({ [M]: 1, [L]: 2, [T]: -3 }),
+  cal: base({ [M]: 1, [L]: 2, [T]: -2 }, 4.184),
+  mol: base({ [AMOUNT]: 1 }),
 };
 
 const PREFIXES: Record<string, number> = {
   p: 1e-12, n: 1e-9, µ: 1e-6, μ: 1e-6, u: 1e-6, m: 1e-3, c: 1e-2, d: 1e-1, h: 1e2, k: 1e3, M: 1e6, G: 1e9, T: 1e12,
 };
+
+/** Currencies. There are no exchange rates: € and $ stay different things. */
+const MONEY: Record<string, BaseUnit> = {
+  "€": base({ EUR: 1 }),
+  EUR: base({ EUR: 1 }),
+  $: base({ USD: 1 }),
+  USD: base({ USD: 1 }),
+  "£": base({ GBP: 1 }),
+  GBP: base({ GBP: 1 }),
+};
+
+/**
+ * What money is counted in: k€, M€, bn€, "Mio. €". Not the other SI prefixes,
+ * which mean something else before a currency (T€ is a thousand euros in
+ * German, m€ a million or a thousandth), so those stay words of their own.
+ */
+const MONEY_PREFIXES: Record<string, number> = { k: 1e3, M: 1e6, "Mio.": 1e6, Mio: 1e6, bn: 1e9, "Mrd.": 1e9, Mrd: 1e9 };
 
 const DAY = 86400;
 const PI = Math.PI;
@@ -69,6 +100,7 @@ const PI = Math.PI;
 const NAMED: Record<string, BaseUnit> = {
   min: base({ [T]: 1 }, 60),
   h: base({ [T]: 1 }, 3600),
+  kh: base({ [T]: 1 }, 3600 * 1000),
   hr: base({ [T]: 1 }, 3600),
   d: base({ [T]: 1 }, DAY),
   day: base({ [T]: 1 }, DAY),
@@ -95,6 +127,12 @@ const NAMED: Record<string, BaseUnit> = {
   mbar: base({ [M]: 1, [L]: -1, [T]: -2 }, 100),
   psi: base({ [M]: 1, [L]: -1, [T]: -2 }, 6894.757293168),
   K: base({ [TEMP]: 1 }),
+  kK: base({ [TEMP]: 1 }, 1000),
+  // Degree hours and degree days, written without a dot (kKh/a).
+  Kh: base({ [TEMP]: 1, [T]: 1 }, 3600),
+  kKh: base({ [TEMP]: 1, [T]: 1 }, 3600 * 1000),
+  Kd: base({ [TEMP]: 1, [T]: 1 }, DAY),
+  kKd: base({ [TEMP]: 1, [T]: 1 }, DAY * 1000),
   "°C": base({ [TEMP]: 1 }),
   "°F": base({ [TEMP]: 1 }, 5 / 9),
   "°": base({}, PI / 180),
@@ -108,12 +146,14 @@ const NAMED: Record<string, BaseUnit> = {
   piece: base({}),
   x: base({}),
   "×": base({}),
-  "€": base({ EUR: 1 }),
-  EUR: base({ EUR: 1 }),
-  $: base({ USD: 1 }),
-  USD: base({ USD: 1 }),
-  "£": base({ GBP: 1 }),
-  GBP: base({ GBP: 1 }),
+  // Large numbers written out before what is counted ("Mio. €", "million vehicles").
+  Mio: base({}, 1e6),
+  "Mio.": base({}, 1e6),
+  million: base({}, 1e6),
+  Mrd: base({}, 1e9),
+  "Mrd.": base({}, 1e9),
+  bn: base({}, 1e9),
+  billion: base({}, 1e9),
   // Levels in decibels are added and subtracted as plain numbers (dBW + dB - dBi).
   dB: base({}),
   dBW: base({}),
@@ -129,6 +169,11 @@ const SUPERSCRIPTS: Record<string, string> = { "⁰": "0", "¹": "1", "²": "2",
 function baseOf(symbol: string): BaseUnit {
   if (NAMED[symbol]) return NAMED[symbol];
   if (PREFIXABLE[symbol]) return PREFIXABLE[symbol];
+  if (MONEY[symbol]) return MONEY[symbol];
+  for (const [prefix, factor] of Object.entries(MONEY_PREFIXES)) {
+    const currency = symbol.startsWith(prefix) ? MONEY[symbol.slice(prefix.length)] : undefined;
+    if (currency) return base(currency.dimension, currency.scale * factor);
+  }
   for (const [prefix, factor] of Object.entries(PREFIXES)) {
     const rest = symbol.slice(prefix.length);
     if (symbol.startsWith(prefix) && PREFIXABLE[rest]) {
@@ -154,15 +199,20 @@ const multiply = (into: Dimension, by: Dimension, power: number) => {
 /**
  * Reads a unit text: factors joined by "·", "*", "." or a space, one "/"
  * (everything after it divides), powers as "²", "^2" or "-1". Undefined for
- * an empty text. "per" works as "/" ("doses per vial").
+ * an empty text. "per" works as "/" ("doses per vial"). A power also ends its
+ * factor, as standards write it: "W/m²K" is W/(m²·K).
  */
 export function parseUnit(text: string | undefined | null): Unit | undefined {
   const written = (text ?? "").trim();
   if (!written) return undefined;
+  // On its own "mK" is a millikelvin; within a unit it is metre kelvin (W/mK).
+  if (written === "mK") return { dimension: { [TEMP]: 1 }, scale: 0.001, text: written };
   const normalized = written
     .replace(/[()[\]]/g, " ")
     .replace(/\s+per\s+/gi, "/")
-    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, (power) => `^${Array.from(power, (char) => SUPERSCRIPTS[char]).join("")}`);
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, (power) => `^${Array.from(power, (char) => SUPERSCRIPTS[char]).join("")}`)
+    .replace(/\bmK\b/g, "m K")
+    .replace(/(\^-?\d+)(?=[^\s\d/·*.])/g, "$1 ");
   const [numerator, ...rest] = normalized.split("/");
   const dimension: Dimension = {};
   let scale = 1;
@@ -183,7 +233,41 @@ export function parseUnit(text: string | undefined | null): Unit | undefined {
   };
   add(numerator, 1);
   for (const part of rest) add(part, -1);
-  return { dimension, scale, text: written };
+  return { dimension, scale, text: written, ...(isTemperatureScale(written) ? { temperature: written } : {}) };
+}
+
+const isTemperatureScale = (text: string): text is TemperatureScale => text === "K" || text === "°C" || text === "°F";
+
+/** How a temperature is converted, in the words of a warning; a factor alone would leave the zero point out (#324). */
+const TEMPERATURE_CONVERSIONS: Record<TemperatureScale, Partial<Record<TemperatureScale, string>>> = {
+  K: { "°C": "subtract 273.15", "°F": "multiply by 1.8, then subtract 459.67" },
+  "°C": { K: "add 273.15", "°F": "multiply by 1.8, then add 32" },
+  "°F": { K: "add 459.67, then multiply by 5/9", "°C": "subtract 32, then multiply by 5/9" },
+};
+
+/** How to turn a temperature in `from` into one in `to`; null unless they are two different temperature scales. */
+export const temperatureConversion = (from: Unit, to: Unit): string | null =>
+  from.temperature && to.temperature ? (TEMPERATURE_CONVERSIONS[from.temperature][to.temperature] ?? null) : null;
+
+const withoutScale = ({ temperature: _scale, ...unit }: Unit): Unit => unit;
+
+/**
+ * The unit of two temperatures added or subtracted, or null when they are not
+ * two values in K and °C (or in one scale) and the usual comparison of units
+ * applies. A temperature minus another in the same scale is a difference. K
+ * beside °C is taken as a difference in K, as engineers write it
+ * (`[supply temperature] - [temperature drop]`), except for K - °C, which only
+ * makes sense for two temperatures and leaves the 273.15 out.
+ */
+export function temperatureSum(left: Unit, right: Unit, operator: "+" | "-"): Unit | null {
+  if (!sameDimension(left, right) || !sameScale(left.scale, right.scale)) return null;
+  const [a, b] = [left.temperature, right.temperature];
+  if (!a && !b) return null;
+  if (operator === "-") {
+    if (a === b || !a) return withoutScale(left);
+    return b === "°C" ? null : left;
+  }
+  return a === "°C" || !b ? left : right;
 }
 
 export const dimensionless = (text = ""): Unit => ({ dimension: {}, scale: 1, text });
@@ -239,6 +323,7 @@ export function describeDimension(unit: Unit): string {
     ["a time", { [T]: 1 }], ["a speed", { [L]: 1, [T]: -1 }], ["an energy", { [M]: 1, [L]: 2, [T]: -2 }],
     ["a power", { [M]: 1, [L]: 2, [T]: -3 }], ["a force", { [M]: 1, [L]: 1, [T]: -2 }],
     ["a pressure", { [M]: 1, [L]: -1, [T]: -2 }], ["a frequency", { [T]: -1 }], ["a temperature", { [TEMP]: 1 }],
+    ["an amount of substance", { [AMOUNT]: 1 }],
     ["an amount of data", { [DATA]: 1 }], ["a plain number", {}],
   ];
   const match = known.find(([, dimension]) => sameDimension(unit, { dimension, scale: 1, text: "" }));

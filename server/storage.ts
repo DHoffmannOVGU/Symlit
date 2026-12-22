@@ -97,11 +97,20 @@ export interface IStorage {
 
 export class DatabaseStorage implements IStorage {
   // Users
+  /**
+   * Safe to call twice at once for a new name (one person finishing sign-in
+   * in two tabs): the second insert does nothing and the row the first one
+   * made is read back.
+   */
   async getOrCreateUser(username: string): Promise<User> {
     const existing = await this.getUserByUsername(username);
     if (existing) return existing;
-    const [created] = await db.insert(users).values({ username }).returning();
-    return created;
+    const [created] = await db
+      .insert(users)
+      .values({ username })
+      .onConflictDoNothing({ target: users.username })
+      .returning();
+    return created ?? (await this.getUserByUsername(username))!;
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {

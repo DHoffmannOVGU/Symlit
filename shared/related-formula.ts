@@ -38,10 +38,13 @@ import {
   formatFormulaValue,
   FormulaDate,
   FormulaGapError,
+  DivisionByZeroError,
   FormulaPendingError,
   type FormulaScope,
   type FormulaValue,
+  isEmptyValue,
   isFormulaPending,
+  UnusableValueError,
   numberOf,
   operatorTakesNoValue,
   type RelatedSelector,
@@ -591,6 +594,29 @@ type Resolutions = Map<ReferenceExpr, Resolved>;
 /** A related element does not have an attribute that is read of it. */
 class NotThereError extends Error {}
 
+/**
+ * Calculates something of a related element. That it has no value is a gap,
+ * not "nothing to take": the element is there (#279).
+ */
+function ofRelated<T>(element: GraphElement, calculate: () => T): T {
+  try {
+    return calculate();
+  } catch (error) {
+    if (!isEmptyValue(error)) throw error;
+    const { message } = error as Error;
+    const name = element.name || "a related element";
+    throw new FormulaGapError(message.includes(name) ? message : `${name} cannot be taken: ${message}`);
+  }
+}
+
+/**
+ * Whether a condition holds. Undefined: it cannot be said, because a value it
+ * needs cannot be calculated (#456). `not` leaves that as it is, and a side of
+ * an `and` or `or` that decides the result makes up for it. Only a rule gets
+ * this answer: in a formula the error is thrown.
+ */
+export type Verdict = boolean | undefined;
+
 /** A side of a comparison that is a value as entered, not a calculation. */
 type Plain = { kind: "literal"; value: string } | { kind: "field"; node: FieldExpr } | { kind: "attribute"; reference: ReferenceExpr };
 
@@ -825,7 +851,7 @@ export class RelatedCalculator {
             waiting.push({ elementId, attribute });
             continue;
           }
-          if (error instanceof NotANumberError || error instanceof DifferingValuesError) {
+          if (error instanceof NotANumberError || error instanceof DifferingValuesError || error instanceof UnusableValueError) {
             problems.push({
               elementId,
               attributeId: attribute.id,
@@ -1365,7 +1391,9 @@ export class RelatedCalculator {
     const related = this.related(element.id, step.selector);
     // In where, [x] reads the related element, and own [x] the element the formula belongs to.
     const where = step.where;
-    const matching = where ? related.filter((candidate) => this.truth(where, { focus: candidate, own: frame.own, top: false }, true)) : related;
+    const matching = where
+      ? related.filter((candidate) => ofRelated(candidate, () => this.truth(where, { focus: candidate, own: frame.own, top: false }, true)))
+      : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };
     if (node.fn === "count") {
       explanation.used = matching.map((candidate) => candidate.name);
@@ -1376,8 +1404,8 @@ export class RelatedCalculator {
     // list and only also read the element's own name, type and description (#189).
     const texts = node.fn === "list" || node.fn === "only";
     const values: FormulaValue[] = [];
-    // The first related value that could not be calculated, which list and only left out.
-    let gap: FormulaGapError | null = null;
+    // The first related element without a value, which list and only left out.
+    let gap: unknown = null;
     for (const candidate of matching) {
       const each: Frame = { focus: candidate, own: frame.own, top: false, reads: texts ? "text" : "taken" };
       // A related element without the attribute added up (nor its relationship) does not take part.
@@ -1391,11 +1419,11 @@ export class RelatedCalculator {
       }
       let value: FormulaValue;
       try {
-        value = evaluateFormula(taken, this.scope(each, resolved));
+        value = ofRelated(candidate, () => evaluateFormula(taken, this.scope(each, resolved)));
       } catch (error) {
         // list and only leave out related elements without a value, as min and max leave none to take.
         if (texts && isFormulaPending(error)) {
-          if (error instanceof FormulaGapError) gap ??= error;
+          gap ??= error;
           explanation.without += 1;
           continue;
         }
@@ -1495,8 +1523,8 @@ export class RelatedCalculator {
       return this.attributeValue(owner, attribute);
     } catch (error) {
       // A related value that cannot be calculated is a gap, not "nothing to take" (#279).
-      if (!isFormulaPending(error) || error instanceof FormulaGapError) throw error;
-      throw new FormulaGapError(`"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${error.message}`);
+      if (!isEmptyValue(error)) throw error;
+      throw new FormulaGapError(`"${attribute.name}" of ${owner.name || "a related element"} cannot be calculated: ${(error as Error).message}`);
     }
   }
 
@@ -1515,7 +1543,7 @@ export class RelatedCalculator {
         return value;
       },
       // An empty value a condition compares makes the formula not calculated yet, as in `where`.
-      holds: (condition) => this.truth(condition, frame, true),
+      holds: (condition) => this.truth(condition, frame, true) === true,
       related: (node) => {
         const result = node.kind === "share" ? this.routeShare(frame, node) : this.aggregate(frame, node);
         frame.explanations?.push(result.explanation);
@@ -1554,49 +1582,104 @@ export class RelatedCalculator {
    * Whether an element meets a condition: a rule's, or what follows `where`
    * and `has` for a related element. `own` is the element the formula or
    * rule belongs to, whose values `own [attribute]` reads. In a rule, a
-   * value that is not there makes a comparison not hold (#188); in a
-   * formula (`strict`), it makes the result not calculated yet.
+   * value that is not there makes a comparison not hold (#188), and a
+   * condition that cannot be decided is not met; in a formula (`strict`),
+   * both make the result not calculated yet.
    */
   meets(element: GraphElement, condition: Expr, strict = false, own: GraphElement = element): boolean {
-    return this.truth(condition, { focus: element, own, top: own === element }, strict);
+    return this.truth(condition, { focus: element, own, top: own === element }, strict) === true;
+  }
+
+  /** As `meets` for a rule, but undefined when the condition cannot be decided. */
+  verdict(element: GraphElement, condition: Expr, own: GraphElement = element): Verdict {
+    return this.truth(condition, { focus: element, own, top: own === element }, false);
+  }
+
+  /** Why a side of a rule's comparison cannot be calculated; null when it can, or only reads an empty value. */
+  calculationProblem(element: GraphElement, operand: Expr, own: GraphElement = element): string | null {
+    const frame: Frame = { focus: element, own, top: own === element };
+    try {
+      this.valueIn(operand, frame);
+      return null;
+    } catch (error) {
+      return this.isUncalculable(error, operand, frame) ? (error as Error).message : null;
+    }
+  }
+
+  /**
+   * Whether an error of a rule's calculation means that it has no result (a
+   * division by zero, a square root of a negative, a calculated value that
+   * cannot be calculated), and not that there is nothing to calculate with:
+   * an attribute the element does not have, or a value left empty.
+   */
+  private isUncalculable(error: unknown, operand: Expr, frame: Frame): boolean {
+    let read: Array<{ owner: GraphElement; attribute: GraphAttribute }>;
+    try {
+      read = frameReferences(operand).map((reference) => this.resolve(reference, frame));
+    } catch {
+      return false;
+    }
+    if (!isFormulaPending(error) || error instanceof FormulaGapError || error instanceof DivisionByZeroError) return true;
+    return read.some(({ owner, attribute }) => isCalculatedAttribute(attribute) && !this.hasValue(owner, attribute));
   }
 
   /**
    * The related elements a phrase (`any of "consists of" where … has …`)
    * looks at from an element: those its `where` keeps, and those of them
-   * that meet its `has`.
+   * that meet its `has`. `undecided` are those that may meet both, but for
+   * which a value cannot be calculated.
    */
   phraseElements(
     node: QuantifiedExpr,
     element: GraphElement,
     own: GraphElement = element,
     strict = false,
-  ): { kept: RelatedElement[]; matching: RelatedElement[] } {
+  ): { kept: RelatedElement[]; matching: RelatedElement[]; undecided: RelatedElement[] } {
     const [step] = node.path;
     const candidates = this.related(element.id, step.selector);
     // In where and has, [x] reads the related element; own [x] stays the formula's or rule's element.
-    const holds = (condition: Expr) => (candidate: RelatedElement) => this.truth(condition, { focus: candidate, own, top: false }, strict);
-    const kept = step.where ? candidates.filter(holds(step.where)) : candidates;
-    return { kept, matching: node.has ? kept.filter(holds(node.has)) : kept };
+    const holds = (condition: Expr | null, candidate: RelatedElement): Verdict =>
+      !condition || ofRelated(candidate, () => this.truth(condition, { focus: candidate, own, top: false }, strict));
+    const looked = candidates
+      .map((candidate) => ({ candidate, where: holds(step.where, candidate) }))
+      .filter(({ where }) => where !== false)
+      .map(({ candidate, where }) => ({ candidate, where, has: holds(node.has, candidate) }));
+    const those = (test: (one: { where: Verdict; has: Verdict }) => boolean) => looked.filter(test).map(({ candidate }) => candidate);
+    return {
+      kept: those(({ where }) => where === true),
+      matching: those(({ where, has }) => where === true && has === true),
+      undecided: those(({ where, has }) => where === undefined || has === undefined),
+    };
   }
 
   /** Whether a condition holds for the element a frame looks at. */
-  private truth(node: Expr, frame: Frame, strict: boolean): boolean {
+  private truth(node: Expr, frame: Frame, strict: boolean): Verdict {
     switch (node.kind) {
       case "and":
-        return this.truth(node.left, frame, strict) && this.truth(node.right, frame, strict);
-      case "or":
-        return this.truth(node.left, frame, strict) || this.truth(node.right, frame, strict);
-      case "not":
-        return !this.truth(node.operand, frame, strict);
+      case "or": {
+        // A side that is false decides an `and`, one that holds an `or`, whatever the other is.
+        const decides = node.kind === "or";
+        const left = this.truth(node.left, frame, strict);
+        if (left === decides) return decides;
+        const right = this.truth(node.right, frame, strict);
+        if (right === decides) return decides;
+        return left === undefined || right === undefined ? undefined : !decides;
+      }
+      case "not": {
+        const holds = this.truth(node.operand, frame, strict);
+        return holds === undefined ? undefined : !holds;
+      }
       case "compare":
         return this.compares(node, frame, strict);
       case "quantified": {
-        const { kept, matching } = this.phraseElements(node, frame.focus, frame.own, strict);
-        if (node.quantifier === "none") return matching.length === 0;
-        // All of nothing does not hold.
-        if (node.quantifier === "all") return kept.length > 0 && matching.length === kept.length;
-        return matching.length > 0;
+        const { kept, matching, undecided } = this.phraseElements(node, frame.focus, frame.own, strict);
+        if (node.quantifier === "all") {
+          // One that fails decides it; all of nothing does not hold.
+          if (kept.some((candidate) => !matching.includes(candidate) && !undecided.includes(candidate))) return false;
+          return undecided.length > 0 ? undefined : kept.length > 0;
+        }
+        const any = matching.length > 0 || (undecided.length > 0 ? undefined : false);
+        return node.quantifier === "none" && any !== undefined ? !any : any;
       }
       case "reference":
         // An attribute alone holds when it is yes (#272).
@@ -1611,45 +1694,59 @@ export class RelatedCalculator {
    * number or text written in the condition) compare the way model rules
    * always have: as text, numbers, dates, yes/no or chosen options, by the
    * attribute's kind. With a calculation on a side, the calculated values
-   * compare, numbers as they are shown.
+   * compare, numbers as they are shown. In a rule, a side that cannot be
+   * calculated leaves it undecided, except for is set and is not set, which
+   * ask just that.
    */
-  private compares(node: CompareExpr, frame: Frame, strict: boolean): boolean {
+  private compares(node: CompareExpr, frame: Frame, strict: boolean): Verdict {
     const { operator } = node;
     const left = plainOf(node.left);
     const right = node.right ? plainOf(node.right) : null;
     if (left && (right || !node.right)) return this.comparesEntered(operator, left, right, frame, strict);
-    const side = (operand: Expr): number | string => {
+    const calculated = (operand: Expr): number | string => {
       if (operand.kind === "text" || operand.kind === "truth") return operand.value;
       if (operand.kind === "field") return fieldText(operand.scope === "own" ? frame.own : frame.focus, operand.field);
       // A calculated date compares as a date (#165).
       const value = this.valueIn(operand, frame);
       return value instanceof FormulaDate ? formatCalculatedValue(value) : value;
     };
-    // In a rule, what cannot be calculated is not set; in a formula, only a related element without the attribute is.
-    const notThere = (error: unknown) => {
-      if (strict && !(error instanceof NotThereError)) throw error;
+    // Null: nothing there to compare; undefined: it cannot be calculated. In a formula, only a related
+    // element without the attribute is "not there" and, for "is set" and "is not set", a value that is
+    // empty (#372); anything else is thrown.
+    const side = (operand: Expr): number | string | null | undefined => {
+      try {
+        return calculated(operand);
+      } catch (error) {
+        if (strict && !(error instanceof NotThereError) && (node.right || !isEmptyValue(error))) throw error;
+        return !strict && this.isUncalculable(error, operand, frame) ? undefined : null;
+      }
     };
-    let a: number | string;
-    try {
-      a = side(node.left);
-    } catch (error) {
-      notThere(error);
-      return operator === "missing";
-    }
-    if (!node.right) return operator === "exists";
-    let b: number | string;
-    try {
-      b = side(node.right);
-    } catch (error) {
-      notThere(error);
-      return false;
-    }
+    const a = side(node.left);
+    if (!node.right) return operator === (a == null ? "missing" : "exists");
+    if (strict && a === null) return false;
+    const b = side(node.right);
+    if (a === undefined || b === undefined) return undefined;
+    if (a === null || b === null) return false;
     if (typeof a === "number" && typeof b === "number") return compareNumbers(a, operator, b);
     return compareValue(typeof a === "number" ? formatCalculatedValue(a) : a, operator, typeof b === "number" ? formatCalculatedValue(b) : b);
   }
 
+  /** Whether a reference names a calculated value that cannot be calculated. */
+  private isUncalculated(reference: ReferenceExpr, frame: Frame): boolean {
+    try {
+      const { owner, attribute } = this.resolve(reference, frame);
+      return isCalculatedAttribute(attribute) && !this.hasValue(owner, attribute);
+    } catch {
+      return false;
+    }
+  }
+
   /** A comparison of values as they are entered; `right` is null for is set, is not set, is true and is false. */
-  private comparesEntered(operator: ComparisonOperator, left: Plain, right: Plain | null, frame: Frame, strict: boolean): boolean {
+  private comparesEntered(operator: ComparisonOperator, left: Plain, right: Plain | null, frame: Frame, strict: boolean): Verdict {
+    if (!strict && operator !== "exists" && operator !== "missing") {
+      const uncalculated = (side: Plain | null) => side?.kind === "attribute" && this.isUncalculated(side.reference, frame);
+      if (uncalculated(left) || uncalculated(right)) return undefined;
+    }
     // What is compared is the side that is read; a value written on the left turns the comparison round.
     const flipped = left.kind === "literal" && right !== null && right.kind !== "literal";
     const [subject, other] = flipped ? [right, left] : [left, right];
@@ -1685,7 +1782,13 @@ export class RelatedCalculator {
     if (isCalculatedAttribute(attribute)) {
       // In a rule, a value that cannot be calculated is not set: only "is not set" holds (never read as 0).
       if (!strict && !this.hasValue(owner, attribute)) return effective === "missing";
-      current = strict ? formatCalculatedValue(this.attributeValue(owner, attribute)) : this.currentValue(owner, attribute);
+      try {
+        current = strict ? formatCalculatedValue(this.attributeValue(owner, attribute)) : this.currentValue(owner, attribute);
+      } catch (error) {
+        // In a formula, only one that is empty is, not one with a gap further up a chain (#372).
+        if ((effective !== "exists" && effective !== "missing") || !isEmptyValue(error)) throw error;
+        return effective === "missing";
+      }
     } else if (strict && SIZE_OPERATORS.has(effective) && String(current ?? "").trim() === "") {
       // A number compared with nothing is not known yet.
       throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);

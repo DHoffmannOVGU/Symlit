@@ -32,6 +32,9 @@ interface ResolvedReference {
 }
 
 
+/** What a reference by id shows when no attribute has that id. */
+export const MISSING_ATTRIBUTE = "Missing attribute";
+
 const isStoredAttributeReference = (value: string) =>
   value.startsWith(ATTRIBUTE_REFERENCE_PREFIX);
 
@@ -130,7 +133,7 @@ export const extractFormulaReferences = (
       });
     } catch {
       references.push({
-        name: isStoredAttributeReference(raw) ? "Missing attribute" : raw,
+        name: isStoredAttributeReference(raw) ? MISSING_ATTRIBUTE : raw,
         start,
         end: start + full.length,
         missing: true,
