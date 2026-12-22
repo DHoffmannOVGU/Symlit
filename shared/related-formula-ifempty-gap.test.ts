@@ -69,8 +69,8 @@ test("min and max over a related value that cannot be calculated do not fall bac
   assert.throws(() => calculator.value("03:00", "latest"), (error) => error instanceof FormulaGapError);
 });
 
-test("an input left empty on a related element is still nothing to take", () => {
-  // The related value is entered, not calculated: no value given, so the default applies (#163).
+test("an input left empty on a related element is a gap too, named with its element", () => {
+  // The element is there but has no value: not "nothing to take" (#279, decided 2026-12-18).
   const graph: RelatedGraph = {
     elements: [
       { id: "A", name: "A", type: "Step", attributes: [number("end", "")] },
@@ -78,5 +78,11 @@ test("an input left empty on a related element is still nothing to take", () => 
     ],
     relationships: [{ source: "A", target: "B", name: "followed by" }],
   };
-  assert.equal(new RelatedCalculator(graph).value("B", "start"), 0);
+  assert.throws(
+    () => new RelatedCalculator(graph).value("B", "start"),
+    (error: unknown) => error instanceof FormulaGapError && error.message === '"end" of A has no value yet.',
+  );
+  // Written on the value itself, the default is for the element without one.
+  graph.elements[1].attributes[0].formula = 'max(ifempty([end], 7) of incoming "followed by")';
+  assert.equal(new RelatedCalculator(graph).value("B", "start"), 7);
 });
