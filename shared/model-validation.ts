@@ -2,8 +2,8 @@ import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
-import { formulaReferenceNames, pathExpressions, readFormula, readOptionsOf, scopedReferences, type Expr } from "./expression";
-import { ELEMENT_FIELDS, isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
+import { formulaReferenceNames, frameReferences, pathExpressions, readFormula, readOptionsOf, scopedReferences, type Expr } from "./expression";
+import { ELEMENT_FIELDS, ENDS_OUTSIDE, LINK_OUTSIDE, isCalculatedAttribute, resolveAttributeReference, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import { FormulaUnits, resultUnitProblem } from "./formula-units";
 import { parseUnit } from "./unit-algebra";
 import {
@@ -514,6 +514,10 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
       let error: string | null = null;
       try {
         const node = readFormula(formula, readOptionsOf(attribute.type));
+        for (const reference of frameReferences(node)) {
+          if (reference.scope === "source" || reference.scope === "target") throw new Error(ENDS_OUTSIDE);
+          if (reference.scope === "link") throw new Error(LINK_OUTSIDE);
+        }
         for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, readable, attribute.id);
       } catch (caught) {
         error = (caught instanceof Error ? caught.message : String(caught)).trim() || "The formula cannot be read.";
@@ -527,6 +531,48 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>): Validati
     (group) =>
       `"${group.attribute}" ${group.where} has an invalid formula and stays empty, with every value and rule that reads it: ${group.problem.replace(/\.$/, "")}. Formula: ${group.formula}`,
   );
+}
+
+/**
+ * Formulas of a model's relationships that can never give a value (#288): text
+ * that does not parse, an attribute the relationship does not have, or, after
+ * `source` or `target`, one that end does not have (#98). And those whose
+ * units do not fit. One issue per attribute, formula and problem.
+ */
+export function relationshipFormulaIssues(relationshipIds: Iterable<string>, calculator: RelatedCalculator): ValidationIssue[] {
+  const units = new FormulaUnits(calculator);
+  const groups = new Map<string, { text: (where: string) => string; ids: string[]; wheres: string[] }>();
+  for (const id of Array.from(new Set(relationshipIds))) {
+    const link = calculator.link(id);
+    for (const attribute of link?.attributes ?? []) {
+      const formula = isCalculatedAttribute(attribute) && typeof attribute.formula === "string" ? attribute.formula.trim() : "";
+      if (!link || !formula) continue;
+      const add = (problem: string, text: (where: string) => string) => {
+        const key = `${attribute.name.trim().toLowerCase()}\u0000${formula}\u0000${problem}`;
+        const group = groups.get(key) ?? { text, ids: [], wheres: [] };
+        group.ids.push(id);
+        group.wheres.push(calculator.linkText(link.id));
+        groups.set(key, group);
+      };
+      try {
+        for (const reference of frameReferences(readFormula(formula, readOptionsOf(attribute.type)))) calculator.attributeNamed(link, reference, attribute.id);
+      } catch (caught) {
+        const problem = (caught as Error).message.replace(/\.$/, "");
+        add(problem, (where) => `"${attribute.name}" of ${where} has an invalid formula and stays empty, with every value and rule that reads it: ${problem}. Formula: ${formula}`);
+        continue;
+      }
+      const calculated = units.calculated(link, attribute);
+      const result = resultUnitProblem(calculated.result, parseUnit(attribute.unit));
+      for (const problem of result ? [...calculated.problems, result] : calculated.problems) {
+        add(problem, (where) => `Units: "${attribute.name}" of ${where} may be off: ${problem}. Formula: ${formula}`);
+      }
+    }
+  }
+  return Array.from(groups.values()).map(({ text, ids, wheres }) => ({
+    type: "edge" as const,
+    id: ids[0],
+    message: text(ids.length === 1 ? wheres[0] : `${ids.length} relationships (${wheres.slice(0, 3).join("; ")}${ids.length > 3 ? `; and ${ids.length - 3} more` : ""})`),
+  }));
 }
 
 /** What a model's metamodels know beyond the graph: relationship names and type attribute names (#179). */

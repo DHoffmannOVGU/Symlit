@@ -10,6 +10,7 @@ import {
   balanceSpaceIssues,
   formulaUnitIssues,
   invalidFormulaIssues,
+  relationshipFormulaIssues,
   readAttributeKeys,
   unevenShareIssues,
   unmatchedAggregateIssues,
@@ -474,6 +475,8 @@ export async function validateView(
   if (wholeModelChecks) {
     const ids = model.nodes.map((node) => node.id);
     issues.push(...formulaUnitIssues(calculator, ids));
+    // Relationships' formulas (#288), which can read their two ends (#98).
+    issues.push(...relationshipFormulaIssues(model.edges.map((edge) => edge.id), calculator));
     // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
     issues.push(...comparisonAdviceIssues(graph, calculator, ids, rules));
     // A balance space whose conserved quantity does not come out as it goes in.
@@ -538,6 +541,9 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));
     // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
     issues.push(...formulaUnitIssues(calculator, ids));
+    // Relationships' formulas (#288), which can read their two ends (#98); one shown in several diagrams once.
+    const once = new Map(graph.relationships.map((relationship) => [relationship.key ?? relationship.id, relationship.id]));
+    issues.push(...relationshipFormulaIssues(Array.from(once.values()).filter((id): id is string => !!id), calculator));
     // A balance space whose conserved quantity does not come out as it goes in.
     issues.push(...balanceSpaceIssues(readBalanceSpaces(project.balanceSpaces), graph, calculator));
     // Comparisons that cannot be meant (#410, #421) and a default never used (#415).

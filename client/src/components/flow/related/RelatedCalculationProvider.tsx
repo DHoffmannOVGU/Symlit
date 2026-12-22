@@ -39,17 +39,18 @@ export interface RelationshipSummary {
   count: number;
 }
 
+/** An attribute calculated as edited, with the unit it works out and units that do not fit. */
+export type RelatedPreview = CalculationResult & { units: { unit: string; problems: string[] } };
+
 interface RelatedCalculation {
   /**
    * Calculates an attribute of an element as edited (its attributes may be
    * a draft), and says what its aggregates looked at. Null until the
    * project's relationships are loaded.
    */
-  preview: (
-    nodeId: string,
-    attributes: NodeAttribute[],
-    attributeId: string,
-  ) => (CalculationResult & { units: { unit: string; problems: string[] } }) | null;
+  preview: (nodeId: string, attributes: NodeAttribute[], attributeId: string) => RelatedPreview | null;
+  /** The same for an attribute of a relationship, which can read its two ends (#98). */
+  previewRelationship: (edgeId: string, attributes: NodeAttribute[], attributeId: string) => RelatedPreview | null;
   /** The named relationships an element takes part in. */
   relationshipsOf: (nodeId: string) => RelationshipSummary[];
   /**
@@ -71,11 +72,17 @@ interface RelatedCalculation {
 
 const RelatedCalculationContext = createContext<RelatedCalculation>({
   preview: () => null,
+  previewRelationship: () => null,
   relationshipsOf: () => [],
   formulaContext: (nodeId, attributes, attributeId) => relatedFormulaContext(null, nodeId, attributes, attributeId),
   ruleGraph: null,
   requestGraph: () => undefined,
 });
+
+const attributesOf = (data: unknown): NodeAttribute[] => {
+  const attributes = (data as { attributes?: unknown } | null | undefined)?.attributes;
+  return Array.isArray(attributes) ? (attributes as NodeAttribute[]) : [];
+};
 
 export const useRelatedCalculation = () => useContext(RelatedCalculationContext);
 
@@ -101,9 +108,11 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
 
+  const setEdges = useDiagramStore((state) => state.setEdges);
+
   const liveHasRelated = useMemo(
-    () => hasRelatedFormulas(nodes.map((node) => ({ attributes: node.data?.attributes ?? [] }))),
-    [nodes],
+    () => hasRelatedFormulas([...nodes, ...edges].map((item) => ({ attributes: attributesOf(item.data) }))),
+    [edges, nodes],
   );
   // The editor asks for the project's relationships as soon as someone writes a Related Formula.
   const [wanted, setWanted] = useState(false);
@@ -218,6 +227,29 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     );
   }, [calculates, calculator, liveHasRelated, nodes, setNodes]);
 
+  // And into its relationships that read their ends: the line shows a calculated quantity too.
+  useEffect(() => {
+    if (!calculator || !calculates) return;
+    const updates = new Map<string, Map<string, string>>();
+    for (const edge of edges) {
+      const attributes = attributesOf(edge.data);
+      if (!attributes.some(readsModel)) continue;
+      const link = calculator.link(edge.id);
+      if (!link) continue;
+      const values = calculator.calculatedValues(link.id);
+      if (attributes.some((attribute) => values.has(attribute.id) && values.get(attribute.id) !== String(attribute.value ?? ""))) updates.set(edge.id, values);
+    }
+    if (updates.size === 0) return;
+    setEdges((current) =>
+      current.map((edge) => {
+        const values = updates.get(edge.id);
+        if (!values || !edge.data) return edge;
+        const attributes = attributesOf(edge.data).map((attribute) => (values.has(attribute.id) ? { ...attribute, value: values.get(attribute.id)! } : attribute));
+        return { ...edge, data: { ...edge.data, attributes } };
+      }),
+    );
+  }, [calculates, calculator, edges, setEdges]);
+
   const preview = useCallback(
     (nodeId: string, attributes: NodeAttribute[], attributeId: string) => {
       if (!wanted) queueMicrotask(() => setWanted(true));
@@ -233,6 +265,20 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       return { ...calculator.explain(nodeId, attributeId), units: formulaUnitsOf(calculator, nodeId, attributeId) };
     },
     [calculates, graph, nodes, wanted],
+  );
+
+  const previewRelationship = useCallback(
+    (edgeId: string, attributes: NodeAttribute[], attributeId: string) => {
+      if (!wanted) queueMicrotask(() => setWanted(true));
+      if (!calculates || !graph) return null;
+      const relationships = graph.relationships.map((relationship) =>
+        relationship.id === edgeId ? { ...relationship, attributes: attributes as GraphAttribute[] } : relationship,
+      );
+      const calculator = new RelatedCalculator({ ...graph, relationships });
+      const link = calculator.link(edgeId);
+      return link ? { ...calculator.explain(link.id, attributeId), units: formulaUnitsOf(calculator, link.id, attributeId) } : null;
+    },
+    [calculates, graph, wanted],
   );
 
   const relationshipsOf = useCallback(
@@ -282,8 +328,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
 
   const requestGraph = useCallback(() => setWanted(true), []);
   const value = useMemo(
-    () => ({ preview, relationshipsOf, formulaContext, ruleGraph, requestGraph }),
-    [formulaContext, preview, relationshipsOf, requestGraph, ruleGraph],
+    () => ({ preview, previewRelationship, relationshipsOf, formulaContext, ruleGraph, requestGraph }),
+    [formulaContext, preview, previewRelationship, relationshipsOf, requestGraph, ruleGraph],
   );
   return <RelatedCalculationContext.Provider value={value}>{children}</RelatedCalculationContext.Provider>;
 }

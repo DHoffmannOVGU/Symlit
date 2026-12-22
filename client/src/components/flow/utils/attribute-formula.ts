@@ -114,6 +114,8 @@ export const extractFormulaReferences = (
     const raw = match[1]?.trim();
     const start = match.index ?? -1;
     if (!raw || start < 0) continue;
+    // source [level], link [share]: of something else than this element, matched by name (#98).
+    if (/\b(source|target|link)\s*$/i.test(formula.slice(0, start))) continue;
 
     if (attributes.length === 0) {
       references.push({

@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
+  `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
+  relationship's attribute where the related element has one of the same name. Validate reports a
+  relationship's formula that cannot be read (#288), or whose units do not fit.
 - **Balance spaces** (Bilanzraum): a boundary around elements of a model that
   adds up what crosses it. A space names its elements and the quantities it
   balances (attributes by name); every relationship with one end inside is

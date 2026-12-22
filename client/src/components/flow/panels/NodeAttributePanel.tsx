@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState, useEffect } from "react";
-import { formulaReferenceNames, readFormula, readOptionsOf } from "@shared/expression";
-import { remapOwnReferences, resolveAttributeReference, storeRelatedFormula } from "@shared/related-formula";
+import { remapOwnReferences, storeRelatedFormula } from "@shared/related-formula";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
-import { formatDerivedValue } from "../utils/attribute-formula";
+import { definedFormulaError, previewState } from "../related/preview-state";
 
 import type {
   CustomEdgeData,
@@ -127,28 +126,12 @@ export function NodeAttributePanel({
     (attr: NodeAttribute, attributes: NodeAttribute[]) => {
       // On a type, the formula is only checked: each element of the type calculates it.
       if (node?.type !== "part") {
-        try {
-          const parsed = readFormula(attr.formula ?? "", readOptionsOf(attr.type));
-          formulaReferenceNames(parsed).forEach((name) => resolveAttributeReference(name, attributes, attr.id));
-          return { references: [], note: "Each element of this type calculates it over its own related elements." };
-        } catch (error) {
-          return { references: [], error: error instanceof Error ? error.message : "Invalid formula." };
-        }
+        const error = definedFormulaError(attr, attributes, false);
+        return error ? { references: [], error } : { references: [], note: "Each element of this type calculates it over its own related elements." };
       }
       // Calculated over the related elements, with the attributes as edited here.
       const result = node ? previewRelated(node.id, attributes, attr.id) : null;
-      if (!result) return undefined;
-      return {
-        references: [],
-        explanations: result.explanations,
-        calculatedUnit: result.units.unit,
-        unitProblems: result.units.problems,
-        ...(result.problem
-          ? result.problem.pending || result.problem.inputs
-            ? { pending: result.problem.message }
-            : { error: result.problem.message }
-          : { value: formatDerivedValue(result.value ?? Number.NaN) }),
-      };
+      return result ? previewState(result) : undefined;
     },
     [node, previewRelated],
   );

@@ -7,7 +7,7 @@
  * it hold, and which attributes it reads that are nowhere.
  */
 import type { ModelRule } from "./contracts";
-import { frameReferences, printExpression, scopedReferences, type Expr, type ReferenceExpr } from "./expression";
+import { formulaReferenceNames, frameReferences, printExpression, scopedReferences, type Expr, type ReferenceExpr } from "./expression";
 import {
   isCalculatedAttribute,
   isOfTargetType,
@@ -73,7 +73,7 @@ export function asRuleSeesIt(element: GraphElement, target: string | undefined, 
     }
   }
   const reads = [
-    ...frameReferences(condition).map((reference) => reference.name),
+    ...formulaReferenceNames(condition),
     ...scopedReferences(condition).flatMap((reference) => (reference.within === null ? [reference.name] : [])),
   ];
   for (const reference of reads) {
@@ -97,6 +97,11 @@ function attributeRead(
   element: GraphElement,
   related: RelatedElement | null,
 ): { owner: GraphElement; attribute: GraphAttribute } | null {
+  if (reference.scope === "source" || reference.scope === "target") return null;
+  if (reference.scope === "link") {
+    const attribute = related?.via ? attributeOf(related.via, reference.name) : null;
+    return attribute ? { owner: related!.via!, attribute } : null;
+  }
   if (!related || reference.scope === "own") {
     const attribute = attributeOf(element, reference.name);
     return attribute ? { owner: element, attribute } : null;
