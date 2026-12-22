@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
 import { RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
+import { NotComparableError } from "@shared/value-comparison";
 import type { NodeAttribute } from "../../types";
 import {
   evaluateDerivedAttribute,
@@ -152,10 +153,11 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
         const result = evaluateDerivedAttribute({ ...attr, formula }, calculated);
         next.set(attr.id, { value: formatDerivedValue(result.value), references: result.references, ...unitsOf(attr.id, formula) });
       } catch (error) {
-        // Not calculable yet (an input is empty) is a normal state, not a mistake.
+        // Not calculable yet (an input is empty) is a normal state, not a mistake. Nor is a text
+        // among the inputs that has no order: the formula is right, and the element can be saved (#468).
         next.set(
           attr.id,
-          isFormulaPending(error)
+          isFormulaPending(error) || error instanceof NotComparableError
             ? { references: [], pending: error.message }
             : { references: [], error: error instanceof Error ? error.message : "Invalid formula." },
         );

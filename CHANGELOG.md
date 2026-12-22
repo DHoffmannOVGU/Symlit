@@ -388,6 +388,12 @@
 - **Formulas of a subtype read what it inherits** (#358): the type editor called
   them invalid and could not save the type, and Validate reported them on the
   metamodel, though the model calculated them correctly.
+- **A text compared with a number by size is no longer silently "no"** (#468):
+  with "infinity" in `[far limit]`, `if([far limit] > 100, …)` took its else
+  value and a rule `not [far limit] > 100` held. Two values that `<` and `>`
+  cannot put in order (a text and a number, a date and a number, two texts) now
+  leave the formula empty and Validate says why, and a rule is listed as "could
+  not be checked". `=` and `!=` and empty values work as before.
 - **Validate waits for the metamodel** (#438): pressed before it was loaded, it
   reported every element as having a missing type. When the metamodel cannot be
   loaded, it says that the model was not checked.

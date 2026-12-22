@@ -144,7 +144,7 @@ export function NodeAttributePanel({
         calculatedUnit: result.units.unit,
         unitProblems: result.units.problems,
         ...(result.problem
-          ? result.problem.pending
+          ? result.problem.pending || result.problem.inputs
             ? { pending: result.problem.message }
             : { error: result.problem.message }
           : { value: formatDerivedValue(result.value ?? Number.NaN) }),
