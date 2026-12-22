@@ -4,8 +4,8 @@
  * positions, sides and routes the editor and the store understand.
  */
 import type { z } from "zod";
-import type { EdgeRoute } from "@shared/edge-route";
-import { normalizeHandleId, quantityLabel, relationshipQuantity, type HandleSide } from "@shared/relationships";
+import { applyEdgeLayout } from "@shared/edge-route";
+import { normalizeHandleId, quantityLabel, relationshipQuantity } from "@shared/relationships";
 import { flowSyncInputSchema, type layoutInputSchema, type layoutResponseSchema } from "@shared/routes";
 import { storage } from "../storage";
 import { magicLayout, type LayoutDirection, type LayoutEdgeInput, type LayoutNodeInput } from "./magic-layout";
@@ -134,22 +134,6 @@ export async function layoutDiagram(
       targetAnchor: { side: edge.targetSide, offset: edge.targetOffset },
       route: edge.route,
     })),
-  };
-}
-
-/** Applies a layout to relationship data: the new sides and route, and no route where the layout gave none. */
-export function applyEdgeLayout<T extends { id: string; sourceHandle?: string | null; targetHandle?: string | null; data?: unknown }>(
-  edge: T,
-  layout: { sourceHandle: HandleSide; targetHandle: HandleSide; sourceAnchor: unknown; targetAnchor: unknown; route: EdgeRoute } | undefined,
-): T {
-  const { route: _route, ...data } = recordOf(edge.data);
-  if (!layout) return edge.data && "route" in recordOf(edge.data) ? { ...edge, data } : edge;
-  return {
-    ...edge,
-    sourceHandle: layout.sourceHandle,
-    targetHandle: layout.targetHandle,
-    // Right-angled also once an element is moved and the route no longer applies.
-    data: { ...data, pathType: "smoothstep", sourceAnchor: layout.sourceAnchor, targetAnchor: layout.targetAnchor, route: layout.route },
   };
 }
 

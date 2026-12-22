@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "balance_spaces" jsonb DEFAULT '[]'::jsonb NOT NULL;

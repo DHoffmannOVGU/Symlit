@@ -17,6 +17,7 @@ import {
   type MagicRelationType,
   type MetamodelSetup,
 } from "@shared/metamodel-setup";
+import { isEquivalenceEdgeType, readCorrespondences, type AttributeCorrespondence } from "@shared/equivalence";
 import { canonicalizeReferencedModelRule } from "../rules/model-rules";
 import { useEdgeContent, useNodeContent } from "../state/node-content";
 import {
@@ -35,6 +36,8 @@ export type PartDefEdge = {
   targetTypeId: string;
   /** The attributes the relationship defines; relationships made from it start with them. */
   attributes?: NodeAttribute[];
+  /** On a Same as: which attributes of its two types correspond. */
+  correspondences?: AttributeCorrespondence[];
 };
 
 type MetamodelEdgeLike = Pick<Edge, "id" | "source" | "target" | "data" | "type"> & {
@@ -71,6 +74,9 @@ type ReferencedParts = {
   modelRules: ModelRule[];
   relationTypes: MagicRelationType[];
 };
+
+/** Whether the referenced metamodels' types are here: until then every element seems to have a type that is missing (#438). */
+export type MetamodelStatus = "loading" | "ready" | "failed";
 
 const NO_REFERENCED_PARTS: ReferencedParts = {
   partDefs: [],
@@ -209,9 +215,10 @@ export function useMetamodelParts({
   // again when the window comes back into focus, for changes made in another
   // tab), not on every edit of the open diagram. Only a different set of
   // references clears them, so a removed metamodel's types do not linger.
-  const [referenced, setReferenced] = useState<{ key: string; parts: ReferencedParts }>({
+  const [referenced, setReferenced] = useState<{ key: string; parts: ReferencedParts; status: MetamodelStatus }>({
     key: "",
     parts: NO_REFERENCED_PARTS,
+    status: "loading",
   });
   const [reloads, setReloads] = useState(0);
   useEffect(() => {
@@ -225,18 +232,23 @@ export function useMetamodelParts({
   useEffect(() => {
     let cancelled = false;
     if (!hasReferences) {
-      setReferenced({ key: referencesKey, parts: NO_REFERENCED_PARTS });
+      setReferenced({ key: referencesKey, parts: NO_REFERENCED_PARTS, status: "ready" });
       return;
     }
-    setReferenced((current) => (current.key === referencesKey ? current : { key: referencesKey, parts: NO_REFERENCED_PARTS }));
+    setReferenced((current) => (current.key === referencesKey ? current : { key: referencesKey, parts: NO_REFERENCED_PARTS, status: "loading" }));
     loadReferencedParts(referencedMetamodelIds, latestReferencedMetamodels.current, () => cancelled)
       .then((parts) => {
-        if (!cancelled && parts) setReferenced({ key: referencesKey, parts });
+        if (!cancelled && parts) setReferenced({ key: referencesKey, parts, status: "ready" });
       })
       .catch((err) => {
         if (cancelled) return;
         console.error("Failed to fetch metamodel nodes:", err);
-        setReferenced({ key: referencesKey, parts: NO_REFERENCED_PARTS });
+        // The types already here stay when loading them again fails.
+        setReferenced((current) =>
+          current.key === referencesKey && current.status === "ready"
+            ? current
+            : { key: referencesKey, parts: NO_REFERENCED_PARTS, status: "failed" },
+        );
       });
     return () => {
       cancelled = true;
@@ -245,6 +257,7 @@ export function useMetamodelParts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [referencesKey, hasReferences, reloads]);
   const referencedParts = referenced.key === referencesKey ? referenced.parts : NO_REFERENCED_PARTS;
+  const metamodelStatus: MetamodelStatus = !hasReferences ? "ready" : referenced.key === referencesKey ? referenced.status : "loading";
 
   // The open diagram's own types (in a metamodel). A type's panel leaves the
   // type itself out of its choices (NodeAttributePanel), not this list.
@@ -268,6 +281,7 @@ export function useMetamodelParts({
           sourceTypeId: edge.source,
           targetTypeId: edge.target,
           ...withRelationshipAttributes(data),
+          ...(isEquivalenceEdgeType(edgeType) ? { correspondences: readCorrespondences(data) } : {}),
         };
       });
     return { partDefNodes: internalPartDefNodes, partDefs: internalPartDefs, edges: internalMetaEdges };
@@ -339,6 +353,7 @@ export function useMetamodelParts({
       partTypeOptions,
       referencedModelRules,
       referencedRelationTypes,
+      metamodelStatus,
     }),
     [
       availablePartDefs,
@@ -348,6 +363,7 @@ export function useMetamodelParts({
       partTypeOptions,
       referencedModelRules,
       referencedRelationTypes,
+      metamodelStatus,
     ],
   );
 }

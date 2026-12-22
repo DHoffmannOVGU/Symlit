@@ -279,6 +279,7 @@ const dataTypeOf = (type: string) => {
     case "number":
     case "derived":
     case "related":
+    case "stock":
       return ecoreType("EDouble");
     case "boolean":
       return ecoreType("EBoolean");
@@ -466,7 +467,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       type,
       ecoreType: dataTypeOf(type),
       many: type === "multiselect",
-      derived: type === "derived" || type === "related",
+      derived: type === "derived" || type === "related" || type === "stock",
       unit: text(raw.unit) || undefined,
       formula: text(raw.formula) || undefined,
       description: text(raw.description) || undefined,

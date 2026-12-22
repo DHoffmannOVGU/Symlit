@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState, useEffect } from "react";
-import { formulaReferenceNames, readFormula } from "@shared/expression";
-import { remapOwnReferences, resolveAttributeReference, storeRelatedFormula } from "@shared/related-formula";
+import { displayEntryNames, remapOwnReferences, storeEntryNames, storeRelatedFormula } from "@shared/related-formula";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
-import { formatDerivedValue } from "../utils/attribute-formula";
+import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
 
 import type {
   CustomEdgeData,
@@ -22,9 +21,11 @@ import type {
 export type { NodeAttribute, NodeData };
 
 import { normalizeAttribute } from "./node-attribute/formula-utils";
+import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
-import { formulasOwnToElement, missingTypeAttributes } from "@/lib/type-attributes";
+import { rangeText } from "@shared/attribute-range";
+import { formulasOwnToElement, missingTypeAttributes, rangesOwnToElement } from "@/lib/type-attributes";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialog";
 import { NodeStyleTab } from "./node-attribute/NodeStyleTab";
@@ -88,7 +89,7 @@ export function NodeAttributePanel({
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
   /** In a pattern: whether the element is a slot, and what the slot stands for. */
-  const { isPatternView, projectType } = useDiagramModel();
+  const { isPatternView, projectType, inheritedBy } = useDiagramModel();
   const [isSlot, setIsSlot] = useState(false);
   /** In a pattern: one element per model, linked from every insert (catalog content). */
   const [isShared, setIsShared] = useState(false);
@@ -121,44 +122,33 @@ export function NodeAttributePanel({
   const metamodelTypes = typeChoices.filter((def) => !def.id.startsWith("__default_"));
   const attributeValueLabel = node?.type === "part" ? "Value" : "Default value";
 
+  const lists = useValueLists();
   const { preview: previewRelated, formulaContext } = useRelatedCalculation();
   const relatedState = useCallback(
     (attr: NodeAttribute, attributes: NodeAttribute[]) => {
       // On a type, the formula is only checked: each element of the type calculates it.
       if (node?.type !== "part") {
-        try {
-          const parsed = readFormula(attr.formula ?? "", { related: true });
-          formulaReferenceNames(parsed).forEach((name) => resolveAttributeReference(name, attributes, attr.id));
-          return { references: [], note: "Each element of this type calculates it over its own related elements." };
-        } catch (error) {
-          return { references: [], error: error instanceof Error ? error.message : "Invalid formula." };
-        }
+        const error = definedFormulaError(attr, attributes, false, lists);
+        return error ? { references: [], error } : { references: [], note: definedNote(attr, lists, "Each element of this type calculates it over its own related elements.") };
       }
       // Calculated over the related elements, with the attributes as edited here.
       const result = node ? previewRelated(node.id, attributes, attr.id) : null;
-      if (!result) return undefined;
-      return {
-        references: [],
-        explanations: result.explanations,
-        calculatedUnit: result.units.unit,
-        unitProblems: result.units.problems,
-        ...(result.problem
-          ? result.problem.pending
-            ? { pending: result.problem.message }
-            : result.problem.outOfRange
-              ? { cannotCalculate: result.problem.message }
-              : { error: result.problem.message }
-          : { value: formatDerivedValue(result.value ?? Number.NaN) }),
-      };
+      return result ? previewState(result) : undefined;
     },
-    [node, previewRelated],
+    [lists, node, previewRelated],
   );
   const storeRelated = useCallback(
     (draft: string, attributes: NodeAttribute[], attributeId: string) =>
       node ? storeRelatedFormula(draft, formulaContext(node.id, attributes, attributeId)) : draft,
     [formulaContext, node],
   );
-  const attributeList = useAttributeList({ relatedState, storeRelated });
+  // A type's formulas read what it inherits too; an element has all of it itself (#358).
+  const typeId = projectType === "metamodel" && node?.type !== "part" ? node?.id : undefined;
+  const inheritedOf = useMemo(
+    () => (typeId ? (own: NodeAttribute[]) => inheritedBy(typeId, own) : undefined),
+    [inheritedBy, typeId],
+  );
+  const attributeList = useAttributeList({ relatedState, storeRelated, inheritedOf });
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const getAttributeKey = (attr: NodeAttribute) => attr.id;
 
@@ -372,7 +362,7 @@ export function NodeAttributePanel({
       );
       updateAttributes((prev) => {
         const remappedInherited = inheritedDrafts.map(({ source, next }) => {
-          if ((source.type !== "related" && source.type !== "derived") || !source.formula?.trim()) {
+          if ((source.type !== "related" && source.type !== "derived" && source.type !== "stock") || !source.formula?.trim()) {
             return next;
           }
           // Its own references get the new ids; those inside a Related Formula's aggregates name the related elements' attributes.
@@ -396,8 +386,10 @@ export function NodeAttributePanel({
   /** Calculated attributes whose formula differs from the type's: changed on purpose here (#280). */
   const ownFormulas = useMemo(() => {
     if (node?.type !== "part" || !nodeTypeId) return [];
-    return formulasOwnToElement(attributes, nodeTypeId, availablePartDefNodes, typeParentMap);
-  }, [attributes, availablePartDefNodes, node?.type, nodeTypeId, typeParentMap]);
+    // Compared as they are stored: while edited, a formula names a list's entries (`for "NH3"`), the type's holds their ids.
+    const stored = attributes.map((attr) => (attr.formula ? { ...attr, formula: storeEntryNames(attr.formula, lists) } : attr));
+    return formulasOwnToElement(stored, nodeTypeId, availablePartDefNodes, typeParentMap);
+  }, [attributes, availablePartDefNodes, lists, node?.type, nodeTypeId, typeParentMap]);
 
   const applyTypeFormula = (attributeId: string) => {
     const own = ownFormulas.find((entry) => entry.attribute.id === attributeId);
@@ -405,10 +397,22 @@ export function NodeAttributePanel({
     updateAttributes((prev) =>
       recalculateDerivedAttributes(
         prev.map((attr) =>
-          attr.id === attributeId ? { ...attr, formula: own.typeAttribute.formula, unit: own.typeAttribute.unit } : attr,
+          attr.id === attributeId ? { ...attr, formula: displayEntryNames(own.typeAttribute.formula ?? "", lists), unit: own.typeAttribute.unit } : attr,
         ),
       ),
     );
+  };
+
+  /** Attributes whose range is not their type's: a change to the type's does not reach them (#308). */
+  const ownRanges = useMemo(() => {
+    if (node?.type !== "part" || !nodeTypeId) return [];
+    return rangesOwnToElement(attributes, nodeTypeId, availablePartDefNodes, typeParentMap);
+  }, [attributes, availablePartDefNodes, node?.type, nodeTypeId, typeParentMap]);
+
+  const applyTypeRange = (attributeId: string) => {
+    const own = ownRanges.find((entry) => entry.attribute.id === attributeId);
+    if (!own) return;
+    updateAttributes((prev) => prev.map((attr) => (attr.id === attributeId ? { ...attr, range: own.typeAttribute.range } : attr)));
   };
 
   const hasDerivedFormulaErrors = attributeList.hasFormulaErrors;
@@ -666,7 +670,7 @@ export function NodeAttributePanel({
                 ) : null
               }
               notice={
-                missingFromType.length > 0 || ownFormulas.length > 0 ? (
+                missingFromType.length > 0 || ownFormulas.length > 0 || ownRanges.length > 0 ? (
                   <div className="space-y-2">
                     {ownFormulas.map(({ attribute }) => (
                       <div
@@ -684,6 +688,27 @@ export function NodeAttributePanel({
                           variant="outline"
                           onClick={() => applyTypeFormula(attribute.id)}
                           data-testid={`button-use-type-formula-${attribute.id}`}
+                        >
+                          Use the type's
+                        </Button>
+                      </div>
+                    ))}
+                    {ownRanges.map(({ attribute, typeAttribute }) => (
+                      <div
+                        key={attribute.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
+                        data-testid={`attribute-own-range-${attribute.id}`}
+                      >
+                        <span>
+                          <strong>{attribute.name}</strong> has {rangeText(attribute.range) ? "a range of its own" : "no range"}; {nodeTypeLabel}
+                          &apos;s is {rangeText(typeAttribute.range, typeAttribute.unit)}.
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => applyTypeRange(attribute.id)}
+                          data-testid={`button-use-type-range-${attribute.id}`}
                         >
                           Use the type's
                         </Button>

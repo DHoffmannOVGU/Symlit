@@ -1,3 +1,4 @@
+import { BalanceSpaceFrames } from "@/components/balance/BalanceSpaceFrames";
 import { DiagramLoadError } from "./DiagramLoadError";
 import { RelatedCalculationProvider } from "../related/RelatedCalculationProvider";
 import { HiddenRelationshipsProvider } from "./HiddenRelationships";
@@ -241,6 +242,7 @@ function FlowInner({
   const validation = useDiagramValidation({
     modelRules: activeModelRules,
     inheritedModelRuleIds,
+    isDirty,
   });
   const {
     handleCanvasEdgeCreated,
@@ -466,6 +468,7 @@ function FlowInner({
             />
           )}
           <CanvasAlignmentGuides guides={alignmentGuides} />
+          <BalanceSpaceFrames />
           {displayNodes.length === 0 && (
             // An empty diagram says how to begin; it lets every click through.
             <div

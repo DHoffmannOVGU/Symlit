@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useValueLists } from "@/components/lists/ValueLists";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
 import { metaRelationIdOf, metamodelRelationsOf, type MetaRelation } from "@shared/related-formula";
@@ -29,6 +30,7 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
   const edges = useDiagramStore((state) => state.edges);
   const { projectType, typeMetaById, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
+  const lists = useValueLists();
 
   return useMemo(() => {
     const graph = ruleGraph ?? diagramGraph(nodes, edges);
@@ -74,6 +76,7 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
         !ancestors || ancestors.has(relation[end]);
       return {
         types,
+        lists,
         ownAttributes,
         relatedAttributes: everyAttribute,
         relationCandidates: (name, direction) => {
@@ -96,7 +99,7 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
         },
       };
     };
-  }, [availablePartDefNodes, edges, nodes, parentMap, projectType, relationEdges, ruleGraph, typeMetaById]);
+  }, [availablePartDefNodes, edges, lists, nodes, parentMap, projectType, relationEdges, ruleGraph, typeMetaById]);
 }
 
 /** The relationship names an element of a type takes part in, by direction, for the rules panel to offer. */

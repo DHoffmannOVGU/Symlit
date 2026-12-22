@@ -76,7 +76,7 @@ test("Validate names the value out of range and what it read, once, not every va
 test("the calculator says a value is out of range, for the panel (#261)", () => {
   const calculator = new RelatedCalculator({ elements: [lift("Weisses Tal", "250", "286")], relationships: [] });
   const { problem } = calculator.explain("Weisses Tal", "slope angle");
-  assert.deepEqual(problem, { message: "asin of 1.144: the value must be from -1 to 1.", pending: false, outOfRange: true });
+  assert.deepEqual(problem, { message: "asin of 1.144: the value must be from -1 to 1.", pending: false, inputs: false, outOfRange: true });
 });
 
 const unitProblems = (attributes: GraphAttribute[], target: string) => {

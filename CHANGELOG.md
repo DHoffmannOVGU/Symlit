@@ -3,6 +3,73 @@
 ## Unreleased
 
 ### Added
+- **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
+  model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
+  browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it
+  (`npm run guides:video`).
+- **A value for each entry of a list** (part of #473): a metamodel has **Lists** (Gases: H2, N2, NH3), and
+  an attribute can hold a value for each entry. Formulas are written once and calculated entry by entry;
+  `[flow] for "NH3"` reads one, `sum([flow])` all of them. Rules and ranges are checked for each entry.
+  The table, sheets, balance spaces, curves, the timeline and CSV, Ecore and XMI exports show one for
+  each entry. Stored in `projects.valueLists` (migration 0015), and carried by project files.
+- **On and off with two levels** (#474): a Stock can switch,
+  `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
+  off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
+- **Tables over time** (part of #222): `step([day], time in h, "price")` keeps each row of a Table until
+  the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
+  `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
+  the time and that no Stock depends on is now added up through its own steps too.
+- **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
+  `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
+  relationship's attribute where the related element has one of the same name. Validate reports a
+  relationship's formula that cannot be read (#288), or whose units do not fit.
+- **Balance spaces** (Bilanzraum): a boundary around elements of a model that
+  adds up what crosses it. A space names its elements and the quantities it
+  balances (attributes by name); every relationship with one end inside is
+  read at its edge. A quantity marked as conserved must come out as it goes
+  in, and Validate (editor and API) reports the difference; one that is made
+  or used up inside is shown with the amount. In a diagram a space is a
+  dashed frame around its elements with the balance above it; **Balance
+  spaces** in the sidebar edits them beside their balance. Stored in
+  `projects.balanceSpaces` (migration 0014); project files and duplicates
+  carry them. API: `GET /api/projects/:id/balance-spaces`,
+  `POST …/balance-spaces/preview`.
+- **Stocks and time** (part of #281): an attribute can be a **Stock**, an amount that is held:
+  `starts at 5000000 changes by [net flow] per s`, or `starts at steady …` for the amount
+  at which nothing changes. A balance space can have a time span; its stocks are then followed over
+  it, whatever else is calculated follows them, and the space shows curves. Without a span
+  they are at rest. Formulas and rules can read `time in h`, `max([x] over time)` (also
+  min, avg, total), `[x] at 6 h`, `[x] at start` and `time when [x] > 3`. A balance over time counts
+  what the space comes to hold, and Validate checks rules and ranges over the whole span and says when
+  they are first broken. Values shown elsewhere are those at the end of the span. The Unknown attribute
+  of the design is not built yet.
+- **Same as** (#382, part of #381): elements of a type fit the relationships and
+  pattern slots of the types it is Same as, and a rule reads them by the
+  attributes said to be the same. Where there is none, Validate says that the
+  rule could not be checked instead of reporting a missing value.
+- **Paste** brings the relationships between the copied elements along, with
+  their values (part of #466), and says how many lead elsewhere and were left out.
+- `lowest()` and `highest()` read the range of a calculated value too (#457), and
+  units are checked through an aggregate inside another (#459).
+- **Dates and counting in formulas** (#401, #446, part of #432): `year`, `month`, `day` and
+  `date(year, month, day)`, whole calendar months with `months(from, to)` and
+  `addmonths(date, n)`, and `comb(n, k)` and `factorial(n)`.
+- **Validate** reports a rule that compares different units (#410), a rule or
+  formula that compares a list with a value that is not one of its options (#421),
+  a text added to a number (#390), and an `ifempty` around `sum` or `count`,
+  whose default is never used (#415).
+- **The table sorts by a column** (part of #332): a click on a heading sorts the
+  elements or relationships by it, a second click the other way round, a third
+  as before. Empty cells come last, and rows stay where they are while a value
+  is being typed.
+- **More units** (#324, #325, #365, #404, #437): money with prefixes and words
+  (k€, Mio. €, bn $), mol, Wp, cal, and the units of building physics
+  (W/m²K, kKh). K, °C and °F convert with their zero points in unit checks:
+  a Celsius value where kelvins are meant is reported with what to add.
+- **Ranges** (#308, #309, #353): a range can be given to a calculated
+  attribute too, ranges on relationships are checked, and a range changed on a
+  type reaches the elements that had the type's. An element with a range of its
+  own keeps it; its panel says so and offers the type's.
 - **Metamodel library**: verified metamodels every user can copy and own,
   under **Library** on the project list and from the New project dialog:
   PPR (product, process, resource), Requirements and Process FMEA. Each
@@ -30,7 +97,14 @@
   two sheets (fulfilment by need, allocation by element) for a cargo e-bike.
 - Template **Process FMEA**: a metamodel that calculates severity, detection
   and the RPN, with rules for a high RPN without an action, its FMEA sheet,
-  and a cover assembly analysed with it.
+  and a cover assembly analysed with it. A cause also gets its action
+  priority (H, M, L) from an AP table over severity, occurrence and
+  detection, shown as the sheet's AP column.
+- **Lookup tables in formulas** (#222): an attribute of the kind Table holds
+  rows as text; `lookup([table], a, b, …)` gives the next column of the
+  first row whose cells match (a number, a range `9..10`, `>= 7`, a text,
+  `*`), and `interpolate([table], x)` or `(…, x, y)` reads a curve or a grid
+  between its points.
 - Hosted edition (`SYMLIT_AUTH`): `browser` gives every browser its own workspace
   on the server with no login (a signed cookie, 30 days after the last visit,
   renewed on use); `oidc` signs people in through OpenID Connect (Auth0,
@@ -287,6 +361,21 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- Derived Formulas are calculated in the editor by the same calculator as
+  everywhere else (the panel, the table and new elements from a type had
+  their own). A loop of Derived Formulas that settles now shows its value in
+  the panel, as Validate and exports already calculated it, and messages are
+  the same in both places: `"capacity" of this element holds "78 Ah", which
+  is not a number.` (#269)
+- **Empty values in formulas** (#279, #372): when there are related elements
+  and one of them has no value to take, or a `where` cannot be decided for it,
+  the result stays empty and names the element and attribute, instead of
+  `ifempty` giving its default. Some values that showed 0 become empty with a
+  reason; `sum(ifempty([x], 0) of "…")` gives a default per element. `[x] is
+  set` is no for a value there is nothing for (the end of a chain).
+- `lowest([x])` and `highest([x])` of a value without a range give the value (#389).
+- Adding two dates, or multiplying one, is a mistake instead of a number of
+  days since 1970 (#430).
 - Fewer dependencies: `framer-motion`, `react-hook-form`, `@hookform/resolvers`,
   `date-fns`, `drizzle-zod`, `@tailwindcss/vite` and `@tailwindcss/typography`
   are gone (70 packages in the lockfile, among them an unused native SQLite
@@ -337,6 +426,62 @@
   available under Apache-2.0.
 
 ### Fixed
+- `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
+  that is not whole (`bar^0.5`, as rate constants have).
+- **Loops are solved as equations** (#441, #439): the values that go round a
+  loop are solved together (Newton's method with a measured Jacobian), and
+  only when that does not arrive by rounds as before. A loop whose values
+  depend on each other (a conversion that depends on the inerts going round)
+  now gets its value; before, it settled and was then refused. A recycle
+  with any purge takes a few steps and is exact to the last digit. A loop
+  that cannot have a value is refused with the reason, worked out once and
+  given to every attribute of the loop (before: retried per attribute, with
+  a different message on some).
+- **Eight things that misled people** (found by playing people's goals through the interface, see
+  `scenarios/`):
+  - A number field takes `3,2` as 3.2 instead of 32 (#483). What can mean two numbers (`1,200`) is asked
+    about, and several pasted spreadsheet cells fill the entries of a list or are refused, never joined.
+  - In the unit picker, Enter takes the unit that was typed: `kW` is no longer kWh (#484).
+  - The balance spaces dialog follows a saved change, and says when the diagram has unsaved ones (#485).
+  - Validate says that it checked the open diagram and names the other diagrams that have issues (#486).
+    New: `GET /api/projects/:id/diagram-issues`.
+  - In a model without a metamodel, relationships between the built-in types are allowed (#487).
+  - Table attributes are no longer reported as an unknown kind (#488).
+  - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
+    hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
+  - Reversing a relationship turns its arrowhead with it (#499).
+- **A rule whose own calculation fails says so** (#456): a division by zero, a
+  square root of a negative or a text in a calculation made the comparison
+  silently not hold, and with `not` in front it held. Validate (editor and API)
+  now lists the rule as "could not be checked" for the element, with the
+  calculation and why, and the rule does not hold under `not`, `none of` or
+  `all of` either. The same goes for a calculated attribute without a value
+  under `not`. A guard that decides the condition (`[ohmic power] > 0 and …`)
+  leaves nothing to report.
+- **Validate names mistakes that passed without a word:** a rule whose target
+  is a relationship or no type at all (part of #400); an attribute of an
+  unknown kind (#196; `text`, `bool` and `yesno` in a file are read as the kind
+  they mean); an entered attribute that takes the place of one the supertype
+  calculates (#255); and an element that stands for many through a quantity,
+  added up once over another relationship (part of #316).
+- **Formulas of a subtype read what it inherits** (#358): the type editor called
+  them invalid and could not save the type, and Validate reported them on the
+  metamodel, though the model calculated them correctly.
+- **A text compared with a number by size is no longer silently "no"** (#468):
+  with "infinity" in `[far limit]`, `if([far limit] > 100, …)` took its else
+  value and a rule `not [far limit] > 100` held. Two values that `<` and `>`
+  cannot put in order (a text and a number, a date and a number, two texts) now
+  leave the formula empty and Validate says why, and a rule is listed as "could
+  not be checked". `=` and `!=` and empty values work as before.
+- **Validate waits for the metamodel** (#438): pressed before it was loaded, it
+  reported every element as having a missing type. When the metamodel cannot be
+  loaded, it says that the model was not checked.
+- **Sheets say why they are empty** (#341): a level whose relationship runs the
+  other way or does not exist, and a column for an attribute nothing has.
+- **Dates with a time of day are shown** (part of #420), in a date and time field,
+  where the panel and the table showed an empty date.
+- **Calculated values keep their digits** (#431): they were cut to six decimals,
+  so that 0.0000005 became 0. Values under 0.1 now keep six significant digits.
 - **Slow loops get their value** (#436): a loop whose gain is close to 1 (a
   recycle with a small purge, 0.5-1.9 %) needed thousands of rounds and was
   reported as not settling, leaving half its values empty. Repeating the loop

@@ -1,3 +1,4 @@
+import { useValueLists } from "@/components/lists/ValueLists";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Background, BackgroundVariant, ConnectionMode, Controls, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { History, Loader2, TableProperties } from "lucide-react";
@@ -110,7 +111,8 @@ export function DisplayOnlyDiagram({
 
   const { displayNodes, displayEdges } = useCanvasDisplayGraph(DISPLAY_ONLY);
   // Its values can be read: an element's on click, all of them in the table (#200).
-  const elements = useMemo(() => (data?.exists ? earlierElements(data.nodes, data.calculated) : []), [data]);
+  const lists = useValueLists();
+  const elements = useMemo(() => (data?.exists ? earlierElements(data.nodes, data.calculated, lists) : []), [data, lists]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showTable, setShowTable] = useState(false);
   const opened = openId ? elements.find((element) => element.id === openId) : undefined;

@@ -1,3 +1,4 @@
+import { cleanRange, sameRange } from "@shared/attribute-range";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
 import type { NodeAttribute } from "@/components/flow/types";
 import { recalculateDerivedAttributes } from "@/components/flow/utils/attribute-formula";
@@ -128,7 +129,9 @@ export function attributesForRelationChange(
     const previous = before.find(
       (candidate) => candidate.id === attr.id || candidate.name.trim().toLowerCase() === attr.name.trim().toLowerCase(),
     );
-    return previous && previous.type === attr.type && attr.type !== "derived" ? { ...attr, value: previous.value } : attr;
+    return previous && previous.type === attr.type && attr.type !== "derived"
+      ? { ...attr, value: previous.value, ...(previous.values && attr.per === previous.per ? { values: previous.values } : {}) }
+      : attr;
   });
   const freshNames = new Set(fresh.map((attr) => attr.name.trim().toLowerCase()));
   const own = before.filter((attr) => !attr.inheritedFrom && !freshNames.has(attr.name.trim().toLowerCase()));
@@ -148,6 +151,36 @@ export function formulasOwnToElement(
   types: TypeWithAttributes[],
   parentMap: Map<string, Set<string>>,
 ): Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> {
+  return withTypeAttributes(elementAttributes, typeId, types, parentMap).filter(
+    ({ attribute, typeAttribute }) =>
+      (attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock") &&
+      (attribute.formula ?? "").trim() !== (typeAttribute.formula ?? "").trim(),
+  );
+}
+
+/**
+ * The attributes of an element whose range is not the one its type gives
+ * them (#308): a change to the type's range does not reach these. An
+ * attribute whose type gives no range simply has one of its own.
+ */
+export function rangesOwnToElement(
+  elementAttributes: NodeAttribute[],
+  typeId: string,
+  types: TypeWithAttributes[],
+  parentMap: Map<string, Set<string>>,
+): Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> {
+  return withTypeAttributes(elementAttributes, typeId, types, parentMap).filter(
+    ({ attribute, typeAttribute }) => cleanRange(typeAttribute.range) && !sameRange(attribute.range, typeAttribute.range),
+  );
+}
+
+/** Each attribute an element took from its type, of the same kind, with the type's. */
+function withTypeAttributes(
+  elementAttributes: NodeAttribute[],
+  typeId: string,
+  types: TypeWithAttributes[],
+  parentMap: Map<string, Set<string>>,
+): Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> {
   const byId = new Map(types.map((type) => [type.id, type]));
   const definitions = new Map<string, NodeAttribute>();
   for (const ancestorId of Array.from(getTypeAncestors(typeId, parentMap))) {
@@ -155,12 +188,8 @@ export function formulasOwnToElement(
       if (!definitions.has(attr.id)) definitions.set(attr.id, attr);
     }
   }
-  const own: Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> = [];
-  for (const attribute of elementAttributes) {
-    if (attribute.type !== "derived" && attribute.type !== "related") continue;
+  return elementAttributes.flatMap((attribute) => {
     const typeAttribute = definitions.get(attribute.inheritedFrom?.attrId ?? attribute.id);
-    if (!typeAttribute || typeAttribute.type !== attribute.type) continue;
-    if ((attribute.formula ?? "").trim() !== (typeAttribute.formula ?? "").trim()) own.push({ attribute, typeAttribute });
-  }
-  return own;
+    return typeAttribute && typeAttribute.type === attribute.type ? [{ attribute, typeAttribute }] : [];
+  });
 }

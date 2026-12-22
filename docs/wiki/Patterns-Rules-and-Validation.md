@@ -117,9 +117,15 @@ that diagram.
 - that every element has the attributes its type (and the types it specializes) defines and that a
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),
-- your model rules,
-- that a Number's value lies within the range given for it (and that its lowest value is not above
-  its highest),
+- your model rules, and that each is for a type there is: a rule for a relationship, or for a
+  misspelt or deleted type, checks nothing and is named,
+- that every attribute is of a kind Symlit knows (a file can hold any),
+- in a metamodel, that no entered attribute takes the place of one the type inherits as a
+  calculation; its elements would hold, and the rules read, whatever is entered,
+- that no formula adds up an element once that stands for many (`×116` on the relationship to its
+  whole) over a relationship that does not say how many,
+- that a number, entered or calculated, of an element or a relationship, lies within the range given
+  for it (and that its lowest value is not above its highest),
 - that no two elements of a type share a value of an attribute marked **Unique within the type**
   (in the type's attribute editor, for Text, Number, Date and List attributes). Elements of the
   types that specialize it count too, in all diagrams of the model; texts compare without case and
@@ -130,19 +136,34 @@ that diagram.
   is one more entry listing those values.
 - that no number attribute holds text (`78 Ah`; the unit goes in the attribute's unit), and which
   calculated values that leaves empty. A rule treats a value that cannot be calculated as not set:
-  only "is not set" holds for it.
+  "is not set" holds for it, and no other comparison does, nor the comparison with `not` in front.
+- that every rule could be checked. When a value the rule reads, or a calculation in the rule itself
+  (`[heating power] / [ohmic power] > 5` with an ohmic power of 0), has no result, the rule does not
+  hold for the element, and Validate says that it could not be checked and why. The same goes for a
+  comparison by size that has no answer (`[far limit] > 100` where it is "infinity"). Not so when another
+  part of the condition decides it (`[ohmic power] > 0 and …`), or when an entered value is merely
+  empty: that is a value a rule can test (`is set`).
 
 A relationship drawn with Symlit's suggestion records which metamodel relationship it is. When that
 relationship is renamed in the metamodel, saving the metamodel renames the models' relationships made
 from it too; the confirmation says how many. A relationship renamed in a model is its own and keeps its
 name.
 
+Validate checks the open diagram, with changes that are not saved yet, and says so. When other
+diagrams of the project have issues, it names them with their number and opens them on a click; those
+are checked as last saved.
+
+In a model without a metamodel, elements have the built-in types, and any relationship between them
+is allowed.
+
+Pressed while the metamodel is still loading, Validate waits for it.
+
 The results appear in a panel beside the canvas, so you can fix things while the list stays open.
 
 The same checks run without the editor: `POST /api/views/:id/validate` returns the issues the editor
 lists for that diagram (rules of the metamodels and the model, structure, attributes, loops of
 formulas), so a script or CI can check a model. `POST /api/projects/:id/validate` does it for all of
-a model's diagrams at once and lists each issue once. `GET /api/projects/:id/graph` returns a model's
+a model's diagrams at once and lists each issue once, and `GET /api/projects/:id/diagram-issues` counts them per diagram. `GET /api/projects/:id/graph` returns a model's
 elements with their calculated values.
 
 The server applies the same checks when saving: elements and relationships that do not fit

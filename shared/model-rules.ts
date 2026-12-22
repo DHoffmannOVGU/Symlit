@@ -8,12 +8,17 @@ import {
   graphRelationshipOf,
   isOfTargetType,
   RelatedCalculator,
+  type GraphElement,
   type RelatedGraph,
   type TypeNames,
   type TypeParents,
 } from "./related-formula";
+import { magicNodeTypeCatalog } from "./metamodel-setup";
 import {
-  ruleBlockerDetails,
+  asRuleSeesIt,
+  blockerName,
+  closestName,
+  ruleBlockers,
   ruleConditionOf,
   ruleHolds,
   ruleWitnesses,
@@ -166,6 +171,19 @@ const readRuleCondition = (rule: ModelRule): Expr | null | Error => {
   }
 };
 
+/** A rule's condition for each entry of the list whose values it reads; once, when it reads none. */
+const conditionsOf = (condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): Array<{ entry: string | null; condition: Expr | null }> =>
+  condition ? calculator.conditionsFor(element, condition) : [{ entry: null, condition }];
+
+/** The entries a rule holds for, to end a sentence with: " for N2 and NH3". */
+function entriesText(held: Array<{ entry: string | null }>): string {
+  const names = held.flatMap(({ entry }) => entry ?? []);
+  if (names.length === 0) return "";
+  const LISTED = 5;
+  const shown = names.length > LISTED ? [...names.slice(0, LISTED), `${names.length - LISTED} more`] : names;
+  return ` for ${shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`}`;
+}
+
 /**
  * What the rules give for the open diagram's elements. Their relationships
  * are the project's (`graph`: the saved project with the open diagram as it
@@ -185,20 +203,25 @@ export function evaluateModelRuleResults(
     // A rule whose text cannot be read gives nothing (the panel says why).
     if (condition instanceof Error) return [];
     return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames)).flatMap((node): ModelRuleResult[] => {
-      const element = calculate().element(node.id) ?? graphElementOf(node);
-      if (!ruleHolds(condition, element, calculate())) return [];
+      const element = asRuleSeesIt(calculate().element(node.id) ?? graphElementOf(node), rule.targetType, condition, graph);
+      // A rule about an attribute with a value for each entry of a list is looked at for each (#473).
+      const held = conditionsOf(condition, element, calculate()).filter((each) => ruleHolds(each.condition, element, calculate()));
+      if (held.length === 0) return [];
+      const entries = entriesText(held);
       const data = node.data as RuleNodeData | undefined;
       const nodeLabel = data?.label?.trim() || "Unnamed node";
       if (rule.outcome!.kind === "tag") {
-        const message = `${nodeLabel} is classified as ${rule.outcome!.label}.`;
+        const message = `${nodeLabel} is classified as ${rule.outcome!.label}${entries}.`;
         return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message }];
       }
       const custom = rule.outcome!.message?.trim();
-      const base = custom ? `${nodeLabel}: ${custom.replace(/\.$/, "")}.` : `${nodeLabel} matches this condition.`;
+      const base = custom ? `${nodeLabel}: ${custom.replace(/\.$/, "")}${entries}.` : `${nodeLabel} matches this condition${entries}.`;
       // An issue names the related elements that made it hold, with the values compared (#176).
-      const witnesses = ruleWitnesses(condition, element, calculate());
+      const witnesses = Array.from(
+        new Map(held.flatMap((each) => ruleWitnesses(each.condition, element, calculate())).map((witness) => [witness.id, witness] as const).reverse()).values(),
+      ).reverse();
       if (witnesses.length === 0) {
-        return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message: custom ? `${nodeLabel}: ${custom}` : base }];
+        return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message: custom && !entries ? `${nodeLabel}: ${custom}` : base }];
       }
       const LISTED = 3;
       const listed = witnesses
@@ -233,6 +256,48 @@ export function evaluateModelRules(
 }
 
 /**
+ * What the rules report, over the time spans of the model's balance spaces
+ * too: a rule about a value that changes over a span is looked at at every
+ * moment of it, and reports the first at which it holds. Everything else, and
+ * the diagram, is looked at once, with stocks as they are at the end.
+ */
+function rulesOverTime(rules: ModelRule[], nodes: RuleNode[], edges: RuleEdge[], graph?: RelatedGraph | null): ModelRuleViolation[] {
+  const atEnd = evaluateModelRules(rules, nodes, edges, graph);
+  if (!graph?.spaces?.some((space) => space.time)) return atEnd;
+  const calculator = calculatorFor(graph);
+  const keyOf = (ruleId: string, nodeId: string) => `${ruleId}\u0000${nodeId}`;
+  const found = new Map<string, ModelRuleViolation>();
+  const watched = rules
+    .filter((rule) => rule.enabled && !rule.check && rule.outcome?.kind === "issue")
+    .flatMap((rule) => {
+      const condition = readRuleCondition(rule);
+      if (condition instanceof Error) return [];
+      return nodes
+        .filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames))
+        .map((node) => ({ rule, condition, node }));
+    });
+  const moving = new Set(
+    Array.from(
+      calculator.overMoments(
+        watched,
+        ({ condition, node }) => {
+          const element = calculator.element(node.id) ?? graphElementOf(node);
+          return conditionsOf(condition, element, calculator).some((each) => ruleHolds(each.condition, element, calculator));
+        },
+        ({ rule, node }, moment) => {
+          const [violation] = evaluateModelRules([rule], [node], edges, graph);
+          if (!violation) return false;
+          found.set(keyOf(rule.id, node.id), { ...violation, message: `${moment}, ${violation.message}` });
+          return true;
+        },
+      ),
+      ({ rule, node }) => keyOf(rule.id, node.id),
+    ),
+  );
+  return [...atEnd.filter((violation) => !moving.has(keyOf(violation.ruleId, violation.nodeId))), ...Array.from(found.values())];
+}
+
+/**
  * The issues Validate lists for the rules: one per element a rule with an
  * issue outcome reports. In a model, a rule from a metamodel (`inherited`) is
  * a "Meta rule", the model's own an "Instance rule".
@@ -248,7 +313,7 @@ export function modelRuleIssues(
     options.projectType === "metamodel"
       ? `${rule.name}: `
       : `${options.inheritedRuleIds?.has(rule.id) ? "Meta rule" : "Instance rule"} · ${rule.name}: `;
-  const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = evaluateModelRules(rules, nodes, edges, graph).map(
+  const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = rulesOverTime(rules, nodes, edges, graph).map(
     (violation) => ({
       type: "node",
       id: violation.nodeId,
@@ -260,23 +325,27 @@ export function modelRuleIssues(
   // that cannot be calculated would otherwise give a line for every element.
   const groups = new Map<string, Array<ReturnType<typeof uncheckedRuleElements>[number]>>();
   for (const blocked of uncheckedRuleElements(rules, nodes, edges, graph)) {
-    const reads = Array.from(new Set(blocked.details.map((detail) => detail.attributeName.toLowerCase()))).sort().join("\u0000");
+    const reads = Array.from(new Set(blocked.blockers.map((blocker) => blockerName(blocker).toLowerCase()))).sort().join("\u0000");
     const key = `${blocked.rule.id}\u0001${reads}`;
     groups.set(key, [...(groups.get(key) ?? []), blocked]);
   }
   for (const members of Array.from(groups.values())) {
     const first = members[0];
     const reads = members.length === 1
-      ? first.blockers.join(", ")
-      : readsOfSeveral(members.flatMap((member) => member.details));
+      ? first.blockers
+          .map((blocker) => `${blockerName(blocker)} of ${blocker.ownerName}${blocker.why ? ` (${blocker.why})` : ""}`)
+          .join(", ")
+      : readsOfSeveral(members.flatMap((member) => member.blockers));
     const hint = /None of the related elements has a value|has no value yet/.test(reads)
       ? " Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`)."
       : "";
+    // An attribute that is not there (Same as, #382) has said so already.
+    const cannot = members.every((member) => member.blockers.every((blocker) => blocker.absent)) ? "" : ", which cannot be calculated";
     if (members.length === 1) {
       issues.push({
         type: "node",
         id: first.nodeId,
-        message: `${prefix(first.rule)}could not be checked for ${first.nodeLabel}: it reads ${reads}, which cannot be calculated.${hint}`,
+        message: `${prefix(first.rule)}could not be checked for ${first.nodeLabel}: it reads ${reads}${cannot}.${hint}`,
       });
       continue;
     }
@@ -286,12 +355,47 @@ export function modelRuleIssues(
     issues.push({
       type: "node",
       id: first.nodeId,
-      message: `${prefix(first.rule)}could not be checked for ${members.length} elements (${names}${more}): they read ${reads}, which cannot be calculated.${hint}`,
+      message: `${prefix(first.rule)}could not be checked for ${members.length} elements (${names}${more}): they read ${reads}${cannot}.${hint}`,
       relatedNodeIds: members.map((member) => member.nodeId),
     });
   }
   issues.push(...misspeltRuleIssues(rules, nodes, edges, graph, prefix));
   return issues;
+}
+
+/**
+ * Rules whose target is no element type (#400): a relationship's name, a
+ * misspelt type, a type that was deleted. Such a rule looks at nothing and
+ * reports nothing, as if all were well. A type of the metamodels that has no
+ * elements yet is fine. One issue per rule, on the first element.
+ */
+export function unknownRuleTargetIssues(
+  rules: ModelRule[],
+  graph: RelatedGraph,
+  options: { firstNodeId?: string; relationNames?: Iterable<string | undefined> },
+): Array<{ type: "node"; id: string; message: string }> {
+  const { firstNodeId } = options;
+  // Without a metamodel's types there is nothing to compare with.
+  if (firstNodeId === undefined || !graph.typeNames || graph.typeNames.size === 0) return [];
+  const lower = (name: string | undefined) => (name ?? "").trim().toLowerCase();
+  const kinds = new Set(magicNodeTypeCatalog.flatMap((kind) => [kind.id, kind.label, kind.builtInTypeId].map(lower)));
+  const typeNames = new Set(Array.from(graph.typeNames.values(), lower));
+  const relationNames = new Set([...Array.from(options.relationNames ?? []), ...graph.relationships.map((relationship) => relationship.name)].map(lower));
+  return rules.flatMap((rule) => {
+    const target = rule.targetType?.trim();
+    if (!rule.enabled || !target || target === "all") return [];
+    const byId = target.startsWith(NODE_TARGET_PREFIX);
+    const id = byId ? target.slice(NODE_TARGET_PREFIX.length) : target;
+    if (graph.typeNames!.has(id) || kinds.has(lower(id)) || (!byId && typeNames.has(lower(id)))) return [];
+    if (graph.elements.some((element) => isOfTargetType(element, target, graph.typeParents, graph.typeNames))) return [];
+    const suggestion = byId ? null : closestName(id, graph.typeNames!.values());
+    const why = byId
+      ? "looks at a type that no longer exists: it checks nothing. Choose its type again."
+      : relationNames.has(lower(id))
+        ? `is for "${id}", which is a relationship: it checks nothing. A rule is about elements: put it on the type at one end, and count or read the relationships there.`
+        : `is for "${id}", which is no type of the metamodel${suggestion ? ` (did you mean "${suggestion}"?)` : ""}: it checks nothing.`;
+    return [{ type: "node" as const, id: firstNodeId, message: `Rule "${rule.name}" ${why}` }];
+  });
 }
 
 /**
@@ -314,9 +418,11 @@ function misspeltRuleIssues(
       if (condition instanceof Error || !condition) return [];
       const first = nodes.find((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames));
       if (!first) return [];
-      const targets = model.elements.filter((element) =>
-        isOfTargetType(element, rule.targetType ?? "all", graph?.typeParents, graph?.typeNames),
-      );
+      const ofType = (parents: TypeParents | undefined) =>
+        model.elements.filter((element) => isOfTargetType(element, rule.targetType ?? "all", parents, graph?.typeNames));
+      // The type's own elements tell; those of a Same as type have its attributes under other names.
+      const own = ofType(graph?.generalizations ?? graph?.typeParents);
+      const targets = own.length > 0 ? own : ofType(graph?.typeParents).map((element) => asRuleSeesIt(element, rule.targetType, condition, graph));
       const unknown = unknownRuleAttributes(condition, targets.length > 0 ? targets : [graphElementOf(first)], model);
       if (unknown.length === 0) return [];
       const typeName = (first.data as RuleNodeData | undefined)?.type?.trim();
@@ -336,37 +442,38 @@ function misspeltRuleIssues(
  * value by name, and why, with the element's own name left out of the why
  * (`"spare price" has no value yet`) so that the same cause reads once.
  */
-function readsOfSeveral(details: RuleBlocker[]): string {
+function readsOfSeveral(blockers: RuleBlocker[]): string {
   const byName = new Map<string, { name: string; whys: Set<string> }>();
-  for (const detail of details) {
-    const key = detail.attributeName.toLowerCase();
-    const entry = byName.get(key) ?? { name: detail.attributeName, whys: new Set<string>() };
-    const why = detail.why.split(` of ${detail.ownerName} `).join(" ").split(` of ${detail.ownerName}`).join("");
+  for (const blocker of blockers) {
+    const name = blockerName(blocker);
+    const key = name.toLowerCase();
+    const entry = byName.get(key) ?? { name, whys: new Set<string>() };
+    const why = blocker.why.split(` of ${blocker.ownerName} `).join(" ").split(` of ${blocker.ownerName}`).join("");
     if (why) entry.whys.add(why);
     byName.set(key, entry);
   }
   return Array.from(byName.values())
     .map(({ name, whys }) => {
       const listed = Array.from(whys);
-      if (listed.length === 0) return `"${name}"`;
+      if (listed.length === 0) return name;
       const shown = listed.slice(0, 2).join("; ");
       const more = listed.length > 2 ? `; and ${listed.length - 2} other reasons` : "";
-      return `"${name}" (${shown}${more})`;
+      return `${name} (${shown}${more})`;
     })
     .join(", ");
 }
 
 /**
  * Elements a rule could not be checked for (#151): the rule does not hold,
- * but only because a calculated value it reads cannot be calculated. Without
- * this, the element is silently not checked.
+ * but only because a calculated value it reads, or a calculation of its own
+ * (#456), has no result. Without this, the element is silently not checked.
  */
 export function uncheckedRuleElements(
   rules: ModelRule[],
   nodes: RuleNode[],
   edges: RuleEdge[],
   graph?: RelatedGraph | null,
-): Array<{ rule: ModelRule; nodeId: string; nodeLabel: string; blockers: string[]; details: RuleBlocker[] }> {
+): Array<{ rule: ModelRule; nodeId: string; nodeLabel: string; blockers: RuleBlocker[] }> {
   let calculator: RelatedCalculator | null = null;
   const calculate = () => (calculator ??= calculatorFor(graph ?? diagramGraph(nodes, edges)));
   return rules
@@ -377,13 +484,13 @@ export function uncheckedRuleElements(
       return nodes
         .filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames))
         .flatMap((node) => {
-          const element = calculate().element(node.id) ?? graphElementOf(node);
-          if (ruleHolds(condition, element, calculate())) return [];
-          const details = ruleBlockerDetails(condition, element, calculate());
-          if (details.length === 0) return [];
-          const blockers = details.map((detail) => `"${detail.attributeName}" of ${detail.ownerName}${detail.why ? ` (${detail.why})` : ""}`);
+          const element = asRuleSeesIt(calculate().element(node.id) ?? graphElementOf(node), rule.targetType, condition, graph);
+          const blockers = conditionsOf(condition, element, calculate()).flatMap((each) =>
+            ruleHolds(each.condition, element, calculate()) ? [] : ruleBlockers(each.condition, element, calculate()),
+          );
+          if (blockers.length === 0) return [];
           const nodeLabel = (node.data as RuleNodeData | undefined)?.label?.trim() || "Unnamed node";
-          return [{ rule, nodeId: node.id, nodeLabel, blockers, details }];
+          return [{ rule, nodeId: node.id, nodeLabel, blockers }];
         });
     });
 }

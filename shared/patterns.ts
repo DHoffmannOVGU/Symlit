@@ -60,13 +60,14 @@ export function summarizeSlot(element: { id: string; type: string; data: unknown
 }
 
 /**
- * Whether an element can be bound to a slot: it has the slot's type or a
- * type that specializes it. A slot without a type takes any element of its
+ * Whether an element can be bound to a slot: it has the slot's type, a
+ * type that specializes it, or one that is Same as it. A slot without a type takes any element of its
  * kind.
  */
 export function fitsSlot(
   slot: Pick<PatternSlotSummary, "typeId" | "kind">,
   element: { type?: string | null; data?: unknown },
+  /** Which types a type fits (`fittingTypes`), or only those it specializes. */
   parentMap: Map<string, Set<string>>,
 ): boolean {
   if (!slot.typeId) return (element.type ?? "") === slot.kind;

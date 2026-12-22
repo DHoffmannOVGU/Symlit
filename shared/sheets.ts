@@ -1,8 +1,11 @@
 import { z } from "zod";
+import type { KnownNames } from "./model-validation";
 import { displayAttributeValue } from "./attribute-values";
 import { readFormula, type Expr } from "./expression";
 import { formatFormulaValue, isFormulaPending } from "./formula";
-import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphElement, type RelatedElement, type RelatedGraph } from "./related-formula";
+import { closestName } from "./rule-evaluation";
+import { entryAttributeName, unfoldedNamed } from "./value-lists";
+import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedElement, type RelatedGraph } from "./related-formula";
 
 /*
  * Sheets: tables a metamodel defines for the models that use it, such as an
@@ -188,14 +191,36 @@ const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" })
 const byName = (a: GraphElement, b: GraphElement) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id);
 
 /**
- * Fills a sheet in from a model's graph (every element of the project and the
- * relationships of all its diagrams).
+ * A column that shows an attribute with a value for each entry of a list
+ * (#473) as one for each: "Flow (H2)", "Flow (N2)". `holders` are what the
+ * level reads its attributes from.
  */
-export function buildSheetTable(sheet: Sheet, graph: RelatedGraph): SheetTable {
+function entryColumns(column: SheetColumn, holders: Array<{ attributes?: GraphAttribute[] }>): SheetColumn[] {
+  const reader = columnReader(column);
+  const from = "attribute" in reader ? unfoldedNamed(holders.flatMap((holder) => holder.attributes ?? []), reader.attribute) : undefined;
+  if (!from) return [column];
+  return from.list.entries.map((entry) => ({ header: `${column.header} (${entry.name})`, value: `[${entryAttributeName(from.name, entry)}]` }));
+}
+
+/**
+ * Fills a sheet in from a model's graph (every element of the project and the
+ * relationships of all its diagrams). `known`: the relationship and
+ * attribute names its metamodels define, which may have no use in the model yet.
+ */
+export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: KnownNames = {}): SheetTable {
   const calculator = new RelatedCalculator(graph);
   const problems: string[] = [];
   const problem = (message: string) => {
     if (!problems.includes(message)) problems.push(message);
+  };
+
+  const isOf = (element: GraphElement, type: string) => isOfTargetType(element, type, graph.typeParents, graph.typeNames);
+  const sheet: Sheet = {
+    ...defined,
+    levels: defined.levels.map((level) => {
+      const holders = [...graph.elements.filter((element) => isOf(element, level.type)), ...graph.relationships];
+      return { ...level, columns: level.columns.flatMap((column) => entryColumns(column, holders)) };
+    }),
   };
 
   const columns: SheetTableColumn[] = [];
@@ -209,7 +234,6 @@ export function buildSheetTable(sheet: Sheet, graph: RelatedGraph): SheetTable {
     }
   });
 
-  const isOf = (element: GraphElement, type: string) => isOfTargetType(element, type, graph.typeParents, graph.typeNames);
   for (const level of sheet.levels) {
     if (!graph.elements.some((element) => isOf(element, level.type))) {
       const known = Array.from(graph.typeNames?.values() ?? []).some(
@@ -218,6 +242,52 @@ export function buildSheetTable(sheet: Sheet, graph: RelatedGraph): SheetTable {
       if (!known) problem(`The model has no elements of the type "${level.type}".`);
     }
   }
+
+  const lower = (name: string | undefined) => (name ?? "").trim().toLowerCase();
+  const definedAttributes = new Set(Array.from(known.attributeNames ?? [], lower));
+  const definedRelations = new Set(Array.from(known.relationNames ?? [], lower));
+  sheet.levels.forEach((level, index) => {
+    const elements = graph.elements.filter((element) => isOf(element, level.type));
+    const above = index > 0 ? graph.elements.filter((element) => isOf(element, sheet.levels[index - 1].type)) : [];
+    const reach = (direction: "outgoing" | "incoming" | "both") =>
+      above.flatMap((element) =>
+        calculator.related(element.id, { relationship: level.relationship ?? null, direction }).filter((candidate) => isOf(candidate, level.type)),
+      );
+
+    // A level that finds nothing looks like "none yet": say when it is the relationship that leads nowhere (#341).
+    if (index > 0 && elements.length > 0 && above.length > 0 && reach(level.direction ?? "outgoing").length === 0) {
+      const name = level.relationship ?? "";
+      const otherWay = new Set(reach(level.direction === "incoming" ? "outgoing" : "incoming").map((element) => element.id)).size;
+      const place = `Level ${index + 1} (${level.type}) finds nothing over "${name}"`;
+      if (otherWay > 0) {
+        const [from, to] = level.direction === "incoming" ? [sheet.levels[index - 1].type, level.type] : [level.type, sheet.levels[index - 1].type];
+        problem(
+          `${place}: it goes from ${from} to ${to}. Set the level's direction to ${level.direction === "incoming" ? "outgoing" : "incoming"} to find ${otherWay} ${otherWay === 1 ? "element" : "elements"}.`,
+        );
+      } else if (
+        !name.trim().startsWith("rel:") &&
+        !definedRelations.has(lower(name)) &&
+        !graph.relationships.some((relationship) => lower(relationship.name) === lower(name))
+      ) {
+        const names = [...Array.from(known.relationNames ?? []), ...graph.relationships.map((relationship) => relationship.name)];
+        const suggestion = closestName(name, names.filter((candidate): candidate is string => !!candidate));
+        problem(`${place}: no relationship has that name${suggestion ? ` (did you mean "${suggestion}"?)` : ""}.`);
+      }
+    }
+
+    // A column that names an attribute nothing has stays empty on every row.
+    if (elements.length === 0) return;
+    const has = new Map<string, string>();
+    for (const holder of [...elements, ...reach("both").flatMap((element) => (element.via ? [element.via] : []))]) {
+      for (const attribute of holder.attributes) has.set(lower(attribute.name), attribute.name.trim());
+    }
+    for (const column of level.columns) {
+      const reader = columnReader(column);
+      if (!("attribute" in reader) || has.has(reader.attribute) || definedAttributes.has(reader.attribute)) continue;
+      const suggestion = closestName(reader.attribute, has.values());
+      problem(`Column "${column.header}": no ${level.type} has an attribute ${column.value.trim()}${suggestion ? ` (did you mean [${suggestion}]?)` : ""}.`);
+    }
+  });
 
   /** One line per column, however many elements it fails for. */
   const failed = new Map<number, { element: GraphElement; message: string; count: number }>();
@@ -269,6 +339,8 @@ export function buildSheetTable(sheet: Sheet, graph: RelatedGraph): SheetTable {
     if (!level.sortBy) return null;
     const reader = columnReader({ value: level.sortBy });
     if ("error" in reader) problem(`Level ${index + 1} is sorted by a value that does not read: ${reader.error}`);
+    const from = "attribute" in reader ? unfoldedNamed(graph.elements.filter((element) => isOf(element, level.type)).flatMap((element) => element.attributes), reader.attribute) : undefined;
+    if (from) problem(`Level ${index + 1} is sorted by [${from.name}], which has a value for each of ${from.list.name}: say which, as in [${from.name}] for "${from.list.entries[0]?.name}".`);
     return "error" in reader ? null : reader;
   });
   const orderOf = (level: number) => {

@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeEditorDialog } from "./AttributeEditorDialog";
 import { AttributeRowEditor } from "./AttributeRowEditor";
 import { AttributeSummaryRow } from "./AttributeSummaryRow";
@@ -46,6 +47,7 @@ export function AttributeListSection({
   allowUnique = false,
 }: AttributeListSectionProps) {
   const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
+  const lists = useValueLists();
   const editedAttribute = editingAttribute ? attributes.find((attr) => attr.id === editingAttribute.id) : undefined;
   const editedAttributeProblem = !editedAttribute
     ? null
@@ -84,7 +86,9 @@ export function AttributeListSection({
               valueEditable={valueEditable}
               valueLabel={valueLabel}
               derived={list.derivedAttributeState.get(attr.id)}
+              lists={lists}
               onValueChange={(value) => list.handleAttributeChange(attr.id, "value", value)}
+              onEntryValuesChange={(values) => list.handleEntryValuesChange(attr.id, values)}
               onEdit={() => list.openAttributeEditor(attr.id)}
               onRemove={() => list.handleRemoveAttribute(attr.id)}
               onMetadataChange={(metadata) =>
@@ -122,7 +126,7 @@ export function AttributeListSection({
               nodeId={ownerId}
               attr={editedAttribute}
               index={attributes.indexOf(editedAttribute)}
-              attributes={attributes}
+              attributes={list.readable}
               autoFocusName={editingAttribute?.isNew}
               duplicateAttributeNameSet={duplicateAttributeNameSet}
               duplicateNameMessage={`Another attribute of this ${ownerNoun} already has this name.`}
@@ -135,6 +139,9 @@ export function AttributeListSection({
               formulaTextareaRefs={list.formulaTextareaRefs}
               onAttributeChange={list.handleAttributeChange}
               onAttributeTypeChange={list.handleAttributeTypeChange}
+              lists={lists}
+              onPerChange={list.handlePerChange}
+              onEntryValuesChange={list.handleEntryValuesChange}
               onListOptionDraftChange={list.handleListOptionDraftChange}
               onAddListOption={list.handleAddListOption}
               onRemoveListOption={list.handleRemoveListOption}

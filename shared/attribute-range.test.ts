@@ -20,9 +20,9 @@ test("a range reads as both bounds, or the one that is set, with the unit", () =
   assert.equal(rangeText(undefined, "Wh"), "");
 });
 
-test("only Number attributes have a range", () => {
-  assert.equal(canHaveRange("number"), true);
-  for (const type of ["string", "derived", "related", "date", "list", undefined]) assert.equal(canHaveRange(type), false);
+test("numbers have a range, entered or calculated", () => {
+  for (const type of ["number", "derived", "related"]) assert.equal(canHaveRange(type), true);
+  for (const type of ["string", "date", "list", undefined]) assert.equal(canHaveRange(type), false);
 });
 
 test("a value outside its range, or a range that runs backwards, is a problem; an empty value is not", () => {
@@ -57,8 +57,7 @@ test("Validate lists one issue per attribute out of its range", () => {
   assert.deepEqual(issues, [{ type: "node", id: "pack", message: '"capacity": 800 Wh is above its range 400 – 750 Wh.' }]);
 });
 
-test("lowest() and highest() parse, print and read a Number's range; a missing bound waits, like an empty value", async () => {
-  const { isFormulaPending } = await import("./formula");
+test("lowest() and highest() parse, print and read a Number's range; without a bound its value stands for it", async () => {
   const { readFormula: parseFormula, printExpression: printFormula, formulaReferenceNames } = await import("./expression");
   const { RelatedCalculator } = await import("./related-formula");
   const parsed = parseFormula("round([battery capacity] * lowest([usable share]) / highest( [consumption] ))");
@@ -83,7 +82,12 @@ test("lowest() and highest() parse, print and read a Number's range; a missing b
           { id: "heaviest", name: "heaviest", type: "related", value: "", formula: 'highest([payload]) + sum(highest([mass]) of "consists of")' },
           { id: "lightest payload", name: "lightest payload", type: "derived", value: "", formula: "lowest([payload])" },
           { id: "fallback", name: "fallback", type: "derived", value: "", formula: "ifempty(lowest([payload]), 0)" },
-          { id: "wrong", name: "wrong", type: "derived", value: "", formula: "highest([worst range])" },
+          { id: "wrong", name: "wrong", type: "derived", value: "", formula: "highest([colour])" },
+          { id: "colour", name: "colour", type: "string", value: "red" },
+          { id: "law", name: "scaling law", type: "derived", value: "", formula: "[payload] * 2", range: { max: "128" } },
+          { id: "worst law", name: "worst law", type: "derived", value: "", formula: "highest([scaling law])" },
+          { id: "best law", name: "best law", type: "derived", value: "", formula: "lowest([scaling law])" },
+          { id: "worst of worst", name: "worst of worst", type: "derived", value: "", formula: "highest([worst range])" },
         ],
       },
       { id: "pack", name: "Pack", type: "Battery", attributes: [ranged("mass", "3.9", { min: "2.1", max: "4.3" })] },
@@ -99,7 +103,12 @@ test("lowest() and highest() parse, print and read a Number's range; a missing b
   assert.equal(calculator.value("bike", "best"), 190);
   // In an aggregate, the bound is the related element's.
   assert.equal(calculator.value("bike", "heaviest"), 120.3);
-  assert.throws(() => calculator.value("bike", "lightest payload"), (error: unknown) => isFormulaPending(error) && /"payload" has no lowest value in its range yet/.test(String(error)));
-  assert.equal(calculator.value("bike", "fallback"), 0);
-  assert.throws(() => calculator.value("bike", "wrong"), /reads the range of a Number attribute; "worst range" is not one/);
+  // Only a highest value is given: the value itself is the lowest (#389).
+  assert.equal(calculator.value("bike", "lightest payload"), 100);
+  assert.equal(calculator.value("bike", "fallback"), 100);
+  assert.throws(() => calculator.value("bike", "wrong"), /reads the range of a number, entered or calculated; "colour" is not one/);
+  // A calculated value has bounds too, and without them its own value (#457).
+  assert.equal(calculator.value("bike", "worst law"), 128);
+  assert.equal(calculator.value("bike", "best law"), 200);
+  assert.equal(calculator.value("bike", "worst of worst"), 68);
 });

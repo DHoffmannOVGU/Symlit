@@ -27,6 +27,8 @@ The same editor is used for metamodels and models.
 Table view lists the elements of the diagram as rows, with their attributes as columns. Values
 can be edited in place; calculated values follow at once. When a model rule tags elements, the
 tags get a column too, and the filter finds elements by tag.
+Click a column's heading to sort by it, again for the other way round, and a third time for the
+usual order. Empty cells come last, and the order stays while you type in a value.
 
 ## Saving
 
@@ -48,7 +50,7 @@ marker back to see the diagram as it was, and restore an earlier state from ther
 | --- | --- |
 | `Ctrl/Cmd + S` | Save the diagram |
 | `Ctrl/Cmd + Z` | Undo. Add `Shift` (or use `Ctrl + Y`) to redo |
-| `Ctrl/Cmd + C` / `V` | Copy and paste the selected elements |
+| `Ctrl/Cmd + C` / `V` | Copy and paste the selected elements, with the relationships between them (not those that lead to others) |
 | `F2` | Rename the selected element on its card (`Enter` confirms, `Esc` cancels) |
 | `Delete` / `Backspace` | Delete the selected elements or relationships |
 | Double-click | Open the editor of an element or relationship |

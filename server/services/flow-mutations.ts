@@ -24,7 +24,7 @@ import {
   flowSyncInputSchema,
 } from "@shared/routes";
 import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
-import { changedCalculatedAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
+import { changedTypeAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
 import { isMagicNodeType } from "@shared/metamodel-setup";
 import { canonical } from "./timeline-engine";
 import { chunks } from "./chunks";
@@ -117,7 +117,7 @@ export function flowRevision(flow: { nodes: FlowNodeWithPosition[]; edges: FlowE
       edge.edgeType,
       edge.sourceHandle ?? null,
       edge.targetHandle ?? null,
-      canonical(edge.data ?? null),
+      canonical(withoutCalculatedValues(edge.data) ?? null),
     ]),
   };
   return createHash("sha1").update(JSON.stringify(content)).digest("hex").slice(0, 16);
@@ -351,13 +351,13 @@ async function relabelModelRelationships(
   return relabeled;
 }
 
-/** Elements in models that took over a type's changed formula or unit, by project. */
+/** Elements in models that took over a type's changed formula, unit or range, by project. */
 export type FollowedTypeChanges = Map<number, string[]>;
 
 /**
- * Gives the elements made from a type the formulas and units a metamodel save
- * changed on it (#280), where they still have the type's previous one; an
- * element whose formula differs was changed on purpose and keeps its own.
+ * Gives the elements made from a type the formulas, units (#280) and ranges
+ * (#308) a metamodel save changed on it, where they still have the type's
+ * previous one; an element whose formula or range differs was changed on purpose and keeps its own.
  * A subtype that took over the change passes it on in turn, to its own
  * subtypes and to the elements made from it. Only model elements are
  * reported: the subtypes are types, not elements in models.
@@ -383,8 +383,8 @@ async function followTypeChanges(
         const next = { ...data, attributes };
         changed.set(row.id, { projectId: row.projectId, type: row.type, data: next });
         // A subtype passes the change on. Each round only changes formulas
-        // that still have a change's previous text, so this ends.
-        if (isMagicNodeType(row.type)) passedOn.push(...changedCalculatedAttributes(row.projectId, row.id, data, next));
+        // and ranges that still are the change's previous ones, so this ends.
+        if (isMagicNodeType(row.type)) passedOn.push(...changedTypeAttributes(row.projectId, row.id, data, next));
       }
     }
     pending = passedOn;
@@ -470,7 +470,7 @@ export async function syncFlow(
             newEdges,
           )
         : new Map<string, string>();
-    // In a metamodel, a type's changed formula or unit reaches the elements made from it (#280).
+    // In a metamodel, a type's changed formula, unit or range reaches the elements made from it (#280, #308).
     const typeChanges: TypeAttributeChange[] = [];
     if (project.projectType === "metamodel" && nodeIds.length > 0) {
       const saved = new Map(newNodes.map((node) => [node.id, node.data]));
@@ -478,7 +478,7 @@ export async function syncFlow(
         .select({ id: nodes.id, data: nodes.data })
         .from(nodes)
         .where(and(inArray(nodes.id, nodeIds), eq(nodes.projectId, view.projectId)));
-      for (const row of stored) typeChanges.push(...changedCalculatedAttributes(view.projectId, row.id, row.data, saved.get(row.id)));
+      for (const row of stored) typeChanges.push(...changedTypeAttributes(view.projectId, row.id, row.data, saved.get(row.id)));
     }
     const previouslyPlaced = await tx
       .select({ nodeId: nodeViews.nodeId })
