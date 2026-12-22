@@ -137,7 +137,12 @@ that diagram.
   is one more entry listing those values.
 - that no number attribute holds text (`78 Ah`; the unit goes in the attribute's unit), and which
   calculated values that leaves empty. A rule treats a value that cannot be calculated as not set:
-  only "is not set" holds for it.
+  "is not set" holds for it, and no other comparison does, nor the comparison with `not` in front.
+- that every rule could be checked. When a value the rule reads, or a calculation in the rule itself
+  (`[heating power] / [ohmic power] > 5` with an ohmic power of 0), has no result, the rule does not
+  hold for the element, and Validate says that it could not be checked and why. Not so when another
+  part of the condition decides it (`[ohmic power] > 0 and …`), or when an entered value is merely
+  empty: that is a value a rule can test (`is set`).
 
 A relationship drawn with Symlit's suggestion records which metamodel relationship it is. When that
 relationship is renamed in the metamodel, saving the metamodel renames the models' relationships made

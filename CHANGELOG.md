@@ -349,16 +349,24 @@
   available under Apache-2.0.
 
 ### Fixed
-- **A pattern always starts with the same option** (#424): without a choice, an
-  alternative takes its first option, but the database returned the options in
-  no fixed order, so now and then another one was taken. The first is now the
-  one drawn furthest left (or topmost, where they stand below each other).
+- **A rule whose own calculation fails says so** (#456): a division by zero, a
+  square root of a negative or a text in a calculation made the comparison
+  silently not hold, and with `not` in front it held. Validate (editor and API)
+  now lists the rule as "could not be checked" for the element, with the
+  calculation and why, and the rule does not hold under `not`, `none of` or
+  `all of` either. The same goes for a calculated attribute without a value
+  under `not`. A guard that decides the condition (`[ohmic power] > 0 and …`)
+  leaves nothing to report.
 - **Validate names mistakes that passed without a word:** a rule whose target
   is a relationship or no type at all (part of #400); an attribute of an
   unknown kind (#196; `text`, `bool` and `yesno` in a file are read as the kind
   they mean); an entered attribute that takes the place of one the supertype
   calculates (#255); and an element that stands for many through a quantity,
   added up once over another relationship (part of #316).
+- **A pattern always starts with the same option** (#424): without a choice, an
+  alternative takes its first option, but the database returned the options in
+  no fixed order, so now and then another one was taken. The first is now the
+  one drawn furthest left (or topmost, where they stand below each other).
 - **Formulas of a subtype read what it inherits** (#358): the type editor called
   them invalid and could not save the type, and Validate reported them on the
   metamodel, though the model calculated them correctly.
