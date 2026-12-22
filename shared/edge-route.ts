@@ -108,6 +108,36 @@ export function fitRoute(
   return simplifyRoute(points);
 }
 
+/** What Magic layout answers for one relationship: the sides and places it attaches at, and its route. */
+interface EdgeLayout {
+  sourceHandle: RouteSide;
+  targetHandle: RouteSide;
+  sourceAnchor: { side: RouteSide; offset: number };
+  targetAnchor: { side: RouteSide; offset: number };
+  route: EdgeRoute;
+}
+
+/**
+ * A relationship with Magic layout's answer applied: the new sides and route.
+ * Without an answer (one that ends inside another element) it stays as it is,
+ * but for a route of an earlier layout, which no longer fits. Used by the
+ * editor (the wand button) and by the server (a stored diagram).
+ */
+export function applyEdgeLayout<T extends { sourceHandle?: string | null; targetHandle?: string | null; data?: unknown }>(
+  edge: T,
+  layout: EdgeLayout | undefined,
+): T {
+  const { route: earlier, ...data } = (edge.data ?? {}) as Record<string, unknown>;
+  if (!layout) return earlier === undefined ? edge : { ...edge, data };
+  return {
+    ...edge,
+    sourceHandle: layout.sourceHandle,
+    targetHandle: layout.targetHandle,
+    // Right-angled also once an element is moved and the route no longer applies.
+    data: { ...data, pathType: "smoothstep", sourceAnchor: layout.sourceAnchor, targetAnchor: layout.targetAnchor, route: layout.route },
+  };
+}
+
 /** SVG path through the points, with rounded corners. */
 export function routePath(points: RoutePoint[], radius = 8): string {
   if (points.length === 0) return "";

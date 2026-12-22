@@ -24,7 +24,8 @@ export type { NodeAttribute, NodeData };
 import { normalizeAttribute } from "./node-attribute/formula-utils";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
-import { formulasOwnToElement, missingTypeAttributes } from "@/lib/type-attributes";
+import { rangeText } from "@shared/attribute-range";
+import { formulasOwnToElement, missingTypeAttributes, rangesOwnToElement } from "@/lib/type-attributes";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialog";
 import { NodeStyleTab } from "./node-attribute/NodeStyleTab";
@@ -90,7 +91,7 @@ export function NodeAttributePanel({
   /** An element that decides how a sequence goes on: its outgoing relationships carry the outcomes (#219). */
   const [isDecision, setIsDecision] = useState(false);
   /** In a pattern: whether the element is a slot, and what the slot stands for. */
-  const { isPatternView, projectType } = useDiagramModel();
+  const { isPatternView, projectType, inheritedBy } = useDiagramModel();
   const [isSlot, setIsSlot] = useState(false);
   /** In a pattern: one element per model, linked from every insert (catalog content). */
   const [isShared, setIsShared] = useState(false);
@@ -158,7 +159,13 @@ export function NodeAttributePanel({
       node ? storeRelatedFormula(draft, formulaContext(node.id, attributes, attributeId)) : draft,
     [formulaContext, node],
   );
-  const attributeList = useAttributeList({ relatedState, storeRelated });
+  // A type's formulas read what it inherits too; an element has all of it itself (#358).
+  const typeId = projectType === "metamodel" && node?.type !== "part" ? node?.id : undefined;
+  const inheritedOf = useMemo(
+    () => (typeId ? (own: NodeAttribute[]) => inheritedBy(typeId, own) : undefined),
+    [inheritedBy, typeId],
+  );
+  const attributeList = useAttributeList({ relatedState, storeRelated, inheritedOf });
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const getAttributeKey = (attr: NodeAttribute) => attr.id;
 
@@ -411,6 +418,18 @@ export function NodeAttributePanel({
         ),
       ),
     );
+  };
+
+  /** Attributes whose range is not their type's: a change to the type's does not reach them (#308). */
+  const ownRanges = useMemo(() => {
+    if (node?.type !== "part" || !nodeTypeId) return [];
+    return rangesOwnToElement(attributes, nodeTypeId, availablePartDefNodes, typeParentMap);
+  }, [attributes, availablePartDefNodes, node?.type, nodeTypeId, typeParentMap]);
+
+  const applyTypeRange = (attributeId: string) => {
+    const own = ownRanges.find((entry) => entry.attribute.id === attributeId);
+    if (!own) return;
+    updateAttributes((prev) => prev.map((attr) => (attr.id === attributeId ? { ...attr, range: own.typeAttribute.range } : attr)));
   };
 
   const hasDerivedFormulaErrors = attributeList.hasFormulaErrors;
@@ -686,7 +705,7 @@ export function NodeAttributePanel({
                 ) : null
               }
               notice={
-                missingFromType.length > 0 || ownFormulas.length > 0 ? (
+                missingFromType.length > 0 || ownFormulas.length > 0 || ownRanges.length > 0 ? (
                   <div className="space-y-2">
                     {ownFormulas.map(({ attribute }) => (
                       <div
@@ -704,6 +723,27 @@ export function NodeAttributePanel({
                           variant="outline"
                           onClick={() => applyTypeFormula(attribute.id)}
                           data-testid={`button-use-type-formula-${attribute.id}`}
+                        >
+                          Use the type's
+                        </Button>
+                      </div>
+                    ))}
+                    {ownRanges.map(({ attribute, typeAttribute }) => (
+                      <div
+                        key={attribute.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
+                        data-testid={`attribute-own-range-${attribute.id}`}
+                      >
+                        <span>
+                          <strong>{attribute.name}</strong> has {rangeText(attribute.range) ? "a range of its own" : "no range"}; {nodeTypeLabel}
+                          &apos;s is {rangeText(typeAttribute.range, typeAttribute.unit)}.
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => applyTypeRange(attribute.id)}
+                          data-testid={`button-use-type-range-${attribute.id}`}
                         >
                           Use the type's
                         </Button>

@@ -46,6 +46,20 @@ export function displayAttributeValue(attribute: { type?: string; value?: unknow
 }
 
 /**
+ * The input a date is entered in: a date field, one with a time when the
+ * stored value has a time of day (`2026-01-15T00:15`), or a text field when it
+ * is anything a date field would show as empty (a time zone, an impossible
+ * date), so that what formulas read can always be seen (#420).
+ */
+export function dateInputType(value: unknown): "date" | "datetime-local" | "text" {
+  const raw = value == null ? "" : String(value).trim();
+  if (raw === "") return "date";
+  if (parseIsoDate(raw) === null) return "text";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return "date";
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(raw) ? "datetime-local" : "text";
+}
+
+/**
  * Why an entered value is not one its attribute can hold, or null when it
  * is fine (or empty): a list value that is not one of its options, a
  * multiselect option that does not exist, a date that is not a valid ISO
