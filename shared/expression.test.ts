@@ -157,6 +157,8 @@ test("what one place read and another refused reads in every place", () => {
     // An aggregate inside an aggregate: the second step is taken on each related element.
     ["related", 'sum(count(of "contains") of "consists of")'],
     ["related", 'share(sum(sum([duration] of "has step")) <= 240 along "followed by")'],
+    // The divisor of an allocation, with the total it shares out (#395).
+    ["related", 'divisor([votes] of "contests" where [qualifies] = 1, [seats] - 1, "Sainte-Laguë")'],
     // An element's name is a value like any other.
     ["related", 'list(name of "at berth")'],
     // The bounds of a range, in a rule and after where.

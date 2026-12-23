@@ -98,7 +98,7 @@ test("a subtype's formula reads an inherited attribute, and the type can be save
   await openElement(page, "Host");
   // Calculated from Team's default, 3 points.
   await expect(page.getByTestId("attribute-summary-0")).toContainText("6");
-  await expect(page.getByText("Fix invalid derived formulas before saving this node.")).toHaveCount(0);
+  await expect(page.getByTestId("text-formula-problem")).toHaveCount(0);
   await page.getByTestId("button-attr-edit-0").click();
   const formula = page.getByTestId("attribute-editor-dialog").locator("textarea").nth(1);
   await expect(formula).toHaveValue("[points] * 2");

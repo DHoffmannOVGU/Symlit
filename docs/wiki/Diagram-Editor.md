@@ -33,7 +33,9 @@ usual order. Empty cells come last, and the order stays while you type in a valu
 ## Saving
 
 - **Save** in the header writes the diagram; its state is shown beside it. `Ctrl/Cmd + S` saves too.
-- The element and relationship panels say **Apply**: they change the diagram, Save writes it.
+- The element and relationship panels say **Apply**: they change the diagram, Save writes it. `Enter` in the
+  name field applies too. Closing a panel with `Esc`, the X or a click beside it asks first when something was
+  changed; **Cancel** discards at once.
 - **Auto-save** is optional and is turned on in the canvas settings.
 - If the diagram was changed elsewhere (another tab, or through another diagram), Symlit does
   not overwrite it silently: a dialog lets you choose which version to keep.
@@ -50,7 +52,7 @@ marker back to see the diagram as it was, and restore an earlier state from ther
 | --- | --- |
 | `Ctrl/Cmd + S` | Save the diagram |
 | `Ctrl/Cmd + Z` | Undo. Add `Shift` (or use `Ctrl + Y`) to redo |
-| `Ctrl/Cmd + C` / `V` | Copy and paste the selected elements, with the relationships between them (not those that lead to others) |
+| `Ctrl/Cmd + C` / `V` | Copy and paste the selected elements, with the relationships between them (not those that lead to others); each further paste goes one step beside the last |
 | `F2` | Rename the selected element on its card (`Enter` confirms, `Esc` cancels) |
 | `Delete` / `Backspace` | Delete the selected elements or relationships |
 | Double-click | Open the editor of an element or relationship |

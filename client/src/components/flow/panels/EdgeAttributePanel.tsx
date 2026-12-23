@@ -36,6 +36,7 @@ import {
   getEdgeSemanticDefaults,
 } from "../edges/CustomEdges";
 import { PresenceInput } from "./NodeAttributePanel";
+import { useUnappliedChanges } from "./useUnappliedChanges";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   getMagicRelationTypeDefinition,
@@ -140,11 +141,14 @@ export function EdgeAttributePanel({
   const { isPatternView } = useDiagramModel();
   const [presence, setPresence] = useState("");
 
+  // The relationship as it was when the panel opened, as in the element panel: a change of the
+  // diagram behind the panel does not undo what is being typed.
+  const [opened] = useState(edge);
   useEffect(() => {
-    if (edge) {
-      const data = edge.data as CustomEdgeData | undefined;
+    if (opened) {
+      const data = opened.data as CustomEdgeData | undefined;
       const resolvedEdgeType =
-        (edge.type as CustomEdgeData["edgeType"] | undefined) ||
+        (opened.type as CustomEdgeData["edgeType"] | undefined) ||
         data?.edgeType ||
         "association";
       setEdgeType(resolvedEdgeType);
@@ -168,8 +172,8 @@ export function EdgeAttributePanel({
       setRelationCorrespondences(readRelationCorrespondences(data));
       setPresence(typeof data?.presence === "string" ? data.presence : "");
     }
-    resetAttributes(((edge?.data as CustomEdgeData | undefined)?.attributes ?? []));
-  }, [edge, nodes, resetAttributes]);
+    resetAttributes(((opened?.data as CustomEdgeData | undefined)?.attributes ?? []));
+  }, [opened, resetAttributes]);
 
   /** Attributes the metamodel relationship defines that this one does not have (drawn before they were added). */
   const missingFromRelation = useMemo(
@@ -228,11 +232,23 @@ export function EdgeAttributePanel({
     ? configuredEdgeTypes
     : [...configuredEdgeTypes, edgeType as MagicRelationType];
 
+  const { requestClose, watch, applyOnEnter, question } = useUnappliedChanges({
+    edited: [
+      edgeType, label, multiplicity, sourceRole, targetRole, variability, description, strokeWidth, strokeColor, lineStyle,
+      sourceArrow, targetArrow, pathType, animated, correspondences, relationCorrespondences, presence, attributes,
+    ],
+    noun: "relationship",
+    canApply: !attributeList.hasFormulaErrors && !attributeList.hasDuplicateNames,
+    onApply: handleSave,
+    onClose,
+  });
+
   if (!edge) return null;
 
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="edge-attribute-panel">
+    <>
+    <Sheet open={isOpen} onOpenChange={(open) => !open && requestClose()}>
+      <SheetContent {...watch} className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="edge-attribute-panel">
         <SheetHeader className="relative">
           <div className="flex items-center justify-between pr-8">
             <div>
@@ -268,6 +284,7 @@ export function EdgeAttributePanel({
                 id="edge-label"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
+                onKeyDown={applyOnEnter}
                 placeholder="e.g., contains, uses, depends on"
                 data-testid="input-edge-label"
               />
@@ -669,5 +686,7 @@ export function EdgeAttributePanel({
         </p>
       </SheetContent>
     </Sheet>
+    {question}
+    </>
   );
 }

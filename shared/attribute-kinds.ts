@@ -18,6 +18,14 @@ export const ATTRIBUTE_KIND_LABELS = {
   table: "Table",
 } as const;
 
+const CALCULATED_KINDS: ReadonlySet<unknown> = new Set(["derived", "related", "stock"]);
+
+/** Whether an attribute of this kind has a formula that gives its value, instead of an entered one. */
+export const isCalculatedKind = (kind: unknown) => CALCULATED_KINDS.has(kind);
+
+/** Whether an attribute of this kind is a number, entered or calculated: it has a unit, and can have a range. */
+export const isNumericKind = (kind: unknown) => kind === "number" || isCalculatedKind(kind);
+
 /** What files written by hand call a kind, and the kind they mean. */
 const KIND_ALIASES: Record<string, keyof typeof ATTRIBUTE_KIND_LABELS> = {
   text: "string",
