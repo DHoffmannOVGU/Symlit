@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isNotReached } from "./formula";
 import { modelRuleIssues } from "./model-rules";
+import { balanceOf } from "./balance-spaces";
 import { decisionIssues } from "./model-validation";
 import type { ModelRule } from "./schema";
-import { graphElementOf, graphRelationshipOf, parseOutcome, RelatedCalculator, type GraphAttribute, type GraphRelationship, type RelatedGraph } from "./related-formula";
+import { graphElementOf, graphRelationshipOf, parseOutcome, RelatedCalculator, type GraphAttribute, type GraphElement, type GraphRelationship, type GraphSpace, type RelatedGraph } from "./related-formula";
 
 const number = (name: string, value: string | number): GraphAttribute => ({ id: name, name, type: "number", value: String(value) });
 const related = (name: string, formula: string): GraphAttribute => ({ id: name, name, type: "related", formula, value: "" });
@@ -24,7 +25,7 @@ const step = (id: string, deltaV: number, decision = false) => ({
   ],
 });
 const then = (source: string, target: string, outcome?: string, name = "followed by"): GraphRelationship => ({
-  id: `${source}>${target}`,
+  id: `${source}>${target} ${name}`,
   source,
   target,
   name,
@@ -195,4 +196,156 @@ test("the editor's data: decision on the element, outcome on the relationship", 
   assert.ok(parseOutcome("[x] > 1 and [y] = \"go\"") instanceof Error === false);
   assert.match((parseOutcome("sum([x] of \"next\") > 3") as Error).message, /cannot read related elements/);
   assert.ok(parseOutcome("[x] > 1 2") instanceof Error);
+});
+
+// --- Over time: a decision is taken anew at every moment of a span ----------
+
+const stock = (name: string, formula: string): GraphAttribute => ({ id: name, name, type: "stock", formula });
+const item = (id: string, attributes: GraphAttribute[], decision = false): GraphElement => ({ id, name: id, type: "Step", ...(decision ? { decision: true } : {}), attributes });
+const near = (actual: unknown, expected: number, tolerance = 1e-6) =>
+  assert.ok(typeof actual === "number" && Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected)), `${actual} is not ${expected}`);
+const span = (members: string[], hours: number, step = 1): GraphSpace => ({ id: "space", name: "Plant", members, time: { span: hours, step, unit: "h" } });
+/** Reads a value as it is at one time of the span. */
+const at = (calculator: RelatedCalculator, hour: number, element: string, attribute: string) =>
+  calculator.atMoment("space", hour, () => {
+    try {
+      return calculator.value(element, attribute);
+    } catch (error) {
+      return isNotReached(error) ? "not reached" : (error as Error).message;
+    }
+  });
+
+/** A tank fills at 10 an hour; from 50 on, the valve sends what comes on to the overflow instead. */
+const filling = (): RelatedGraph => ({
+  elements: [
+    item("source", [number("flow", 10)]),
+    item("valve", [related("flow", 'sum([flow] of incoming "feeds")'), related("level seen", 'only([level] of "watches")')], true),
+    item("tank", [related("inflow", 'sum([flow] of incoming "feeds")'), stock("level", "starts at 0 changes by [inflow] per h")]),
+    item("overflow", [related("flow", 'sum([flow] of incoming "feeds")'), derived("open", "reached()"), stock("lost", "starts at 0 changes by if(reached(), [flow], 0) per h")]),
+  ],
+  relationships: [
+    then("source", "valve", undefined, "feeds"),
+    then("valve", "tank", "[level seen] < 50", "feeds"),
+    then("valve", "overflow", "otherwise", "feeds"),
+    then("valve", "tank", undefined, "watches"),
+  ],
+  spaces: [span(["source", "valve", "tank", "overflow"], 8)],
+});
+
+test("over time, an outcome is followed while it holds: a valve turns to the overflow once the tank is full", () => {
+  const calculator = new RelatedCalculator(filling());
+  assert.equal(at(calculator, 3, "overflow", "open"), 0);
+  assert.equal(at(calculator, 3, "overflow", "flow"), "not reached");
+  near(at(calculator, 3, "tank", "level"), 30);
+  assert.equal(at(calculator, 7, "overflow", "open"), 1);
+  assert.equal(at(calculator, 7, "overflow", "flow"), 10);
+  // The tank stays full, as its inflow stops: a step that is not reached holds what it has.
+  near(calculator.value("tank", "level"), 50, 1e-3);
+  near(calculator.value("overflow", "lost"), 30, 1e-3);
+  // Outside a moment everything is shown as it is at the end of the span.
+  assert.equal(calculator.isReached("tank"), false);
+  assert.equal(calculator.isReached("overflow"), true);
+  assert.match(calculator.whyNotReached("tank"), /valve took another outcome than "\[level seen\] < 50"/);
+  assert.deepEqual(calculator.spaceProblems(), []);
+});
+
+test("an outcome that turns with the time turns exactly then, also one that is first asked later", () => {
+  const graph: RelatedGraph = {
+    elements: [
+      item("shift", [], true),
+      item("day", [derived("on", "reached()"), derived("hours", "total([on] over time in h)"), stock("made", "starts at 0 changes by if(reached(), 6, 0) per h")]),
+      item("evening", [derived("on", "reached()"), derived("hours", "total([on] over time in h)"), derived("since", "time when reached() = 1")], true),
+      item("late", [derived("on", "reached()"), derived("hours", "total([on] over time in h)")]),
+      item("night", [derived("on", "reached()"), derived("hours", "total([on] over time in h)")]),
+    ],
+    relationships: [
+      then("shift", "day", "time < 7.3"),
+      then("shift", "evening", "time >= 7.3 and time < 15.1"),
+      then("shift", "night", "otherwise"),
+      then("evening", "late", "time >= 11.7"),
+    ],
+    spaces: [span(["shift", "day", "evening", "late", "night"], 24, 6)],
+  };
+  const calculator = new RelatedCalculator(graph);
+  near(calculator.value("day", "made"), 6 * 7.3, 1e-9);
+  near(calculator.value("day", "hours"), 7.3, 1e-9);
+  near(calculator.value("evening", "hours"), 7.8, 1e-9);
+  near(calculator.value("evening", "since"), 7.3, 1e-8);
+  near(calculator.value("late", "hours"), 15.1 - 11.7, 1e-9);
+  near(calculator.value("night", "hours"), 24 - 15.1, 1e-9);
+});
+
+test("a stock of a step that is not reached keeps its amount; one that starts there has none to start with", () => {
+  const graph: RelatedGraph = {
+    elements: [
+      item("phase", [number("rate", 4)], true),
+      item("heat", [related("rate", 'sum([rate] of incoming "followed by")'), stock("energy", "starts at 0 changes by [rate] per h")]),
+      item("rest", []),
+    ],
+    relationships: [then("phase", "heat", "time >= 2 and time < 5"), then("phase", "rest", "otherwise")],
+    spaces: [span(["phase", "heat", "rest"], 10)],
+  };
+  const calculator = new RelatedCalculator(graph);
+  near(calculator.value("heat", "energy"), 12, 1e-9);
+  near(at(calculator, 1, "heat", "energy"), 0, 1e-9);
+  near(at(calculator, 4, "heat", "energy"), 8, 1e-9);
+  graph.elements[1].attributes[1].formula = "starts at [rate] changes by [rate] per h";
+  assert.match(new RelatedCalculator(graph).spaceProblems()[0].message, /"energy" of heat: heat is not reached/);
+});
+
+test("a span is followed again when only the decision switch changes", () => {
+  const graph = filling();
+  near(new RelatedCalculator(graph).value("tank", "level"), 50, 1e-3);
+  graph.elements[1].decision = false;
+  near(new RelatedCalculator(graph).value("tank", "level"), 80);
+});
+
+test("Validate looks at a decision at every moment, and names the first at which it goes wrong", () => {
+  const issuesOf = (change: (graph: RelatedGraph) => void) => {
+    const graph = filling();
+    change(graph);
+    return decisionIssues(new RelatedCalculator(graph), graph.elements.map((element) => element.id)).map((issue) => issue.message);
+  };
+  assert.deepEqual(issuesOf(() => {}), []);
+  // Fine at the end of the span, not at its start.
+  assert.match(issuesOf((graph) => (graph.relationships[2].outcome = "time > 2"))[0], /^At 2 h: 2 outcomes of valve hold at once/);
+  assert.match(issuesOf((graph) => (graph.relationships[2].outcome = "[level seen] > 60"))[0], /^At \S+ h: No outcome of valve holds/);
+});
+
+test("a balance counts what crosses its edge only while the decision sends it there", () => {
+  const graph = filling();
+  graph.relationships[1].attributes = [number("mass flow", 10)];
+  const [quantity] = balanceOf({ id: "space", name: "Plant", members: ["tank"], quantities: [{ attribute: "mass flow", conserved: true, held: "level" }], time: { span: 8, step: 1, unit: "h" } }, graph).quantities;
+  assert.equal(quantity.over!.off, null);
+  near(quantity.over!.in, 50, 1e-3);
+  assert.equal(quantity.in, 0);
+});
+
+test("a loop of formulas through a decision has one value, whatever is asked first", () => {
+  // Half of what is checked comes back for rework as long as more than `limit` is checked: 10 + 0.5 x = 20.
+  const rework = (limit: number): RelatedGraph => ({
+    elements: [
+      item("start", [number("out", 10)]),
+      item("check", [related("amount", 'sum([out] of incoming "followed by")'), derived("out", "[amount]")], true),
+      item("rework", [related("out", '0.5 * sum([amount] of incoming "followed by")')]),
+      item("done", []),
+    ],
+    relationships: [then("rework", "check"), then("start", "check"), then("check", "rework", `[amount] > ${limit}`), then("check", "done", "otherwise")],
+  });
+  for (const first of ["rework", "check", "done"]) {
+    const calculator = new RelatedCalculator(rework(5));
+    calculator.isReached(first);
+    near(calculator.value("check", "amount"), 20);
+    near(calculator.value("rework", "out"), 10);
+    assert.equal(calculator.isReached("rework"), true);
+    assert.equal(calculator.isReached("done"), false);
+  }
+  // Not enough comes in to send anything back.
+  for (const first of ["rework", "check", "done"]) {
+    const calculator = new RelatedCalculator(rework(30));
+    calculator.isReached(first);
+    near(calculator.value("check", "amount"), 10);
+    assert.equal(calculator.isReached("rework"), false);
+    assert.equal(calculator.isReached("done"), true);
+  }
 });

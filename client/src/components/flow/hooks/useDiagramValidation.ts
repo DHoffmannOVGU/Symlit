@@ -1,48 +1,88 @@
+import { readBalanceSpaces } from "@shared/balance-spaces";
+import { useProject } from "@/hooks/use-projects";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
 import { outOfRangeIssues, outOfRangeRelationshipIssues } from "@shared/attribute-range";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
-import { useCallback, useEffect, useState } from "react";
+import { createElement, useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { api } from "@shared/routes";
+import { ToastAction } from "@/components/ui/toast";
+import { apiCall } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
-import { decisionIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, readAttributeKeys, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
-import { graphElementOf, graphRelationshipOf, RelatedCalculator } from "@shared/related-formula";
+import { balanceSpaceIssues, decisionIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, listEntryIssues, readAttributeKeys, relationshipFormulaIssues, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
-import { modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
+import { comparisonAdviceIssues } from "@shared/comparison-advice";
 import { uncountedElementIssues } from "@shared/counted-elements";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { unknownIconIssues } from "@shared/icon-check";
 import { symbolIdOf } from "@shared/symbols";
 import { useProjectSymbols } from "@/components/symbols/ProjectSymbols";
+import { useValueLists } from "@/components/lists/ValueLists";
+import { unfoldAttributes } from "@shared/value-lists";
 
 export type { ValidationIssue };
 
 interface UseDiagramValidationParams {
   modelRules?: ModelRule[];
   inheritedModelRuleIds?: Set<string>;
+  /** The open diagram has changes that are not saved: the other diagrams are checked without them. */
+  isDirty?: boolean;
 }
+
+/** A diagram of the project other than the open one, with the number of issues in it. */
+export interface OtherDiagramIssues {
+  viewId: number;
+  name: string;
+  issues: number;
+}
+
+/** "2 other diagrams have issues: Rider (3), Regulator (1)." */
+const otherDiagramsText = (diagrams: OtherDiagramIssues[]) => {
+  const named = diagrams.slice(0, 3).map((diagram) => `${diagram.name} (${diagram.issues})`);
+  const more = diagrams.length - named.length;
+  return `${diagrams.length === 1 ? "Another diagram has" : `${diagrams.length} other diagrams have`} issues: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
+};
 
 export function useDiagramValidation({
   modelRules = [],
   inheritedModelRuleIds = new Set(),
+  isDirty = false,
 }: UseDiagramValidationParams) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy } = useDiagramModel();
+  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
+  const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
+  const lists = useValueLists();
   const [validationOpen, setValidationOpen] = useState(false);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>(
     [],
   );
   const [highlightIssues, setHighlightIssues] = useState(false);
+  // Validate checks the open diagram; these are the others that have issues too (#486).
+  const [otherDiagrams, setOtherDiagrams] = useState<OtherDiagramIssues[]>([]);
+  const checkRun = useRef(0);
   const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const openDiagram = useCallback((id: number) => navigate(`/project/${projectId}/view/${id}`), [navigate, projectId]);
+  // An answer that comes after the diagram was left is about another one.
+  useEffect(() => {
+    setOtherDiagrams([]);
+    return () => {
+      checkRun.current += 1;
+    };
+  }, [viewId]);
 
   const applyIssueHighlights = useCallback(
     (enable: boolean, issues = validationIssues) => {
@@ -90,6 +130,11 @@ export function useDiagramValidation({
    */
   const showResult = useCallback(
     (issues: ValidationIssue[]) => {
+      const run = ++checkRun.current;
+      setOtherDiagrams([]);
+      const others = apiCall(api.projects.diagramIssues, { params: { id: projectId } })
+        .then((counts) => counts.filter((diagram) => diagram.viewId !== viewId))
+        .then((diagrams) => (run === checkRun.current ? diagrams : null), () => null);
       setValidationIssues(issues);
       emitTutorialSignal("validation-run");
       if (issues.length === 0) {
@@ -97,23 +142,40 @@ export function useDiagramValidation({
         setValidationOpen(false);
         setHighlightIssues(false);
         applyIssueHighlights(false, []);
-        toast({
-          title: "No issues found",
-          description:
-            projectType === "instance"
-              ? "The model follows its metamodels and all model rules."
-              : "All model rules pass.",
+        const follows = projectType === "instance" ? "It follows its metamodels and all model rules." : "All model rules pass.";
+        const shown = toast({ title: "No issues in this diagram", description: follows });
+        void others.then((diagrams) => {
+          if (!diagrams?.length) return;
+          const withIssues = diagrams.filter((diagram) => diagram.issues > 0);
+          if (withIssues.length === 0) {
+            shown.update({ id: shown.id, description: `${follows} The other ${diagrams.length === 1 ? "diagram has" : `${diagrams.length} diagrams have`} none either.` });
+            return;
+          }
+          const [first] = withIssues;
+          shown.update({
+            id: shown.id,
+            description: `${otherDiagramsText(withIssues)}${isDirty ? " They were checked as last saved." : ""}`,
+            action: createElement(
+              ToastAction,
+              { altText: `Open ${first.name}`, onClick: () => openDiagram(first.viewId), "data-testid": "button-open-diagram-with-issues" } as never,
+              `Open ${first.name.length > 24 ? "it" : first.name}`,
+            ) as never,
+          });
         });
         return;
       }
+      void others.then((diagrams) => {
+        if (diagrams) setOtherDiagrams(diagrams.filter((diagram) => diagram.issues > 0));
+      });
       setValidationOpen(true);
       setHighlightIssues(true);
       applyIssueHighlights(true, issues);
     },
-    [applyIssueHighlights, projectType, toast],
+    [applyIssueHighlights, isDirty, openDiagram, projectId, projectType, toast, viewId],
   );
 
   const validate = useCallback(() => {
+    const rangeChecked = (node: (typeof nodes)[number]) => ({ id: node.id, attributes: unfoldAttributes(graphElementOf(node).attributes, lists) });
     const symbolIds = () => new Set(nodes.flatMap((node) => {
       const id = symbolIdOf(typeof node.data?.icon === "string" ? node.data.icon : null);
       return id && symbols.find(id) ? [id] : [];
@@ -147,10 +209,11 @@ export function useDiagramValidation({
         // A type's formula that cannot give a value leaves it empty on every element (#162).
         ...invalidFormulaIssues(
           nodes.map(graphElementOf).map((type) => ({ ...type, inherited: inheritedBy(type.id, type.attributes) })),
+          lists,
         ),
         ...unknownIconIssues(nodes, symbolIds()),
         // A type's default outside the range given for it.
-        ...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes }))),
+        ...outOfRangeIssues(nodes.map(rangeChecked)),
       ]);
       return;
     }
@@ -185,6 +248,7 @@ export function useDiagramValidation({
         typeNodes,
         relationEdges,
         parentMap,
+        fitMap,
         readAttributes: readAttributeKeys(ruleGraph?.elements ?? nodes.map((node) => ({ attributes: node.data?.attributes })), modelRules),
       },
       // Multiplicities count the relationships of all the model's diagrams, as formulas and rules do.
@@ -197,13 +261,13 @@ export function useDiagramValidation({
     issues.push(...unknownIconIssues(nodes, symbolIds()));
     // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
     const graph = ruleGraph ?? { elements: nodes.map(graphElementOf), relationships: [] };
-    const calculator = new RelatedCalculator(graph);
-    issues.push(...outOfRangeIssues(nodes.map((node) => ({ id: node.id, attributes: node.data?.attributes })), calculator));
+    const calculator = calculatorFor(graph);
+    issues.push(...outOfRangeIssues(nodes.map(rangeChecked), calculator));
     issues.push(
       ...outOfRangeRelationshipIssues(
         edges.map((edge) => {
           const { name, attributes } = graphRelationshipOf(edge);
-          return { id: edge.id, source: edge.source, target: edge.target, name, attributes };
+          return { id: edge.id, source: edge.source, target: edge.target, name, attributes: attributes && unfoldAttributes(attributes, lists) };
         }),
         graph,
         calculator,
@@ -223,10 +287,17 @@ export function useDiagramValidation({
       issues.push(...unevenShareIssues(calculator, nodes.map((node) => node.id)));
       issues.push(...decisionIssues(calculator, nodes.map((node) => node.id)));
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
+      issues.push(...listEntryIssues(calculator, nodes.map((node) => node.id)));
       // A value marked unique within its type, given to several elements of it (#190).
       issues.push(...duplicateValueIssues(typeNodes, parentMap, ruleGraph.elements, nodes.map((node) => node.id)));
       // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
       issues.push(...formulaUnitIssues(calculator, nodes.map((node) => node.id)));
+      // Relationships' formulas (#288), which can read their two ends (#98).
+      issues.push(...relationshipFormulaIssues(edges.map((edge) => edge.id), calculator));
+      // A balance space whose conserved quantity does not come out as it goes in.
+      issues.push(...balanceSpaceIssues(readBalanceSpaces(project?.balanceSpaces), ruleGraph, calculator, nodes.map((node) => node.id)));
+      // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
+      issues.push(...comparisonAdviceIssues(ruleGraph, calculator, nodes.map((node) => node.id), modelRules));
     }
     showResult(issues);
   }, [
@@ -235,6 +306,7 @@ export function useDiagramValidation({
     edges,
     nodes,
     parentMap,
+    fitMap,
     projectType,
     modelRules,
     inheritedModelRuleIds,
@@ -242,6 +314,8 @@ export function useDiagramValidation({
     relationEdges,
     ruleGraph,
     symbols,
+    lists,
+    project?.balanceSpaces,
   ]);
 
   // Pressed before the metamodel's types are here, Validate waits for them:
@@ -274,6 +348,8 @@ export function useDiagramValidation({
   return {
     applyIssueHighlights,
     handleValidate,
+    otherDiagrams,
+    openDiagram,
     highlightIssues,
     setHighlightIssues,
     validationIssues,

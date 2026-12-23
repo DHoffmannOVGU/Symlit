@@ -17,6 +17,7 @@ import {
   type MagicRelationType,
   type MetamodelSetup,
 } from "@shared/metamodel-setup";
+import { isEquivalenceEdgeType, readCorrespondences, type AttributeCorrespondence } from "@shared/equivalence";
 import { canonicalizeReferencedModelRule } from "../rules/model-rules";
 import { useEdgeContent, useNodeContent } from "../state/node-content";
 import {
@@ -35,6 +36,8 @@ export type PartDefEdge = {
   targetTypeId: string;
   /** The attributes the relationship defines; relationships made from it start with them. */
   attributes?: NodeAttribute[];
+  /** On a Same as: which attributes of its two types correspond. */
+  correspondences?: AttributeCorrespondence[];
 };
 
 type MetamodelEdgeLike = Pick<Edge, "id" | "source" | "target" | "data" | "type"> & {
@@ -278,6 +281,7 @@ export function useMetamodelParts({
           sourceTypeId: edge.source,
           targetTypeId: edge.target,
           ...withRelationshipAttributes(data),
+          ...(isEquivalenceEdgeType(edgeType) ? { correspondences: readCorrespondences(data) } : {}),
         };
       });
     return { partDefNodes: internalPartDefNodes, partDefs: internalPartDefs, edges: internalMetaEdges };

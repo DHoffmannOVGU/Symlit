@@ -79,7 +79,7 @@ test("Validate pressed before the metamodel is loaded waits for it", async ({ pa
   await expect(page.getByText("Loading the metamodel…", { exact: true })).toBeVisible();
   await expect(page.getByTestId("validation-results")).toHaveCount(0);
   release();
-  await expect(page.getByText("No issues found", { exact: true })).toBeVisible();
+  await expect(page.getByText("No issues in this diagram", { exact: true })).toBeVisible();
 });
 
 test("Validate says so when the metamodel cannot be loaded", async ({ page, request }) => {

@@ -28,6 +28,14 @@
  *   selector   := ["incoming" | "outgoing"] "relationship" | "all" ["incoming" | "outgoing"]
  *   quantifier := any | some | all | every | none | no
  *
+ * In a balance space over time (shared/balance-spaces.ts) a formula can also
+ * read the time and look at the whole span:
+ *
+ *   primary    := … | "time" ["in" unit] | "time" "when" not
+ *               | (min | max | avg | total) "(" expression "over" "time" ["in" unit] ")"
+ *   power      := primary ["at" ("start" | "end" | primary [unit])] ["^" unary]
+ *   stock      := "starts" "at" ("steady" | expression) "changes" "by" expression ["per" unit]
+ *
  * `[x]` reads the element the expression is looking at: the element a
  * formula or rule belongs to, and inside an aggregate, a `where` or a `has`
  * the related element. `own [x]` reads the element the formula or rule
@@ -55,12 +63,23 @@ import {
   type RelatedSelector,
   type RouteOperator,
 } from "./formula";
+import { timeUnitOf, TIME_UNIT_KEYS, type TimeUnit } from "./time-units";
+import { isTableFunction } from "./lookup-table";
+import type { WantedEntry } from "./value-lists";
 
 /**
  * Whose value a reference reads: the element the expression is looking at
  * (`focus`), or the element the formula or rule belongs to (`own`).
  */
-export type ReferenceScope = "focus" | "own";
+/**
+ * Whose attribute a reference names: the element looked at, `own` (the one
+ * the formula belongs to), `source` or `target` (an end of the relationship
+ * the formula belongs to), or `link` (the relationship an aggregate followed
+ * to the related element) (#98).
+ */
+export type ReferenceScope = "focus" | "own" | "source" | "target" | "link";
+/** `source [x]`, `target [x]` and `link [x]`: attributes of something else than the element or relationship itself. */
+export const readsAcross = (reference: { scope: ReferenceScope }) => reference.scope !== "focus" && reference.scope !== "own";
 
 /** What can be read of an element besides its attributes. */
 export type ElementField = "name" | "type" | "description";
@@ -89,6 +108,28 @@ export interface ReferenceExpr {
   name: string;
   start?: number;
   end?: number;
+  /** `[flow] for "NH3"`: of an attribute with a value for each entry of a list, that entry's. `start`/`end`: where its name stands, quotes included. */
+  picked?: { entry: string; start?: number; end?: number };
+  /** The entry its formula is being calculated for (see forEntry); never written. */
+  entry?: { list: string; id: string };
+}
+
+/** Which entry of a list a reference reads. */
+export const wantedEntry = (reference: ReferenceExpr): WantedEntry => (reference.picked ? { picked: reference.picked.entry } : reference.entry);
+
+/** The functions that take the values of a list's entries together when they are given one value: sum([flow]). */
+const LIST_FUNCTIONS: ReadonlySet<string> = new Set(["sum", "min", "max", "avg"]);
+export const takesList = (node: CallExpr) => node.args.length === 1 && LIST_FUNCTIONS.has(node.name);
+
+/** An expression as it is calculated for one entry of a list: each of its references reads that entry, unless it picks one itself. */
+export function forEntry<E extends Expr>(node: E, entry: { list: string; id: string }): E {
+  const visit = (part: unknown): unknown => {
+    if (Array.isArray(part)) return part.map(visit);
+    if (!part || typeof part !== "object") return part;
+    if ((part as Expr).kind === "reference") return { ...part, entry };
+    return Object.fromEntries(Object.entries(part).map(([key, value]) => [key, visit(value)]));
+  };
+  return visit(node) as E;
 }
 
 export type Expr =
@@ -99,7 +140,7 @@ export type Expr =
   | { kind: "truth"; value: TruthWord }
   | ReferenceExpr
   /** `name`, `type`, `description`, `own name`: the element's name, type or description. */
-  | { kind: "field"; scope: ReferenceScope; field: ElementField }
+  | { kind: "field"; scope: "focus" | "own"; field: ElementField }
   | { kind: "negate"; operand: Expr }
   | { kind: "binary"; operator: "+" | "-" | "*" | "/" | "^"; left: Expr; right: Expr }
   /** A function over values. `count([zones])`, `lowest([x])` and `highest([x])` are calls on one reference. */
@@ -130,9 +171,31 @@ export type Expr =
    * `has`. Without `has`, it is about whether there are any. `all` over no
    * related elements does not hold.
    */
-  | { kind: "quantified"; quantifier: Quantifier; path: Step[]; has: Expr | null };
+  | { kind: "quantified"; quantifier: Quantifier; path: Step[]; has: Expr | null }
+  /** `time`, `time in h`: how far the balance space's span has got; without a unit, in the space's. */
+  | { kind: "time"; unit: TimeUnit | null }
+  /** `max([level] over time)`, `total([flow] over time in h)`: a value over the whole span as one number. */
+  | { kind: "span"; fn: SpanFunction; value: Expr; unit: TimeUnit | null }
+  /** `[level] at 6 h`, `[level] at start`: a value at one moment of the span. */
+  | { kind: "moment"; value: Expr; at: Expr | "start" | "end"; unit: TimeUnit | null }
+  /** `time when [level] < 5`: the first moment a condition holds. */
+  | { kind: "when"; condition: Expr; unit: TimeUnit | null }
+  /**
+   * A Stock: `starts at 12000 changes by [in] - [out] per h`. `start` is null
+   * for `starts at steady` (where nothing changes at the start of the span).
+   * One that switches, `starts off turns on when [level] < 20 turns off when
+   * [level] > 80`, holds 1 while on and 0 while off: its rate is 0, and
+   * `turns` says when it changes over.
+   */
+  | { kind: "stock"; start: Expr | null; rate: Expr; per: TimeUnit; turns?: { on: Expr; off: Expr } };
 
+/** How a value over a span becomes one number; `total` adds it up over the time (its integral). */
+export type SpanFunction = "min" | "max" | "avg" | "total";
+/** An expression about a balance space's span. */
+export type TimeExpr = Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>;
+export type StockExpr = Extract<Expr, { kind: "stock" }>;
 export type FieldExpr = Extract<Expr, { kind: "field" }>;
+export type CallExpr = Extract<Expr, { kind: "call" }>;
 export type AggregateExpr = Extract<Expr, { kind: "aggregate" }>;
 export type ShareExpr = Extract<Expr, { kind: "share" }>;
 export type CompareExpr = Extract<Expr, { kind: "compare" }>;
@@ -146,7 +209,12 @@ export interface ReadOptions {
    * `share(…)` and phrases (`any of …`). A Derived Formula sees only its own element.
    */
   related?: boolean;
+  /** A Stock's formula: `starts at … changes by … per h`. It may read related elements. */
+  stock?: boolean;
 }
+
+/** How the formula of an attribute of this kind is read. */
+export const readOptionsOf = (type: string | undefined): ReadOptions => ({ related: type === "related" || type === "stock", stock: type === "stock" });
 
 const QUANTIFIER_WORDS: ReadonlyMap<string, Quantifier> = new Map([
   ["any", "any"],
@@ -160,6 +228,10 @@ const FIELD_WORDS: ReadonlySet<string> = new Set<ElementField>(["name", "type", 
 const TRUTH_WORDS: ReadonlySet<string> = new Set<TruthWord>(["yes", "no", "true", "false"]);
 /** `average` is accepted for `avg`. */
 const FUNCTION_ALIASES: ReadonlyMap<string, string> = new Map([["average", "avg"]]);
+const SPAN_FUNCTIONS: ReadonlySet<string> = new Set<SpanFunction>(["min", "max", "avg", "total"]);
+const TOTAL_SIGNATURE = "total adds a value up over the time: total([flow] over time in h).";
+const STOCK_SIGNATURE =
+  "A Stock reads: starts at 100 changes by [inflow] - [outflow] per h. One that is on or off reads: starts off turns on when [level] < 20 turns off when [level] > 80.";
 const BOUND_FUNCTIONS: ReadonlySet<string> = new Set(["lowest", "highest"]);
 /** Words that only stand inside an aggregate or a phrase over related elements. */
 const PATH_WORDS: ReadonlySet<string> = new Set(["of", "where", "all", "incoming", "outgoing", "along", "by"]);
@@ -176,6 +248,7 @@ const CONDITION_SHAPE = "A condition compares (for example [mass] > 5) or checks
 const IF_VALUES = 'if gives one of its two values, and a condition is not a value: if([shape] = "ring", 1, 2).';
 const NO_TRUTH_RESULT =
   'A formula gives a number, a text or a date, not yes or no. For a text, write it in quotes: if([mass] > 5, "yes", "no").';
+const PICK_SHAPE = 'After "for" comes the name of a list\'s entry in quotes, right after the attribute: [flow] for "NH3".';
 const SHARE_LIMIT = "share compares a route's total with a number or own [attribute].";
 const PHRASE_PART = (word: string) =>
   `"${word}" belongs to a phrase over related elements, such as any of "consists of" ${word} …; several conditions after where or has go in parentheses: where (… and …).`;
@@ -189,7 +262,7 @@ const textInCalculation = (text: string) =>
 /** Where an expression is written, for what it must give and how its mistakes are worded. */
 type Place = "formula" | "condition";
 
-function read(text: string, tokens: FormulaToken[], place: Place, related: boolean): Expr {
+function read(text: string, tokens: FormulaToken[], place: Place, related: boolean, stock = false): Expr {
   let position = 0;
   const peek = (offset = 0): FormulaToken | undefined => tokens[position + offset];
   const isSymbol = (token: FormulaToken | undefined, value: string) => token?.type === "symbol" && token.value === value;
@@ -206,13 +279,15 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
   const needsRelated = () => {
     if (!related) throw new Error(RELATED_ONLY_MESSAGE);
   };
-  const referenceOf = (token: FormulaToken & { type: "reference" }, scope: ReferenceScope): ReferenceExpr => ({
-    kind: "reference",
-    scope,
-    name: token.value,
-    start: token.start,
-    end: token.end,
-  });
+  /** `[mass]`, or `[flow] for "NH3"`; `position` is after the square brackets. */
+  const referenceOf = (token: FormulaToken & { type: "reference" }, scope: ReferenceScope): ReferenceExpr => {
+    const reference: ReferenceExpr = { kind: "reference", scope, name: token.value, start: token.start, end: token.end };
+    if (!isWord(peek(), "for")) return reference;
+    position += 1;
+    const entry = tokens[position++];
+    if (entry?.type !== "string" || !entry.value.trim()) throw new Error(PICK_SHAPE);
+    return { ...reference, picked: { entry: entry.value.trim(), start: entry.start, end: entry.end } };
+  };
 
   /** Which related elements: what follows `of` or `along`. */
   const selector = (): RelatedSelector => {
@@ -250,6 +325,28 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     }
     const inner = `${fn}(${value ? `${printExpression(value)} ` : ""}of ${printSelector(first.selector)})`;
     return `For two steps, write one aggregate inside the other, the inner one is taken on each element the outer one reaches: ${fn === "count" ? "sum" : fn}(${inner} of ${printSelector(second)}). Or give the elements in between a Related Formula for the first step.`;
+  };
+
+  /** A time unit after `in` or `per`, or null when the word is not there. */
+  const unitAfter = (word: "in" | "per"): TimeUnit | null => {
+    if (!isWord(peek(), word)) return null;
+    position += 1;
+    const unit = timeUnitOf(wordOf(tokens[position++]));
+    if (!unit) throw new Error(`After "${word}" comes a unit of time: ${TIME_UNIT_KEYS.join(", ")}.`);
+    return unit;
+  };
+
+  /** The rest of max([level] over time), from "over" to its closing parenthesis. */
+  const overTime = (fn: string, value: Expr): Expr => {
+    position += 1; // "over"
+    if (!isWord(tokens[position++], "time")) throw new Error('After "over" comes time: max([level] over time).');
+    if (!SPAN_FUNCTIONS.has(fn)) {
+      throw new Error(`${fn} does not go over time; min, max, avg and total do.${fn === "sum" ? ` ${TOTAL_SIGNATURE}` : ""}`);
+    }
+    const unit = unitAfter("in");
+    if (unit && fn !== "total") throw new Error(`Only total takes a unit of time: ${fn}(… over time) is in the value's own unit.`);
+    expectClose();
+    return { kind: "span", fn: fn as SpanFunction, value, unit };
   };
 
   /** The rest of an aggregate, from "of" to its closing parenthesis. */
@@ -336,10 +433,33 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
       }
       throw new Error("After own comes an attribute in square brackets, name, type or description: own [mass].");
     }
+    // source [level], target [level], link [share]: a relationship's ends, and the relationship followed.
+    if (lower === "source" || lower === "target" || lower === "link") {
+      const next = peek();
+      if (next?.type === "reference") {
+        position += 1;
+        return referenceOf(next, lower);
+      }
+      if (!isSymbol(next, "(")) throw new Error(`After ${lower} comes an attribute in square brackets: ${lower} [mass].`);
+    }
     // any of "consists of" …: a condition over related elements.
     const quantifier = QUANTIFIER_WORDS.get(lower);
     if (quantifier && isWord(peek(), "of")) return quantified(quantifier);
     const called = isSymbol(peek(), "(");
+    // time, time in h, time when [level] < 5: a balance space's span.
+    if (lower === "time" && !called) {
+      const unit = unitAfter("in");
+      if (!isWord(peek(), "when")) return { kind: "time", unit };
+      position += 1;
+      return { kind: "when", condition: not(), unit };
+    }
+    if (lower === "total") {
+      if (!called) throw new Error(TOTAL_SIGNATURE);
+      position += 1;
+      const value = expression();
+      if (!isWord(peek(), "over")) throw new Error(`${TOTAL_SIGNATURE} To add up related elements, write sum([attribute] of "relationship").`);
+      return overTime("total", value);
+    }
     if (FIELD_WORDS.has(lower) && !called) return { kind: "field", scope: "focus", field: lower as ElementField };
     if (TRUTH_WORDS.has(lower) && !called) return { kind: "truth", value: lower as TruthWord };
     if (lower === "if") {
@@ -389,6 +509,8 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     const args: Expr[] = [];
     if (!isSymbol(peek(), ")")) {
       args.push(expression());
+      // max([level] over time): the value over a balance space's span.
+      if (isWord(peek(), "over")) return overTime(fnName, args[0]);
       // sum([mass] of "consists of"): the value is followed by "of".
       if (isAggregate && isWord(peek(), "of")) {
         if (fnName === "count") throw new Error(COUNT_SIGNATURE);
@@ -446,7 +568,21 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
   };
   // x ^ y, read from the right: 2 ^ 3 ^ 2 is 2 ^ 9. The exponent may have a minus: 2 ^ -1.
   const power = (): Expr => {
-    const base = primary();
+    let base = primary();
+    // [level] at 6 h, [level] at end: at one moment of a balance space's span.
+    if (isWord(peek(), "at")) {
+      position += 1;
+      const word = wordOf(peek());
+      if (word === "start" || word === "end") {
+        position += 1;
+        base = { kind: "moment", value: base, at: word, unit: null };
+      } else {
+        const at = primary();
+        const unit = timeUnitOf(wordOf(peek())) ?? null;
+        if (unit) position += 1;
+        base = { kind: "moment", value: base, at, unit };
+      }
+    }
     if (!isSymbol(peek(), "^")) return base;
     position += 1;
     return { kind: "binary", operator: "^", left: base, right: unary() };
@@ -514,7 +650,52 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     return node;
   }
 
-  const node = expression();
+  /** `turns on when … turns off when …`, in either order. */
+  function switchAfter(on: boolean): Expr {
+    const conditions: { on?: Expr; off?: Expr } = {};
+    while (peek()) {
+      const to = isWord(peek(1), "on") ? "on" : isWord(peek(1), "off") ? "off" : null;
+      if (!isWord(peek(), "turns") || !to || !isWord(peek(2), "when") || conditions[to]) {
+        if (conditions.on && conditions.off) break;
+        throw new Error(STOCK_SIGNATURE);
+      }
+      position += 3;
+      conditions[to] = expression();
+    }
+    if (!conditions.on || !conditions.off) throw new Error(STOCK_SIGNATURE);
+    return {
+      kind: "stock",
+      start: { kind: "number", value: on ? 1 : 0 },
+      rate: { kind: "number", value: 0 },
+      per: "s",
+      turns: { on: conditions.on, off: conditions.off },
+    };
+  }
+
+  let node: Expr;
+  if (stock) {
+    const word = (expected: string) => {
+      if (!isWord(tokens[position++], expected)) throw new Error(STOCK_SIGNATURE);
+    };
+    word("starts");
+    if (isWord(peek(), "on") || isWord(peek(), "off")) {
+      node = switchAfter(isWord(tokens[position++], "on"));
+    } else {
+      word("at");
+      let start: Expr | null = null;
+      if (isWord(peek(), "steady")) position += 1;
+      else start = expression();
+      word("changes");
+      word("by");
+      const rate = expression();
+      const per = unitAfter("per");
+      if (!per) throw new Error(`A Stock's rate says per what time it is: … per h (${TIME_UNIT_KEYS.join(", ")}).`);
+      node = { kind: "stock", start, rate, per };
+    }
+  } else {
+    if (isWord(peek(), "starts") && (isWord(peek(1), "at") || isWord(peek(2), "turns"))) throw new Error('"starts at … changes by …" belongs to an attribute of the kind Stock.');
+    node = expression();
+  }
   const rest = peek();
   if (rest) {
     if (isSymbol(rest, ")")) throw new Error("Mismatched parentheses.");
@@ -592,7 +773,9 @@ function check(node: Expr, at: Position): void {
     case "call": {
       // ifempty gives one of its values as it is; every other function calculates with them.
       const inner = node.name === "ifempty" && at !== "number" ? "result" : "number";
-      node.args.forEach((arg) => check(arg, inner));
+      // lookup, interpolate and step take a table first; a text is looked up, or names a column (#222).
+      const table = isTableFunction(node.name);
+      node.args.forEach((arg, index) => check(arg, table && (index === 0 || node.name === "lookup" || arg.kind === "text") ? "result" : inner));
       break;
     }
     case "if":
@@ -628,6 +811,24 @@ function check(node: Expr, at: Position): void {
       for (const step of node.path) if (step.where) check(step.where, "truth");
       if (node.has) check(node.has, "truth");
       break;
+    case "span":
+      check(node.value, "number");
+      break;
+    case "moment":
+      check(node.value, at === "number" ? "number" : "result");
+      if (typeof node.at !== "string") check(node.at, "number");
+      break;
+    case "when":
+      check(node.condition, "truth");
+      break;
+    case "stock":
+      if (node.start) check(node.start, "number");
+      check(node.rate, "number");
+      if (node.turns) {
+        check(node.turns.on, "truth");
+        check(node.turns.off, "truth");
+      }
+      break;
     default:
       break;
   }
@@ -637,7 +838,8 @@ function check(node: Expr, at: Position): void {
   switch (at) {
     case "truth":
       // An attribute alone is a condition when it holds yes or no: [released] and [mass] < 5.
-      if (!isAsked && node.kind !== "reference") throw new Error(CONDITION_SHAPE);
+      // So is reached(), which gives 1 or 0 where a value is wanted (#219).
+      if (!isAsked && node.kind !== "reference" && !(node.kind === "call" && node.name === "reached")) throw new Error(CONDITION_SHAPE);
       break;
     case "number":
       if (gives === "truth") throw new Error("Yes or no cannot be calculated with. To turn a condition into a number, write if(…, 1, 0).");
@@ -668,7 +870,7 @@ function check(node: Expr, at: Position): void {
 export function readFormula(text: string, options: ReadOptions = {}): Expr {
   const tokens = tokenizeFormula(text);
   if (tokens.length === 0) throw new Error("Formula is required.");
-  const node = read(text, tokens, "formula", options.related ?? false);
+  const node = read(text, tokens, "formula", options.related ?? false, options.stock);
   check(node, "result");
   return node;
 }
@@ -742,7 +944,7 @@ export function printExpression(node: Expr): string {
       case "truth":
         return current.value;
       case "reference":
-        return current.scope === "own" ? `own [${current.name}]` : `[${current.name}]`;
+        return `${current.scope === "focus" ? "" : `${current.scope} `}[${current.name}]${current.picked ? ` for ${quoteText(current.picked.entry)}` : ""}`;
       case "field":
         return current.scope === "own" ? `own ${current.field}` : current.field;
       case "negate": {
@@ -769,9 +971,29 @@ export function printExpression(node: Expr): string {
       }
       case "share": {
         const [step] = current.path;
-        const by = current.by ? ` by [${current.by.name}]` : "";
+        const by = current.by ? ` by ${value(current.by)}` : "";
         return `share(sum(${value(current.value)}) ${conditionOperatorText(current.operator)} ${value(current.limit)} along ${printSelector(step.selector)}${by})`;
       }
+      case "time":
+        return current.unit ? `time in ${current.unit}` : "time";
+      case "span":
+        return `${current.fn}(${condition(current.value, "top")} over time${current.unit ? ` in ${current.unit}` : ""})`;
+      case "moment": {
+        const at = typeof current.at === "string" ? current.at : `${value(current.at, 9)}${current.unit ? ` ${current.unit}` : ""}`;
+        const text = `${value(current.value, 9)} at ${at}`;
+        return context >= 4 ? `(${text})` : text;
+      }
+      case "when": {
+        // Its condition would go on into what follows.
+        const text = `time${current.unit ? ` in ${current.unit}` : ""} when ${condition(current.condition, "not")}`;
+        return context > 0 ? `(${text})` : text;
+      }
+      case "stock":
+        if (current.turns) {
+          const starts = current.start?.kind === "number" && current.start.value === 1 ? "on" : "off";
+          return `starts ${starts} turns on when ${condition(current.turns.on, "top")} turns off when ${condition(current.turns.off, "top")}`;
+        }
+        return `starts at ${current.start ? condition(current.start, "top") : "steady"} changes by ${condition(current.rate, "top")} per ${current.per}`;
       default:
         // A condition where a value stands.
         return `(${condition(current, "top")})`;
@@ -799,9 +1021,10 @@ export function literalValue(node: Expr | null): string | null {
  * The references an expression reads on the element it is calculated for,
  * in the order they are written: those outside every aggregate, share and
  * phrase over related elements. Inside one of those, `[x]` reads a related
- * element.
+ * element. `look` can put other expressions in the place of a call's values,
+ * and is shown each aggregate, share and phrase that is passed by.
  */
-export function frameReferences(node: Expr): ReferenceExpr[] {
+export function frameReferences(node: Expr, look?: { values?(call: CallExpr): Expr[] | null; path?(path: PathExpr): void }): ReferenceExpr[] {
   const found: ReferenceExpr[] = [];
   const visit = (current: Expr): void => {
     switch (current.kind) {
@@ -823,12 +1046,35 @@ export function frameReferences(node: Expr): ReferenceExpr[] {
         if (current.right) visit(current.right);
         return;
       case "call":
-        current.args.forEach(visit);
+        (look?.values?.(current) ?? current.args).forEach(visit);
+        return;
+      case "aggregate":
+      case "share":
+      case "quantified":
+        look?.path?.(current);
         return;
       case "if":
         visit(current.condition);
         visit(current.then);
         visit(current.otherwise);
+        return;
+      case "span":
+        visit(current.value);
+        return;
+      case "moment":
+        visit(current.value);
+        if (typeof current.at !== "string") visit(current.at);
+        return;
+      case "when":
+        visit(current.condition);
+        return;
+      case "stock":
+        if (current.start) visit(current.start);
+        visit(current.rate);
+        if (current.turns) {
+          visit(current.turns.on);
+          visit(current.turns.off);
+        }
         return;
       default:
         return;
@@ -839,7 +1085,8 @@ export function frameReferences(node: Expr): ReferenceExpr[] {
 }
 
 /** The names of `frameReferences`: the attributes of its own element a formula needs to be there. */
-export const formulaReferenceNames = (node: Expr): string[] => frameReferences(node).map((reference) => reference.name);
+export const formulaReferenceNames = (node: Expr): string[] =>
+  frameReferences(node).flatMap((reference) => (readsAcross(reference) ? [] : [reference.name]));
 
 /** An aggregate, share or phrase of an expression. */
 export interface FoundPath {
@@ -867,7 +1114,7 @@ export interface ScopedReference {
 /** Visits every part of an expression with the aggregate, share or phrase whose related elements it reads. */
 function walk(
   node: Expr,
-  visitor: { reference?(reference: ReferenceExpr, within: FoundPath | null, taken: boolean): void; path?(found: FoundPath): void; compare?(node: CompareExpr): void },
+  visitor: { reference?(reference: ReferenceExpr, within: FoundPath | null, taken: boolean): void; path?(found: FoundPath): void; compare?(node: CompareExpr, within: FoundPath | null): void; call?(node: CallExpr): void },
 ): void {
   const visit = (current: Expr, within: FoundPath | null, taken: boolean): void => {
     const inside = (path: PathExpr): FoundPath => {
@@ -890,11 +1137,12 @@ function walk(
         visit(current.right, within, taken);
         return;
       case "compare":
-        visitor.compare?.(current);
+        visitor.compare?.(current, within);
         visit(current.left, within, taken);
         if (current.right) visit(current.right, within, taken);
         return;
       case "call":
+        visitor.call?.(current);
         current.args.forEach((arg) => visit(arg, within, taken));
         return;
       case "if":
@@ -916,6 +1164,24 @@ function walk(
         if (current.by) visitor.reference?.(current.by, found, false);
         return;
       }
+      case "span":
+        visit(current.value, within, taken);
+        return;
+      case "moment":
+        visit(current.value, within, taken);
+        if (typeof current.at !== "string") visit(current.at, within, taken);
+        return;
+      case "when":
+        visit(current.condition, within, taken);
+        return;
+      case "stock":
+        if (current.start) visit(current.start, within, taken);
+        visit(current.rate, within, taken);
+        if (current.turns) {
+          visit(current.turns.on, within, taken);
+          visit(current.turns.off, within, taken);
+        }
+        return;
       case "quantified": {
         const found = inside(current);
         for (const step of current.path) if (step.where) visit(step.where, found, false);
@@ -929,12 +1195,16 @@ function walk(
   visit(node, null, false);
 }
 
-/** Every reference of an expression with where it stands, in the order they are written. */
+/**
+ * Every reference of an expression with where it stands, in the order they
+ * are written. One that reads across (`source [x]`) is not among them: it is
+ * matched by name and never linked to an attribute of this element.
+ */
 export function scopedReferences(node: Expr): ScopedReference[] {
   const found: ScopedReference[] = [];
   walk(node, {
     reference: (reference, within, taken) => {
-      if (reference.start === undefined || reference.end === undefined) return;
+      if (reference.start === undefined || reference.end === undefined || readsAcross(reference)) return;
       // `own [x]` is the attribute of the element the expression belongs to, wherever it stands.
       const related = reference.scope === "own" ? null : within;
       found.push({
@@ -948,6 +1218,17 @@ export function scopedReferences(node: Expr): ScopedReference[] {
     },
   });
   return found.sort((a, b) => a.start - b.start);
+}
+
+/** The entries of lists an expression picks (`[flow] for "NH3"`), with where their names stand. */
+export function pickedEntries(node: Expr): Array<{ entry: string; start: number; end: number }> {
+  const found: Array<{ entry: string; start: number; end: number }> = [];
+  walk(node, {
+    reference: ({ picked }) => {
+      if (picked && picked.start !== undefined && picked.end !== undefined) found.push({ entry: picked.entry, start: picked.start, end: picked.end });
+    },
+  });
+  return found;
 }
 
 /** The aggregates, shares and phrases of an expression, in the order they are written. */
@@ -968,9 +1249,18 @@ export function namedSelectors(node: Expr): NamedSelector[] {
     .sort((a, b) => a.start - b.start);
 }
 
-/** The comparisons of an expression, wherever they stand, in the order they are written. */
-export function comparisons(node: Expr): CompareExpr[] {
-  const found: CompareExpr[] = [];
-  walk(node, { compare: (compare) => found.push(compare) });
+/** The comparisons of an expression, wherever they stand, in the order they are written; `related`: about a related element. */
+export function scopedComparisons(node: Expr): Array<{ node: CompareExpr; related: boolean }> {
+  const found: Array<{ node: CompareExpr; related: boolean }> = [];
+  walk(node, { compare: (compare, within) => found.push({ node: compare, related: within !== null }) });
+  return found;
+}
+
+export const comparisons = (node: Expr): CompareExpr[] => scopedComparisons(node).map((comparison) => comparison.node);
+
+/** The calls of a function in an expression, wherever they stand. */
+export function callsOf(node: Expr, name: string): CallExpr[] {
+  const found: CallExpr[] = [];
+  walk(node, { call: (call) => call.name === name && found.push(call) });
   return found;
 }

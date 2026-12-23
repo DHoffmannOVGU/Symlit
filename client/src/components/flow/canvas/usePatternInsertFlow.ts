@@ -42,7 +42,7 @@ const label = (node: Node) => (typeof node.data?.label === "string" && node.data
 export function usePatternInsertFlow(
   insertPatternIntoView: (patternId: number, options?: PatternInsertOptions) => Promise<boolean>,
 ) {
-  const { projectId, viewId, parentMap, isPatternView, projectType } = useDiagramModel();
+  const { projectId, viewId, fitMap, isPatternView, projectType } = useDiagramModel();
   const diagramStore = useDiagramStoreApi();
   const { screenToFlowPosition, getInternalNode } = useReactFlow();
   const { toast } = useToast();
@@ -65,8 +65,8 @@ export function usePatternInsertFlow(
     [diagramStore],
   );
   const candidatesFor = useCallback(
-    (slot: PatternSlotSummary) => modelElements().filter((node) => fitsSlot(slot, node, parentMap)),
-    [modelElements, parentMap],
+    (slot: PatternSlotSummary) => modelElements().filter((node) => fitsSlot(slot, node, fitMap)),
+    [modelElements, fitMap],
   );
   const absolutePosition = useCallback(
     (nodeId: string) => {
@@ -80,7 +80,7 @@ export function usePatternInsertFlow(
   const bindStart = useCallback(
     (pattern: PatternListing, node: Node | undefined) => {
       if (!node) return null;
-      const slot = pattern.slots.find((candidate) => fitsSlot(candidate, node, parentMap));
+      const slot = pattern.slots.find((candidate) => fitsSlot(candidate, node, fitMap));
       if (!slot) return null;
       return {
         bindings: { [slot.elementId]: node.id },
@@ -89,7 +89,7 @@ export function usePatternInsertFlow(
         startNodeId: node.id,
       };
     },
-    [absolutePosition, parentMap],
+    [absolutePosition, fitMap],
   );
 
   const insert = useCallback(
@@ -195,11 +195,11 @@ export function usePatternInsertFlow(
     (nodeId: string) => {
       const node = modelElements().find((candidate) => candidate.id === nodeId);
       if (!node) return;
-      const choices = patterns.filter((pattern) => pattern.slots.some((slot) => fitsSlot(slot, node, parentMap)));
+      const choices = patterns.filter((pattern) => pattern.slots.some((slot) => fitsSlot(slot, node, fitMap)));
       setName("");
       setRequest({ patternId: null, choices, bindings: {}, startNodeId: node.id });
     },
-    [modelElements, parentMap, patterns],
+    [modelElements, fitMap, patterns],
   );
 
   const pattern = request?.patternId != null ? patterns.find((candidate) => candidate.id === request.patternId) : undefined;

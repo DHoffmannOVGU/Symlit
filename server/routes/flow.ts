@@ -7,7 +7,7 @@ import { sendError } from "../http-guards";
 import { currentRevision, flowRevision, renamedRelationships } from "../services/flow-mutations";
 import { recordRelationshipLinks } from "../services/relationship-links";
 import { hiddenRelationshipsOf } from "../services/flow-mutations";
-import { validateProject, validateView } from "../services/model-validation";
+import { diagramIssueCounts, validateProject, validateView } from "../services/model-validation";
 import { layoutView } from "../services/view-layout";
 
 export function registerFlowRoutes(app: Express) {
@@ -42,6 +42,12 @@ export function registerFlowRoutes(app: Express) {
     const issues = await validateProject(Number(req.params.id));
     if (issues === null) return res.status(404).json({ message: "Project not found" });
     res.json({ issues });
+  });
+
+  app.get(api.projects.diagramIssues.path, async (req, res) => {
+    const counts = await diagramIssueCounts(Number(req.params.id));
+    if (counts === null) return res.status(404).json({ message: "Project not found" });
+    res.json(counts);
   });
 
   app.post(api.flow.validate.path, async (req, res) => {

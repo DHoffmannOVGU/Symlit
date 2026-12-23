@@ -36,6 +36,7 @@ A pattern is a reusable snippet of elements and relationships.
   *excludes* for a constraint. Then give the other elements a **condition**, such as
   `Welding and not Manual` (names with spaces in quotes). When the pattern is inserted, you tick
   the options; only the matching elements are copied, and options are never copied themselves.
+  Of alternatives, the one drawn furthest left (or topmost) is ticked to start with.
 - **Shared elements:** in a pattern, mark an element as **shared** when it is the same wherever
   the pattern is used, such as a standard requirement. A model then holds it once: the first
   insert copies it, later ones draw their relationships to it. Elements not marked shared, such
@@ -139,7 +140,8 @@ that diagram.
   "is not set" holds for it, and no other comparison does, nor the comparison with `not` in front.
 - that every rule could be checked. When a value the rule reads, or a calculation in the rule itself
   (`[heating power] / [ohmic power] > 5` with an ohmic power of 0), has no result, the rule does not
-  hold for the element, and Validate says that it could not be checked and why. Not so when another
+  hold for the element, and Validate says that it could not be checked and why. The same goes for a
+  comparison by size that has no answer (`[far limit] > 100` where it is "infinity"). Not so when another
   part of the condition decides it (`[ohmic power] > 0 and …`), or when an entered value is merely
   empty: that is a value a rule can test (`is set`).
 
@@ -148,6 +150,13 @@ relationship is renamed in the metamodel, saving the metamodel renames the model
 from it too; the confirmation says how many. A relationship renamed in a model is its own and keeps its
 name.
 
+Validate checks the open diagram, with changes that are not saved yet, and says so. When other
+diagrams of the project have issues, it names them with their number and opens them on a click; those
+are checked as last saved.
+
+In a model without a metamodel, elements have the built-in types, and any relationship between them
+is allowed.
+
 Pressed while the metamodel is still loading, Validate waits for it.
 
 The results appear in a panel beside the canvas, so you can fix things while the list stays open.
@@ -155,7 +164,7 @@ The results appear in a panel beside the canvas, so you can fix things while the
 The same checks run without the editor: `POST /api/views/:id/validate` returns the issues the editor
 lists for that diagram (rules of the metamodels and the model, structure, attributes, loops of
 formulas), so a script or CI can check a model. `POST /api/projects/:id/validate` does it for all of
-a model's diagrams at once and lists each issue once. `GET /api/projects/:id/graph` returns a model's
+a model's diagrams at once and lists each issue once, and `GET /api/projects/:id/diagram-issues` counts them per diagram. `GET /api/projects/:id/graph` returns a model's
 elements with their calculated values.
 
 The server applies the same checks when saving: elements and relationships that do not fit

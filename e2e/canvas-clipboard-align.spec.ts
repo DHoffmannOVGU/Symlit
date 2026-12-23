@@ -156,6 +156,58 @@ test("pasting a container with its contents nests the copied contents in the cop
   expect(after.find((node) => node.data.label === "Tank")!.parentId).toBe(plant.id);
 });
 
+test("pasting connected elements keeps the relationships between them (#466)", async ({ page, request }) => {
+  const part = (id: string, label: string, x: number) => ({ id, type: "part", position: { x, y: 100 }, data: { label, type: "Object", attributes: [] } });
+  const created = await createProjectWithViews(request, {
+    name: "Clipboard relationships",
+    projectType: "instance",
+    views: [
+      {
+        name: "Main",
+        nodes: [part("lens", "Lens", 60), part("glass", "Glass", 360), part("camera", "Camera", 660)],
+        edges: [
+          {
+            id: "made-of",
+            source: "lens",
+            target: "glass",
+            edgeType: "association",
+            data: { edgeType: "association", label: "made of", attributes: [{ id: "t", name: "thickness", type: "number", value: "4", unit: "mm" }] },
+          },
+          { id: "in", source: "glass", target: "camera", edgeType: "association", data: { edgeType: "association", label: "in" } },
+        ],
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await waitForCanvasToSettle(page);
+
+  await card(page, "Lens").click();
+  await card(page, "Glass").click({ modifiers: ["ControlOrMeta"] });
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+  await expect(page.getByText("1 relationship was not copied", { exact: true })).toBeVisible();
+
+  // One undo takes elements and relationships back, one redo brings them again.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+  await expect(page.locator(".react-flow__node")).toHaveCount(3);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+  await save(page);
+
+  const flow = await (await request.get(`/api/views/${firstViewId}/flow`)).json();
+  const idOf = (label: string) => flow.nodes.find((node: SavedNode) => node.data.label === label).id;
+  const madeOf = flow.edges.filter((edge: { data: { label?: string } }) => edge.data.label === "made of");
+  expect(madeOf).toHaveLength(2);
+  const pasted = madeOf.find((edge: { source: string }) => edge.source === idOf("Lens (copy)"));
+  expect(pasted.target).toBe(idOf("Glass (copy)"));
+  expect(pasted.data.attributes).toEqual([expect.objectContaining({ name: "thickness", value: "4", unit: "mm" })]);
+  expect(pasted.data.copyOf).toBeUndefined();
+});
+
 test("Ctrl+V in a text field pastes text there, not elements", async ({ page, request }) => {
   const created = await createProjectWithViews(request, {
     name: "Clipboard fields",

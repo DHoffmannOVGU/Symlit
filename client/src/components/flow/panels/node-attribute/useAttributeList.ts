@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
-import { RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
+import { displayEntryNames, isCalculatedAttribute, readsModel, storeEntryNames, RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
+import { NotComparableError } from "@shared/value-comparison";
+import { canBePerEntry, isPerEntry } from "@shared/value-lists";
+import { useValueLists } from "@/components/lists/ValueLists";
 import type { NodeAttribute } from "../../types";
 import {
   evaluateDerivedAttribute,
@@ -10,6 +13,7 @@ import {
   getStoredFormulaFromDisplay,
   isFormulaPending,
   MISSING_ATTRIBUTE,
+  readsLists,
 } from "../../utils/attribute-formula";
 import type { DerivedAttributeStateMap } from "./AttributeRowEditor";
 import {
@@ -60,6 +64,10 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     },
     [inheritedOf],
   );
+  // Entries of lists are stored by id in formulas, and shown and typed by name: `[flow] for "NH3"`.
+  const lists = useValueLists();
+  const latestLists = useRef(lists);
+  latestLists.current = lists;
   const readable = useMemo(() => readableOf(attributes), [attributes, readableOf]);
   // `reset` and `update` keep their identity when the types change: resetting would drop what is being edited.
   const latestReadableOf = useRef(readableOf);
@@ -75,7 +83,9 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
 
   /** Starts over with these attributes (another element or relationship was opened). */
   const reset = useCallback((next: NodeAttribute[]) => {
-    const normalized = next.map(normalizeAttribute);
+    const normalized = next.map((attr) =>
+      normalizeAttribute(attr.formula ? { ...attr, formula: displayEntryNames(attr.formula, latestLists.current) } : attr),
+    );
     setAttributes(normalized);
     setFormulaDrafts(buildFormulaDrafts(latestReadableOf.current(normalized)));
     setEditingAttribute(null);
@@ -131,18 +141,20 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
       const { unit, problems } = formulaUnitsOf(calculator, "self", attributeId);
       return { calculatedUnit: unit, unitProblems: problems };
     };
+    const withLists = readsLists(readable);
+    const takesModel = (attr: NodeAttribute) => readsModel(attr) || withLists.has(attr.id);
     attributes.forEach((attr) => {
-      if (attr.type !== "related") return;
+      if (!isCalculatedAttribute(attr) || !takesModel(attr)) return;
       const state = relatedState?.(attr, readable);
       if (state) next.set(attr.id, state);
     });
     // A Derived Formula reads a Related Formula's value as calculated over the model,
     // as the table does, not the stored one, which is empty (#247).
     const calculated = readable.map((attr) =>
-      attr.type === "related" ? { ...attr, value: next.get(attr.id)?.value ?? "" } : attr,
+      takesModel(attr) ? { ...attr, value: next.get(attr.id)?.value ?? "" } : attr,
     );
     attributes.forEach((attr) => {
-      if (attr.type !== "derived") return;
+      if (attr.type !== "derived" || takesModel(attr)) return;
       try {
         const formula = getStoredFormulaFromDisplay(
           formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", readable, attr.id),
@@ -152,10 +164,11 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
         const result = evaluateDerivedAttribute({ ...attr, formula }, calculated);
         next.set(attr.id, { value: formatDerivedValue(result.value), references: result.references, ...unitsOf(attr.id, formula) });
       } catch (error) {
-        // Not calculable yet (an input is empty) is a normal state, not a mistake.
+        // Not calculable yet (an input is empty) is a normal state, not a mistake. Nor is a text
+        // among the inputs that has no order: the formula is right, and the element can be saved (#468).
         next.set(
           attr.id,
-          isFormulaPending(error)
+          isFormulaPending(error) || error instanceof NotComparableError
             ? { references: [], pending: error.message }
             : { references: [], error: error instanceof Error ? error.message : "Invalid formula." },
         );
@@ -183,6 +196,19 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     setAttributes(next);
     if (field !== "formula") setFormulaDrafts((previous) => syncFormulaDrafts(previous, readableOf(next)));
   };
+
+  /** Holds a value for each entry of this list from now on, or one value. */
+  const handlePerChange = (id: string, listId: string | undefined) =>
+    update((previous) =>
+      previous.map((attr) => {
+        if (attr.id !== id || attr.per === listId) return attr;
+        const { per: _per, values: _values, unique, ...rest } = attr;
+        return listId ? { ...rest, value: "", per: listId, values: {} } : unique ? { ...rest, unique } : rest;
+      }),
+    );
+
+  const handleEntryValuesChange = (id: string, values: Record<string, string>) =>
+    update((previous) => previous.map((attr) => (attr.id === id ? { ...attr, values } : attr)));
 
   const handleListOptionDraftChange = (id: string, value: string) => {
     setListOptionDrafts((previous) => ({ ...previous, [id]: value }));
@@ -240,18 +266,23 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
               ? options?.includes(chosen[0] ?? "")
                 ? chosen[0]
                 : defaultValueForType(type, options)
-              : type === "derived" || type === "related"
+              : type === "derived" || type === "related" || type === "stock"
                 ? ""
+                : type === "table"
+                  ? attr.type === "string" ? attr.value : ""
                 : attr.type === "multiselect"
                   ? chosen.join(", ") || defaultValueForType(type)
                   : attr.value || defaultValueForType(type);
+        const { per, values, ...rest } = attr;
         return normalizeAttribute({
-          ...attr,
+          ...rest,
+          // Only numbers have a value for each entry of a list; those entered go when a formula gives them.
+          ...(per && canBePerEntry(type) ? { per, values: type === "number" ? values : {} } : {}),
           type,
           value: nextValue,
-          unit: type === "number" || type === "derived" || type === "related" ? attr.unit : "",
+          unit: type === "number" || type === "derived" || type === "related" || type === "stock" ? attr.unit : "",
           // Both formulas store references by id: between them, the formula carries over.
-          formula: type === "related" || type === "derived" ? (attr.formula ?? "") : undefined,
+          formula: type === "related" || type === "derived" || type === "stock" ? (attr.formula ?? "") : undefined,
           options,
         });
       }),
@@ -305,28 +336,34 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
   };
 
   /** The attributes as they are stored: named ones only, formulas by id, calculated values filled in. */
-  const getAttributesForSave = () =>
-    attributes
+  const getAttributesForSave = () => {
+    const calculatedOf = (attr: NodeAttribute) => {
+      const state = derivedAttributeState.get(attr.id);
+      if (!isPerEntry(attr)) return { value: state?.value ?? "" };
+      const results = Object.entries(state?.entries ?? {}).flatMap(([id, { value }]) => (value ? [[id, value] as const] : []));
+      return { value: "", values: Object.fromEntries(results) };
+    };
+    return attributes
       .filter((attr) => attr.name.trim())
       .map((attr) => {
-        if (attr.type === "related") {
+        if (attr.type === "related" || attr.type === "stock") {
           // Linked again with what is known now (the project's relationships may have loaded since it was typed).
           const draft = formulaDrafts[attr.id];
           const formula =
             draft !== undefined && storeRelated ? storeRelated(draft, readable, attr.id) : (attr.formula ?? "");
-          return normalizeAttribute({ ...attr, formula, value: derivedAttributeState.get(attr.id)?.value ?? "" });
+          return normalizeAttribute({ ...attr, formula: storeEntryNames(formula, lists), ...calculatedOf(attr) });
         }
         if (attr.type !== "derived") return normalizeAttribute(attr);
         return normalizeAttribute({
           ...attr,
-          formula: getStoredFormulaFromDisplay(
-            formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", readable, attr.id),
-            readable,
-            attr.id,
+          formula: storeEntryNames(
+            getStoredFormulaFromDisplay(formulaDrafts[attr.id] ?? getDisplayFormula(attr.formula ?? "", readable, attr.id), readable, attr.id),
+            lists,
           ),
-          value: derivedAttributeState.get(attr.id)?.value ?? "",
+          ...calculatedOf(attr),
         });
       });
+  };
 
   const openAttributeEditor = (id: string) => setEditingAttribute({ id, isNew: false, before: attributes });
 
@@ -342,7 +379,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
   };
 
   const hasFormulaErrors = attributes.some(
-    (attr) => (attr.type === "derived" || attr.type === "related") && !!derivedAttributeState.get(attr.id)?.error,
+    (attr) => (attr.type === "derived" || attr.type === "related" || attr.type === "stock") && !!derivedAttributeState.get(attr.id)?.error,
   );
 
   return {
@@ -363,6 +400,8 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     handleAddAttribute,
     handleRemoveAttribute,
     handleAttributeChange,
+    handlePerChange,
+    handleEntryValuesChange,
     handleListOptionDraftChange,
     handleAddListOption,
     handleRemoveListOption,

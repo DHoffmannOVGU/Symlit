@@ -8,12 +8,14 @@ import {
   graphRelationshipOf,
   isOfTargetType,
   RelatedCalculator,
+  type GraphElement,
   type RelatedGraph,
   type TypeNames,
   type TypeParents,
 } from "./related-formula";
 import { magicNodeTypeCatalog } from "./metamodel-setup";
 import {
+  asRuleSeesIt,
   blockerName,
   closestName,
   ruleBlockers,
@@ -169,6 +171,19 @@ const readRuleCondition = (rule: ModelRule): Expr | null | Error => {
   }
 };
 
+/** A rule's condition for each entry of the list whose values it reads; once, when it reads none. */
+const conditionsOf = (condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): Array<{ entry: string | null; condition: Expr | null }> =>
+  condition ? calculator.conditionsFor(element, condition) : [{ entry: null, condition }];
+
+/** The entries a rule holds for, to end a sentence with: " for N2 and NH3". */
+function entriesText(held: Array<{ entry: string | null }>): string {
+  const names = held.flatMap(({ entry }) => entry ?? []);
+  if (names.length === 0) return "";
+  const LISTED = 5;
+  const shown = names.length > LISTED ? [...names.slice(0, LISTED), `${names.length - LISTED} more`] : names;
+  return ` for ${shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`}`;
+}
+
 /**
  * What the rules give for the open diagram's elements. Their relationships
  * are the project's (`graph`: the saved project with the open diagram as it
@@ -188,20 +203,25 @@ export function evaluateModelRuleResults(
     // A rule whose text cannot be read gives nothing (the panel says why).
     if (condition instanceof Error) return [];
     return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames)).flatMap((node): ModelRuleResult[] => {
-      const element = calculate().element(node.id) ?? graphElementOf(node);
-      if (!ruleHolds(condition, element, calculate())) return [];
+      const element = asRuleSeesIt(calculate().element(node.id) ?? graphElementOf(node), rule.targetType, condition, graph);
+      // A rule about an attribute with a value for each entry of a list is looked at for each (#473).
+      const held = conditionsOf(condition, element, calculate()).filter((each) => ruleHolds(each.condition, element, calculate()));
+      if (held.length === 0) return [];
+      const entries = entriesText(held);
       const data = node.data as RuleNodeData | undefined;
       const nodeLabel = data?.label?.trim() || "Unnamed node";
       if (rule.outcome!.kind === "tag") {
-        const message = `${nodeLabel} is classified as ${rule.outcome!.label}.`;
+        const message = `${nodeLabel} is classified as ${rule.outcome!.label}${entries}.`;
         return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message }];
       }
       const custom = rule.outcome!.message?.trim();
-      const base = custom ? `${nodeLabel}: ${custom.replace(/\.$/, "")}.` : `${nodeLabel} matches this condition.`;
+      const base = custom ? `${nodeLabel}: ${custom.replace(/\.$/, "")}${entries}.` : `${nodeLabel} matches this condition${entries}.`;
       // An issue names the related elements that made it hold, with the values compared (#176).
-      const witnesses = ruleWitnesses(condition, element, calculate());
+      const witnesses = Array.from(
+        new Map(held.flatMap((each) => ruleWitnesses(each.condition, element, calculate())).map((witness) => [witness.id, witness] as const).reverse()).values(),
+      ).reverse();
       if (witnesses.length === 0) {
-        return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message: custom ? `${nodeLabel}: ${custom}` : base }];
+        return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message: custom && !entries ? `${nodeLabel}: ${custom}` : base }];
       }
       const LISTED = 3;
       const listed = witnesses
@@ -236,6 +256,48 @@ export function evaluateModelRules(
 }
 
 /**
+ * What the rules report, over the time spans of the model's balance spaces
+ * too: a rule about a value that changes over a span is looked at at every
+ * moment of it, and reports the first at which it holds. Everything else, and
+ * the diagram, is looked at once, with stocks as they are at the end.
+ */
+function rulesOverTime(rules: ModelRule[], nodes: RuleNode[], edges: RuleEdge[], graph?: RelatedGraph | null): ModelRuleViolation[] {
+  const atEnd = evaluateModelRules(rules, nodes, edges, graph);
+  if (!graph?.spaces?.some((space) => space.time)) return atEnd;
+  const calculator = calculatorFor(graph);
+  const keyOf = (ruleId: string, nodeId: string) => `${ruleId}\u0000${nodeId}`;
+  const found = new Map<string, ModelRuleViolation>();
+  const watched = rules
+    .filter((rule) => rule.enabled && !rule.check && rule.outcome?.kind === "issue")
+    .flatMap((rule) => {
+      const condition = readRuleCondition(rule);
+      if (condition instanceof Error) return [];
+      return nodes
+        .filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames))
+        .map((node) => ({ rule, condition, node }));
+    });
+  const moving = new Set(
+    Array.from(
+      calculator.overMoments(
+        watched,
+        ({ condition, node }) => {
+          const element = calculator.element(node.id) ?? graphElementOf(node);
+          return conditionsOf(condition, element, calculator).some((each) => ruleHolds(each.condition, element, calculator));
+        },
+        ({ rule, node }, moment) => {
+          const [violation] = evaluateModelRules([rule], [node], edges, graph);
+          if (!violation) return false;
+          found.set(keyOf(rule.id, node.id), { ...violation, message: `${moment}, ${violation.message}` });
+          return true;
+        },
+      ),
+      ({ rule, node }) => keyOf(rule.id, node.id),
+    ),
+  );
+  return [...atEnd.filter((violation) => !moving.has(keyOf(violation.ruleId, violation.nodeId))), ...Array.from(found.values())];
+}
+
+/**
  * The issues Validate lists for the rules: one per element a rule with an
  * issue outcome reports. In a model, a rule from a metamodel (`inherited`) is
  * a "Meta rule", the model's own an "Instance rule".
@@ -251,7 +313,7 @@ export function modelRuleIssues(
     options.projectType === "metamodel"
       ? `${rule.name}: `
       : `${options.inheritedRuleIds?.has(rule.id) ? "Meta rule" : "Instance rule"} · ${rule.name}: `;
-  const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = evaluateModelRules(rules, nodes, edges, graph).map(
+  const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = rulesOverTime(rules, nodes, edges, graph).map(
     (violation) => ({
       type: "node",
       id: violation.nodeId,
@@ -277,11 +339,13 @@ export function modelRuleIssues(
     const hint = /None of the related elements has a value|has no value yet/.test(reads)
       ? " Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`)."
       : "";
+    // An attribute that is not there (Same as, #382) has said so already.
+    const cannot = members.every((member) => member.blockers.every((blocker) => blocker.absent)) ? "" : ", which cannot be calculated";
     if (members.length === 1) {
       issues.push({
         type: "node",
         id: first.nodeId,
-        message: `${prefix(first.rule)}could not be checked for ${first.nodeLabel}: it reads ${reads}, which cannot be calculated.${hint}`,
+        message: `${prefix(first.rule)}could not be checked for ${first.nodeLabel}: it reads ${reads}${cannot}.${hint}`,
       });
       continue;
     }
@@ -291,7 +355,7 @@ export function modelRuleIssues(
     issues.push({
       type: "node",
       id: first.nodeId,
-      message: `${prefix(first.rule)}could not be checked for ${members.length} elements (${names}${more}): they read ${reads}, which cannot be calculated.${hint}`,
+      message: `${prefix(first.rule)}could not be checked for ${members.length} elements (${names}${more}): they read ${reads}${cannot}.${hint}`,
       relatedNodeIds: members.map((member) => member.nodeId),
     });
   }
@@ -354,9 +418,11 @@ function misspeltRuleIssues(
       if (condition instanceof Error || !condition) return [];
       const first = nodes.find((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames));
       if (!first) return [];
-      const targets = model.elements.filter((element) =>
-        isOfTargetType(element, rule.targetType ?? "all", graph?.typeParents, graph?.typeNames),
-      );
+      const ofType = (parents: TypeParents | undefined) =>
+        model.elements.filter((element) => isOfTargetType(element, rule.targetType ?? "all", parents, graph?.typeNames));
+      // The type's own elements tell; those of a Same as type have its attributes under other names.
+      const own = ofType(graph?.generalizations ?? graph?.typeParents);
+      const targets = own.length > 0 ? own : ofType(graph?.typeParents).map((element) => asRuleSeesIt(element, rule.targetType, condition, graph));
       const unknown = unknownRuleAttributes(condition, targets.length > 0 ? targets : [graphElementOf(first)], model);
       if (unknown.length === 0) return [];
       const typeName = (first.data as RuleNodeData | undefined)?.type?.trim();
@@ -418,9 +484,10 @@ export function uncheckedRuleElements(
       return nodes
         .filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames))
         .flatMap((node) => {
-          const element = calculate().element(node.id) ?? graphElementOf(node);
-          if (ruleHolds(condition, element, calculate())) return [];
-          const blockers = ruleBlockers(condition, element, calculate());
+          const element = asRuleSeesIt(calculate().element(node.id) ?? graphElementOf(node), rule.targetType, condition, graph);
+          const blockers = conditionsOf(condition, element, calculate()).flatMap((each) =>
+            ruleHolds(each.condition, element, calculate()) ? [] : ruleBlockers(each.condition, element, calculate()),
+          );
           if (blockers.length === 0) return [];
           const nodeLabel = (node.data as RuleNodeData | undefined)?.label?.trim() || "Unnamed node";
           return [{ rule, nodeId: node.id, nodeLabel, blockers }];

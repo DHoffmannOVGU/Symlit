@@ -1,4 +1,5 @@
 import { isMagicNodeType } from "@shared/metamodel-setup";
+import { isEquivalenceEdgeType, readCorrespondences, type AttributeCorrespondence } from "@shared/equivalence";
 import { withRelationshipAttributes } from "@/lib/type-attributes";
 import type { NodeAttribute } from "../types";
 import type { CustomEdgeData } from "../edges/CustomEdges";
@@ -42,6 +43,7 @@ export type ResolvedReferencedFlow = {
     sourceTypeId: string;
     targetTypeId: string;
     attributes?: NodeAttribute[];
+    correspondences?: AttributeCorrespondence[];
   }>;
 };
 
@@ -126,6 +128,7 @@ export function resolveReferencedMetamodelFlow({
         sourceTypeId: `mm:${sourceProjectId}:${edge.source}`,
         targetTypeId: `mm:${targetProjectId}:${edge.target}`,
         ...withRelationshipAttributes(data),
+        ...(isEquivalenceEdgeType(edgeType) ? { correspondences: readCorrespondences(data) } : {}),
       };
     });
 

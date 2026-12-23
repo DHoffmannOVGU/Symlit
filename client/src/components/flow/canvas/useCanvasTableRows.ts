@@ -2,6 +2,10 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { displayAttributeValue } from "@shared/attribute-values";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useMemo } from "react";
+import type { GraphAttribute } from "@shared/related-formula";
+import { unfoldAttributes } from "@shared/value-lists";
+import { useValueLists } from "@/components/lists/ValueLists";
+import type { NodeAttribute } from "../types";
 import { type CustomEdgeData } from "../edges/CustomEdges";
 import { evaluateModelRuleResults } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
@@ -19,6 +23,7 @@ export function useCanvasTableRows({
   const edges = useDiagramStore((state) => state.edges);
   const { isExternalNode, activeModelRules } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
+  const lists = useValueLists();
   // The tags model rules give each element right now, as the cards show them.
   const tagsById = useMemo(() => {
     const tags = new Map<string, Array<{ label: string; color?: string }>>();
@@ -46,10 +51,11 @@ export function useCanvasTableRows({
           description: data?.description || "",
           isReadOnly: isExternalNode(node.id),
           parentId: node.parentId || data?.typeId || "",
-          attributes: (data?.attributes ?? []).filter((attr) => attr.name?.trim()),
+          // One with a value for each entry of a list has a column for each (#473).
+          attributes: unfoldAttributes((data?.attributes ?? []) as GraphAttribute[], lists).filter((attr) => attr.name?.trim()) as NodeAttribute[],
         };
       }),
-    [nodes, isExternalNode, tagsById],
+    [nodes, isExternalNode, lists, tagsById],
   );
 
   const nameById = useMemo(

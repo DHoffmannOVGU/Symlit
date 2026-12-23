@@ -5,7 +5,8 @@ import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema, project
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
 import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
-import { conceptRelationshipsSchema, equivalentConceptSchema } from './equivalence';
+import { projectBalanceSpacesSchema, spaceBalanceSchema } from './balance-spaces';
+import { conceptRelationshipsSchema, correspondencesSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
 import type { FeatureModel } from './variability';
@@ -287,7 +288,7 @@ const projectCreateInputSchema = insertProjectSchema.omit({ userId: true, templa
  * fixed at creation: models typed by a metamodel would break otherwise.
  */
 const projectUpdateInputSchema = projectCreateInputSchema
-  .pick({ name: true, description: true, metamodelSetup: true, symbols: true, sheets: true })
+  .pick({ name: true, description: true, metamodelSetup: true, symbols: true, sheets: true, balanceSpaces: true, valueLists: true })
   .partial()
   .extend({ referencedMetamodels: z.array(z.number().int().positive()).optional() });
 
@@ -515,6 +516,15 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /** How many issues Validate finds in each diagram, as saved (#486). */
+    diagramIssues: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/diagram-issues',
+      responses: {
+        200: z.array(z.object({ viewId: z.number(), name: z.string(), issues: z.number() })),
+        404: errorSchemas.notFound,
+      },
+    },
     graph: {
       method: 'GET' as const,
       path: '/api/projects/:id/graph',
@@ -550,6 +560,8 @@ export const api = {
               attributes: z.array(z.record(z.string(), z.unknown())).optional(),
               /** From a decision: when the relationship is followed (#219). */
               outcome: z.string().optional(),
+              /** On a Same as between types: which of their attributes correspond. */
+              correspondences: correspondencesSchema.optional(),
               viewId: z.number().optional(),
             }),
           ),
@@ -566,6 +578,28 @@ export const api = {
       path: '/api/projects/:id/sheets',
       responses: {
         200: z.array(availableSheetSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * The project's balance spaces with what crosses their edges added up
+     * (shared/balance-spaces.ts), from the project as saved.
+     */
+    balances: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/balance-spaces',
+      responses: {
+        200: z.array(spaceBalanceSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Balance spaces as they are being defined, added up from the project as saved: what their editor shows. */
+    balancesPreview: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/balance-spaces/preview',
+      input: projectBalanceSpacesSchema,
+      responses: {
+        200: z.array(spaceBalanceSchema),
         404: errorSchemas.notFound,
       },
     },
