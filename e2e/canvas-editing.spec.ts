@@ -77,12 +77,20 @@ test("drag a relationship onto empty canvas, create the element, undo, and edit 
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   await expect(page.locator(".react-flow__edge")).toHaveCount(0);
 
-  // Double-click opens the element panel. Escape closes it and discards the new name.
+  // Double-click opens the element panel. Escape closes it at once when nothing was changed...
+  await start.dblclick();
+  await expect(page.getByTestId("input-node-label")).toHaveValue("Start");
+  await page.getByTestId("input-node-label").click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("node-attribute-panel")).toBeHidden();
+
+  // ...and asks when something was (#492): discarded, the name stays as it was.
   await start.dblclick();
   const panel = page.getByTestId("node-attribute-panel");
   await expect(panel).toBeVisible();
   await panel.getByTestId("input-node-label").fill("Discarded name");
   await page.keyboard.press("Escape");
+  await page.getByTestId("button-discard-changes").click();
   await expect(panel).toBeHidden();
   await expect(start).toContainText("Start");
   await expect(start).not.toContainText("Discarded name");

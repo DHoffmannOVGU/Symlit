@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DiagramEdge } from "../types";
-import { pastedRelationships, relationshipsBetween } from "./copied-relationships";
+import { pastedRelationships, pasteShift, relationshipsBetween } from "./copied-relationships";
 
 const edge = (id: string, source: string, target: string, data: Record<string, unknown> = {}) =>
   ({ id, source, target, type: "association", data: { edgeType: "association", ...data } }) as unknown as DiagramEdge;
@@ -41,4 +41,20 @@ test("a route is left out when its ends move apart (#466)", () => {
   const [apart, together] = pastedRelationships([edge("a", "plant", "tank", { route }), edge("b", "tank", "pump", { route })], nodes, idMap);
   assert.equal(apart.data?.route, undefined);
   assert.deepEqual(together.data?.route?.points[0], { x: 80, y: 80 });
+});
+
+test("each paste of the same copy goes one offset further, and its routes with it (#506)", () => {
+  const at = (id: string, x: number, y: number, parentId?: string) => ({ id, position: { x, y }, parentId });
+  const copied = [at("a", 0, 0), at("b", 300, 0)];
+  assert.equal(pasteShift(copied, copied), 40);
+  // One of the two was moved away: the other's place is still taken.
+  assert.equal(pasteShift(copied, [...copied, at("a2", 900, 900), at("b2", 340, 40)]), 80);
+  assert.equal(pasteShift(copied, [...copied, at("a2", 40, 40), at("b2", 340, 40), at("a3", 80, 80)]), 120);
+  // A place inside a container is another place than the same one on the canvas.
+  assert.equal(pasteShift([at("t", 0, 0, "plant")], [at("x", 40, 40)]), 40);
+  assert.equal(pasteShift([at("t", 0, 0, "plant")], [at("x", 40, 40, "plant")]), 80);
+
+  const route = { points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] };
+  const [edgeCopy] = pastedRelationships([edge("e", "a", "b", { route })], copied, new Map([["a", "a4"], ["b", "b4"]]), 120);
+  assert.deepEqual(edgeCopy.data?.route?.points, [{ x: 120, y: 120 }, { x: 130, y: 120 }]);
 });

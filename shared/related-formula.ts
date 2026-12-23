@@ -3424,13 +3424,21 @@ interface FormulaParts {
   selectors: NamedSelector[];
 }
 
-function partsOf(formula: string): FormulaParts | null {
-  try {
-    const parsed = readFormula(formula, { related: true });
-    return { references: scopedReferences(parsed), selectors: namedSelectors(parsed) };
-  } catch {
-    return null;
+/** A formula that may read related elements, or a Stock's start and change (#490); null while it cannot be read. */
+function readEitherKind(formula: string): Expr | null {
+  for (const type of ["related", "stock"]) {
+    try {
+      return readFormula(formula, readOptionsOf(type));
+    } catch {
+      // Not a formula of this kind, or one still being written.
+    }
   }
+  return null;
+}
+
+function partsOf(formula: string): FormulaParts | null {
+  const parsed = readEitherKind(formula);
+  return parsed && { references: scopedReferences(parsed), selectors: namedSelectors(parsed) };
 }
 
 /** Replaces spans of the text from the last to the first, so earlier positions stay valid. */
@@ -3499,14 +3507,7 @@ export function storeRelatedFormula(text: string, context: RelatedFormulaContext
 /** `text` with the entry each `for "…"` names put as `change` says; null leaves it. */
 function rewriteEntries(text: string, change: (entry: string) => string | null): string {
   if (!/\bfor\b/i.test(text)) return text;
-  let node: Expr | null = null;
-  for (const type of ["related", "stock"]) {
-    try {
-      node ??= readFormula(text, readOptionsOf(type));
-    } catch {
-      // Not a formula of this kind, or one still being written.
-    }
-  }
+  const node = readEitherKind(text);
   if (!node) return text;
   return rewrite(
     text,
@@ -3542,7 +3543,7 @@ export function displayEntryNames(stored: string, lists: ValueList[] | undefined
 export function displayRelatedFormula(storedText: string, context: RelatedFormulaContext): string {
   const stored = displayEntryNames(storedText, context.lists);
   const nameOf = (id: string, reference: ScopedReference | null) => {
-    const own = context.attributes.find((attribute) => attribute.id === id && attribute.id !== context.attributeId);
+    const own = readableFrom(context.attributes, context.attributeId).find((attribute) => attribute.id === id);
     if (!reference?.within && own) return own.name;
     const related = reference?.within
       ? context.relatedAttributes(reference.within.path[0].selector).find((attribute) => attribute.id === id)

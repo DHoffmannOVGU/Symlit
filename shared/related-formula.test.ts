@@ -847,3 +847,28 @@ test("an aggregate reaching one element without the attribute says so in the sin
     /^"fed mass" of Tank adds up nothing: the element related by "feeds" has no attribute "weight"\./,
   );
 });
+
+test("a Stock's formula is kept by id and follows a rename, what it holds itself included (#490)", async () => {
+  const { displayRelatedFormula, relatedFormulaContext, remapOwnReferences, storeRelatedFormula } = await import("./related-formula");
+  const number = (id: string, name: string): GraphAttribute => ({ id, name, type: "number", value: "1" });
+  const attributes: GraphAttribute[] = [number("a-in", "inflow"), number("a-out", "outflow"), { id: "a-level", name: "level", type: "stock", formula: "" }];
+  const context = relatedFormulaContext(null, "Tank", attributes, "a-level");
+  const written = "starts at 5 changes by [inflow] - [outflow] * [level] per h";
+  const stored = storeRelatedFormula(written, context);
+  assert.equal(stored, "starts at 5 changes by [attr:a-in] - [attr:a-out] * [attr:a-level] per h");
+  assert.equal(storeRelatedFormula(stored, context), stored);
+  assert.equal(displayRelatedFormula(stored, context), written);
+
+  const renamed = attributes.map((attribute) => ({ ...attribute, name: { inflow: "supply", level: "content" }[attribute.name] ?? attribute.name }));
+  assert.equal(
+    displayRelatedFormula(stored, relatedFormulaContext(null, "Tank", renamed, "a-level")),
+    "starts at 5 changes by [supply] - [outflow] * [content] per h",
+  );
+  assert.equal(
+    remapOwnReferences(stored, new Map([["a-in", "b-in"]])),
+    "starts at 5 changes by [attr:b-in] - [attr:a-out] * [attr:a-level] per h",
+  );
+
+  const onOff = "starts off turns on when [level] < 20 turns off when [level] > 80";
+  assert.equal(storeRelatedFormula(onOff, relatedFormulaContext(null, "Tank", attributes)), onOff.replaceAll("[level]", "[attr:a-level]"));
+});

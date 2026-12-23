@@ -450,6 +450,17 @@
   - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
     hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
   - Reversing a relationship turns its arrowhead with it (#499).
+- **What is typed in an editor is not lost by closing it** (#492): Escape, the X and a click beside the element
+  or relationship editor ask whether to apply, discard or keep editing when something was changed. Cancel
+  still discards at once. Enter in the name field applies.
+- **Copies no longer land on each other** (#506, #516): each further paste goes one step beside the one before.
+  A pattern, or an element of another diagram, placed by a click goes to the nearest free place beside the
+  middle of the screen, and a pattern is brought into view. An element that *Update from pattern* adds does
+  not cover one that is there.
+- A **Stock's formula follows a renamed attribute** (#490), as other formulas do, and the note beside a blocked
+  Apply names the attribute whose formula is wrong, and why.
+- **More units are checked** (#458): T, Wb, H, C, S, eV, lm, lx and cd with their usual prefixes, and dpt. mT on
+  an attribute in T, or eV on one in keV, passed without a word before. The unit picker offers them too.
 - **A rule whose own calculation fails says so** (#456): a division by zero, a
   square root of a negative or a text in a calculation made the comparison
   silently not hold, and with `not` in front it held. Validate (editor and API)
