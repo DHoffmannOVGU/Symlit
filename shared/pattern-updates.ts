@@ -1,5 +1,17 @@
 import { z } from "zod";
 import { PATTERN_NAME_PLACEHOLDER } from "./patterns";
+import {
+  changedParts,
+  ELEMENT_PARTS,
+  hash,
+  joinPatches,
+  partFingerprints,
+  RELATIONSHIP_PARTS,
+  sameParts,
+  stable,
+  withPatch,
+  type PartFingerprints,
+} from "./pattern-parts";
 
 /*
  * Update from pattern: copies of a pattern stay independent (clone and own),
@@ -12,6 +24,9 @@ import { PATTERN_NAME_PLACEHOLDER } from "./patterns";
  * - only the pattern: the change is offered and ticked;
  * - both: a conflict, offered but not ticked (the copy's edits win unless chosen);
  * - only the copy: nothing to offer.
+ * The name, the description, the type and each attribute are compared on their
+ * own (shared/pattern-parts.ts). Copies made before that was recorded
+ * (`parts`) are compared as a whole until their next update.
  * Layout is never compared: where copies sit stays the modeller's.
  */
 
@@ -27,6 +42,8 @@ export interface PatternOrigin {
   name?: string;
   /** Fingerprint of the content the pattern had when this was inserted or last updated. */
   fingerprint?: string;
+  /** The same for each part of the content: name, description, type and each attribute. */
+  parts?: PartFingerprints;
   /** Ids of the pattern's elements and relationships at that time; ones added later are new. */
   members?: string[];
   /** Slots bound on insert: slot id to the existing element that took its place. */
@@ -45,6 +62,7 @@ export const patternOriginSchema = z
     insertionId: z.string(),
     name: z.string().optional(),
     fingerprint: z.string().optional(),
+    parts: z.record(z.string(), z.string()).optional(),
     members: z.array(z.string()).optional(),
     bound: z.record(z.string(), z.string()).optional(),
     shared: z.boolean().optional(),
@@ -82,28 +100,6 @@ const RELATIONSHIP_CONTENT_KEYS = [
   "attributes",
 ] as const;
 
-/** JSON with sorted keys and without empty values, so equal content reads the same. */
-function stable(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
-  if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value as Data)
-      .filter(([, entry]) => entry !== undefined && entry !== null && entry !== "")
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stable(entry)}`).join(",")}}`;
-  }
-  return JSON.stringify(value ?? null);
-}
-
-/** FNV-1a, 32 bit: short and good enough to tell whether content changed. */
-function hash(input: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, "0");
-}
-
 function pick(data: unknown, keys: readonly string[]): Data {
   const source = asData(data);
   const picked: Data = {};
@@ -131,6 +127,23 @@ export function elementFingerprint(kind: string, data: unknown): string {
 export function relationshipFingerprint(edgeType: string | null | undefined, data: unknown): string {
   return hash(stable({ edgeType: edgeType || text(asData(data).edgeType) || "association", ...pick(data, RELATIONSHIP_CONTENT_KEYS) }));
 }
+
+const relationshipContent = (edgeType: string | null | undefined, data: unknown): Data => ({
+  ...asData(data),
+  edgeType: edgeType || text(asData(data).edgeType) || "association",
+});
+
+/** What an element copied from a pattern remembers of its content (U1). */
+export const elementBase = (kind: string, data: unknown) => ({
+  fingerprint: elementFingerprint(kind, data),
+  parts: partFingerprints(ELEMENT_PARTS, data),
+});
+
+/** What a relationship copied from a pattern remembers of its content (U1). */
+export const relationshipBase = (edgeType: string | null | undefined, data: unknown) => ({
+  fingerprint: relationshipFingerprint(edgeType, data),
+  parts: partFingerprints(RELATIONSHIP_PARTS, relationshipContent(edgeType, data)),
+});
 
 /** The copy's data with the pattern's content taken over; everything else (layout, style, rules) stays. */
 function withContent(own: unknown, from: unknown, keys: readonly string[], extra: readonly string[] = []): Data {
@@ -191,7 +204,16 @@ export const patternChangeSchema = z.object({
   recommended: z.boolean(),
   /** The copy in the diagram (update, remove). */
   copyId: z.string().optional(),
-  /** Update: the copy's new data. Add: the new element or relationship. */
+  /** Update of a copy compared part by part: what it takes over. */
+  patch: z
+    .object({
+      set: z.record(z.string(), z.unknown()),
+      attributes: z.array(
+        z.object({ id: z.string().optional(), name: z.string(), value: z.record(z.string(), z.unknown()).nullable() }),
+      ),
+    })
+    .optional(),
+  /** Update of a copy compared as a whole: its new data. */
   data: z.unknown().optional(),
   edgeType: z.string().optional(),
   node: z
@@ -231,9 +253,41 @@ export const patternInsertionReviewSchema = z.object({
   sync: z.object({
     members: z.array(z.string()),
     fingerprints: z.record(z.string(), z.string()),
+    parts: z.record(z.string(), z.record(z.string(), z.string())).default({}),
   }),
 });
 export type PatternInsertionReview = z.infer<typeof patternInsertionReviewSchema>;
+
+/** A copy's data with its ticked changes taken over. */
+export function withUpdates(data: unknown, changes: Array<Pick<PatternChange, "patch" | "data">>): Data {
+  return changes.reduce<Data>((current, change) => (change.patch ? withPatch(current, change.patch) : asData(change.data)), asData(data));
+}
+
+/**
+ * The changes to offer for a copy that remembers its parts: one, ticked, for
+ * everything only the pattern changed, and one per part changed on both sides.
+ */
+function partUpdates(parts: ReturnType<typeof changedParts>): Array<Pick<PatternChange, "patch" | "recommended" | "note">> {
+  const clean = parts.filter((part) => part.clean);
+  return [
+    ...(clean.length > 0
+      ? [
+          {
+            patch: joinPatches(clean.map((part) => part.patch)),
+            recommended: true,
+            note: `Changed in the pattern: ${clean.map((part) => part.text).join(", ")}`,
+          },
+        ]
+      : []),
+    ...parts
+      .filter((part) => !part.clean)
+      .map((part) => ({
+        patch: part.patch,
+        recommended: false,
+        note: `Changed in the pattern and in this copy: ${part.text}; ticking it replaces your change`,
+      })),
+  ];
+}
 
 const labelOf = (data: unknown, fallback: string) => text(asData(data).label).trim() || fallback;
 
@@ -283,6 +337,7 @@ export function planPatternUpdate(
     const members = insertion.origin.members ? new Set(insertion.origin.members) : null;
     const changes: PatternChange[] = [];
     const fingerprints: Record<string, string> = {};
+    const parts: Record<string, PartFingerprints> = {};
     let counter = 0;
     const changeId = () => `${insertionId}:${counter++}`;
 
@@ -304,7 +359,7 @@ export function planPatternUpdate(
       const source = patternNodes.get(origin.elementId);
       const label = labelOf(copy.data, "Element");
       if (!source) {
-        const edited = origin.fingerprint !== elementFingerprint(copy.type, copy.data);
+        const edited = editedCopy(origin, elementBase(copy.type, copy.data));
         changes.push({
           id: changeId(),
           action: "remove",
@@ -316,9 +371,24 @@ export function planPatternUpdate(
         });
         continue;
       }
-      const theirs = elementFingerprint(source.type, asCopied(source.data, name));
-      const mine = elementFingerprint(copy.type, copy.data);
+      const wanted = asCopied(source.data, name);
+      const { fingerprint: theirs, parts: theirParts } = elementBase(source.type, wanted);
       fingerprints[copy.id] = theirs;
+      parts[copy.id] = theirParts;
+      if (origin.parts) {
+        for (const update of partUpdates(changedParts(ELEMENT_PARTS, origin.parts, copy.data, wanted))) {
+          changes.push({
+            id: changeId(),
+            action: "update",
+            target: "element",
+            label: labelOf(withUpdates(copy.data, [update]), label),
+            copyId: copy.id,
+            ...update,
+          });
+        }
+        continue;
+      }
+      const mine = elementFingerprint(copy.type, copy.data);
       if (theirs === mine) continue;
       if (origin.fingerprint === theirs) continue; // Only the copy changed.
       const conflict = origin.fingerprint !== mine;
@@ -326,15 +396,15 @@ export function planPatternUpdate(
         id: changeId(),
         action: "update",
         target: "element",
-        label: labelOf(asCopied(source.data, name), label),
+        label: labelOf(wanted, label),
         copyId: copy.id,
-        data: withContent(copy.data, asCopied(source.data, name), ELEMENT_CONTENT_KEYS, ["type"]),
+        data: withContent(copy.data, wanted, ELEMENT_CONTENT_KEYS, ["type"]),
         recommended: !conflict,
         note: conflict
           ? origin.fingerprint
             ? "Changed in the pattern and in this copy; ticking it replaces your changes"
             : "Differs from the pattern; ticking it replaces this copy's content"
-          : `Changed in the pattern${label !== labelOf(asCopied(source.data, name), label) ? ` (was "${label}")` : ""}`,
+          : `Changed in the pattern${label !== labelOf(wanted, label) ? ` (was "${label}")` : ""}`,
       });
     }
 
@@ -362,7 +432,7 @@ export function planPatternUpdate(
         };
       }
       const data = asCopied(source.data, name);
-      const fingerprint = elementFingerprint(source.type, data);
+      const base = elementBase(source.type, data);
       changes.push({
         id: changeId(),
         action: "add",
@@ -380,13 +450,14 @@ export function planPatternUpdate(
             pattern: {
               ...insertionBase,
               elementId: source.id,
-              fingerprint,
+              ...base,
               ...(asData(source.data).shared === true ? { shared: true } : {}),
             } satisfies PatternOrigin,
           },
         },
       });
-      fingerprints[id] = fingerprint;
+      fingerprints[id] = base.fingerprint;
+      parts[id] = base.parts;
       placed.set(source.id, id);
     }
 
@@ -398,7 +469,7 @@ export function planPatternUpdate(
       const source = patternEdges.get(origin.elementId);
       const label = relationshipLabel(copy, diagramNodes);
       if (!source) {
-        const edited = origin.fingerprint !== relationshipFingerprint(copy.edgeType, copy.data);
+        const edited = editedCopy(origin, relationshipBase(copy.edgeType, copy.data));
         changes.push({
           id: changeId(),
           action: "remove",
@@ -410,9 +481,26 @@ export function planPatternUpdate(
         });
         continue;
       }
-      const theirs = relationshipFingerprint(source.edgeType, source.data);
-      const mine = relationshipFingerprint(copy.edgeType, copy.data);
+      const { fingerprint: theirs, parts: theirParts } = relationshipBase(source.edgeType, source.data);
       fingerprints[copy.id] = theirs;
+      parts[copy.id] = theirParts;
+      if (origin.parts) {
+        const [own, wanted] = [relationshipContent(copy.edgeType, copy.data), relationshipContent(source.edgeType, source.data)];
+        for (const update of partUpdates(changedParts(RELATIONSHIP_PARTS, origin.parts, own, wanted))) {
+          const edgeType = text(update.patch?.set.edgeType);
+          changes.push({
+            id: changeId(),
+            action: "update",
+            target: "relationship",
+            label,
+            copyId: copy.id,
+            ...(edgeType ? { edgeType } : {}),
+            ...update,
+          });
+        }
+        continue;
+      }
+      const mine = relationshipFingerprint(copy.edgeType, copy.data);
       if (theirs === mine || origin.fingerprint === theirs) continue;
       const conflict = origin.fingerprint !== mine;
       changes.push({
@@ -438,7 +526,7 @@ export function planPatternUpdate(
       if (!from || !to) continue; // An end is gone (a bound element was deleted).
       const known = members?.has(source.id) ?? false;
       const id = newId("edge");
-      const fingerprint = relationshipFingerprint(source.edgeType, source.data);
+      const base = relationshipBase(source.edgeType, source.data);
       changes.push({
         id: changeId(),
         action: "add",
@@ -455,11 +543,12 @@ export function planPatternUpdate(
           targetHandle: source.targetHandle ?? null,
           data: {
             ...asData(source.data),
-            pattern: { ...insertionBase, elementId: source.id, fingerprint } satisfies PatternOrigin,
+            pattern: { ...insertionBase, elementId: source.id, ...base } satisfies PatternOrigin,
           },
         },
       });
-      fingerprints[id] = fingerprint;
+      fingerprints[id] = base.fingerprint;
+      parts[id] = base.parts;
     }
 
     reviews.push({
@@ -470,11 +559,16 @@ export function planPatternUpdate(
       sync: {
         members: [...pattern.nodes.map((node) => node.id), ...pattern.edges.map((edge) => edge.id)],
         fingerprints,
+        parts,
       },
     });
   }
   return reviews;
 }
+
+/** Whether the modeller changed a copy since it was inserted or last updated. */
+const editedCopy = (origin: PatternOrigin, now: { fingerprint: string; parts: PartFingerprints }) =>
+  origin.parts ? !sameParts(origin.parts, now.parts) : origin.fingerprint !== now.fingerprint;
 
 function depth(node: PlanNode, all: Map<string, PlanNode>): number {
   let level = 0;
@@ -498,8 +592,9 @@ export function syncedOrigin(data: unknown, review: Pick<PatternInsertionReview,
   const origin = originOf(data);
   if (!origin) return null;
   const fingerprint = review.sync.fingerprints[id] ?? origin.fingerprint;
+  const parts = review.sync.parts[id] ?? origin.parts;
   return {
     ...asData(data),
-    pattern: { ...origin, members: review.sync.members, ...(fingerprint ? { fingerprint } : {}) },
+    pattern: { ...origin, members: review.sync.members, ...(fingerprint ? { fingerprint } : {}), ...(parts ? { parts } : {}) },
   };
 }
