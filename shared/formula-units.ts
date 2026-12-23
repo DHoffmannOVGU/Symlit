@@ -427,7 +427,11 @@ export class FormulaUnits {
     if (node.kind === "quantified") return UNKNOWN;
     if (node.fn === "count") return plain();
     if (node.fn === "list" || !node.value) return UNKNOWN;
-    return this.summed(node.fn, node.value, related, ofCandidate, own, warn);
+    const taken = this.summed(node.fn, node.value, related, ofCandidate, own, warn);
+    if (!node.sharesOut) return taken;
+    // The values divided by the divisor give the total, so it is in their unit per the total's.
+    const total = inferUnit(node.sharesOut.total, { reference: own, own, related: () => UNKNOWN }, warn);
+    return total.kind === "unit" ? times(taken, total, -1) : taken;
   }
 
   /**

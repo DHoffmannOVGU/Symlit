@@ -70,6 +70,10 @@
   attribute too, ranges on relationships are checked, and a range changed on a
   type reaches the elements that had the type's. An element with a range of its
   own keeps it; its panel says so and offers the type's.
+- **`divisor` in Related Formulas** (#395): finds the number to divide related
+  elements' values by so that their rounded quotients add up to a total, such as
+  the divisor of a seat allocation:
+  `divisor([votes] of "contests", 630, "sainte-lague")`, or `"dhondt"`.
 - **Metamodel library**: verified metamodels every user can copy and own,
   under **Library** on the project list and from the New project dialog:
   PPR (product, process, resource), Requirements and Process FMEA. Each
@@ -442,6 +446,8 @@
   available under Apache-2.0.
 
 ### Fixed
+- `lookup` and `step` take a calculated value as it is shown, as a comparison does (#497): 0.7 + 0.1 is in a
+  row for `>= 0.8`. Rounding inside the calculation made it miss the row and gave another one's value.
 - `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
   that is not whole (`bar^0.5`, as rate constants have).
 - **Loops are solved as equations** (#441, #439): the values that go round a
@@ -466,6 +472,14 @@
   - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
     hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
   - Reversing a relationship turns its arrowhead with it (#499).
+- **An aggregate that leaves out some related elements says so** (#447): a
+  relationship to a supertype reaches subtypes of which only some have the
+  attribute added up, and the others were skipped without a word, so
+  `sum([grape cost] of "blends")` gave a cuvée the cost of its vins clairs
+  only. Validate (editor and API) now warns "4 of the 10 elements related by
+  "blends" have no attribute "grape cost" (…)". Elements a `where` leaves out
+  (`where type = "Vin clair"`, `where [grape cost] is set`) are left out on
+  purpose and not reported. Values are calculated as before.
 - **A rule whose own calculation fails says so** (#456): a division by zero, a
   square root of a negative or a text in a calculation made the comparison
   silently not hold, and with `not` in front it held. Validate (editor and API)

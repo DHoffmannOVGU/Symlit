@@ -22,6 +22,7 @@
  *               | function "(" [expression ("," expression)*] ")"
  *               | "if" "(" expression "," expression "," expression ")"
  *               | aggregate "(" [expression] "of" selector ["where" expression] ")"
+ *               | "divisor" "(" expression "of" selector ["where" expression] "," sum "," "method" ")"
  *               | "share" "(" "sum" "(" sum ")" comparator sum "along" selector ["by" "[attribute]"] ")"
  *               | quantifier "of" selector ["where" not] [("has" | "have") not]
  *               | "(" expression ")"
@@ -45,6 +46,7 @@
  * no parentheses of its own, so its `where` and `has` end at the next `and`
  * or `or`; several conditions for them go in parentheses.
  */
+import { divisorMethod, type DivisorMethod } from "./divisor";
 import {
   AGGREGATE_FUNCTIONS,
   COMPARISON_SYMBOLS,
@@ -151,8 +153,11 @@ export type Expr =
    * `sum([mass] of "consists of" where [status] = "released")`: a value over
    * the related elements at the end of the path. In `value`, `[x]` reads the
    * related element. `value` is null for count. One step for now.
+   * Only `divisor([votes] of "contests", 630, "sainte-lague")` has
+   * `sharesOut`: the total its rounded quotients add up to, read where the
+   * aggregate stands, and how they are rounded.
    */
-  | { kind: "aggregate"; fn: PathFunction; value: Expr | null; path: Step[] }
+  | { kind: "aggregate"; fn: PathFunction; value: Expr | null; path: Step[]; sharesOut?: { total: Expr; method: DivisorMethod } }
   /**
    * `share(sum([duration]) <= 240 along "followed by" by [share])`: the share
    * of the routes along a relationship whose total meets the comparison.
@@ -240,6 +245,8 @@ const JOINING_WORDS: ReadonlySet<string> = new Set(["and", "or", "not", "is", "c
 
 const IF_SIGNATURE = 'if takes a condition and two values: if([shape] = "ring", 1, 2).';
 const SHARE_SIGNATURE = 'share reads share(sum([attribute]) <= 240 along "relationship" by [share]); "by" can be left out.';
+const DIVISOR_SIGNATURE =
+  'divisor reads divisor([votes] of "relationship", 630, "sainte-lague"): the values, the total their rounded quotients add up to, and "sainte-lague" (for round) or "dhondt" (for floor).';
 const COUNT_SIGNATURE =
   'count reads count(of "relationship"), or count([attribute]) for the options chosen in a multiselect attribute.';
 const BOUND_SIGNATURE = (which: string) =>
@@ -363,6 +370,16 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     if (isWord(peek(), "of")) {
       // sum([x] of "made by" of "contains"): two steps (#183).
       throw new Error(`An aggregate follows one relationship only, not "of … of …". ${twoSteps(fn, value, step)}`);
+    }
+    if (fn === "divisor") {
+      // divisor([votes] of "contests", 630, "sainte-lague"): the total and the method follow.
+      if (!isSymbol(tokens[position++], ",") || isSymbol(peek(), ")")) throw new Error(DIVISOR_SIGNATURE);
+      const total = sum();
+      if (!isSymbol(tokens[position++], ",")) throw new Error(DIVISOR_SIGNATURE);
+      const written = tokens[position++];
+      const method = written?.type === "string" ? divisorMethod(written.value) : null;
+      if (!method || !isSymbol(tokens[position++], ")")) throw new Error(DIVISOR_SIGNATURE);
+      return { kind: "aggregate", fn, value, path: [step], sharesOut: { total, method } };
     }
     if (!isSymbol(peek(), ")")) {
       throw new Error(isSymbol(peek(), ",") ? "An aggregate takes one value: sum([attribute] of …)." : "Mismatched parentheses.");
@@ -498,6 +515,7 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
       }
       throw new Error(`"${token.value}": attributes go in square brackets ([${token.value}]), texts in quotes ("${token.value}").`);
     }
+    if (fnName === "divisor" && !called) throw new Error(DIVISOR_SIGNATURE);
     const signature = fn ? fn.signature : isBound ? `${fnName}([attribute])` : `${fnName}([attribute] of "relationship")`;
     if (!called) throw new Error(`"${token.value}" needs its values in parentheses: ${signature}.`);
     position += 1;
@@ -532,6 +550,7 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
       if (args.length !== 1 || args[0].kind !== "reference") throw new Error(BOUND_SIGNATURE(fnName));
       return { kind: "call", name: fnName, args };
     }
+    if (fnName === "divisor") throw new Error(related ? DIVISOR_SIGNATURE : RELATED_ONLY_MESSAGE);
     if (!fn) throw new Error(`${fnName} over related elements reads ${fnName}([attribute] of "relationship").`);
     if (args.length < fn.minArgs || args.length > fn.maxArgs) throw new Error(`${token.value} takes ${fn.signature}.`);
     return { kind: "call", name: fnName, args };
@@ -789,6 +808,7 @@ function check(node: Expr, at: Position): void {
     case "aggregate":
       // list and only take a value as it is, so also an element's name: list(name of "at berth").
       if (node.value && !(node.value.kind === "field" && (node.fn === "list" || node.fn === "only"))) check(node.value, "number");
+      if (node.sharesOut) check(node.sharesOut.total, "number");
       for (const step of node.path) if (step.where) check(step.where, "truth");
       break;
     case "share":
@@ -967,7 +987,8 @@ export function printExpression(node: Expr): string {
         const [step] = current.path;
         const given = current.value ? `${condition(current.value, "top")} ` : "";
         const where = step.where ? ` where ${condition(step.where, "top")}` : "";
-        return `${current.fn}(${given}of ${printSelector(step.selector)}${where})`;
+        const sharesOut = current.sharesOut ? `, ${value(current.sharesOut.total)}, ${quoteText(current.sharesOut.method)}` : "";
+        return `${current.fn}(${given}of ${printSelector(step.selector)}${where}${sharesOut})`;
       }
       case "share": {
         const [step] = current.path;
@@ -1154,6 +1175,8 @@ function walk(
         const found = inside(current);
         if (current.value) visit(current.value, found, true);
         for (const step of current.path) if (step.where) visit(step.where, found, false);
+        // The total a divisor shares out is read where the aggregate stands.
+        if (current.sharesOut) visit(current.sharesOut.total, within, taken);
         return;
       }
       case "share": {

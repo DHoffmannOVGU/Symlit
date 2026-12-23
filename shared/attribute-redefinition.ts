@@ -1,10 +1,9 @@
-import { ATTRIBUTE_KIND_LABELS } from "./attribute-kinds";
+import { ATTRIBUTE_KIND_LABELS, isCalculatedKind } from "./attribute-kinds";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import type { ValidationIssue, ValidationTypeNode } from "./model-validation";
 
 const labelOf = (kind: string | undefined) =>
   ATTRIBUTE_KIND_LABELS[(kind ?? "string") as keyof typeof ATTRIBUTE_KIND_LABELS] ?? kind ?? "Text";
-const isCalculated = (kind: string | undefined) => kind === "derived" || kind === "related" || kind === "stock";
 
 /**
  * Types that have an entered attribute where a supertype calculates one of
@@ -31,7 +30,7 @@ export function redefinedAttributeIssues(
         const ancestor = typeById.get(ancestorId);
         const inherited = ancestor?.attributes?.find((candidate) => candidate.name?.trim().toLowerCase() === name);
         if (!ancestor || !inherited) continue;
-        if (isCalculated(inherited.type) && !isCalculated(attribute.type)) {
+        if (isCalculatedKind(inherited.type) && !isCalculatedKind(attribute.type)) {
           issues.push({
             type: "node",
             id: type.id,

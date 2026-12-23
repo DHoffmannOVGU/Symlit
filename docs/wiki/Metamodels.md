@@ -157,7 +157,8 @@ starts with, and an element can change its own copy (one heating curve per netwo
   matches a number equal to it, a number in a range (`9..10`, `7-8`, `-30..-10`), a comparison
   (`>= 7`, `< 3`), a text equal to it (case aside), and `*` or an empty cell matches anything.
   A last row of `*` catches every case the rows above leave out; without one, a value no row
-  matches is reported as a mistake that names the values. For example
+  matches is reported as a mistake that names the values. A calculated value counts as it is
+  shown, so 0.7 + 0.1 is in a row for `>= 0.8`. For example
   `lookup([AP table], [severity], [occurrence], [detection])` gives `H`, `M` or `L`, and a rule
   can test `[action priority] = "H"`.
 - `interpolate([table], x)` reads the first column as points and the second as their values,
@@ -246,6 +247,16 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   - A loop (5 % come back) is followed round until a route counts for less than a ten-millionth; with
     `by` that settles. Without `by`, or when nothing leaves the loop, the formula says so and has no
     value. Routes are followed one by one, up to 200,000 steps in all.
+- `divisor` finds the number to divide the related elements' values by so that their rounded quotients
+  add up to a total, as seats are allocated to parties or a budget to projects in whole units:
+  `divisor([votes] of "contests" where [qualifies] = 1, 630, "sainte-lague")` on the election, and
+  `round([votes] / [divisor])` on each party.
+  - `"sainte-lague"` goes with `round`, `"dhondt"` with `floor`. The total is a number, an attribute of
+    this element (`[seats]`) or a calculation, and must be a whole number.
+  - Any number within a small range is a divisor; the value is a short one near its middle, so a
+    published divisor may differ from it and still give the same seats.
+  - When two elements tie for the last one, no divisor gives the total: the attribute stays empty and
+    Validate names them.
 - `list` and `only` take any value, also a text: `list([country] of "made by")` gives the
   different values in alphabetical order, comma-separated (`China, Taiwan`);
   `only([country] of "made by")` gives the value when all related elements have the same one,
@@ -255,7 +266,10 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   `only([name] of "at berth")` shows a call's berth, `list([name] of "crewed by")` its crew. It
   follows a rename. An attribute called `name` on the related element comes first.
 - Over no related elements, `count` and `sum` give 0 and `avg`, `min` and `max` are *not
-  calculated yet*. Related elements without the attribute do not take part; one whose value is
+  calculated yet*. Related elements without the attribute do not take part, and Validate says
+  so when only some lack it (`4 of the 10 elements related by "blends" have no attribute "grape
+  cost"`): leave them out on purpose with `where type = "Vin clair"` or `where [grape cost] is set`
+  and the warning goes. One whose value is
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:
   the first step of a chain starts at 0 with
   `ifempty(max([end] of incoming "followed by"), 0)`. When a step before it cannot be

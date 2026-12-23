@@ -24,6 +24,7 @@ import { normalizeAttribute } from "./node-attribute/formula-utils";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
+import { isCalculatedKind } from "@shared/attribute-kinds";
 import { rangeText } from "@shared/attribute-range";
 import { formulasOwnToElement, missingTypeAttributes, rangesOwnToElement } from "@/lib/type-attributes";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
@@ -154,9 +155,12 @@ export function NodeAttributePanel({
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const getAttributeKey = (attr: NodeAttribute) => attr.id;
 
+  // The element as it was when the panel opened (each one opened gets its own panel). When the diagram
+  // behind the panel changes, such as a calculated value that arrives, what is being typed stays.
+  const [opened] = useState(node);
   useEffect(() => {
-    if (node) {
-      const data = node.data;
+    if (opened) {
+      const data = opened.data;
       setLabel(String(data?.label || ""));
       setDescription(String(data?.description || ""));
       setIsAbstract(data?.abstract === true);
@@ -173,14 +177,14 @@ export function NodeAttributePanel({
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
-      if (node.type === "part" && data?.typeId) {
+      if (opened.type === "part" && data?.typeId) {
         setInheritStyle(data?.inheritStyle !== false);
       } else {
         setInheritStyle(false);
       }
     }
-    resetAttributes(node?.data?.attributes ?? []);
-  }, [node, resetAttributes]);
+    resetAttributes(opened?.data?.attributes ?? []);
+  }, [opened, resetAttributes]);
 
   useEffect(() => {
     if (nodeTypeId || kindNamed(nodeTypeLabel)) return;
@@ -366,7 +370,7 @@ export function NodeAttributePanel({
       );
       updateAttributes((prev) => {
         const remappedInherited = inheritedDrafts.map(({ source, next }) => {
-          if ((source.type !== "related" && source.type !== "derived" && source.type !== "stock") || !source.formula?.trim()) {
+          if (!isCalculatedKind(source.type) || !source.formula?.trim()) {
             return next;
           }
           // Its own references get the new ids; those inside a Related Formula's aggregates name the related elements' attributes.

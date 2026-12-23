@@ -143,11 +143,14 @@ export function EdgeAttributePanel({
   const { isPatternView } = useDiagramModel();
   const [presence, setPresence] = useState("");
 
+  // The relationship as it was when the panel opened, as in the element panel: a change of the
+  // diagram behind the panel does not undo what is being typed.
+  const [opened] = useState(edge);
   useEffect(() => {
-    if (edge) {
-      const data = edge.data as CustomEdgeData | undefined;
+    if (opened) {
+      const data = opened.data as CustomEdgeData | undefined;
       const resolvedEdgeType =
-        (edge.type as CustomEdgeData["edgeType"] | undefined) ||
+        (opened.type as CustomEdgeData["edgeType"] | undefined) ||
         data?.edgeType ||
         "association";
       setEdgeType(resolvedEdgeType);
@@ -172,8 +175,8 @@ export function EdgeAttributePanel({
       setRelationCorrespondences(readRelationCorrespondences(data));
       setPresence(typeof data?.presence === "string" ? data.presence : "");
     }
-    resetAttributes(((edge?.data as CustomEdgeData | undefined)?.attributes ?? []));
-  }, [edge, nodes, resetAttributes]);
+    resetAttributes(((opened?.data as CustomEdgeData | undefined)?.attributes ?? []));
+  }, [opened, resetAttributes]);
 
   /** Attributes the metamodel relationship defines that this one does not have (drawn before they were added). */
   const missingFromRelation = useMemo(

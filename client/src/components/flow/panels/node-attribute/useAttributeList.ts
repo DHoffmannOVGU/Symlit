@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
 import { displayEntryNames, isCalculatedAttribute, readsModel, storeEntryNames, RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
@@ -266,7 +267,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
               ? options?.includes(chosen[0] ?? "")
                 ? chosen[0]
                 : defaultValueForType(type, options)
-              : type === "derived" || type === "related" || type === "stock"
+              : isCalculatedKind(type)
                 ? ""
                 : type === "table"
                   ? attr.type === "string" ? attr.value : ""
@@ -280,9 +281,9 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
           ...(per && canBePerEntry(type) ? { per, values: type === "number" ? values : {} } : {}),
           type,
           value: nextValue,
-          unit: type === "number" || type === "derived" || type === "related" || type === "stock" ? attr.unit : "",
+          unit: isNumericKind(type) ? attr.unit : "",
           // Both formulas store references by id: between them, the formula carries over.
-          formula: type === "related" || type === "derived" || type === "stock" ? (attr.formula ?? "") : undefined,
+          formula: isCalculatedKind(type) ? (attr.formula ?? "") : undefined,
           options,
         });
       }),
@@ -379,7 +380,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
   };
 
   const hasFormulaErrors = attributes.some(
-    (attr) => (attr.type === "derived" || attr.type === "related" || attr.type === "stock") && !!derivedAttributeState.get(attr.id)?.error,
+    (attr) => isCalculatedKind(attr.type) && !!derivedAttributeState.get(attr.id)?.error,
   );
 
   return {
