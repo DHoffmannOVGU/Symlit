@@ -135,6 +135,7 @@ element:
   and a value in K added to or taken from one in °C counts as a difference. Money converts between
   €, k€, M€ and bn€ (also "Mio. €", "Mrd. €"), not between currencies. Units can be written as standards
   write them (`W/m²K`, `kWh/m²a`, `kKh/a`); `mK` on its own is a millikelvin, within a unit metre kelvin.
+  `T` is the tesla (a tonne is `t`), `C` the coulomb, `S` the siemens and `H` the henry.
   A unit word Symlit does not know ("doses", "vials") counts as a quantity of its own. Warnings
   only: values are calculated as before.
 - A formula sees only its own element. `sum` adds up values of that element; there is no sum

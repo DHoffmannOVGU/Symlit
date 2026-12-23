@@ -60,6 +60,14 @@ test("insert patterns without losing unsaved work, undo one insert, use a metamo
   await insert("Pair");
   await expect(nodes).toHaveCount(4);
   await expect(edges).toHaveCount(2);
+  // The second copy stands beside the first, not on it, and on screen (#516).
+  await expect
+    .poll(async () => {
+      const boxes = await nodes.evaluateAll((cards) => cards.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
+      return boxes.some((a, i) => boxes.some((b, j) => i < j && a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom));
+    })
+    .toBe(false);
+  for (const node of await nodes.all()) await expect(node).toBeInViewport({ ratio: 1 });
 
   // Undo removes the last insert only.
   await page.getByRole("button", { name: "Undo", exact: true }).click();

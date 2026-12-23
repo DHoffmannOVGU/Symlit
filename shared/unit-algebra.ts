@@ -40,6 +40,7 @@ const I = "current";
 const TEMP = "temperature";
 const DATA = "data";
 const AMOUNT = "amount of substance";
+const LIGHT = "luminous intensity";
 
 const base = (dimension: Dimension, scale = 1): BaseUnit => ({ dimension, scale });
 
@@ -74,6 +75,25 @@ const PREFIXABLE: Record<string, BaseUnit> = {
 
 const PREFIXES: Record<string, number> = {
   p: 1e-12, n: 1e-9, µ: 1e-6, μ: 1e-6, u: 1e-6, m: 1e-3, c: 1e-2, d: 1e-1, h: 1e2, k: 1e3, M: 1e6, G: 1e9, T: 1e12,
+};
+
+/**
+ * Units that take only the prefixes given (#458). With the others, their short symbols are something
+ * else people write: pH is an acidity, GT a gross tonnage, TS dry matter, dH a water hardness.
+ * T is the tesla, apart from the t of tonnes and the prefix T. Bq, Gy and Sv stay words of their own:
+ * gray and sievert have one dimension, so a dose would pass for a dose equivalent.
+ */
+const PREFIXABLE_WITH: Record<string, { unit: BaseUnit; prefixes: string }> = {
+  T: { unit: base({ [M]: 1, [T]: -2, [I]: -1 }), prefixes: "nµμumk" },
+  Wb: { unit: base({ [M]: 1, [L]: 2, [T]: -2, [I]: -1 }), prefixes: "µμum" },
+  H: { unit: base({ [M]: 1, [L]: 2, [T]: -2, [I]: -2 }), prefixes: "nµμum" },
+  C: { unit: base({ [I]: 1, [T]: 1 }), prefixes: "pnµμumk" },
+  S: { unit: base({ [M]: -1, [L]: -2, [T]: 3, [I]: 2 }), prefixes: "nµμumdkM" },
+  eV: { unit: base({ [M]: 1, [L]: 2, [T]: -2 }, 1.602176634e-19), prefixes: "µμumkMGT" },
+  cd: { unit: base({ [LIGHT]: 1 }), prefixes: "mk" },
+  lm: { unit: base({ [LIGHT]: 1 }), prefixes: "mkM" },
+  lx: { unit: base({ [LIGHT]: 1, [L]: -2 }), prefixes: "mk" },
+  dpt: { unit: base({ [L]: -1 }), prefixes: "" },
 };
 
 /** Currencies. There are no exchange rates: € and $ stay different things. */
@@ -169,17 +189,18 @@ const SUPERSCRIPTS: Record<string, string> = { "⁰": "0", "¹": "1", "²": "2",
 function baseOf(symbol: string): BaseUnit {
   if (NAMED[symbol]) return NAMED[symbol];
   if (PREFIXABLE[symbol]) return PREFIXABLE[symbol];
+  if (PREFIXABLE_WITH[symbol]) return PREFIXABLE_WITH[symbol].unit;
   if (MONEY[symbol]) return MONEY[symbol];
   for (const [prefix, factor] of Object.entries(MONEY_PREFIXES)) {
     const currency = symbol.startsWith(prefix) ? MONEY[symbol.slice(prefix.length)] : undefined;
     if (currency) return base(currency.dimension, currency.scale * factor);
   }
   for (const [prefix, factor] of Object.entries(PREFIXES)) {
+    if (!symbol.startsWith(prefix)) continue;
     const rest = symbol.slice(prefix.length);
-    if (symbol.startsWith(prefix) && PREFIXABLE[rest]) {
-      const unit = PREFIXABLE[rest];
-      return base(unit.dimension, unit.scale * factor);
-    }
+    const limited = PREFIXABLE_WITH[rest];
+    const unit = PREFIXABLE[rest] ?? (limited?.prefixes.includes(prefix) ? limited.unit : undefined);
+    if (unit) return base(unit.dimension, unit.scale * factor);
   }
   // A plural of a known unit ("days", "hours", "pieces").
   if (symbol.length > 2 && symbol.endsWith("s") && NAMED[symbol.slice(0, -1)]) return NAMED[symbol.slice(0, -1)];

@@ -10,10 +10,15 @@ import { toCanvasGraph } from "../hooks/diagram-serialization";
 import type { DiagramNode } from "../types";
 import { originOf } from "@shared/pattern-updates";
 import { useOfferRelationships } from "./HiddenRelationships";
+import { boundsOf, findFreeSpot, movedToFreeSpot, occupiedBy } from "../utils/free-spot";
+import { NODE_HEIGHT, NODE_WIDTH } from "../utils/node-size";
+
+/** Clear space wanted between what was inserted and the edge of the canvas, in screen pixels. */
+const VIEW_MARGIN = 48;
 
 
 export interface PatternInsertOptions {
-  /** Where the copy's centre goes, or the anchor slot's element; else the middle of the screen. */
+  /** Where the copy's centre goes, or the anchor slot's element; else a free place nearest the middle of the screen. */
   position?: { x: number; y: number };
   /** Fills `{name}` in the copy. */
   name?: string;
@@ -34,17 +39,37 @@ export function useCanvasInsertion() {
   const setSelectedEdgeId = useDiagramStore((state) => state.setSelectedEdgeId);
   const setSelectedNodeId = useDiagramStore((state) => state.setSelectedNodeId);
   const { viewId } = useDiagramModel();
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, getZoom, setCenter, fitBounds } = useReactFlow();
   const { toast } = useToast();
+
+  /** Moves the canvas to these elements when they are not on screen as a whole. */
+  const bringIntoView = useCallback(
+    (nodes: DiagramNode[]) => {
+      const canvas = document.querySelector(".react-flow")?.getBoundingClientRect();
+      const placed = occupiedBy(nodes);
+      if (!canvas || placed.length === 0) return;
+      const block = boundsOf(placed);
+      const from = screenToFlowPosition({ x: canvas.left + VIEW_MARGIN, y: canvas.top + VIEW_MARGIN });
+      const to = screenToFlowPosition({ x: canvas.right - VIEW_MARGIN, y: canvas.bottom - VIEW_MARGIN });
+      if (block.x >= from.x && block.y >= from.y && block.x + block.width <= to.x && block.y + block.height <= to.y) return;
+      if (block.width > to.x - from.x || block.height > to.y - from.y) void fitBounds(block, { duration: 300, padding: 0.1 });
+      else void setCenter(block.x + block.width / 2, block.y + block.height / 2, { zoom: getZoom(), duration: 300 });
+    },
+    [fitBounds, getZoom, screenToFlowPosition, setCenter],
+  );
   const insertNodeIntoView = useCallback(
     async (nodeId: string, position?: { x: number; y: number }) => {
       try {
         const targetPosition =
           position ??
-          screenToFlowPosition({
-            x: window.innerWidth / 2,
-            y: window.innerHeight / 2,
-          });
+          findFreeSpot(
+            screenToFlowPosition({
+              x: window.innerWidth / 2,
+              y: window.innerHeight / 2,
+            }),
+            { width: NODE_WIDTH, height: NODE_HEIGHT },
+            occupiedBy(diagramStore.getState().nodes),
+          );
         const url = buildUrl(api.flow.insertNode.path, { viewId, nodeId });
         const insertRes = await apiRequest(api.flow.insertNode.method, url, {
           position: targetPosition,
@@ -153,8 +178,11 @@ export function useCanvasInsertion() {
           const existing = key ? present.get(key) : undefined;
           if (existing && existing !== node.id) redirect.set(node.id, existing);
         }
+        const added = graph.nodes.filter((node) => !redirect.has(node.id) && !currentIds.has(node.id));
         const copy = {
-          nodes: graph.nodes.filter((node) => !redirect.has(node.id) && !currentIds.has(node.id)),
+          // Dropped, or around an element: where that is. Placed by click: beside what is there, as it is
+          // now, so that a second copy does not land on the first (#516).
+          nodes: options.position ? added : movedToFreeSpot(added, occupiedBy(diagramStore.getState().nodes)),
           edges: graph.edges.map((edge) => ({
             ...edge,
             source: redirect.get(edge.source) ?? edge.source,
@@ -176,6 +204,7 @@ export function useCanvasInsertion() {
         setEdges((existing) => [...existing, ...copy.edges]);
         setSelectedEdgeId(null);
         setSelectedNodeId(copy.nodes.length === 1 && boundIds.size === 0 ? copy.nodes[0].id : null);
+        if (!options.position) bringIntoView(copy.nodes);
         emitTutorialSignal("pattern-inserted");
         return true;
       } catch (error) {
@@ -188,7 +217,7 @@ export function useCanvasInsertion() {
         return false;
       }
     },
-    [diagramStore, screenToFlowPosition, setEdges, setNodes, setSelectedEdgeId, setSelectedNodeId, takeSnapshot, toast, viewId],
+    [bringIntoView, diagramStore, screenToFlowPosition, setEdges, setNodes, setSelectedEdgeId, setSelectedNodeId, takeSnapshot, toast, viewId],
   );
 
   return {

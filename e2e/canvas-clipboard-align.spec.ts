@@ -97,8 +97,18 @@ test("Ctrl+C and Ctrl+V copy the selected elements with their values, beside the
   expect(after.find((node) => node.id === pump.id)!.position).toEqual(pump.position);
   expect(after.find((node) => node.id === pump.id)!.data.label).toBe("Pump");
 
-  // Pasting again makes a second copy from the same clipboard.
+  // Pasting again makes a second copy from the same clipboard, beside the first and not on it (#506).
   await page.keyboard.press("ControlOrMeta+v");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(page.locator(".react-flow__node")).toHaveCount(5);
+  await save(page);
+  const steps = (await savedNodes(request, firstViewId))
+    .filter((node) => node.data.label === "Pump (copy)")
+    .map((node) => [node.position.x - pump.position.x, node.position.y - pump.position.y])
+    .sort((a, b) => a[0] - b[0]);
+  expect(steps).toEqual([[40, 40], [80, 80], [120, 120]]);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   // Undo takes the last paste back.
   await page.getByRole("button", { name: "Undo", exact: true }).click();

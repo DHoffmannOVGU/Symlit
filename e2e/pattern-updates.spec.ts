@@ -85,3 +85,24 @@ test("review what changed in a pattern and apply it to its copy", async ({ page,
   expect(saved.nodes).toHaveLength(3);
   expect(saved.edges).toHaveLength(2);
 });
+
+test("an element new in the pattern does not cover one that stands in its place (#516)", async ({ page, request }) => {
+  const { project, view } = await setup(request);
+  // Where the pattern has its Seam beside this copy, the modeller has put a camera.
+  const flow = await (await request.get(`/api/views/${view.id}/flow`)).json();
+  const at = (label: string) => flow.nodes.find((node: { data: { label: string } }) => node.data.label === label).position;
+  const camera = { x: at("Weld").x + 300, y: at("Weld").y };
+  await request.post(`/api/views/${view.id}/sync`, {
+    data: {
+      nodes: [...flow.nodes, { id: `camera-${view.id}`, type: "part", position: camera, data: { label: "Camera", type: "Object" } }],
+      edges: flow.edges,
+    },
+  });
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  await expect(element(page, "Camera")).toBeVisible();
+  await page.getByTestId("button-toolbar-update-from-pattern").click();
+  await page.getByTestId("button-apply-pattern-update").click();
+  await expect(element(page, "Seam A")).toBeVisible();
+  const [a, b] = [(await element(page, "Seam A").boundingBox())!, (await element(page, "Camera").boundingBox())!];
+  expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
+});

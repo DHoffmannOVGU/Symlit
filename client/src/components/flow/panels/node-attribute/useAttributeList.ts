@@ -10,6 +10,7 @@ import type { NodeAttribute } from "../../types";
 import {
   evaluateDerivedAttribute,
   formatDerivedValue,
+  formatStoredAttributeReference,
   getDisplayFormula,
   getStoredFormulaFromDisplay,
   isFormulaPending,
@@ -192,8 +193,25 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     setFormulaAutocomplete((previous) => (previous?.attrId === id ? null : previous));
   };
 
+  /**
+   * The attributes with the formulas that read this one by its name (from an import, or from before a
+   * Stock kept ids, #490) reading it by id, so that they follow the new name. Others stay as they are:
+   * a formula that still is the type's keeps following the type.
+   */
+  const followingRenameOf = (id: string) =>
+    attributes.map((attr) => {
+      if (!attr.formula || !isCalculatedAttribute(attr)) return attr;
+      const linked =
+        attr.type === "derived"
+          ? getStoredFormulaFromDisplay(attr.formula, readable, attr.id)
+          : (storeRelated?.(attr.formula, readable, attr.id) ?? attr.formula);
+      const reference = formatStoredAttributeReference(id);
+      return linked.includes(reference) && !attr.formula.includes(reference) ? { ...attr, formula: linked } : attr;
+    });
+
   const handleAttributeChange = (id: string, field: keyof NodeAttribute, value: string) => {
-    const next = attributes.map((attr) => (attr.id === id ? normalizeAttribute({ ...attr, [field]: value }) : attr));
+    const before = field === "name" ? followingRenameOf(id) : attributes;
+    const next = before.map((attr) => (attr.id === id ? normalizeAttribute({ ...attr, [field]: value }) : attr));
     setAttributes(next);
     if (field !== "formula") setFormulaDrafts((previous) => syncFormulaDrafts(previous, readableOf(next)));
   };
@@ -382,6 +400,11 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
   const hasFormulaErrors = attributes.some(
     (attr) => isCalculatedKind(attr.type) && !!derivedAttributeState.get(attr.id)?.error,
   );
+  /** The first formula that cannot be read or calculated, and why, to say beside Apply. */
+  const formulaProblem = attributes.flatMap((attr) => {
+    const error = derivedAttributeState.get(attr.id)?.error;
+    return error ? [`"${attr.name.trim() || "Unnamed attribute"}" has an invalid formula: ${error}`] : [];
+  })[0];
 
   return {
     attributes,
@@ -414,6 +437,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     openAttributeEditor,
     closeAttributeEditor,
     hasFormulaErrors,
+    formulaProblem,
     hasDuplicateNames: duplicateAttributeNameSet.size > 0,
   };
 }
