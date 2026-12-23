@@ -244,6 +244,16 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   - A loop (5 % come back) is followed round until a route counts for less than a ten-millionth; with
     `by` that settles. Without `by`, or when nothing leaves the loop, the formula says so and has no
     value. Routes are followed one by one, up to 200,000 steps in all.
+- `divisor` finds the number to divide the related elements' values by so that their rounded quotients
+  add up to a total, as seats are allocated to parties or a budget to projects in whole units:
+  `divisor([votes] of "contests" where [qualifies] = 1, 630, "sainte-lague")` on the election, and
+  `round([votes] / [divisor])` on each party.
+  - `"sainte-lague"` goes with `round`, `"dhondt"` with `floor`. The total is a number, an attribute of
+    this element (`[seats]`) or a calculation, and must be a whole number.
+  - Any number within a small range is a divisor; the value is a short one near its middle, so a
+    published divisor may differ from it and still give the same seats.
+  - When two elements tie for the last one, no divisor gives the total: the attribute stays empty and
+    Validate names them.
 - `list` and `only` take any value, also a text: `list([country] of "made by")` gives the
   different values in alphabetical order, comma-separated (`China, Taiwan`);
   `only([country] of "made by")` gives the value when all related elements have the same one,

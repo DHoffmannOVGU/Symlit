@@ -9,6 +9,7 @@
  */
 import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
+import { findDivisor, NoDivisorError } from "./divisor";
 import { metaRelationIdOf } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
 import { assertOrdered, compareValue, formulaNumberOf, NotComparableError, type ComparisonOperator } from "./value-comparison";
@@ -1076,7 +1077,8 @@ export class RelatedCalculator {
             error instanceof NotANumberError ||
             error instanceof NotComparableError ||
             error instanceof DifferingValuesError ||
-            error instanceof UnusableValueError
+            error instanceof UnusableValueError ||
+            error instanceof NoDivisorError
           ) {
             problems.push({
               elementId,
@@ -1834,7 +1836,14 @@ export class RelatedCalculator {
         related.length === 0 ? "There are no related elements yet." : "None of the related elements has a value to take.",
       );
     }
-    return { value: aggregateValues(node.fn, values), explanation };
+    if (node.sharesOut) {
+      const items = values.map((value, index) => ({ name: explanation.used[index], value: numberOf(value) }));
+      const total = numberOf(this.valueIn(node.sharesOut.total, frame));
+      if (items.every((item) => item.value === 0)) throw new FormulaPendingError("The values to share out by are all 0.");
+      return { value: findDivisor(items, total, node.sharesOut.method), explanation };
+    }
+    // Reading a formula gives a divisor its total, so what is left takes only the values.
+    return { value: aggregateValues(node.fn as Exclude<typeof node.fn, "divisor">, values), explanation };
   }
 
   /**
