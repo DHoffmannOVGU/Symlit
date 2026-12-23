@@ -1837,6 +1837,45 @@ export class RelatedCalculator {
     return { value: aggregateValues(node.fn, values), explanation };
   }
 
+  /**
+   * The attributes an aggregate adds up that only some of its related elements
+   * have (#447), with those that lack it and how many there are in all. The
+   * others do not take part. What its `where` leaves out is not looked at;
+   * nothing is said while a value the `where` reads is missing.
+   */
+  partlyMissing(elementId: string, node: AggregateExpr): Array<{ name: string; lacking: RelatedElement[]; total: number }> {
+    const own = this.element(elementId);
+    const { value } = node;
+    if (!own || !value) return [];
+    const [step] = node.path;
+    const { where } = step;
+    const reads = node.fn === "list" || node.fn === "only" ? "text" : "taken";
+    let candidates = this.related(elementId, step.selector);
+    try {
+      if (where) candidates = candidates.filter((candidate) => this.truth(where, { focus: candidate, own, top: false }, true));
+    } catch {
+      return [];
+    }
+    const lacksIt = (reference: ReferenceExpr, focus: RelatedElement) => {
+      try {
+        this.resolveValue(reference, { focus, own, top: false, reads });
+        return false;
+      } catch (error) {
+        // A reference that is a mistake for another reason is reported as such.
+        return error instanceof NotThereError;
+      }
+    };
+    const found = new Map<string, { name: string; lacking: RelatedElement[]; total: number }>();
+    for (const reference of frameReferences(value).filter(aboutRelated)) {
+      const lacking = candidates.filter((candidate) => lacksIt(reference, candidate));
+      // None has it: the aggregate adds up nothing, which is reported apart.
+      if (lacking.length === 0 || lacking.length === candidates.length) continue;
+      const name = reference.name.trim();
+      found.set(`${reference.scope}\u0000${name.toLowerCase()}`, { name, lacking, total: candidates.length });
+    }
+    return Array.from(found.values());
+  }
+
   // --- Balance spaces: stocks, at rest or over time --------------------------
 
   /** The time a space's element lives in; undefined outside every space with a time span. */

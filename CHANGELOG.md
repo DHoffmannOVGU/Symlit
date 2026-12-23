@@ -450,6 +450,14 @@
   - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
     hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
   - Reversing a relationship turns its arrowhead with it (#499).
+- **An aggregate that leaves out some related elements says so** (#447): a
+  relationship to a supertype reaches subtypes of which only some have the
+  attribute added up, and the others were skipped without a word, so
+  `sum([grape cost] of "blends")` gave a cuvée the cost of its vins clairs
+  only. Validate (editor and API) now warns "4 of the 10 elements related by
+  "blends" have no attribute "grape cost" (…)". Elements a `where` leaves out
+  (`where type = "Vin clair"`, `where [grape cost] is set`) are left out on
+  purpose and not reported. Values are calculated as before.
 - **A rule whose own calculation fails says so** (#456): a division by zero, a
   square root of a negative or a text in a calculation made the comparison
   silently not hold, and with `not` in front it held. Validate (editor and API)
