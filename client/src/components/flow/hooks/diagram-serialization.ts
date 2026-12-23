@@ -6,7 +6,8 @@ import type { InsertFlowEdge, InsertFlowNode } from "@/hooks/use-flow";
 import type { ProjectType } from "@shared/schema";
 import { isMagicRelationType } from "@shared/metamodel-setup";
 import { normalizeHandleId, normalizeRelationship } from "@shared/relationships";
-import type { DiagramEdge, DiagramNode } from "../types";
+import type { DiagramEdge, DiagramNode, NodeAttribute } from "../types";
+import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
 
 /*
@@ -144,10 +145,22 @@ export const normalizeFlow = (
   return `{"edges":[${edgeParts.join(",")}],"nodes":[${nodeParts.join(",")}]}`;
 };
 
-/** Stored diagram -> canvas: restores sizes, canonical type labels, relationship styles and side handles. */
+/**
+ * Data with its Derived Formulas calculated. The stored values may be outdated
+ * or missing in a file a script wrote, and the editor otherwise calculates
+ * them only when an input is edited (#525).
+ */
+const withDerivedValues = (data: Record<string, unknown>): Record<string, unknown> => {
+  if (!Array.isArray(data.attributes) || !data.attributes.every(isRecord)) return data;
+  const attributes = data.attributes as unknown as NodeAttribute[];
+  const calculated = recalculateDerivedAttributes(attributes);
+  return calculated === attributes ? data : { ...data, attributes: calculated };
+};
+
+/** Stored diagram -> canvas: calculates Derived Formulas, restores sizes, canonical type labels, relationship styles and side handles. */
 export function toCanvasGraph(flow: FlowData): { nodes: DiagramNode[]; edges: DiagramEdge[] } {
   const nodes: DiagramNode[] = flow.nodes.map((n) => {
-    const nodeData = isRecord(n.data) ? n.data : {};
+    const nodeData = withDerivedValues(isRecord(n.data) ? n.data : {});
     const savedStyle = readSavedNodeStyle(nodeData._nodeStyle);
     return {
       id: n.id,
@@ -166,7 +179,7 @@ export function toCanvasGraph(flow: FlowData): { nodes: DiagramNode[]; edges: Di
   });
 
   const edges: DiagramEdge[] = flow.edges.map((e) => {
-    const edgeData = isRecord(e.data) ? e.data : {};
+    const edgeData = withDerivedValues(isRecord(e.data) ? e.data : {});
     const edgeType = normalizeEdgeType(e.edgeType);
     const { data, markerStart, markerEnd } = getEdgeMarkers({ ...edgeData, edgeType });
     return {

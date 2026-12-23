@@ -3410,10 +3410,13 @@ export function withoutCalculatedValues(data: unknown): unknown {
   };
 }
 
+const isCalculatedOrPerEntry = (attribute: { type?: string; formula?: unknown; per?: unknown }) => isCalculatedAttribute(attribute) || readsModel(attribute);
+
 /**
  * The diagrams with every calculated attribute brought up to date over the
- * whole project, for what leaves the editor (exports). Returns the same
- * flows when the project has no Related Formula.
+ * whole project, for what leaves the editor (exports). A stored value is not
+ * relied on: a file written by a script may hold an outdated one or none
+ * (#525). Returns the same flows when the project calculates nothing.
  */
 export function withCalculatedValues<F extends FlowLike>(
   flows: F[],
@@ -3421,8 +3424,8 @@ export function withCalculatedValues<F extends FlowLike>(
   spaces?: GraphSpace[],
 ): F[] {
   const graph: RelatedGraph = { ...graphFromFlows(flows), spaces };
-  const linked = graph.relationships.some((relationship) => relationship.attributes?.some(readsModel));
-  if (!linked && !hasRelatedFormulas(graph.elements)) return flows;
+  const linked = graph.relationships.some((relationship) => relationship.attributes?.some(isCalculatedOrPerEntry));
+  if (!linked && !graph.elements.some((element) => element.attributes.some(isCalculatedOrPerEntry))) return flows;
   const calculator = new RelatedCalculator(
     knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists) : graph,
   );
