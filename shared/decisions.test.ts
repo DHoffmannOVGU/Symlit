@@ -3,7 +3,9 @@ import test from "node:test";
 import { isNotReached } from "./formula";
 import { modelRuleIssues } from "./model-rules";
 import { balanceOf } from "./balance-spaces";
-import { decisionIssues } from "./model-validation";
+import { uncountedElementIssues } from "./counted-elements";
+import { decisionIssues, formulaUnitIssues, unevenShareIssues, unmatchedAggregateIssues } from "./model-validation";
+import { buildSheetTable, type Sheet } from "./sheets";
 import type { ModelRule } from "./schema";
 import { graphElementOf, graphRelationshipOf, parseOutcome, RelatedCalculator, type GraphAttribute, type GraphElement, type GraphRelationship, type GraphSpace, type RelatedGraph } from "./related-formula";
 
@@ -115,7 +117,7 @@ test("rules do not report values of elements that are not reached as unchecked",
     outcome: { kind: "issue", severity: "error" },
   } as ModelRule;
   const nodes = graph.elements.map((element) => ({ id: element.id, type: "part", data: { label: element.name, type: element.type, attributes: element.attributes } }));
-  assert.deepEqual(modelRuleIssues([rule], nodes, [], graph), []);
+  assert.deepEqual(modelRuleIssues([rule], nodes, [], graph, { projectType: "instance" }), []);
 });
 
 test("without decisions nothing changes: an outcome on an element that is no decision is not read", () => {
@@ -347,5 +349,34 @@ test("a loop of formulas through a decision has one value, whatever is asked fir
     near(calculator.value("check", "amount"), 10);
     assert.equal(calculator.isReached("rework"), false);
     assert.equal(calculator.isReached("done"), true);
+  }
+});
+
+test("a decision that cannot be decided yet leaves values open; Validate and sheets still work", () => {
+  const graph = mission(9500);
+  graph.elements[0].attributes[0].value = "";
+  const decision = graph.elements.find((element) => element.id === "landing go")!;
+  decision.attributes.push(
+    related("next", 'sum([delta-v] of "followed by")'),
+    related("typo", 'sum([delta-w] of "followed by")'),
+    related("shares", 'share(sum([delta-v]) <= 240 along "followed by" by [delta-v])'),
+  );
+  const ids = graph.elements.map((element) => element.id);
+  const calculator = new RelatedCalculator(graph);
+  assert.match(calculator.explain("landing go", "next").problem!.message, /landing go cannot be decided/);
+  // What looks at how the model is written does not depend on where the decision goes.
+  assert.deepEqual(calculator.linked("landing go", { relationship: "followed by", direction: "outgoing" }).map(({ id }) => id), ["await go", "TEI"]);
+  assert.match(unmatchedAggregateIssues(graph, calculator, ids).map((issue) => issue.message).join("\n"), /none of the 2 elements related by "followed by" has an attribute "delta-w"/);
+  assert.doesNotThrow(() => unevenShareIssues(calculator, ids));
+  assert.doesNotThrow(() => uncountedElementIssues(graph, calculator, ids));
+  assert.doesNotThrow(() => formulaUnitIssues(calculator, ids));
+  const column = { header: "Step", value: "name" };
+  const sheet = { id: "steps", name: "Steps", levels: [{ type: "Mission step", columns: [column] }, { type: "Mission step", relationship: "followed by", columns: [column] }] } as Sheet;
+  assert.ok(buildSheetTable(sheet, graph).rows.length > 0);
+  // Rules that need to know where it goes say that they could not be checked, and why.
+  const nodes = graph.elements.map((element) => ({ id: element.id, type: "part", data: { label: element.name, type: element.type, attributes: element.attributes } }));
+  for (const expression of ['any of "followed by" has [delta-v] > 2000', "not reached()"]) {
+    const rule = { id: "r", name: "Rule", enabled: true, targetType: "Mission step", expression, outcome: { kind: "issue", severity: "error" } } as ModelRule;
+    assert.match(modelRuleIssues([rule], nodes, [], graph, { projectType: "instance" }).map((issue) => issue.message).join("\n"), /could not be checked/, expression);
   }
 });

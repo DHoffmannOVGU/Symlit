@@ -178,6 +178,13 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
   const walk = (node: Expr | null, related: RelatedElement | null) => {
     const focus = related ?? element;
     if (!node || calculator.verdict(focus, node, element) !== undefined) return;
+    // A decision that cannot be decided leaves open what this looks at (#219).
+    const undecided = calculator.undecidedProblem(node, focus);
+    if (undecided !== null) {
+      const name = printExpression(node);
+      add(focus, name, { name, calculation: true }, undecided);
+      return;
+    }
     switch (node.kind) {
       case "and":
       case "or":

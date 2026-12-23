@@ -408,7 +408,7 @@ export class FormulaUnits {
     warn: (message: string) => void,
   ): InferredUnit {
     const [step] = node.path;
-    const related: RelatedElement[] = this.calculator.related(owner.id, step.selector);
+    const related: RelatedElement[] = this.calculator.linked(owner.id, step.selector);
     const ofCandidate = (candidate: RelatedElement) => (name: string, scope?: ReferenceScope): InferredUnit => {
       try {
         if (scope === "link") return candidate.via ? this.attributeUnit(candidate.via, resolveAttributeReference(name, candidate.via.attributes, undefined, "any")) : UNKNOWN;
@@ -470,7 +470,7 @@ export class FormulaUnits {
     const onRoutes: RelatedElement[] = [owner];
     const seen = new Set([owner.id]);
     for (let index = 0; index < onRoutes.length && onRoutes.length < 1000; index += 1) {
-      for (const next of this.calculator.related(onRoutes[index].id, step.selector)) {
+      for (const next of this.calculator.linked(onRoutes[index].id, step.selector)) {
         if (seen.has(next.id)) continue;
         seen.add(next.id);
         onRoutes.push(next);

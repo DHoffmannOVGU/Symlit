@@ -251,7 +251,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     const above = index > 0 ? graph.elements.filter((element) => isOf(element, sheet.levels[index - 1].type)) : [];
     const reach = (direction: "outgoing" | "incoming" | "both") =>
       above.flatMap((element) =>
-        calculator.related(element.id, { relationship: level.relationship ?? null, direction }).filter((candidate) => isOf(candidate, level.type)),
+        calculator.linked(element.id, { relationship: level.relationship ?? null, direction }).filter((candidate) => isOf(candidate, level.type)),
       );
 
     // A level that finds nothing looks like "none yet": say when it is the relationship that leads nowhere (#341).
@@ -372,7 +372,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     const next = sheet.levels[path.length];
     const children = next
       ? calculator
-          .related(path[path.length - 1].id, { relationship: next.relationship ?? null, direction: next.direction ?? "outgoing" })
+          .linked(path[path.length - 1].id, { relationship: next.relationship ?? null, direction: next.direction ?? "outgoing" })
           // An element met again further down its own path would go round for ever.
           .filter((element) => isOf(element, next.type) && !path.some((above) => above.id === element.id))
           .sort(orderOf(path.length))

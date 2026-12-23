@@ -685,7 +685,7 @@ export function unmatchedAggregateIssues(
           continue;
         }
         // What one aggregate inside another reaches starts at a related element: only its names are looked for.
-        const reached = nested ? [] : calculator.related(id, selector);
+        const reached = nested ? [] : calculator.linked(id, selector);
         const texts = path.kind === "aggregate" && (path.fn === "list" || path.fn === "only");
         for (const reference of references) {
           if (reference.within !== path || reference.name.trim().startsWith("attr:")) continue;

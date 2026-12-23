@@ -1263,9 +1263,22 @@ export class RelatedCalculator {
     ].filter((relationship) => selectorMatches(relationship, selector.relationship));
   }
 
-  private reachedBy(elementId: string, selector: RelatedSelector): RelatedElement[] {
+  /**
+   * As `related`, whichever way decisions go: for what looks at how the model
+   * is written (names, units, counts, the rows of a sheet) and not at its
+   * values. It never fails for a decision that cannot be decided yet.
+   */
+  linked(elementId: string, selector: RelatedSelector): RelatedElement[] {
+    return this.reachedBy(elementId, selector, () => true);
+  }
+
+  private reachedBy(
+    elementId: string,
+    selector: RelatedSelector,
     // A relationship a decision does not follow leads nowhere (#219).
-    const matches = (relationship: GraphRelationship) => selectorMatches(relationship, selector.relationship) && this.isFollowed(relationship);
+    leads = (relationship: GraphRelationship) => this.isFollowed(relationship),
+  ): RelatedElement[] {
+    const matches = (relationship: GraphRelationship) => selectorMatches(relationship, selector.relationship) && leads(relationship);
     // An element counts once, except that each relationship with values of
     // its own counts on its own: two couplers from a division to itself, one
     // an octave down and one up, are two (#270).
@@ -2059,7 +2072,7 @@ export class RelatedCalculator {
     const queue: GraphElement[] = [start];
     while (queue.length > 0 && seen.size <= ROUTE_STEP_LIMIT) {
       const from = queue.shift()!;
-      const next = this.related(from.id, selector);
+      const next = this.linked(from.id, selector);
       for (const candidate of next) {
         if (seen.has(candidate.id)) continue;
         seen.add(candidate.id);
@@ -2166,7 +2179,7 @@ export class RelatedCalculator {
     const [step] = node.path;
     const { where } = step;
     const reads = node.fn === "list" || node.fn === "only" ? "text" : "taken";
-    let candidates = this.related(elementId, step.selector);
+    let candidates = this.linked(elementId, step.selector);
     try {
       if (where) candidates = candidates.filter((candidate) => this.truth(where, { focus: candidate, own, top: false }, true));
     } catch {
@@ -3215,7 +3228,7 @@ export class RelatedCalculator {
     for (const path of paths) {
       const [step] = path.path;
       const parts = path.kind === "quantified" ? [step.where, path.has] : [path.value, step.where];
-      for (const candidate of this.related(frame.focus.id, step.selector)) {
+      for (const candidate of this.linked(frame.focus.id, step.selector)) {
         for (const part of parts) {
           const list = part && this.listRead(part, { focus: candidate, own: frame.own, top: false });
           if (list) return list;
@@ -3410,6 +3423,22 @@ export class RelatedCalculator {
     };
   }
 
+  /**
+   * Why a part of a rule cannot be decided because a decision cannot be
+   * (#219): which elements a phrase looks at, or whether the element is
+   * reached. Null when that is known.
+   */
+  undecidedProblem(node: Expr, element: GraphElement): string | null {
+    if (this.decided.size === 0) return null;
+    try {
+      if (node.kind === "quantified") this.related(element.id, node.path[0].selector);
+      else if (node.kind === "call" && node.name === "reached") this.isReached(element.id);
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  }
+
   /** Whether a condition holds for the element a frame looks at. */
   private truth(node: Expr, frame: Frame, strict: boolean): Verdict {
     switch (node.kind) {
@@ -3439,6 +3468,7 @@ export class RelatedCalculator {
           return undefined;
         }
       case "quantified": {
+        if (!strict && this.undecidedProblem(node, frame.focus) !== null) return undefined;
         const { kept, matching, undecided } = this.phraseElements(node, frame.focus, frame.own, strict);
         if (node.quantifier === "all") {
           // One that fails decides it; all of nothing does not hold.
@@ -3453,7 +3483,9 @@ export class RelatedCalculator {
         return this.compares({ kind: "compare", operator: "is-true", left: node, right: null }, frame, strict);
       default:
         // `if(reached(), …)`: whether the element is reached is a condition by itself (#219).
-        if (node.kind === "call" && node.name === "reached") return this.isReached(frame.focus.id);
+        if (node.kind === "call" && node.name === "reached") {
+          return !strict && this.undecidedProblem(node, frame.focus) !== null ? undefined : this.isReached(frame.focus.id);
+        }
         throw new Error("A condition compares (for example [mass] > 5) or checks (for example [mass] is set).");
     }
   }
