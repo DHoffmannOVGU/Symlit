@@ -5,6 +5,7 @@ import type { AppConfig } from "../config";
 import { registerAiRoutes } from "./ai";
 import { registerExportRoutes } from "./export";
 import { registerFlowRoutes } from "./flow";
+import { registerModelNewsRoutes } from "./model-news";
 import { registerPatternRoutes } from "./patterns";
 import { registerProjectRoutes } from "./projects";
 import { registerProjectTemplateRoutes } from "./project-templates";
@@ -59,6 +60,8 @@ export async function registerRoutes(
   registerFlowRoutes(app);
   registerTimelineRoutes(app);
   registerShareRoutes(app, config);
+  // Experiment: the model's front page.
+  registerModelNewsRoutes(app);
 
   // Terminal handler for /api/*: must be registered after every real route
   // above and before the SPA/vite catch-all (server/index.ts), so unmatched

@@ -504,17 +504,18 @@ export async function currentFlowWithValues(projectId: number, viewId: number): 
   return timelineFlowAt(projectId, viewId, latest?.id ?? 0);
 }
 
-export async function timelineFlowAt(projectId: number, viewId: number, target: number): Promise<TimelineFlow> {
-  const earlier = await db.transaction(async (tx) => {
+/** Every diagram (no patterns) as it was after step `target` (`0`: before the first step). */
+export async function timelineFlowsAt(projectId: number, target: number) {
+  return db.transaction(async (tx) => {
     const project = await requireProject(tx, projectId);
     const { ops } = await undoOpsTo(tx, projectId, target);
     const { state, externalProjectIds } = await loadProjectState(tx, project, introducedIds(ops));
     applyOps(state, ops);
 
     const flowOf = (id: number) => {
-      const view = state.views.get(id)!;
+      const { view, placements, edges: viewEdges } = state.views.get(id)!;
       const flowNodes: FlowNodeWithPosition[] = [];
-      for (const [nodeId, placement] of Array.from(view.placements)) {
+      for (const [nodeId, placement] of Array.from(placements)) {
         const node = state.nodes.get(nodeId) ?? state.external.get(nodeId);
         if (!node) continue;
         flowNodes.push({
@@ -527,20 +528,22 @@ export async function timelineFlowAt(projectId: number, viewId: number, target: 
           parentId: placement.parentId,
         });
       }
-      const flowEdges: FlowEdge[] = Array.from(view.edges.values()).map((edge) => ({ ...edge, data: edge.data ?? null, viewId: id, createdAt: null }));
-      return { id, nodes: flowNodes, edges: flowEdges };
+      const flowEdges: FlowEdge[] = Array.from(viewEdges.values()).map((edge) => ({ ...edge, data: edge.data ?? null, viewId: id, createdAt: null }));
+      return { id, name: view.name, modelRules: view.modelRules, nodes: flowNodes, edges: flowEdges };
     };
-    const view = state.views.get(viewId);
-    if (!view || !isTimelineView(view.view)) return null;
-    // Every diagram of that point, so that calculated values count relationships of all of them.
-    const all = Array.from(state.views.entries())
+    const flows = Array.from(state.views.entries())
       .filter(([, other]) => isTimelineView(other.view))
       .map(([id]) => flowOf(id));
-    return { project, all };
+    return { project, flows };
   });
-  if (!earlier) return { exists: false, nodes: [], edges: [] };
-  const flow = earlier.all.find((candidate) => candidate.id === viewId)!;
-  const calculated = await calculatedValuesOf(earlier.all, flow, earlier.project);
+}
+
+export async function timelineFlowAt(projectId: number, viewId: number, target: number): Promise<TimelineFlow> {
+  // Every diagram of that point, so that calculated values count relationships of all of them.
+  const { project, flows } = await timelineFlowsAt(projectId, target);
+  const flow = flows.find((candidate) => candidate.id === viewId);
+  if (!flow) return { exists: false, nodes: [], edges: [] };
+  const calculated = await calculatedValuesOf(flows, flow, project);
   return { exists: true, nodes: flow.nodes, edges: flow.edges, ...(Object.keys(calculated).length > 0 ? { calculated } : {}) };
 }
 
