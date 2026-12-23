@@ -17,6 +17,7 @@ import {
   saveEditor,
   startTutorial as startTutorialOf,
 } from "./support/tutorial";
+import { autoLayout } from "./support/auto-layout";
 
 // The two first tutorials (basics, PPR) and how the coach behaves. The other
 // tutorials have a file each (tutorial-*.spec.ts); helpers are in support/tutorial.ts.
@@ -161,7 +162,7 @@ test("a learner works through the whole tutorial, and every step checks the resu
   await expect(page.getByTestId("tutorial-coach")).toHaveAttribute("data-side", "left");
   await page.getByTestId("button-toolbar-graph").click();
   await expect(page.getByTestId("tutorial-coach")).toHaveAttribute("data-side", "right");
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await expectDone(page, "auto-layout");
   const savePattern = async (name: string) => {
     await page.getByTestId("button-toolbar-save-pattern").click();

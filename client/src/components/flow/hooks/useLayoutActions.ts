@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { NODE_HEIGHT, NODE_WIDTH, nodeSize } from "../utils/node-size";
@@ -8,7 +8,7 @@ import { apiCall } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { canvasFitOptions } from "../utils/fit-options";
 
-/** Auto Layout, Magic layout, laying out the selection and aligning selected elements; all undoable. */
+/** Auto layout, laying out the selection and aligning selected elements; all undoable. */
 export function useLayoutActions(viewId: number) {
   const { toast } = useToast();
   const diagramStore = useDiagramStoreApi();
@@ -16,31 +16,22 @@ export function useLayoutActions(viewId: number) {
   const setEdges = useDiagramStore((state) => state.setEdges);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   const { fitView } = useReactFlow();
-
-  const autoLayout = useCallback(async () => {
-    if (diagramStore.getState().nodes.length === 0) return;
-    // The layout engine (dagre) loads on first use.
-    const { getAutoLayout } = await import("../utils/autolayout");
-    const { nodes, edges } = diagramStore.getState();
-    takeSnapshot();
-    const result = getAutoLayout(nodes, edges);
-    setNodes(result.nodes);
-    setEdges(result.edges);
-    // Fit after the new positions have rendered.
-    requestAnimationFrame(() => {
-      fitView(canvasFitOptions(800));
-    });
-  }, [diagramStore, fitView, setEdges, setNodes, takeSnapshot]);
+  // A dense diagram takes a few seconds: the button shows it, and a second click does not start another.
+  const layoutRunning = useRef(false);
+  const [isLayingOut, setIsLayingOut] = useState(false);
 
   /**
-   * Magic layout: the server places the elements and routes the relationships
+   * Auto layout: the server places the elements and routes the relationships
    * in right angles (server/services/magic-layout.ts). The open diagram is
    * sent as it is, with the sizes the elements are drawn at; the answer is
    * applied here, as one undoable change, and saved with the diagram.
+   * Gives whether the diagram was laid out.
    */
-  const magicLayout = useCallback(async () => {
+  const autoLayout = useCallback(async (): Promise<boolean> => {
     const before = diagramStore.getState();
-    if (before.nodes.length === 0) return;
+    if (before.nodes.length === 0 || layoutRunning.current) return false;
+    layoutRunning.current = true;
+    setIsLayingOut(true);
     try {
       const layout = await apiCall(api.flow.layout, {
         params: { viewId },
@@ -77,12 +68,17 @@ export function useLayoutActions(viewId: number) {
       requestAnimationFrame(() => {
         fitView(canvasFitOptions(800, diagramStore.getState()));
       });
+      return true;
     } catch (error) {
       toast({
-        title: "Magic layout did not work",
+        title: "Auto layout did not work",
         description: error instanceof Error ? error.message : "The diagram was not changed.",
         variant: "destructive",
       });
+      return false;
+    } finally {
+      layoutRunning.current = false;
+      setIsLayingOut(false);
     }
   }, [diagramStore, fitView, setEdges, setNodes, takeSnapshot, toast, viewId]);
 
@@ -118,5 +114,5 @@ export function useLayoutActions(viewId: number) {
     [diagramStore, setNodes, takeSnapshot],
   );
 
-  return { autoLayout, magicLayout, layoutSelected, centerSelected };
+  return { autoLayout, isLayingOut, layoutSelected, centerSelected };
 }

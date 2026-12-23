@@ -19,6 +19,7 @@ import {
   startTutorial,
   waitForStillCanvas,
 } from "./support/tutorial";
+import { autoLayout } from "./support/auto-layout";
 
 // The tutorial on reuse, walked as a learner would. Most of it happens in a
 // copy of the tutorial's model, and on the project list.
@@ -123,7 +124,7 @@ test("Reuse and variants: styles, a copy, a pattern library, a second metamodel,
   await page.locator('[data-testid^="button-insert-pattern-"]').click();
   await expect(card(page, "Battery 3000")).toBeVisible();
   await expectDone(page, "insert-pattern");
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await connect(page, "Battery 3000", "top", "Controller", "top");
   await confirmSuggestion(page, "powers");
   await expectDone(page, "connect-supply");
@@ -142,7 +143,7 @@ test("Reuse and variants: styles, a copy, a pattern library, a second metamodel,
   // Validating before the radio is connected does not count.
   await page.getByTestId("button-toolbar-validate").click();
   await expectNotDone(page, "validate");
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   // The relationship is defined in the second metamodel, from a type of the first.
   await connect(page, "S2", "right", "New LoRa module", "top");
   await confirmSuggestion(page, "sends via");
@@ -210,7 +211,7 @@ test("Reuse and variants: styles, a copy, a pattern library, a second metamodel,
   await expectDone(page, "own-copy");
   await rename(page, "S2", "S3");
   await addElementOfType(page, "Bluetooth module");
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await connect(page, "S3", "right", "New Bluetooth module", "top");
   await confirmSuggestion(page, "sends via");
   // The LoRa module is still there.

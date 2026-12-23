@@ -94,6 +94,19 @@ function sameEdgeForUser(before: TimelineEdge, after: TimelineEdge): boolean {
   return sameValue({ ...before, data: filled }, { ...after, data: is });
 }
 
+/** Where a relationship's line runs: what Auto layout sets on it (`applyEdgeLayout` in shared/edge-route.ts). */
+const EDGE_ROUTE_KEYS = ["route", "sourceAnchor", "targetAnchor"] as const;
+
+/** Whether only the line of a relationship runs differently: its sides, places and route. */
+function onlyRerouted(before: TimelineEdge, after: TimelineEdge): boolean {
+  const withoutRoute = (edge: TimelineEdge): TimelineEdge => {
+    const data = { ...recordOf(edge.data) };
+    for (const key of EDGE_ROUTE_KEYS) delete data[key];
+    return { ...edge, sourceHandle: null, targetHandle: null, data };
+  };
+  return sameEdgeForUser(withoutRoute(before), withoutRoute(after));
+}
+
 // ---------------------------------------------------------------------------
 // Inverting
 // ---------------------------------------------------------------------------
@@ -444,7 +457,8 @@ export function labelOfData(data: unknown): string {
  *
  * Each changed element or relationship is a step of its own, unless more
  * than `STEP_BULK_THRESHOLD` changed the same way (a paste, a pattern, an
- * import): those are one step. Moved elements are always one step.
+ * import): those are one step. Moved elements are always one step, with the
+ * lines that were redrawn around them (Auto layout does both).
  *
  * The order keeps the model valid after every step: elements come before
  * the relationships that connect them, and relationships go before the
@@ -458,6 +472,7 @@ export function diffView(viewId: number, before: ViewSnapshot, after: ViewSnapsh
     groups.set(kind, list);
   };
   const moves: TimelineOp[] = [];
+  const reroutes: TimelineOp[] = [];
 
   for (const [nodeId, placement] of Array.from(after.placements)) {
     const previous = before.placements.get(nodeId);
@@ -486,7 +501,11 @@ export function diffView(viewId: number, before: ViewSnapshot, after: ViewSnapsh
   for (const [edgeId, edge] of Array.from(after.edges)) {
     const previous = before.edges.get(edgeId);
     if (!previous) add("relationship-added", edgeId, [{ op: "edge-add", viewId, edge }]);
-    else if (!sameEdgeForUser(previous, edge)) add("relationship-changed", edgeId, [{ op: "edge-update", viewId, before: previous, after: edge }]);
+    else if (!sameEdgeForUser(previous, edge)) {
+      const update: TimelineOp = { op: "edge-update", viewId, before: previous, after: edge };
+      if (moves.length > 0 && onlyRerouted(previous, edge)) reroutes.push(update);
+      else add("relationship-changed", edgeId, [update]);
+    }
   }
   for (const [edgeId, edge] of Array.from(before.edges)) {
     if (!after.edges.has(edgeId)) add("relationship-removed", edgeId, [{ op: "edge-remove", viewId, edge }]);
@@ -522,7 +541,7 @@ export function diffView(viewId: number, before: ViewSnapshot, after: ViewSnapsh
       for (const entry of entries) drafts.push({ kind, subjectId: entry.subjectId, count: 1, ops: entry.ops });
     }
   }
-  if (moves.length > 0) drafts.push({ kind: "layout", subjectId: null, count: moves.length, ops: moves });
+  if (moves.length > 0) drafts.push({ kind: "layout", subjectId: null, count: moves.length, ops: [...moves, ...reroutes] });
   return drafts;
 }
 
@@ -553,13 +572,18 @@ export function mergeOps(kind: TimelineStepKind, earlier: TimelineOp[], later: T
     return sameValue(a.before, b.after) ? [] : [{ op: "edge-update", viewId: a.viewId, before: a.before, after: b.after }];
   }
   if (kind === "layout") {
-    const merged = new Map<string, Extract<TimelineOp, { op: "placement-move" }>>();
+    const moves = new Map<string, Extract<TimelineOp, { op: "placement-move" }>>();
+    const reroutes = new Map<string, Extract<TimelineOp, { op: "edge-update" }>>();
     for (const op of [...earlier, ...later]) {
-      if (op.op !== "placement-move") return null;
-      const first = merged.get(op.nodeId);
-      merged.set(op.nodeId, first ? { ...first, after: op.after } : op);
+      if (op.op === "placement-move") {
+        const first = moves.get(op.nodeId);
+        moves.set(op.nodeId, first ? { ...first, after: op.after } : op);
+      } else if (op.op === "edge-update") {
+        const first = reroutes.get(op.after.id);
+        reroutes.set(op.after.id, first ? { ...first, after: op.after } : op);
+      } else return null;
     }
-    return Array.from(merged.values()).filter((op) => !sameValue(op.before, op.after));
+    return [...Array.from(moves.values()), ...Array.from(reroutes.values())].filter((op) => !sameValue(op.before, op.after));
   }
   return null;
 }
@@ -644,6 +668,8 @@ export function describeStep(kind: TimelineStepKind, ops: TimelineOp[], count: n
       return count > 1 || !removed ? `Removed ${count} relationships` : `Removed the relationship ${relationship(removed.edge)}`;
     }
     case "layout":
+      // The elements are back where they were, only their relationships run differently.
+      if (ops.length > 0 && !placementOp) return "Redrew relationships";
       return count > 1 ? `Arranged ${count} elements` : `Moved ${element}`;
     case "diagram-created": {
       const created = ops.find((op) => op.op === "view-create") as Extract<TimelineOp, { op: "view-create" }> | undefined;

@@ -340,6 +340,30 @@ describe("the steps of a save", () => {
     assert.equal(drafts[0].subjectId, null);
   });
 
+  test("lines redrawn around moved elements belong to that step; a relationship changed otherwise does not", () => {
+    const nodes = [node("a"), node("b"), node("c")];
+    const places = (x: number): Array<[string, TimelinePlacement]> => [["a", at(x)], ["b", at(100)], ["c", at(200)]];
+    const route = { points: [{ x: 0, y: 0 }, { x: 0, y: 50 }] };
+    const drawn = (id: string, target: string, label: string): TimelineEdge => ({
+      ...edge(id, "a", target, { label, route, sourceAnchor: { side: "bottom", offset: 0.5 }, targetAnchor: { side: "top", offset: 0.5 } }),
+      sourceHandle: "bottom",
+      targetHandle: "top",
+    });
+    const before = snapshot(nodes, places(0), [edge("ab", "a", "b", { label: "feeds" }), edge("ac", "a", "c", { label: "feeds" })]);
+    const after = snapshot(nodes, places(5), [drawn("ab", "b", "feeds"), drawn("ac", "c", "supplies")]);
+    const drafts = diffView(VIEW, before, after);
+    assert.deepEqual(
+      drafts.map((draft) => [draft.kind, draft.count, draft.ops.map((op) => op.op)]),
+      [
+        ["relationship-changed", 1, ["edge-update"]],
+        ["layout", 1, ["placement-move", "edge-update"]],
+      ],
+    );
+    // Without a move, attaching a line elsewhere is a change to the relationship.
+    const attached = diffView(VIEW, before, snapshot(nodes, places(0), [drawn("ab", "b", "feeds"), edge("ac", "a", "c", { label: "feeds" })]));
+    assert.deepEqual(attached.map((draft) => draft.kind), ["relationship-changed"]);
+  });
+
   test(`up to ${STEP_BULK_THRESHOLD} changes of a kind are a step each, more are one step`, () => {
     const many = (count: number) => Array.from({ length: count }, (_, index) => node(`n${index}`));
     const places = (nodes: TimelineNode[]): Array<[string, TimelinePlacement]> => nodes.map((entry, index) => [entry.id, at(index * 10)]);
@@ -761,6 +785,14 @@ describe("merging a step into the one before", () => {
     );
     assert.deepEqual(mergeOps("layout", [move("a", 0, 10)], [move("a", 10, 0)]), []);
     assert.equal(mergeOps("layout", [move("a", 0, 10)], [rename("a", "A", "B")]), null);
+    // Redrawn lines merge the same way.
+    const [one, two, three] = ["right", "bottom", "top"].map((side): TimelineEdge => ({ ...edge("e", "a", "b"), sourceHandle: side }));
+    const redraw = (before: TimelineEdge, after: TimelineEdge): TimelineOp => ({ op: "edge-update", viewId: VIEW, before, after });
+    assert.deepEqual(
+      mergeOps("layout", [move("a", 0, 10), redraw(one, two)], [move("a", 10, 20), redraw(two, three)]),
+      [move("a", 0, 20), redraw(one, three)],
+    );
+    assert.deepEqual(mergeOps("layout", [move("a", 0, 10), redraw(one, two)], [move("a", 10, 0)]), [redraw(one, two)]);
   });
 });
 
@@ -814,6 +846,8 @@ describe("step titles", () => {
     assert.equal(describeStep("relationship-changed", [], 7, lookup), "Changed 7 relationships");
     assert.equal(describeStep("relationship-removed", [], 7, lookup), "Removed 7 relationships");
     assert.equal(describeStep("layout", [], 7, lookup), "Arranged 7 elements");
+    const link = edge("e", "f", "m");
+    assert.equal(describeStep("layout", [{ op: "edge-update", viewId: VIEW, before: link, after: link }], 1, lookup), "Redrew relationships");
   });
 
   test("a changed element says what changed when it is one thing", () => {
