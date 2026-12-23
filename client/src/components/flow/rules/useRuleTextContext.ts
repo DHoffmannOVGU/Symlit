@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
-import { metaRelationIdOf, metamodelRelationsOf, type MetaRelation } from "@shared/related-formula";
+import { isOfTargetType, metaRelationIdOf, metamodelRelationsOf, type MetaRelation } from "@shared/related-formula";
 import type { RuleTextContext } from "@shared/rule-text";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
@@ -34,8 +34,8 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
 
   return useMemo(() => {
     const graph = ruleGraph ?? diagramGraph(nodes, edges);
-    const options = getModelRuleTargetOptions(nodes);
     const metamodel = projectType === "metamodel";
+    const options = getModelRuleTargetOptions(nodes, metamodel ? [] : graph.elements);
     // In a metamodel the types are its elements; in a model, the types of its metamodels.
     // A type's name now comes first: elements keep the name their type had when they were made.
     const types: RuleTextContext["types"] = [
@@ -145,7 +145,8 @@ export function useRuleRelationshipNames(): (targetType: string) => Array<{ name
 /** The attributes the elements of a type have, by name, with their kind (for the lists' comparisons and values). */
 export function useRuleAttributeChoices(): (targetType: string) => Array<{ name: string; type: string; options: string[] }> {
   const nodes = useDiagramStore((state) => state.nodes);
-  const { availablePartDefNodes, parentMap } = useDiagramModel();
+  const { projectType, availablePartDefNodes, parentMap } = useDiagramModel();
+  const { ruleGraph } = useRelatedCalculation();
   return useMemo(() => {
     return (targetType: string) => {
       const all = !targetType || targetType === "all";
@@ -161,8 +162,10 @@ export function useRuleAttributeChoices(): (targetType: string) => Array<{ name:
         }
       };
       for (const node of nodes) if (all || nodeMatchesTarget(node, targetType)) add(node.data);
+      // A model's rules look at the elements of all its diagrams.
+      if (projectType === "instance") for (const element of ruleGraph?.elements ?? []) if (isOfTargetType(element, targetType || "all")) add(element);
       for (const type of availablePartDefNodes) if (!ancestors || ancestors.has(type.id)) add(type.data);
       return Array.from(found.values()).sort((a, b) => a.name.localeCompare(b.name));
     };
-  }, [availablePartDefNodes, nodes, parentMap]);
+  }, [availablePartDefNodes, nodes, parentMap, projectType, ruleGraph]);
 }

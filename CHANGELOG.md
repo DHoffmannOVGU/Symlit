@@ -19,6 +19,11 @@
   the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
   `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
   the time and that no Stock depends on is now added up through its own steps too.
+- **Rules for the whole model** (#530): a rule written in a model applies to all its diagrams, also a rule saved
+  before; one that was copied into several diagrams counts once, and deleting a diagram keeps the model's rules.
+  **Move to metamodel** in the rules panel makes it a rule of a metamodel, checked in every model that uses it;
+  it first names those models, or says what the metamodel lacks. API: `PATCH /api/projects/:id/model-rules`,
+  `GET …/model-rules/:ruleId/destinations`, `POST …/model-rules/:ruleId/move`.
 - **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
   `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
   relationship's attribute where the related element has one of the same name. Validate reports a

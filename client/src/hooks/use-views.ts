@@ -1,7 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import { apiCall } from "@/lib/api-client";
-import type { InsertView } from "@shared/schema";
+import type { InsertView, ModelRule } from "@shared/schema";
+import { modelRulesOf } from "@shared/model-rules";
 
 export function useViews(projectId: number) {
   return useQuery({
@@ -9,6 +10,59 @@ export function useViews(projectId: number) {
     queryFn: async () =>
       apiCall(api.views.list, { params: { projectId } }),
     enabled: !!projectId,
+  });
+}
+
+/**
+ * The rules written in a model, of all its diagrams (#530). The list keeps its
+ * identity while the rules stay the same, whatever else changes in a diagram.
+ */
+export function useModelRules(projectId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [api.views.list.path, projectId],
+    queryFn: async () => apiCall(api.views.list, { params: { projectId } }),
+    enabled: enabled && !!projectId,
+    select: modelRulesOf,
+  });
+}
+
+/** After a change to rules: the diagrams they are stored with are read again. */
+function refreshRules(queryClient: ReturnType<typeof useQueryClient>, projectId: number) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: [api.views.list.path, projectId] }),
+    queryClient.invalidateQueries({ queryKey: [api.views.get.path] }),
+  ]);
+}
+
+/** Adds, changes and takes out rules of a model; the others stay as they are stored. */
+export function useUpdateModelRules() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ projectId, ...body }: { projectId: number; viewId: number; rules: ModelRule[]; removed: string[] }) =>
+      apiCall(api.projects.updateModelRules, { params: { id: projectId }, body }),
+    onSuccess: (_, { projectId }) => refreshRules(queryClient, projectId),
+  });
+}
+
+/** The metamodels a model's rule can be moved to, read when asked for. */
+export function useModelRuleDestinations(projectId: number, ruleId: string | null) {
+  return useQuery({
+    queryKey: [api.projects.modelRuleDestinations.path, projectId, ruleId],
+    queryFn: async () =>
+      apiCall(api.projects.modelRuleDestinations, { params: { id: projectId, ruleId: encodeURIComponent(ruleId!) } }),
+    enabled: ruleId !== null,
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
+export function useMoveModelRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ projectId, ruleId, metamodelId }: { projectId: number; ruleId: string; metamodelId: number }) =>
+      apiCall(api.projects.moveModelRule, { params: { id: projectId, ruleId: encodeURIComponent(ruleId) }, body: { metamodelId } }),
+    onSuccess: (_, { projectId, metamodelId }) =>
+      Promise.all([refreshRules(queryClient, projectId), refreshRules(queryClient, metamodelId)]),
   });
 }
 
