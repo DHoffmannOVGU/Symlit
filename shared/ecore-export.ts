@@ -1,3 +1,4 @@
+import { isCalculatedKind } from "./attribute-kinds";
 import { readProjectSymbols } from "./symbols";
 import { relationshipKey } from "./relationship-copies";
 import type { ModelRule } from "./contracts";
@@ -467,7 +468,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       type,
       ecoreType: dataTypeOf(type),
       many: type === "multiselect",
-      derived: type === "derived" || type === "related" || type === "stock",
+      derived: isCalculatedKind(type),
       unit: text(raw.unit) || undefined,
       formula: text(raw.formula) || undefined,
       description: text(raw.description) || undefined,
