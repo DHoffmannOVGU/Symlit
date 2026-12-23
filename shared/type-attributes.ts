@@ -1,3 +1,4 @@
+import { isCalculatedKind } from "./attribute-kinds";
 import { cleanRange, sameRange, type AttributeRange } from "./attribute-range";
 import { formulaReferenceNames, readFormula, readOptionsOf } from "./expression";
 import { getTypeAncestors } from "./metamodel-inheritance";
@@ -77,7 +78,6 @@ export function inheritedAttributes(
   };
 }
 
-const isCalculated = (attribute: StoredAttribute) => attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock";
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const storedAttributes = (data: unknown): StoredAttribute[] => {
   const attributes = data && typeof data === "object" ? (data as { attributes?: unknown }).attributes : undefined;
@@ -151,15 +151,15 @@ export function changedTypeAttributes(
   for (const attribute of storedAttributes(saved)) {
     if (typeof attribute.id !== "string") continue;
     const previous = before.get(attribute.id);
-    if (!previous || isCalculated(previous) !== isCalculated(attribute)) continue;
+    if (!previous || isCalculatedKind(previous.type) !== isCalculatedKind(attribute.type)) continue;
     const change: TypeAttributeChange = { typeIds: [typeId, `mm:${metamodelId}:${typeId}`], attrId: attribute.id };
     if (!sameRange(previous.range, attribute.range)) {
       change.range = { before: cleanRange(previous.range), after: cleanRange(attribute.range) };
     }
     const [formerFormula, formula] = [textOf(previous.formula), textOf(attribute.formula)];
     const [formerUnit, unit] = [textOf(previous.unit), textOf(attribute.unit)];
-    if (isCalculated(attribute) && formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
-    if (isCalculated(attribute) && formerUnit !== unit) change.unit = { before: formerUnit, after: unit };
+    if (isCalculatedKind(attribute.type) && formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
+    if (isCalculatedKind(attribute.type) && formerUnit !== unit) change.unit = { before: formerUnit, after: unit };
     const [formerList, list] = [textOf(previous.per), textOf(attribute.per)];
     if (formerList !== list) change.per = { before: formerList, after: list };
     if (change.formula || change.unit || change.range || change.per) changes.push(change);
@@ -201,7 +201,7 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
     let updated = attribute;
     if (
       change.formula &&
-      isCalculated(attribute) &&
+      isCalculatedKind(attribute.type) &&
       textOf(attribute.formula) === change.formula.before &&
       readsExistingAttributes(change.formula.after, attribute.type, all, attribute.id)
     ) {
@@ -216,7 +216,7 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
       const { per: _former, ...rest } = updated;
       updated = change.per.after ? { ...rest, per: change.per.after } : rest;
     }
-    if (change.unit && isCalculated(attribute) && textOf(attribute.unit) === change.unit.before) {
+    if (change.unit && isCalculatedKind(attribute.type) && textOf(attribute.unit) === change.unit.before) {
       updated = { ...updated, unit: change.unit.after };
     }
     if (updated !== attribute) changed = true;

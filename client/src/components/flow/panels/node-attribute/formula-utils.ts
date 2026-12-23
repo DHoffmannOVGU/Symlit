@@ -1,3 +1,4 @@
+import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
 import { keepExistingOptions } from "@shared/attribute-values";
 import { sanitizeAttributeOptions } from "./style-presets";
 import { getDisplayFormula } from "@/components/flow/utils/attribute-formula";
@@ -16,7 +17,7 @@ export const normalizeAttribute = (
   const options = hasOptions ? sanitizeAttributeOptions(attribute.options) : undefined;
   const nextValue = String(attribute.value ?? "");
   const formula =
-    attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock" ? String(attribute.formula ?? "") : undefined;
+    isCalculatedKind(attribute.type) ? String(attribute.formula ?? "") : undefined;
 
   return {
     ...attribute,
@@ -29,7 +30,7 @@ export const normalizeAttribute = (
             : options[0]
           : nextValue,
     unit:
-      attribute.type === "number" || attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock"
+      isNumericKind(attribute.type)
         ? String(attribute.unit ?? "")
         : "",
     formula,

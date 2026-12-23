@@ -24,6 +24,7 @@ import { normalizeAttribute } from "./node-attribute/formula-utils";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
+import { isCalculatedKind } from "@shared/attribute-kinds";
 import { rangeText } from "@shared/attribute-range";
 import { formulasOwnToElement, missingTypeAttributes, rangesOwnToElement } from "@/lib/type-attributes";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
@@ -362,7 +363,7 @@ export function NodeAttributePanel({
       );
       updateAttributes((prev) => {
         const remappedInherited = inheritedDrafts.map(({ source, next }) => {
-          if ((source.type !== "related" && source.type !== "derived" && source.type !== "stock") || !source.formula?.trim()) {
+          if (!isCalculatedKind(source.type) || !source.formula?.trim()) {
             return next;
           }
           // Its own references get the new ids; those inside a Related Formula's aggregates name the related elements' attributes.

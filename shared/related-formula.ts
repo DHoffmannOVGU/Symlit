@@ -7,6 +7,7 @@
  * Everything here works on a plain graph of elements and relationships, so
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
+import { isCalculatedKind } from "./attribute-kinds";
 import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
 import { metaRelationIdOf } from "./relationships";
@@ -347,7 +348,7 @@ export interface SpaceTime {
 
 /** The kinds of attribute whose value is calculated, not entered. */
 export const isCalculatedAttribute = (attribute: { type?: string }) =>
-  attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock";
+  isCalculatedKind(attribute.type);
 
 /** An attribute's name as its formula was given: of one unfolded over a list, without the entry. */
 export const nameAsWritten = (attribute: Pick<GraphAttribute, "name" | "of">) => attribute.of?.name ?? attribute.name;

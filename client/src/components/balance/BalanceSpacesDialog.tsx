@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { isNumericKind } from "@shared/attribute-kinds";
 import { api } from "@shared/routes";
 import {
   balanceSpaceSchema,
@@ -241,8 +242,6 @@ interface ElementChoice {
   attributes: Array<{ name?: string; type?: string }>;
 }
 
-const CURVE_KINDS = new Set(["number", "derived", "related", "stock"]);
-
 /** At rest or over a time span, and what is shown of it. */
 function TimeEditor({ space, onChange, elements }: { space: BalanceSpace; onChange: (space: BalanceSpace) => void; elements: ElementChoice[] }) {
   const { time } = space;
@@ -261,8 +260,8 @@ function TimeEditor({ space, onChange, elements }: { space: BalanceSpace; onChan
   );
   const [element, setElement] = useState("");
   const inside = new Set(space.members);
-  const choices = elements.filter((candidate) => candidate.attributes.some((attribute) => CURVE_KINDS.has(attribute.type ?? "")));
-  const attributes = (elements.find((candidate) => candidate.id === element)?.attributes ?? []).filter((attribute) => CURVE_KINDS.has(attribute.type ?? "") && attribute.name);
+  const choices = elements.filter((candidate) => candidate.attributes.some((attribute) => isNumericKind(attribute.type)));
+  const attributes = (elements.find((candidate) => candidate.id === element)?.attributes ?? []).filter((attribute) => isNumericKind(attribute.type) && attribute.name);
   const curves = space.curves ?? [];
   return (
     <div className="space-y-2">
