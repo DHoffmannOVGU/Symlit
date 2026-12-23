@@ -152,9 +152,12 @@ export function NodeAttributePanel({
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const getAttributeKey = (attr: NodeAttribute) => attr.id;
 
+  // The element as it was when the panel opened (each one opened gets its own panel). When the diagram
+  // behind the panel changes, such as a calculated value that arrives, what is being typed stays.
+  const [opened] = useState(node);
   useEffect(() => {
-    if (node) {
-      const data = node.data;
+    if (opened) {
+      const data = opened.data;
       setLabel(String(data?.label || ""));
       setDescription(String(data?.description || ""));
       setIsAbstract(data?.abstract === true);
@@ -170,14 +173,14 @@ export function NodeAttributePanel({
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
-      if (node.type === "part" && data?.typeId) {
+      if (opened.type === "part" && data?.typeId) {
         setInheritStyle(data?.inheritStyle !== false);
       } else {
         setInheritStyle(false);
       }
     }
-    resetAttributes(node?.data?.attributes ?? []);
-  }, [node, resetAttributes]);
+    resetAttributes(opened?.data?.attributes ?? []);
+  }, [opened, resetAttributes]);
 
   useEffect(() => {
     if (nodeTypeId || kindNamed(nodeTypeLabel)) return;
