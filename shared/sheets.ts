@@ -123,6 +123,15 @@ export interface SheetCell {
   elementId?: string;
 }
 
+/** Elements of a level's type that the sheet does not show, because nothing in it leads to them (#515). */
+export interface SheetLeftOut {
+  /** The spine level they would belong to, from 1: the first level shows every element of its type. */
+  level: number;
+  /** The relationship that would lead to them from the level before. */
+  relationship: string;
+  elements: Array<{ id: string; name: string }>;
+}
+
 /** A sheet filled in from a model. */
 export interface SheetTable {
   id: string;
@@ -135,6 +144,8 @@ export interface SheetTable {
   rows: Array<Array<SheetCell | null>>;
   /** What could not be shown as defined: an unknown type, a formula that does not read. */
   problems: string[];
+  /** What the model has of the levels' types and the rows do not show, one entry per level. */
+  leftOut: SheetLeftOut[];
 }
 
 export const sheetTableSchema: z.ZodType<SheetTable> = z.object({
@@ -151,6 +162,9 @@ export const sheetTableSchema: z.ZodType<SheetTable> = z.object({
     ),
   ),
   problems: z.array(z.string()),
+  leftOut: z.array(
+    z.object({ level: z.number(), relationship: z.string(), elements: z.array(z.object({ id: z.string(), name: z.string() })) }),
+  ),
 });
 
 /** A sheet a project can show, with the project that defines it. */
@@ -391,6 +405,21 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
   for (const root of roots) walk([root]);
   if (cutOff) problem(`The sheet is cut off after ${MAX_SHEET_ROWS} rows.`);
 
+  // Rows start at the first level, so an element further down that nothing leads to has none:
+  // say so, or the sheet passes for the whole list. A sheet that is cut off already says it is not.
+  const leftOut: SheetLeftOut[] = [];
+  if (!cutOff) {
+    const shown = new Set(paths.flatMap((path) => path.flatMap((element) => (element ? [element.id] : []))));
+    sheet.levels.forEach((level, index) => {
+      if (index === 0) return;
+      const missing = graph.elements.filter((element) => isOf(element, level.type) && !shown.has(element.id)).sort(orderOf(index));
+      if (missing.length === 0) return;
+      leftOut.push({ level: index, relationship: level.relationship ?? "", elements: missing.map(({ id, name }) => ({ id, name })) });
+      // Two levels of one type name an element once.
+      for (const element of missing) shown.add(element.id);
+    });
+  }
+
   const cellOf = (element: GraphElement, columnIndex: number) =>
     read(element, readers[columnIndex], (message) => columnProblem(columnIndex, element, message));
 
@@ -426,7 +455,15 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     columns,
     rows,
     problems,
+    leftOut,
   };
+}
+
+/** What a sheet leaves out at a level, as a sentence that the elements' names follow. */
+export function leftOutText(table: Pick<SheetTable, "levels">, { level, relationship, elements }: SheetLeftOut): string {
+  const count = elements.length === 1 ? "1 element" : `${elements.length} elements`;
+  const them = elements.length === 1 ? "it" : "them";
+  return `Not in this sheet: ${count} of the type "${table.levels[level]}", because no "${table.levels[level - 1]}" in the sheet leads to ${them} over "${relationship}".`;
 }
 
 /** The table as plain rows, merged cells repeated: for CSV and for tests. */

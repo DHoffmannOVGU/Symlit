@@ -443,6 +443,8 @@
   that cannot have a value is refused with the reason, worked out once and
   given to every attribute of the loop (before: retried per attribute, with
   a different message on some).
+- **A sheet says what it leaves out** (#515): a requirement that no stakeholder need leads to, or that no
+  system element satisfies, has no row. It is now named above the table, and under it in the Excel file.
 - **Eight things that misled people** (found by playing people's goals through the interface, see
   `scenarios/`):
   - A number field takes `3,2` as 3.2 instead of 32 (#483). What can mean two numbers (`1,200`) is asked
