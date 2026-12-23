@@ -8,6 +8,7 @@ import { toCanvasGraph } from "../hooks/diagram-serialization";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import type { DiagramEdge, DiagramNode } from "../types";
+import { covers, movedToFreeSpot, occupiedBy } from "../utils/free-spot";
 
 export interface PatternUpdateReview extends PatternInsertionReview {
   patternName: string;
@@ -143,11 +144,20 @@ export function usePatternUpdateFlow() {
     };
 
     const { nodes: current, edges: currentEdges } = diagramStore.getState();
+    const kept = current.filter((node) => !removedNodes.has(node.id));
+    // Each new element goes where the pattern has it beside the copy, unless another is there (#516).
+    const occupied = occupiedBy(kept);
+    const placed = added.map((node) => {
+      const [place] = occupiedBy([node]);
+      if (!place) return node;
+      const free = occupied.some((other) => covers(place, other)) ? movedToFreeSpot([node], occupied)[0] : node;
+      occupied.push(...occupiedBy([free]));
+      return free;
+    });
     const nextNodes: DiagramNode[] = [
-      ...current
-        .filter((node) => !removedNodes.has(node.id))
+      ...kept
         .map((node) => ({ ...node, selected: false, ...(nodeUpdates.has(node.id) ? { data: nodeUpdates.get(node.id)! } : {}) })),
-      ...added.map((node) => ({ ...node, selected: true })),
+      ...placed.map((node) => ({ ...node, selected: true })),
     ].map(sync);
     const present = new Set(nextNodes.map((node) => node.id));
 

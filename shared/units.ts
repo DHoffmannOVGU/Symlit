@@ -55,7 +55,8 @@ export const UNIT_CATALOG: QuantityGroup[] = [
   { quantity: "Energy", units: [
     { symbol: "J", name: "joule" }, { symbol: "kJ", name: "kilojoule" }, { symbol: "MJ", name: "megajoule" },
     { symbol: "Wh", name: "watt-hour" }, { symbol: "kWh", name: "kilowatt-hour" }, { symbol: "MWh", name: "megawatt-hour" },
-    { symbol: "kcal", name: "kilocalorie" },
+    { symbol: "kcal", name: "kilocalorie" }, { symbol: "eV", name: "electronvolt" }, { symbol: "keV", name: "kiloelectronvolt" },
+    { symbol: "MeV", name: "megaelectronvolt" },
   ] },
   { quantity: "Power", units: [
     { symbol: "mW", name: "milliwatt" }, { symbol: "W", name: "watt" }, { symbol: "kW", name: "kilowatt" },
@@ -66,6 +67,14 @@ export const UNIT_CATALOG: QuantityGroup[] = [
     { symbol: "V", name: "volt" }, { symbol: "mV", name: "millivolt" }, { symbol: "kV", name: "kilovolt" },
     { symbol: "A", name: "ampere" }, { symbol: "mA", name: "milliampere" }, { symbol: "Ω", name: "ohm" },
     { symbol: "Ah", name: "ampere-hour" }, { symbol: "mAh", name: "milliampere-hour" }, { symbol: "F", name: "farad" },
+    { symbol: "C", name: "coulomb" }, { symbol: "S", name: "siemens" },
+  ] },
+  { quantity: "Magnetic", units: [
+    { symbol: "T", name: "tesla" }, { symbol: "mT", name: "millitesla" }, { symbol: "Wb", name: "weber" },
+    { symbol: "H", name: "henry" }, { symbol: "mH", name: "millihenry" },
+  ] },
+  { quantity: "Light", units: [
+    { symbol: "lm", name: "lumen" }, { symbol: "lx", name: "lux" }, { symbol: "cd", name: "candela" }, { symbol: "dpt", name: "dioptre" },
   ] },
   { quantity: "Temperature", units: [{ symbol: "°C", name: "degree Celsius" }, { symbol: "K", name: "kelvin" }, { symbol: "°F", name: "degree Fahrenheit" }] },
   { quantity: "Amount of substance", units: [{ symbol: "mmol", name: "millimole" }, { symbol: "mol", name: "mole" }, { symbol: "kmol", name: "kilomole" }] },

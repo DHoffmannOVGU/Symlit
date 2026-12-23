@@ -77,6 +77,10 @@
   attribute too, ranges on relationships are checked, and a range changed on a
   type reaches the elements that had the type's. An element with a range of its
   own keeps it; its panel says so and offers the type's.
+- **`divisor` in Related Formulas** (#395): finds the number to divide related
+  elements' values by so that their rounded quotients add up to a total, such as
+  the divisor of a seat allocation:
+  `divisor([votes] of "contests", 630, "sainte-lague")`, or `"dhondt"`.
 - **Metamodel library**: verified metamodels every user can copy and own,
   under **Library** on the project list and from the New project dialog:
   PPR (product, process, resource), Requirements and Process FMEA. Each
@@ -433,6 +437,8 @@
   available under Apache-2.0.
 
 ### Fixed
+- `lookup` and `step` take a calculated value as it is shown, as a comparison does (#497): 0.7 + 0.1 is in a
+  row for `>= 0.8`. Rounding inside the calculation made it miss the row and gave another one's value.
 - `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
   that is not whole (`bar^0.5`, as rate constants have).
 - **Loops are solved as equations** (#441, #439): the values that go round a
@@ -457,6 +463,14 @@
   - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
     hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
   - Reversing a relationship turns its arrowhead with it (#499).
+- **An aggregate that leaves out some related elements says so** (#447): a
+  relationship to a supertype reaches subtypes of which only some have the
+  attribute added up, and the others were skipped without a word, so
+  `sum([grape cost] of "blends")` gave a cuvée the cost of its vins clairs
+  only. Validate (editor and API) now warns "4 of the 10 elements related by
+  "blends" have no attribute "grape cost" (…)". Elements a `where` leaves out
+  (`where type = "Vin clair"`, `where [grape cost] is set`) are left out on
+  purpose and not reported. Values are calculated as before.
 - **A rule whose own calculation fails says so** (#456): a division by zero, a
   square root of a negative or a text in a calculation made the comparison
   silently not hold, and with `not` in front it held. Validate (editor and API)
@@ -471,6 +485,21 @@
   they mean); an entered attribute that takes the place of one the supertype
   calculates (#255); and an element that stands for many through a quantity,
   added up once over another relationship (part of #316).
+- **What is typed in an editor is not lost by closing it** (#492): Escape, the X and a click beside the element
+  or relationship editor ask whether to apply, discard or keep editing when something was changed. Cancel
+  still discards at once. Enter in the name field applies.
+- **Copies no longer land on each other** (#506, #516): each further paste goes one step beside the one before.
+  A pattern, or an element of another diagram, placed by a click goes to the nearest free place beside the
+  middle of the screen, and a pattern is brought into view. An element that *Update from pattern* adds does
+  not cover one that is there.
+- A **Stock's formula follows a renamed attribute** (#490), as other formulas do, and the note beside a blocked
+  Apply names the attribute whose formula is wrong, and why.
+- **More units are checked** (#458): T, Wb, H, C, S, eV, lm, lx and cd with their usual prefixes, and dpt. mT on
+  an attribute in T, or eV on one in keV, passed without a word before. The unit picker offers them too.
+- **A pattern always starts with the same option** (#424): without a choice, an
+  alternative takes its first option, but the database returned the options in
+  no fixed order, so now and then another one was taken. The first is now the
+  one drawn furthest left (or topmost, where they stand below each other).
 - **Formulas of a subtype read what it inherits** (#358): the type editor called
   them invalid and could not save the type, and Validate reported them on the
   metamodel, though the model calculated them correctly.

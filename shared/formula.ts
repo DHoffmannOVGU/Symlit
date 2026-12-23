@@ -206,9 +206,10 @@ export type RangeBound = "lowest" | "highest";
  * The functions that also aggregate over related elements. `list` gives the
  * related elements' different values as one text, `only` their one value
  * when they all agree (#182): for texts such as a supplier's country, which
- * the others cannot take.
+ * the others cannot take. `divisor` is what to divide their values by so that
+ * the rounded quotients add up to a total (shared/divisor.ts).
  */
-export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max", "list", "only", "share"] as const;
+export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max", "list", "only", "divisor", "share"] as const;
 export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
 
 /**
@@ -850,7 +851,7 @@ function applyFunction(name: string, given: FormulaValue[]): FormulaValue {
  * numbers (a date as its days); min, max and avg of dates are a date.
  * `values` is not empty for min, max and avg.
  */
-export function aggregateValues(fn: Exclude<AggregateFunction, "count" | "share">, values: FormulaValue[]): FormulaValue {
+export function aggregateValues(fn: Exclude<AggregateFunction, "count" | "divisor" | "share">, values: FormulaValue[]): FormulaValue {
   if (fn === "list" || fn === "only") return listOrOnly(fn, values);
   const numbers = values.map(numberOf);
   if (fn === "sum") return numbers.reduce((total, value) => total + value, 0);

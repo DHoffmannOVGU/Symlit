@@ -7,8 +7,10 @@
  * Everything here works on a plain graph of elements and relationships, so
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
+import { isCalculatedKind } from "./attribute-kinds";
 import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
+import { findDivisor, NoDivisorError } from "./divisor";
 import { metaRelationIdOf } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
 import { assertOrdered, compareValue, formulaNumberOf, NotComparableError, type ComparisonOperator } from "./value-comparison";
@@ -348,7 +350,7 @@ export interface SpaceTime {
 
 /** The kinds of attribute whose value is calculated, not entered. */
 export const isCalculatedAttribute = (attribute: { type?: string }) =>
-  attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock";
+  isCalculatedKind(attribute.type);
 
 /** An attribute's name as its formula was given: of one unfolded over a list, without the entry. */
 export const nameAsWritten = (attribute: Pick<GraphAttribute, "name" | "of">) => attribute.of?.name ?? attribute.name;
@@ -1080,7 +1082,8 @@ export class RelatedCalculator {
             error instanceof NotANumberError ||
             error instanceof NotComparableError ||
             error instanceof DifferingValuesError ||
-            error instanceof UnusableValueError
+            error instanceof UnusableValueError ||
+            error instanceof NoDivisorError
           ) {
             problems.push({
               elementId,
@@ -1862,7 +1865,53 @@ export class RelatedCalculator {
         related.length === 0 ? "There are no related elements yet." : "None of the related elements has a value to take.",
       );
     }
-    return { value: aggregateValues(node.fn, values), explanation };
+    if (node.sharesOut) {
+      const items = values.map((value, index) => ({ name: explanation.used[index], value: numberOf(value) }));
+      const total = numberOf(this.valueIn(node.sharesOut.total, frame));
+      if (items.every((item) => item.value === 0)) throw new FormulaPendingError("The values to share out by are all 0.");
+      return { value: findDivisor(items, total, node.sharesOut.method), explanation };
+    }
+    // Reading a formula gives a divisor its total, so what is left takes only the values.
+    return { value: aggregateValues(node.fn as Exclude<typeof node.fn, "divisor">, values), explanation };
+  }
+
+  /**
+   * The attributes an aggregate adds up that only some of its related elements
+   * have (#447), with those that lack it and how many there are in all. The
+   * others do not take part. What its `where` leaves out is not looked at;
+   * nothing is said while a value the `where` reads is missing.
+   */
+  partlyMissing(elementId: string, node: AggregateExpr): Array<{ name: string; lacking: RelatedElement[]; total: number }> {
+    const own = this.element(elementId);
+    const { value } = node;
+    if (!own || !value) return [];
+    const [step] = node.path;
+    const { where } = step;
+    const reads = node.fn === "list" || node.fn === "only" ? "text" : "taken";
+    let candidates = this.related(elementId, step.selector);
+    try {
+      if (where) candidates = candidates.filter((candidate) => this.truth(where, { focus: candidate, own, top: false }, true));
+    } catch {
+      return [];
+    }
+    const lacksIt = (reference: ReferenceExpr, focus: RelatedElement) => {
+      try {
+        this.resolveValue(reference, { focus, own, top: false, reads });
+        return false;
+      } catch (error) {
+        // A reference that is a mistake for another reason is reported as such.
+        return error instanceof NotThereError;
+      }
+    };
+    const found = new Map<string, { name: string; lacking: RelatedElement[]; total: number }>();
+    for (const reference of frameReferences(value).filter(aboutRelated)) {
+      const lacking = candidates.filter((candidate) => lacksIt(reference, candidate));
+      // None has it: the aggregate adds up nothing, which is reported apart.
+      if (lacking.length === 0 || lacking.length === candidates.length) continue;
+      const name = reference.name.trim();
+      found.set(`${reference.scope}\u0000${name.toLowerCase()}`, { name, lacking, total: candidates.length });
+    }
+    return Array.from(found.values());
   }
 
   // --- Balance spaces: stocks, at rest or over time --------------------------
@@ -2517,6 +2566,19 @@ export class RelatedCalculator {
     return at(!moment || moment.before ? -instant : instant);
   }
 
+  /**
+   * A value looked up in a table's rows. A calculated number is the number in
+   * the table that is shown the same, as in a comparison: 0.7 + 0.1 is in a
+   * row for >= 0.8. One that is entered counts as entered.
+   */
+  private shownKey(key: Expr, points: number[], frame: Frame): FormulaValue {
+    const value = this.valueIn(key, frame);
+    const entered = literalValue(key) !== null || (key.kind === "reference" && !isCalculatedAttribute(this.resolve(key, frame).attribute));
+    if (typeof value !== "number" || entered || points.includes(value)) return value;
+    const shown = formatCalculatedValue(value);
+    return points.find((point) => formatCalculatedValue(point) === shown) ?? value;
+  }
+
   /** Notes when a side turns that is not asked now: `time > 3 and time < 4` turns at 4 too, though before 3 only the first is asked. */
   private noteTurns(condition: Expr, frame: Frame) {
     if (condition.kind === "and" || condition.kind === "or") {
@@ -2934,7 +2996,8 @@ export class RelatedCalculator {
       },
       bound: (reference, which) => rangeBound(attributeOf(reference), which),
       span: (node) => this.overSpan(node, frame),
-      key: (node, points, jumps) => (readsTime(node) ? this.timeKey(node, points(), jumps, frame) : undefined),
+      key: (node, points, jumps) =>
+        readsTime(node) ? this.timeKey(node, points(), jumps, frame) : jumps ? this.shownKey(node, points(), frame) : undefined,
     };
   }
 
@@ -3469,13 +3532,21 @@ interface FormulaParts {
   selectors: NamedSelector[];
 }
 
-function partsOf(formula: string): FormulaParts | null {
-  try {
-    const parsed = readFormula(formula, { related: true });
-    return { references: scopedReferences(parsed), selectors: namedSelectors(parsed) };
-  } catch {
-    return null;
+/** A formula that may read related elements, or a Stock's start and change (#490); null while it cannot be read. */
+function readEitherKind(formula: string): Expr | null {
+  for (const type of ["related", "stock"]) {
+    try {
+      return readFormula(formula, readOptionsOf(type));
+    } catch {
+      // Not a formula of this kind, or one still being written.
+    }
   }
+  return null;
+}
+
+function partsOf(formula: string): FormulaParts | null {
+  const parsed = readEitherKind(formula);
+  return parsed && { references: scopedReferences(parsed), selectors: namedSelectors(parsed) };
 }
 
 /** Replaces spans of the text from the last to the first, so earlier positions stay valid. */
@@ -3544,14 +3615,7 @@ export function storeRelatedFormula(text: string, context: RelatedFormulaContext
 /** `text` with the entry each `for "…"` names put as `change` says; null leaves it. */
 function rewriteEntries(text: string, change: (entry: string) => string | null): string {
   if (!/\bfor\b/i.test(text)) return text;
-  let node: Expr | null = null;
-  for (const type of ["related", "stock"]) {
-    try {
-      node ??= readFormula(text, readOptionsOf(type));
-    } catch {
-      // Not a formula of this kind, or one still being written.
-    }
-  }
+  const node = readEitherKind(text);
   if (!node) return text;
   return rewrite(
     text,
@@ -3587,7 +3651,7 @@ export function displayEntryNames(stored: string, lists: ValueList[] | undefined
 export function displayRelatedFormula(storedText: string, context: RelatedFormulaContext): string {
   const stored = displayEntryNames(storedText, context.lists);
   const nameOf = (id: string, reference: ScopedReference | null) => {
-    const own = context.attributes.find((attribute) => attribute.id === id && attribute.id !== context.attributeId);
+    const own = readableFrom(context.attributes, context.attributeId).find((attribute) => attribute.id === id);
     if (!reference?.within && own) return own.name;
     const related = reference?.within
       ? context.relatedAttributes(reference.within.path[0].selector).find((attribute) => attribute.id === id)

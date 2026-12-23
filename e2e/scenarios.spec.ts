@@ -313,9 +313,17 @@ test("S06 heating month by month: a value for each month and a total", async ({ 
 
   await page.getByTestId("input-node-label").fill("Our house");
   await page.keyboard.press("Escape");
-  await notYet(492, "Escape does not throw away what was typed without asking", async () => {
-    await expect(card(page, "Our house").or(page.getByRole("alertdialog")).or(page.getByTestId("node-attribute-panel")).first()).toBeVisible(SOON);
-  });
+  // Escape does not throw away what was typed without asking (#492).
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText("Apply your changes?");
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByTestId("input-node-label")).toHaveValue("Our house");
+  await expect(attributeRow(page, "winter")).toContainText("3100.5");
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByTestId("node-attribute-panel")).toBeHidden();
+  await expect(card(page, "Our house")).toBeVisible();
 });
 
 test("S07 a parts list from Excel: values in a table, and rows to add", async ({ page, request }) => {
@@ -346,9 +354,14 @@ test("S08 changing my mind: a new name keeps the numbers", async ({ page, reques
   await dialog.locator('[data-testid^="input-attr-name-"]').fill("supply");
   await page.getByTestId("button-attribute-done").click();
   await expect(attributeRow(page, "net")).toContainText("-2");
-  await notYet(490, "a Stock's formula follows the new name", async () => {
-    await expect(attributeRow(page, "level")).not.toContainText("Invalid formula", SOON);
-  });
+  // A Stock's formula follows the new name as well (#490).
+  await expect(attributeRow(page, "level")).not.toContainText("Invalid formula");
+  await page.getByTestId("node-attribute-panel").getByText("level", { exact: true }).click();
+  await expect(page.getByTestId("attribute-editor-dialog").locator('[data-testid^="input-attr-formula-"]')).toHaveValue(
+    "starts at [start] changes by [supply] - [outflow] per h",
+  );
+  await page.getByTestId("button-attribute-done").click();
+  await saveEditor(page);
 });
 
 test("S08 changing my mind: what was deleted comes back", async ({ page, request }) => {
