@@ -426,6 +426,9 @@
   available under Apache-2.0.
 
 ### Fixed
+- **One reading of API paths**: the server reads an API address the same way in every step, and as it is
+  written (`/api/Projects` is not `/api/projects`). A metamodel's renamed relationships and changed formulas,
+  units and ranges are carried into its owner's models.
 - `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
   that is not whole (`bar^0.5`, as rate constants have).
 - **Loops are solved as equations** (#441, #439): the values that go round a
