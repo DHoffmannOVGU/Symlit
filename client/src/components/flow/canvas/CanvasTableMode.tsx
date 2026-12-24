@@ -88,10 +88,13 @@ export interface CanvasTableModeProps {
   onBeginEdit: () => void;
   onAttributeValueChange: (nodeId: string, attributeId: string, value: string) => void;
   filteredNodeTableRows: NodeTableRow[];
+  /** Called with the row's id when something is typed in one of its fields (not chosen from a list). */
+  onTypeInNode: (id: string) => void;
   nodeTableFilter: string;
   onNodeTableFilterChange: (value: string) => void;
   edgeTableRows: EdgeTableRow[];
   filteredEdgeTableRows: EdgeTableRow[];
+  onTypeInEdge: (id: string) => void;
   edgeTableFilter: string;
   onEdgeTableFilterChange: (value: string) => void;
   selectedNodeId: string | null;
@@ -113,6 +116,11 @@ export interface CanvasTableModeProps {
     value: string,
   ) => void;
 }
+
+/** Typing in any text field of a row; choosing from a list is one complete change, not typing. */
+const onRowTyping = (typed: () => void) => (event: React.FormEvent) => {
+  if (event.target instanceof HTMLInputElement) typed();
+};
 
 /** The row's attribute in the column of that name. */
 const attributeInColumn = (row: NodeTableRow, name: string) =>
@@ -286,6 +294,7 @@ type ElementRowProps = Pick<
   | "attributeColumns"
   | "onBeginEdit"
   | "onAttributeValueChange"
+  | "onTypeInNode"
   | "onSelectNode"
   | "onOpenNodePanel"
   | "onInlineNodeFieldChange"
@@ -310,6 +319,7 @@ const ElementRow = memo(function ElementRow({
   attributeColumns,
   onBeginEdit,
   onAttributeValueChange,
+  onTypeInNode,
   onSelectNode,
   onOpenNodePanel,
   onInlineNodeFieldChange,
@@ -336,6 +346,7 @@ const ElementRow = memo(function ElementRow({
         }
       }}
       tabIndex={0}
+      onInput={onRowTyping(() => onTypeInNode(row.id))}
     >
       <TableCell className="font-medium">
         <div className="flex items-center gap-3">
@@ -459,7 +470,7 @@ const ElementRow = memo(function ElementRow({
 
 type RelationshipRowProps = Pick<
   CanvasTableModeProps,
-  "onBeginEdit" | "onSelectEdge" | "onOpenEdgePanel" | "onInlineEdgeFieldChange"
+  "onBeginEdit" | "onTypeInEdge" | "onSelectEdge" | "onOpenEdgePanel" | "onInlineEdgeFieldChange"
 > & {
   row: EdgeTableRow;
   isSelected: boolean;
@@ -470,6 +481,7 @@ const RelationshipRow = memo(function RelationshipRow({
   row,
   isSelected,
   onBeginEdit,
+  onTypeInEdge,
   onSelectEdge,
   onOpenEdgePanel,
   onInlineEdgeFieldChange,
@@ -502,6 +514,7 @@ const RelationshipRow = memo(function RelationshipRow({
         }
       }}
       tabIndex={0}
+      onInput={onRowTyping(() => onTypeInEdge(row.id))}
     >
       <TableCell className="font-medium">
         <div className="flex items-center gap-3">
@@ -640,10 +653,12 @@ export function CanvasTableMode({
   onBeginEdit,
   onAttributeValueChange,
   filteredNodeTableRows,
+  onTypeInNode,
   nodeTableFilter,
   onNodeTableFilterChange,
   edgeTableRows,
   filteredEdgeTableRows,
+  onTypeInEdge,
   edgeTableFilter,
   onEdgeTableFilterChange,
   selectedNodeId,
@@ -765,6 +780,7 @@ export function CanvasTableMode({
                         attributeColumns={attributeColumns}
                         onBeginEdit={onBeginEdit}
                         onAttributeValueChange={onAttributeValueChange}
+                        onTypeInNode={onTypeInNode}
                         onSelectNode={onSelectNode}
                         onOpenNodePanel={onOpenNodePanel}
                         onInlineNodeFieldChange={onInlineNodeFieldChange}
@@ -827,6 +843,7 @@ export function CanvasTableMode({
                         row={row}
                         isSelected={selectedEdgeId === row.id}
                         onBeginEdit={onBeginEdit}
+                        onTypeInEdge={onTypeInEdge}
                         onSelectEdge={onSelectEdge}
                         onOpenEdgePanel={onOpenEdgePanel}
                         onInlineEdgeFieldChange={onInlineEdgeFieldChange}
