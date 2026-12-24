@@ -280,6 +280,16 @@ function AttributeCell({
   );
 }
 
+/**
+ * Enter and Space on a row select it. Only on the row itself: a key pressed on a button in it
+ * comes by here too, and preventing its default would stop the button from being pressed.
+ */
+const onRowKey = (select: () => void) => (event: React.KeyboardEvent) => {
+  if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+  event.preventDefault();
+  select();
+};
+
 type ElementRowProps = Pick<
   CanvasTableModeProps,
   | "projectType"
@@ -329,12 +339,7 @@ const ElementRow = memo(function ElementRow({
         isSelected && "bg-sky-50 hover:bg-sky-50",
       )}
       onClick={() => onSelectNode(row.id)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelectNode(row.id);
-        }
-      }}
+      onKeyDown={onRowKey(() => onSelectNode(row.id))}
       tabIndex={0}
     >
       <TableCell className="font-medium">
@@ -495,12 +500,7 @@ const RelationshipRow = memo(function RelationshipRow({
         isSelected && "bg-sky-50 hover:bg-sky-50",
       )}
       onClick={() => onSelectEdge(row.id)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelectEdge(row.id);
-        }
-      }}
+      onKeyDown={onRowKey(() => onSelectEdge(row.id))}
       tabIndex={0}
     >
       <TableCell className="font-medium">
