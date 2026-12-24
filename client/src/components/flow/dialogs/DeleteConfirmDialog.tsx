@@ -13,6 +13,11 @@ import {
 type DeleteConfirmDialogProps = {
   open: boolean;
   label?: string;
+  /** The question and what deleting does, for what the general words do not fit. */
+  title?: string;
+  description?: string;
+  /** The button that does it. */
+  action?: string;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
 };
@@ -20,6 +25,9 @@ type DeleteConfirmDialogProps = {
 export function DeleteConfirmDialog({
   open,
   label,
+  title = "Delete item?",
+  description = `This will permanently delete ${label || "this item"}. This action cannot be undone.`,
+  action = "Delete",
   onOpenChange,
   onConfirm,
 }: DeleteConfirmDialogProps) {
@@ -35,18 +43,15 @@ export function DeleteConfirmDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent data-testid="delete-confirm">
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete item?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This will permanently delete {label || "this item"}. This action
-            cannot be undone.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction ref={deleteRef} onClick={onConfirm}>
-            Delete
+            {action}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
