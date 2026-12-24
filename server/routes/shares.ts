@@ -101,10 +101,11 @@ export function registerShareRoutes(app: Express, config: AppConfig) {
     if (!share) return;
     const { project } = share;
     // The project file as its owner would export it: with the metamodels it builds on
-    // (the owner's own) and its patterns, so that the copy works on its own.
+    // (the owner's own) and its patterns, so that the copy works on its own. Projects linked
+    // to it are not shared by its link: only the elements it shows of them are.
     const file = await buildProjectExport(
       project.id,
-      projectExportInputSchema.parse({ format: "json", includePatterns: true }),
+      projectExportInputSchema.parse({ format: "json", includePatterns: true, includeLinkedProjects: false }),
       async (candidate) => candidate.userId === project.userId,
     );
     res.setHeader("Content-Type", file.contentType);

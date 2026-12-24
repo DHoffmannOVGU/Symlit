@@ -18,7 +18,9 @@ import type {
   FlowEdgeInput,
   SyncFlowNodeInput,
 } from "@shared/flow-inputs";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
+import { linkedProjectIds } from "./services/link-group";
+import { deleteProjectKeepingShared } from "./services/linked-projects";
 import {
   getFlow as getFlowService,
   getFlows as getFlowsService,
@@ -179,13 +181,22 @@ export class DatabaseStorage implements IStorage {
     id: number,
     update: Partial<InsertProject> & { referencedMetamodels?: number[] },
   ): Promise<Project> {
-    const [project] = await db
-      .update(projects)
-      .set({ ...update, updatedAt: new Date() })
-      .where(eq(projects.id, id))
-      .returning();
-    if (!project) throw new NotFoundError("Project not found");
-    return project;
+    return db.transaction(async (tx) => {
+      const [project] = await tx
+        .update(projects)
+        .set({ ...update, updatedAt: new Date() })
+        .where(eq(projects.id, id))
+        .returning();
+      if (!project) throw new NotFoundError("Project not found");
+      // Linked projects are one model: they use the same metamodels.
+      if (update.referencedMetamodels) {
+        const linked = await linkedProjectIds(tx, id);
+        if (linked.length > 0) {
+          await tx.update(projects).set({ referencedMetamodels: update.referencedMetamodels }).where(inArray(projects.id, linked));
+        }
+      }
+      return project;
+    });
   }
 
   async setProjectShareToken(id: number, token: string | null): Promise<Project> {
@@ -203,9 +214,8 @@ export class DatabaseStorage implements IStorage {
     return project;
   }
 
-  async deleteProject(id: number): Promise<void> {
-    // Views, elements, placements and relationships cascade in the database.
-    await db.delete(projects).where(eq(projects.id, id));
+  deleteProject(id: number): Promise<void> {
+    return deleteProjectKeepingShared(id);
   }
 
 

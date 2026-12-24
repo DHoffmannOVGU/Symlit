@@ -106,7 +106,7 @@ export const useRelatedCalculation = () => useContext(RelatedCalculationContext)
 /**
  * Keeps the Related Formulas of the open diagram calculated. They look at
  * the whole project: its saved elements and the relationships of all its
- * diagrams, with the open diagram as it is now (unsaved changes included).
+ * diagrams (and those of the projects linked to it), with the open diagram as it is now (unsaved changes included).
  * The results are written into the elements' attributes, where the table,
  * model rules and the editor read them; that is not an edit (calculated
  * values are left out of the unsaved-changes signature).
@@ -178,8 +178,12 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
   // Attributes with a value for each entry of one of these are calculated entry by entry (#473).
   const lists = useValueLists();
   const { data: project } = useProject(projectId);
-  // Stocks are followed over the time of the balance space they are in.
-  const spaces = useMemo(() => (calculates ? readBalanceSpaces(project?.balanceSpaces) : []), [calculates, project?.balanceSpaces]);
+  // Stocks are followed over the time of the balance space they are in, which can be a linked project's.
+  const linkedSpaces = graphQuery.data?.linkedSpaces;
+  const spaces = useMemo(
+    () => (calculates ? [...readBalanceSpaces(project?.balanceSpaces), ...(linkedSpaces ?? [])] : []),
+    [calculates, linkedSpaces, project?.balanceSpaces],
+  );
 
   /** The saved project with the open diagram as it is now. */
   const graph = useMemo<RelatedGraph | null>(() => {

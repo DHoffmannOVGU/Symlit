@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, max, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, max, ne, notInArray } from "drizzle-orm";
 import {
   edges,
   nodes,
@@ -33,7 +33,9 @@ import { db } from "../db";
 import { chunks } from "./chunks";
 import { readBalanceSpaces, type BalanceSpace } from "@shared/balance-spaces";
 import { type FlowLike, graphFromFlows, isCalculatedAttribute, linkRelationships, RelatedCalculator } from "@shared/related-formula";
+import { linkedProjectIds, rehomeElements } from "./link-group";
 import { metamodelKnowledge } from "./relationship-links";
+import { storage } from "../storage";
 import {
   applyOps,
   copyProjectState,
@@ -394,7 +396,7 @@ export async function getTimeline(projectId: number): Promise<TimelineResponse> 
 
 type LoadedState = {
   state: ProjectState;
-  /** The project each element of a referenced metamodel belongs to. */
+  /** The project each element of a referenced metamodel or a linked project belongs to. */
   externalProjectIds: Map<string, number>;
 };
 
@@ -405,12 +407,12 @@ type LoadedState = {
  */
 async function loadProjectState(
   tx: Transaction,
-  project: { id: number; referencedMetamodels: number[] | null },
+  project: { id: number; referencedMetamodels: number[] | null; linkedIds: number[] },
   introduced: { nodeIds: string[]; edgeIds: string[] },
 ): Promise<LoadedState> {
   const state = emptyProjectState();
   const externalProjectIds = new Map<string, number>();
-  const referenced = new Set(project.referencedMetamodels ?? []);
+  const referenced = new Set([...(project.referencedMetamodels ?? []), ...project.linkedIds]);
 
   const viewRows = await tx.select().from(views).where(eq(views.projectId, project.id));
   for (const view of viewRows) state.views.set(view.id, { view: toTimelineView(view), placements: new Map(), edges: new Map() });
@@ -473,7 +475,14 @@ async function undoOpsTo(tx: Transaction, projectId: number, target: number) {
     .from(timelineSteps)
     .where(and(eq(timelineSteps.projectId, projectId), gt(timelineSteps.id, target)))
     .orderBy(desc(timelineSteps.id));
-  return { ops: later.flatMap((step) => invertOps(readableOps(step.ops))), undoneSteps: later.length };
+  const ops = later.flatMap((step) => invertOps(readableOps(step.ops)));
+  // A diagram that moved to a linked project is there now: it is not brought back here a second time.
+  const broughtBack = ops.flatMap((op) => (op.op === "view-create" ? [op.view.id] : []));
+  const elsewhere = broughtBack.length
+    ? await tx.select({ id: views.id }).from(views).where(and(inArray(views.id, broughtBack), ne(views.projectId, projectId)))
+    : [];
+  const moved = new Set(elsewhere.map((view) => view.id));
+  return { ops: moved.size > 0 ? ops.filter((op) => op.op !== "view-create" || !moved.has(op.view.id)) : ops, undoneSteps: later.length };
 }
 
 async function requireProject(tx: Transaction, projectId: number) {
@@ -482,7 +491,7 @@ async function requireProject(tx: Transaction, projectId: number) {
     .from(projects)
     .where(eq(projects.id, projectId));
   if (!project) throw new TimelineError("Project not found", 404);
-  return project;
+  return { ...project, linkedIds: await linkedProjectIds(tx, projectId) };
 }
 
 export type TimelineFlow = {
@@ -540,7 +549,12 @@ export async function timelineFlowAt(projectId: number, viewId: number, target: 
   });
   if (!earlier) return { exists: false, nodes: [], edges: [] };
   const flow = earlier.all.find((candidate) => candidate.id === viewId)!;
-  const calculated = await calculatedValuesOf(earlier.all, flow, earlier.project);
+  // Linked projects count as they are now: only this project is looked back at.
+  const linked = await Promise.all(earlier.project.linkedIds.map((id) => storage.getProjectExportData(id)));
+  const calculated = await calculatedValuesOf([...earlier.all, ...linked.flatMap((data) => data.views)].sort((a, b) => a.id - b.id), flow, {
+    ...earlier.project,
+    balanceSpaces: [earlier.project, ...linked.map((data) => data.project)].flatMap((project) => readBalanceSpaces(project.balanceSpaces)),
+  });
   return { exists: true, nodes: flow.nodes, edges: flow.edges, ...(Object.keys(calculated).length > 0 ? { calculated } : {}) };
 }
 
@@ -551,7 +565,7 @@ const hasCalculatedAttribute = (data: unknown) => {
 
 /**
  * The calculated values of a diagram's elements as the editor would show
- * them, over every diagram given (#200). Only those that differ from the
+ * them, over every diagram given, linked projects' included (#200). Only those that differ from the
  * stored value are listed; none when nothing is calculated.
  */
 async function calculatedValuesOf(
@@ -611,6 +625,8 @@ async function writeOps(tx: Transaction, projectId: number, ops: TimelineOp[]) {
         }
         break;
       case "node-delete":
+        // An element that a linked project still shows is not deleted: it belongs there from now on.
+        await rehomeElements(tx, (run as OpOf<"node-delete">[]).map(({ node }) => node.id));
         for (const chunk of chunks(run as OpOf<"node-delete">[])) {
           await tx.delete(nodes).where(and(inArray(nodes.id, chunk.map(({ node }) => node.id)), eq(nodes.projectId, projectId)));
         }

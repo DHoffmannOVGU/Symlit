@@ -25,6 +25,7 @@ export interface ExportProjectDialogProps {
   onOpenChange: (open: boolean) => void;
   projectType: ProjectType;
   referencedMetamodelCount: number;
+  linkedProjectCount: number;
   views: Array<{ id: number | string; name: string }>;
   isExporting: boolean;
   onExport: (options: ProjectExportInput) => void | Promise<void>;
@@ -35,6 +36,7 @@ export function ExportProjectDialog({
   onOpenChange,
   projectType,
   referencedMetamodelCount,
+  linkedProjectCount,
   views,
   isExporting,
   onExport,
@@ -48,6 +50,8 @@ export function ExportProjectDialog({
   // On by default: without its metamodels a model's file cannot be imported again.
   const [includeReferencedMetamodels, setIncludeReferencedMetamodels] =
     useState(true);
+  // On by default: the values of linked projects are calculated together.
+  const [includeLinkedProjects, setIncludeLinkedProjects] = useState(true);
 
   useEffect(() => {
     if (!open) return;
@@ -97,6 +101,7 @@ export function ExportProjectDialog({
       includeRelationships,
       includePatterns,
       includeReferencedMetamodels,
+      includeLinkedProjects,
     });
   };
 
@@ -231,6 +236,13 @@ export function ExportProjectDialog({
                     onChange={setIncludeReferencedMetamodels}
                     label={`Referenced metamodels (${referencedMetamodelCount}), needed to import this file again`}
                     disabled={referencedMetamodelCount === 0}
+                  />
+                )}
+                {linkedProjectCount > 0 && (
+                  <ExportOption
+                    checked={includeLinkedProjects}
+                    onChange={setIncludeLinkedProjects}
+                    label={`Linked projects (${linkedProjectCount}). Without them, the elements shown from them are copied into the file`}
                   />
                 )}
               </div>

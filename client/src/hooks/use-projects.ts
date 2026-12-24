@@ -77,8 +77,36 @@ export function useUpdateProject() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
       queryClient.invalidateQueries({
-        queryKey: [api.projects.get.path, variables.id],
+        // The metamodels of linked projects change together.
+        queryKey: variables.referencedMetamodels ? [api.projects.get.path] : [api.projects.get.path, variables.id],
       });
+    },
+  });
+}
+
+/** Moves diagrams of a model into a new linked project, or into one that is linked already. */
+export function useMoveDiagrams() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...body }: { id: number; viewIds: number[]; name?: string; toProjectId?: number }) =>
+      apiCall(api.projects.moveDiagrams, { params: { id }, body }),
+    onSuccess: () => {
+      // Not awaited: whoever has a moved diagram open follows it to its new project first.
+      for (const path of [
+        api.projects.list.path,
+        api.projects.get.path,
+        api.projects.graph.path,
+        api.projects.sheets.path,
+        api.projects.balancesPreview.path,
+        api.views.list.path,
+        api.views.get.path,
+        api.flow.get.path,
+        api.patterns.list.path,
+        api.timeline.get.path,
+        api.nodes.get.path,
+      ]) {
+        void queryClient.invalidateQueries({ queryKey: [path] });
+      }
     },
   });
 }
@@ -94,6 +122,9 @@ export function useDeleteProject() {
       queryClient.invalidateQueries({
         queryKey: [api.projects.list.path, variables.userId],
       });
+      // Elements that linked projects show have moved there.
+      queryClient.invalidateQueries({ queryKey: [api.flow.get.path] });
+      queryClient.invalidateQueries({ queryKey: [api.projects.graph.path] });
     },
   });
 }

@@ -3,7 +3,8 @@ import type { Project } from "@shared/schema";
 import { unfoldAttributes, isPerEntry, type ValueList } from "@shared/value-lists";
 import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import type { ProjectExportOptions } from "@shared/routes";
-import { readBalanceSpaces } from "@shared/balance-spaces";
+import { readProjectSymbols } from "@shared/symbols";
+import { linkedProjects, modelDataOf } from "./linked-projects";
 import { displayEntryNames, withCalculatedValues, type GraphAttribute } from "@shared/related-formula";
 import { storage } from "../storage";
 import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
@@ -107,12 +108,32 @@ function withoutShareToken(project: Project): Omit<Project, "shareToken"> {
   return rest;
 }
 
+/**
+ * A project without the ones it is linked to: the elements it shows of them
+ * are its own, with the symbols they show, so that the file is a whole model.
+ */
+function byItself<View extends { nodes: Array<{ projectId: number; data?: unknown }> }>(project: Project, views: View[], linked: Project[]) {
+  const linkedIds = new Set(linked.map((entry) => entry.id));
+  const shown = JSON.stringify(views.flatMap((view) => view.nodes.filter((node) => linkedIds.has(node.projectId)).map((node) => node.data)));
+  const symbols = readProjectSymbols(project.symbols);
+  for (const symbol of linked.flatMap((entry) => readProjectSymbols(entry.symbols))) {
+    if (shown.includes(symbol.id) && !symbols.some((known) => known.id === symbol.id)) symbols.push(symbol);
+  }
+  return {
+    project: { ...project, symbols, linkGroup: null },
+    views: views.map((view) => ({ ...view, nodes: view.nodes.map((node) => (linkedIds.has(node.projectId) ? { ...node, projectId: project.id } : node)) })),
+  };
+}
+
 export async function buildProjectExport(
   projectId: number,
   options: ProjectExportOptions,
   canRead: (project: Project) => Promise<boolean>,
+  /** `keepLinks`: elements of linked projects stay theirs, though those are not in this file (they are beside it in a backup). */
+  { keepLinks = false }: { keepLinks?: boolean } = {},
 ): Promise<ProjectExportFile> {
-  const stored = await storage.getProjectExportData(projectId);
+  const { project: storedProject, ownViews, views: modelViews, spaces } = await modelDataOf(projectId);
+  const stored = { project: storedProject, views: ownViews };
   const fileSafeName = stored.project.name.replace(/[^a-z0-9-_]+/gi, "_");
 
   const lists = await valueListsOf(stored.project);
@@ -134,20 +155,24 @@ export async function buildProjectExport(
     const body = modelToXmi(listed(stored), metamodels);
     return { filename: `${fileSafeName}.xmi`, contentType: "application/xml; charset=utf-8", body };
   }
-  // A model's calculated values are worked out over the whole project, as the editor shows
-  // them, with its relationships linked to the metamodel relationships they stand for.
+  // A model's calculated values are worked out over the whole project and those linked to it, as
+  // the editor shows them, with its relationships linked to the metamodel relationships they stand for.
   // A metamodel's types only define the formulas.
-  const exportData =
+  const calculatedViews =
     stored.project.projectType === "instance"
-      ? {
-          ...stored,
-          views: withCalculatedValues(
-            stored.views,
-            await metamodelKnowledge((stored.project.referencedMetamodels as number[] | null) ?? []),
-            readBalanceSpaces(stored.project.balanceSpaces),
-          ),
-        }
-      : stored;
+      ? withCalculatedValues(
+          modelViews,
+          await metamodelKnowledge((stored.project.referencedMetamodels as number[] | null) ?? []),
+          spaces,
+        )
+      : modelViews;
+  const linked = options.format === "json" ? await linkedProjects(stored.project) : [];
+  const linksStay = linked.length > 0 && (keepLinks || options.includeLinkedProjects);
+  const viewsOf = (id: number) => calculatedViews.filter((view) => view.projectId === id);
+  const exportData =
+    linked.length === 0 || linksStay
+      ? { project: stored.project, views: viewsOf(projectId) }
+      : byItself(stored.project, viewsOf(projectId), linked);
   const safeName = exportData.project.name.replace(/[^a-z0-9-_]+/gi, "_");
   const selectedViewIds = options.viewIds
     ? new Set(options.viewIds)
@@ -297,6 +322,15 @@ export async function buildProjectExport(
     options.includeReferencedMetamodels && exportData.project.projectType === "instance"
       ? await collectReferencedMetamodels()
       : undefined;
+  const linkedEntries =
+    linksStay && options.includeLinkedProjects
+      ? await Promise.all(
+          linked.map(async (entry) => {
+            const entryPatterns = await patternsOf(entry.id);
+            return { project: withoutShareToken(entry), views: serializeViews(viewsOf(entry.id)), ...(entryPatterns ? { patterns: entryPatterns } : {}) };
+          }),
+        )
+      : undefined;
   const payload = JSON.stringify(
     {
       export: {
@@ -320,12 +354,14 @@ export async function buildProjectExport(
             ...(options.includeElements && exportData.project.balanceSpaces.length > 0
               ? { balanceSpaces: exportData.project.balanceSpaces }
               : {}),
+            ...(linkedEntries ? { linkGroup: exportData.project.linkGroup } : {}),
           },
       views: serializeViews(selectedViews),
       ...(patterns ? { patterns } : {}),
       ...(referencedMetamodels
         ? { referencedMetamodels }
         : {}),
+      ...(linkedEntries ? { linkedProjects: linkedEntries } : {}),
     },
     null,
     2,

@@ -1,6 +1,6 @@
 import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { useRoute, Redirect, Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -23,6 +23,7 @@ import {
   SidebarInset,
 } from "@/components/ui/sidebar";
 import { MetamodelSelector } from "@/components/projects/MetamodelSelector";
+import { linkedProjectsOf } from "@/lib/linked-projects";
 import { projectsBuildingOn } from "@/lib/metamodel-references";
 import {
   Card,
@@ -86,6 +87,8 @@ export default function ProjectView() {
   const { data: currentView } = useView(viewId ?? 0);
   const { data: allProjects } = useProjects(userId);
   const updateProject = useUpdateProject();
+
+  const linkedProjects = useMemo(() => linkedProjectsOf(project, allProjects), [allProjects, project]);
 
   const [isCreateViewOpen, setIsCreateViewOpen] = useState(false);
   const [editingView, setEditingView] = useState<View | null>(null);
@@ -278,6 +281,7 @@ export default function ProjectView() {
           balanceSpaces: [],
           valueLists: [],
           shareToken: null,
+          linkGroup: null,
           createdAt: null,
           updatedAt: null,
         }),
@@ -318,6 +322,7 @@ export default function ProjectView() {
           projectType={project.projectType as ProjectType}
           workspaceRole={project.userId === userId ? "admin" : role}
           referencedProjects={referencedMetamodels}
+          linkedProjects={linkedProjects}
            unavailableMetamodelIds={unavailableMetamodelIds}
            onRemoveReferencedMetamodel={(id: number) =>
              handleMetamodelChange(
@@ -449,6 +454,7 @@ export default function ProjectView() {
                 }
                 referencedMetamodelIds={editingMetamodelPattern ? [project.id] : selectedMetamodelIds}
                 referencedMetamodels={editingMetamodelPattern ? [project, ...referencedMetamodels] : referencedMetamodels}
+                linkedProjects={linkedProjects}
                 displayMode={diagramDisplayMode}
                 onDisplayModeChange={(mode) => {
                   setDiagramDisplayMode(mode);

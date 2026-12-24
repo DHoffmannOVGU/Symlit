@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { deriveRelationId, graphElementOf, graphRelationshipOf, type GraphAttribute, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
@@ -7,6 +7,7 @@ import { listsOfProject, readValueLists, type ProjectWithLists, type ValueList }
 import { edges, nodes, projects, views } from "@shared/schema";
 import { db } from "../db";
 import { storage } from "../storage";
+import { linkedProjectIds } from "./link-group";
 
 /*
  * Which metamodel relationship a model relationship stands for. New
@@ -116,7 +117,7 @@ export async function recordRelationshipLinks(): Promise<number> {
       knowledgeOf.set(key, knowledge);
     }
     if (knowledge.relations.length === 0) continue;
-    const elements = await db.select({ id: nodes.id, data: nodes.data }).from(nodes).where(eq(nodes.projectId, model.id));
+    const elements = await db.select({ id: nodes.id, data: nodes.data }).from(nodes).where(inArray(nodes.projectId, [model.id, ...(await linkedProjectIds(db, model.id))]));
     const typeOf = new Map(
       elements.map((element) => {
         const typeId = recordOf(element.data).typeId;

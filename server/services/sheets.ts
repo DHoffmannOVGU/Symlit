@@ -1,9 +1,9 @@
-import { readBalanceSpaces } from "@shared/balance-spaces";
 import { graphFromFlows, linkRelationships, withCalculatedValues } from "@shared/related-formula";
 import type { Project } from "@shared/schema";
 import { buildSheetTable, readProjectSheets, type AvailableSheet, type Sheet, type SheetTable } from "@shared/sheets";
 import { NotFoundError } from "../errors";
 import { storage } from "../storage";
+import { linkedProjects, modelDataOf } from "./linked-projects";
 import { metamodelKnowledge } from "./relationship-links";
 import { writeXlsx } from "./xlsx";
 
@@ -18,7 +18,7 @@ export class SheetNotFoundError extends NotFoundError {
   }
 }
 
-/** The sheets a project can show: its own first, then its metamodels', each metamodel once. */
+/** The sheets a project can show: its own first, then those of linked projects, then its metamodels', each metamodel once. */
 export async function availableSheets(project: Project): Promise<AvailableSheet[]> {
   const sheets: AvailableSheet[] = readProjectSheets(project.sheets).map((sheet) => ({
     ...sheet,
@@ -26,6 +26,9 @@ export async function availableSheets(project: Project): Promise<AvailableSheet[
     projectName: project.name,
     own: true,
   }));
+  for (const linked of await linkedProjects(project)) {
+    for (const sheet of readProjectSheets(linked.sheets)) sheets.push({ ...sheet, projectId: linked.id, projectName: linked.name, own: false });
+  }
   const seen = new Set<number>([project.id]);
   const queue = [...((project.referencedMetamodels as number[] | null) ?? [])];
   while (queue.length > 0) {
@@ -56,13 +59,12 @@ export async function projectSheetTable(projectId: number, sheetId: string, defi
   return fillSheet(projectId, sheet);
 }
 
-/** Any sheet filled in from a project as saved, over all its diagrams, with its values calculated. */
+/** Any sheet filled in from a project as saved, over all its diagrams and those of linked projects, with its values calculated. */
 export async function fillSheet(projectId: number, sheet: Sheet): Promise<SheetTable> {
-  const data = await storage.getProjectExportData(projectId);
+  const data = await modelDataOf(projectId);
   const knowledge = await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []);
-  const spaces = readBalanceSpaces(data.project.balanceSpaces);
-  const views = data.project.projectType === "instance" ? withCalculatedValues(data.views, knowledge, spaces) : data.views;
-  const graph = linkRelationships({ ...graphFromFlows(views), spaces }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
+  const views = data.project.projectType === "instance" ? withCalculatedValues(data.views, knowledge, data.spaces) : data.views;
+  const graph = linkRelationships({ ...graphFromFlows(views), spaces: data.spaces }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
   return buildSheetTable(sheet, graph, {
     relationNames: knowledge.relations.map((relation) => relation.label),
     attributeNames: knowledge.attributeNames,

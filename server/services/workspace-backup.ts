@@ -39,8 +39,11 @@ export async function buildWorkspaceBackup(
         includeRelationships: true,
         includePatterns: true,
         includeReferencedMetamodels: false,
+        includeLinkedProjects: false,
       },
       canRead,
+      // Every linked project is in the backup itself.
+      { keepLinks: true },
     );
     const parsed = JSON.parse(file.body) as BackupEntry & { export?: unknown };
     const references = ((parsed.project.referencedMetamodels ?? []) as number[]).filter((id) => included.has(id));

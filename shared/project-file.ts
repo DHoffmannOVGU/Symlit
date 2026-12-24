@@ -6,7 +6,7 @@ import { metamodelSetupSchema } from "./metamodel-setup";
  * The Symlit project file: what the JSON export writes and what project
  * templates are made of (docs/decisions/project-templates.md). One file is a
  * bundle: a main project, the metamodels it references (directly or through
- * other metamodels) and their patterns.
+ * other metamodels), the projects linked to it, and their patterns.
  *
  * Ids in a file (projects, diagrams, elements) only connect things within
  * the file; importing gives everything fresh ids. Reading is lenient about
@@ -58,6 +58,8 @@ const fileProjectSchema = z.object({
   balanceSpaces: z.unknown().optional(),
   /** A metamodel's lists (shared/value-lists.ts). Read leniently: an unusable one is left out. */
   valueLists: z.unknown().optional(),
+  /** Projects of the file with the same value are linked: parts of one model (docs/decisions/linked-projects.md). */
+  linkGroup: z.string().min(1).nullable().optional(),
 });
 
 const bundledProjectSchema = z.object({
@@ -85,6 +87,8 @@ export const projectFileSchema = bundledProjectSchema.extend({
   template: templateInfoSchema.optional(),
   export: z.object({ version: z.literal(1) }).passthrough(),
   referencedMetamodels: z.array(bundledProjectSchema).optional(),
+  /** The projects linked to the main one, which can show each other's elements. */
+  linkedProjects: z.array(bundledProjectSchema).optional(),
 });
 
 export type ProjectFile = z.infer<typeof projectFileSchema>;

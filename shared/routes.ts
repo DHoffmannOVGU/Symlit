@@ -5,7 +5,7 @@ import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema, project
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
 import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
-import { projectBalanceSpacesSchema, spaceBalanceSchema } from './balance-spaces';
+import { balanceSpaceSchema, projectBalanceSpacesSchema, spaceBalanceSchema } from './balance-spaces';
 import { conceptRelationshipsSchema, correspondencesSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { patternInsertionReviewSchema } from './pattern-updates';
@@ -330,6 +330,11 @@ export const projectExportInputSchema = z.object({
   includePatterns: z.boolean().default(false),
   // On by default: a model's file is only importable together with its metamodels.
   includeReferencedMetamodels: z.boolean().default(true),
+  /**
+   * The projects linked to a model. Without them, the elements it shows of
+   * them become its own in the file, which then is a model by itself.
+   */
+  includeLinkedProjects: z.boolean().default(true),
 });
 
 export type ProjectExportInput = z.infer<typeof projectExportInputSchema>;
@@ -471,6 +476,34 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    /**
+     * Moves diagrams of a model into a new project linked to it (`name`), or
+     * into one that is linked already (`toProjectId`). Linked projects show
+     * each other's elements read-only and calculate as one model.
+     */
+    moveDiagrams: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/move-diagrams',
+      input: z
+        .object({
+          viewIds: z.array(z.number().int().positive()).min(1, "Choose at least one diagram"),
+          name: z.string().trim().min(1, "Give the new project a name").max(200).optional(),
+          toProjectId: z.number().int().positive().optional(),
+        })
+        .refine((input) => (input.name === undefined) !== (input.toProjectId === undefined), "Give either a name for a new project or a linked project"),
+      responses: {
+        200: z.object({
+          project: z.custom<typeof projects.$inferSelect>(),
+          movedDiagrams: z.number(),
+          /** Elements whose home is the other project now. */
+          movedElements: z.number(),
+          /** Elements the moved diagrams show that stay at home here. */
+          sharedElements: z.number(),
+        }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
     get: {
       method: 'GET' as const,
       path: '/api/projects/:id',
@@ -561,6 +594,8 @@ export const api = {
               viewId: z.number().optional(),
             }),
           ),
+          /** Balance spaces of linked projects: elements can lie in them. */
+          linkedSpaces: z.array(balanceSpaceSchema).optional(),
         }),
         404: errorSchemas.notFound,
       },

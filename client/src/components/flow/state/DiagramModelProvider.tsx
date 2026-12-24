@@ -25,6 +25,8 @@ export interface DiagramModelInput {
   metamodelSetup?: MetamodelSetup | null;
   referencedMetamodelIds?: number[];
   referencedMetamodels?: Array<{ id: number; name: string; metamodelSetup?: MetamodelSetup | null }>;
+  /** Projects linked to this one: their elements can be shown and related here, and are edited there. */
+  linkedProjects?: Array<{ id: number; name: string }>;
 }
 
 type TypeMeta = {
@@ -36,6 +38,7 @@ type TypeMeta = {
 
 const EMPTY_IDS: number[] = [];
 const EMPTY_METAMODELS: NonNullable<DiagramModelInput["referencedMetamodels"]> = [];
+const NO_LINKED_PROJECTS: NonNullable<DiagramModelInput["linkedProjects"]> = [];
 
 /**
  * Read-only information about the open diagram's model: which project and
@@ -50,6 +53,7 @@ function useDiagramModelValue({
   metamodelSetup,
   referencedMetamodelIds = EMPTY_IDS,
   referencedMetamodels = EMPTY_METAMODELS,
+  linkedProjects = NO_LINKED_PROJECTS,
 }: DiagramModelInput) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
@@ -60,15 +64,20 @@ function useDiagramModelValue({
   const isPatternView = viewQuery.data?.viewType === "pattern";
 
   // Elements whose owning project differs from this one come from a
-  // referenced project and are read-only here.
-  const externalNodeIds = useMemo(() => {
-    const ids = new Set<string>();
+  // referenced or a linked project and are read-only here.
+  const externalNodes = useMemo(() => {
+    const homes = new Map<string, number>();
     for (const node of flowQuery.data?.nodes ?? []) {
-      if (node.projectId !== projectId) ids.add(node.id);
+      if (node.projectId !== projectId) homes.set(node.id, node.projectId);
     }
-    return ids;
+    return homes;
   }, [flowQuery.data, projectId]);
-  const isExternalNode = useCallback((nodeId: string) => externalNodeIds.has(nodeId), [externalNodeIds]);
+  const isExternalNode = useCallback((nodeId: string) => externalNodes.has(nodeId), [externalNodes]);
+  /** The linked project an element belongs to; undefined for this project's own and for metamodel types. */
+  const linkedHomeOf = useCallback(
+    (nodeId: string) => linkedProjects.find((project) => project.id === externalNodes.get(nodeId)),
+    [externalNodes, linkedProjects],
+  );
 
   const metamodelParts = useMetamodelParts({
     nodes,
@@ -166,6 +175,7 @@ function useDiagramModelValue({
       referencedMetamodels,
       isPatternView,
       isExternalNode,
+      linkedHomeOf,
       ...metamodelParts,
       localModelRules,
       activeModelRules,
@@ -187,6 +197,7 @@ function useDiagramModelValue({
       referencedMetamodels,
       isPatternView,
       isExternalNode,
+      linkedHomeOf,
       metamodelParts,
       localModelRules,
       activeModelRules,

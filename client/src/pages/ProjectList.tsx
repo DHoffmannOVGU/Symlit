@@ -72,6 +72,7 @@ import {
   rememberRecentProject,
   type RecentProject,
 } from "@/lib/recent-projects";
+import { linkedProjectsOf } from "@/lib/linked-projects";
 import type { Project, ProjectType } from "@shared/schema";
 import { ProjectCreateDialog } from "@/components/projects/ProjectCreateDialog";
 import { MetamodelLibraryDialog } from "@/components/projects/MetamodelLibraryDialog";
@@ -173,6 +174,7 @@ function ProjectCard({
           (candidate.referencedMetamodels ?? []).includes(project.id),
         ) ?? [])
       : [];
+  const linkedProjects = linkedProjectsOf(project, allProjects);
   const changedAt = project.updatedAt ?? project.createdAt;
 
   return (
@@ -249,6 +251,12 @@ function ProjectCard({
                     This will permanently delete "{project.name}" and all its
                     diagrams. This action cannot be undone.
                   </AlertDialogDescription>
+                  {linkedProjects.length > 0 && (
+                    <p className="text-sm text-muted-foreground" data-testid="delete-project-linked">
+                      Elements that a linked project shows stay there. Formulas, rules and sheets of{" "}
+                      {linkedProjects.map((linked) => `"${linked.name}"`).join(", ")} no longer see the rest.
+                    </p>
+                  )}
                   {dependents.length > 0 && (
                     <div
                       className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
@@ -310,6 +318,11 @@ function ProjectCard({
         </CardTitle>
         {project.description && (
           <CardDescription className="mb-2 line-clamp-2">{project.description}</CardDescription>
+        )}
+        {linkedProjects.length > 0 && (
+          <p className="text-xs text-muted-foreground" data-testid={`linked-with-${project.id}`}>
+            Linked with {linkedProjects.map((linked) => linked.name).join(", ")}
+          </p>
         )}
         {referencedMetamodels.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">

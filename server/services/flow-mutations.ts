@@ -28,6 +28,7 @@ import { changedTypeAttributes, followTypeAttributeChanges, type TypeAttributeCh
 import { isMagicNodeType } from "@shared/metamodel-setup";
 import { canonical } from "./timeline-engine";
 import { chunks } from "./chunks";
+import { linkedProjectIds, rehomeElements } from "./link-group";
 import { setNodesData } from "./node-data";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
@@ -277,7 +278,8 @@ export async function getFlowRecovery(viewId: number) {
  * Elements live at project scope and are placed in diagrams through
  * `node_views`. An element is deleted once it is no longer placed in any
  * diagram (including pattern and internal views). Only the given candidate
- * ids are considered, so unrelated rows are never touched.
+ * ids are considered, so unrelated rows are never touched. One that only a
+ * linked project shows from now on belongs to that project.
  */
 export async function deleteUnplacedNodes(
   tx: Transaction,
@@ -299,6 +301,7 @@ export async function deleteUnplacedNodes(
       ),
     )
     .returning({ id: nodes.id });
+  await rehomeElements(tx, ids);
   return deleted.length;
 }
 
@@ -433,9 +436,11 @@ export async function syncFlow(
     if (taken.length > 0) throw new RelationshipIdTakenError(taken.map((row) => row.id));
   }
 
-  const allowedExternalProjectIds = new Set(
-    project.referencedMetamodels ?? [],
-  );
+  // Elements it can show without owning them: its metamodels' types and the elements of linked projects.
+  const allowedExternalProjectIds = new Set([
+    ...(project.referencedMetamodels ?? []),
+    ...(await linkedProjectIds(db, project.id)),
+  ]);
   const nodeIds = newNodes.map((node) => node.id);
   const existingNodes = nodeIds.length
     ? await db
@@ -455,8 +460,10 @@ export async function syncFlow(
     // same revision both passed the check when it ran before the transaction,
     // and the second overwrote the first. NO KEY UPDATE still lets elements
     // be placed in the diagram meanwhile (that only needs a key-share lock).
-    const [locked] = await tx.select({ id: views.id }).from(views).where(eq(views.id, viewId)).for("no key update");
+    const [locked] = await tx.select({ projectId: views.projectId }).from(views).where(eq(views.id, viewId)).for("no key update");
     if (!locked) throw new NotFoundError("View not found");
+    // Moved to another project since it was read above: its elements belong there now.
+    if (locked.projectId !== view.projectId) throw new FlowConflictError();
     if (options.baseRevision !== undefined) {
       const stored = await currentRevision(viewId, tx);
       if (stored !== null && stored !== options.baseRevision) throw new FlowConflictError();
@@ -502,7 +509,7 @@ export async function syncFlow(
         data: node.data,
       }));
 
-      // Elements of a referenced metamodel are only placed here, never written.
+      // Elements of a referenced metamodel or a linked project are only placed here, never written.
       const ownNodes = canonicalNodes.filter((canonicalNode) => {
         const existingNode = existingNodeById.get(canonicalNode.id);
         if (!existingNode || existingNode.projectId === view.projectId) return true;
@@ -570,7 +577,7 @@ export async function syncFlow(
 
 /**
  * Gives the other copies of the changed relationships (in other diagrams of
- * the project) the changed values, keeping how each copy is drawn. Each
+ * the project and of those linked to it) the changed values, keeping how each copy is drawn. Each
  * diagram changed this way is a step of the modeling timeline.
  */
 async function updateLinkedCopies(
@@ -580,13 +587,14 @@ async function updateLinkedCopies(
 ) {
   const byKey = new Map(changed.map((edge) => [relationshipKey(edge), edge]));
   const keys = Array.from(byKey.keys());
+  const projectIds = [view.projectId, ...(await linkedProjectIds(tx, view.projectId))];
   const copies = await tx
     .select({ id: edges.id, viewId: edges.viewId, edgeType: edges.edgeType, data: edges.data })
     .from(edges)
     .innerJoin(views, eq(edges.viewId, views.id))
     .where(
       and(
-        eq(views.projectId, view.projectId),
+        inArray(views.projectId, projectIds),
         ne(edges.viewId, view.id),
         or(inArray(edges.id, keys), inArray(sql<string>`${edges.data}->>'copyOf'`, keys)),
       ),
@@ -633,9 +641,10 @@ export async function insertNodeIntoView(
   if (!node) throw new NotFoundError("Node not found");
   const canReference =
     node.projectId === view.projectId ||
-    (project.referencedMetamodels ?? []).includes(node.projectId);
+    (project.referencedMetamodels ?? []).includes(node.projectId) ||
+    (await linkedProjectIds(db, project.id)).includes(node.projectId);
   if (!canReference) {
-    throw new ForeignElementError("Node does not belong to this project or a referenced metamodel");
+    throw new ForeignElementError("Node does not belong to this project, a referenced metamodel or a linked project");
   }
 
   await db.transaction(async (tx) => {
@@ -652,20 +661,21 @@ export async function insertNodeIntoView(
 }
 
 /**
- * The relationships of the project's other diagrams between elements this
- * diagram shows that it does not show, each as a linked copy for it (#130).
+ * The relationships of the project's other diagrams, and of those of linked
+ * projects, between elements this diagram shows that it does not show, each as a linked copy for it (#130).
  */
 export async function hiddenRelationshipsOf(viewId: number, nodeId?: string) {
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
   if (!view) return null;
   const placed = await db.select({ nodeId: nodeViews.nodeId }).from(nodeViews).where(eq(nodeViews.viewId, viewId));
   const own = await db.select({ id: edges.id, data: edges.data }).from(edges).where(eq(edges.viewId, viewId));
+  const projectIds = [view.projectId, ...(await linkedProjectIds(db, view.projectId))];
   // Relationships of other kinds of diagram (patterns, internal ones) are not this diagram's to show.
   const rows = await db
     .select({ edge: edges })
     .from(edges)
     .innerJoin(views, eq(edges.viewId, views.id))
-    .where(and(eq(views.projectId, view.projectId), ne(edges.viewId, viewId), eq(views.viewType, view.viewType)));
+    .where(and(inArray(views.projectId, projectIds), ne(edges.viewId, viewId), eq(views.viewType, view.viewType)));
   const byView = new Map<number, FlowEdge[]>();
   for (const { edge } of rows) byView.set(edge.viewId, [...(byView.get(edge.viewId) ?? []), edge]);
   const hidden = hiddenRelationships(

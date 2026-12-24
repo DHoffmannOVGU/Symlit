@@ -6,6 +6,7 @@ import { useViewOrdering } from "./sidebar/useViewOrdering";
 import { useSidebarFlowData } from "./sidebar/useSidebarFlowData";
 import { SidebarViewNodeList, type SidebarViewNodeListArgs } from "./sidebar-parts/SidebarViewNodeList";
 import { ReferencedNodePalette } from "./sidebar-parts/ReferencedNodePalette";
+import { LinkedProjectList } from "./sidebar-parts/LinkedProjectList";
 import { MetamodelCreatePalette } from "./sidebar-parts/MetamodelCreatePalette";
 import {
   useEffect,
@@ -17,6 +18,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
 import type { Project, View } from "@shared/schema";
 import type { ProjectType } from "@shared/schema";
 import {
@@ -32,6 +34,7 @@ import {
 import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // Loads when first opened (it brings the form library).
+const SplitProjectDialog = lazyNamed(() => import("@/components/projects/SplitProjectDialog"), "SplitProjectDialog");
 const SheetsDialog = lazyNamed(() => import("@/components/sheets/SheetsDialog"), "SheetsDialog");
 const BalanceSpacesDialog = lazyNamed(() => import("@/components/balance/BalanceSpacesDialog"), "BalanceSpacesDialog");
 const ValueListsDialog = lazyNamed(() => import("@/components/lists/ValueListsDialog"), "ValueListsDialog");
@@ -50,6 +53,8 @@ import { getCanonicalTypeId, getNodeMeta, uniquePaletteItems } from "./sidebar/p
 import { isElementKind } from "@/components/flow/nodes/element-kinds";
 import { ExportProjectDialog } from "./sidebar-parts/ExportProjectDialog";
 
+const NO_PROJECTS: Project[] = [];
+
 interface SidebarProps {
   projectId: number;
   views: View[];
@@ -59,6 +64,8 @@ interface SidebarProps {
   projectType?: ProjectType;
   workspaceRole?: string | null;
   referencedProjects?: Project[];
+  /** Projects linked to this one: parts of the same model. */
+  linkedProjects?: Project[];
   unavailableMetamodelIds?: number[];
   onRemoveReferencedMetamodel?: (id: number) => void;
   metamodelSetup?: MetamodelSetup | null;
@@ -78,6 +85,7 @@ export function Sidebar({
   projectType,
   workspaceRole,
   referencedProjects = [],
+  linkedProjects = NO_PROJECTS,
   unavailableMetamodelIds = [],
   onRemoveReferencedMetamodel,
   metamodelSetup,
@@ -113,6 +121,8 @@ export function Sidebar({
   const [includeReferencedMetamodelViews, setIncludeReferencedMetamodelViews] =
     useState<boolean>(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [splitDialogOpen, setSplitDialogOpen] = useState(false);
+  const { toast } = useToast();
   const [sheetsDialogOpen, setSheetsDialogOpen] = useState(false);
   const [balanceDialogOpen, setBalanceDialogOpen] = useState(false);
   const [listsDialogOpen, setListsDialogOpen] = useState(false);
@@ -426,6 +436,17 @@ export function Sidebar({
           renderMetamodelCreatePalette={renderMetamodelCreatePalette}
           editingMetamodelPattern={editingMetamodelPattern}
           onCreatePattern={createPattern}
+          linkedProjectList={
+            linkedProjects.length > 0 ? (
+              <LinkedProjectList
+                projects={linkedProjects}
+                expandedViews={expandedViews}
+                getNodeLabel={(node) => getNodeMeta(node).label}
+                renderViewNodeList={renderViewNodeList}
+                handleLinkClick={handleLinkClick}
+              />
+            ) : undefined
+          }
         />
 
         <SidebarFooterActions
@@ -440,6 +461,17 @@ export function Sidebar({
             setBalanceDialogOpen(open);
           }}
           setListsDialogOpen={setListsDialogOpen}
+          onSplitProject={
+            visibleRole === "viewer"
+              ? undefined
+              : () => {
+                  if (isDiagramDirty) {
+                    toast({ title: "Save your changes first", description: "Diagrams move as they are saved. Save this one, then split the project." });
+                    return;
+                  }
+                  setSplitDialogOpen(true);
+                }
+          }
           handleLinkClick={handleLinkClick}
         />
       </ShadcnSidebar>
@@ -449,6 +481,7 @@ export function Sidebar({
         onOpenChange={setExportDialogOpen}
         projectType={projectType ?? "metamodel"}
         referencedMetamodelCount={referencedProjects.length}
+        linkedProjectCount={linkedProjects.length}
         views={views}
         isExporting={isExporting}
         onExport={async (options) => {
@@ -457,6 +490,17 @@ export function Sidebar({
           if (await exportProject(options)) setExportDialogOpen(false);
         }}
       />
+
+      <MountWhenOpened open={splitDialogOpen}>
+        <SplitProjectDialog
+          open={splitDialogOpen}
+          onOpenChange={setSplitDialogOpen}
+          project={{ id: projectId, name: projectName ?? "" }}
+          views={orderedViews}
+          linkedProjects={linkedProjects}
+          currentViewId={currentViewId}
+        />
+      </MountWhenOpened>
 
       <MountWhenOpened open={sheetsDialogOpen}>
         <SheetsDialog
