@@ -1,7 +1,7 @@
 import { readBalanceSpaces } from "@shared/balance-spaces";
 import { graphFromFlows, linkRelationships, withCalculatedValues } from "@shared/related-formula";
 import type { Project } from "@shared/schema";
-import { buildSheetTable, readProjectSheets, type AvailableSheet, type Sheet, type SheetTable } from "@shared/sheets";
+import { buildSheetTable, leftOutText, readProjectSheets, type AvailableSheet, type Sheet, type SheetTable } from "@shared/sheets";
 import { NotFoundError } from "../errors";
 import { storage } from "../storage";
 import { metamodelKnowledge } from "./relationship-links";
@@ -74,7 +74,8 @@ const LEVEL_FILLS = ["E2E8F0", "F1F5F9"];
 /**
  * The table as an Excel workbook, as the sheet shows it: a cell that covers
  * several rows is merged. A text that a spreadsheet would run as a formula
- * is written as text all the same, so `=1+1` stays what it says.
+ * is written as text all the same, so `=1+1` stays what it says. What the
+ * sheet leaves out is listed under the table, for whoever gets only the file.
  */
 export async function sheetTableXlsx(table: SheetTable, projectName: string): Promise<Buffer> {
   return writeXlsx({
@@ -95,5 +96,9 @@ export async function sheetTableXlsx(table: SheetTable, projectName: string): Pr
     merges: table.rows.flatMap((row, rowIndex) =>
       row.flatMap((cell, column) => (cell && cell.rowSpan > 1 ? [{ row: rowIndex, column, rowSpan: cell.rowSpan }] : [])),
     ),
+    notes: table.leftOut.flatMap((entry) => [
+      leftOutText(table, entry),
+      ...entry.elements.map((element) => element.name || "an unnamed element"),
+    ]),
   });
 }

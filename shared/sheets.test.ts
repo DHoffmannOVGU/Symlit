@@ -4,7 +4,7 @@ import processFmea from "../server/templates/process-fmea.json";
 import requirementsFulfilment from "../server/templates/requirements-fulfilment.json";
 import { projectFileSchema } from "./project-file";
 import { graphFromFlows, withCalculatedValues, type GraphElement, type RelatedGraph } from "./related-formula";
-import { buildSheetTable, readProjectSheets, sheetSchema, sheetTableRows, type Sheet } from "./sheets";
+import { buildSheetTable, leftOutText, readProjectSheets, sheetSchema, sheetTableRows, type Sheet } from "./sheets";
 
 const element = (id: string, type: string, name: string, values: Record<string, string | number> = {}): GraphElement => ({
   id,
@@ -144,6 +144,48 @@ test("what cannot be shown as defined is said once per column", () => {
   assert.match(table.problems[2], /^Column "Twice" for Worn bit \(and 1 more\): Unknown attribute "occurence"/);
 });
 
+test("what nothing in the sheet leads to is named, once, with the relationship that is missing (#515)", () => {
+  assert.deepEqual(buildSheetTable(fmea, graph).leftOut, []);
+
+  const loose: RelatedGraph = {
+    elements: [...graph.elements, element("f3", "Failure", "Cross-threaded"), element("c3", "Cause", "Worn thread"), element("c4", "Cause", "Dirt")],
+    // The cause has a failure mode, but that one is not in the sheet either.
+    relationships: [...graph.relationships, link("f3", "caused by", "c3")],
+  };
+  const table = buildSheetTable(fmea, loose);
+  assert.deepEqual(sheetTableRows(table), sheetTableRows(buildSheetTable(fmea, graph)));
+  assert.deepEqual(table.leftOut, [
+    { level: 1, relationship: "can fail as", elements: [{ id: "f3", name: "Cross-threaded" }] },
+    { level: 2, relationship: "caused by", elements: [{ id: "c4", name: "Dirt" }, { id: "c3", name: "Worn thread" }] },
+  ]);
+  assert.equal(
+    leftOutText(table, table.leftOut[0]),
+    'Not in this sheet: 1 element of the type "Failure", because no "Step" in the sheet leads to it over "can fail as".',
+  );
+  assert.match(leftOutText(table, table.leftOut[1]), /^Not in this sheet: 2 elements .* leads to them over "caused by"\.$/);
+});
+
+test("a type on several levels: what one level shows is not missing on another", () => {
+  const steps: RelatedGraph = {
+    elements: [element("a", "Step", "A"), element("b", "Step", "B")],
+    relationships: [link("a", "next", "b")],
+  };
+  const chain = sheet([
+    { type: "Step", columns: [{ header: "Step", value: "name" }] },
+    { type: "Step", relationship: "next", columns: [{ header: "Then", value: "name" }] },
+  ]);
+  assert.deepEqual(buildSheetTable(chain, steps).leftOut, []);
+
+  // Two later levels of one type name a loose element once.
+  const causes = sheet([
+    { type: "Failure", columns: [{ header: "Failure", value: "name" }] },
+    { type: "Cause", relationship: "caused by", columns: [{ header: "Cause", value: "name" }] },
+    { type: "Cause", relationship: "caused by", columns: [{ header: "Root cause", value: "name" }] },
+  ]);
+  const loose = { ...graph, elements: [...graph.elements, element("c3", "Cause", "Dirt")] };
+  assert.deepEqual(buildSheetTable(causes, loose).leftOut.map((entry) => [entry.level, entry.elements.length]), [[1, 1]]);
+});
+
 test("a sheet needs a relationship for every level after the first, and a column", () => {
   const levels = [
     { type: "Step", columns: [{ header: "Step", value: "name" }] },
@@ -276,6 +318,9 @@ test("the Requirements fulfilment template's sheets say where every requirement 
 
   const allocation = buildSheetTable(sheets[1], graph);
   assert.deepEqual(allocation.problems, []);
+  // The requirement no element satisfies is the one the allocation cannot show in a row (#515).
+  assert.deepEqual(fulfilment.leftOut, []);
+  assert.deepEqual(allocation.leftOut.map((entry) => [entry.relationship, entry.elements.length]), [["satisfied by", 1]]);
   const motor = sheetTableRows(allocation).filter((row) => row[0] === "Mid-drive motor");
   assert.deepEqual(motor.map((row) => [row[1], row[3], row[4]]), [
     ["SR-03", "Consumption of about 12 Wh/km loaded", "failed"],
