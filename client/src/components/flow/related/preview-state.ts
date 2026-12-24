@@ -1,4 +1,5 @@
 import { ENDS_OUTSIDE, LINK_OUTSIDE, listFormulaError, readsModel, resolveAttributeReference, type CalculationResult, type GraphAttribute } from "@shared/related-formula";
+import { definedCheckError } from "@shared/requirement-check-issues";
 import type { ValueList } from "@shared/value-lists";
 import { frameReferences, readFormula, readOptionsOf } from "@shared/expression";
 import type { NodeAttribute } from "../types";
@@ -20,6 +21,7 @@ export const previewState = (result: RelatedPreview) => ({
   calculatedUnit: result.units.unit,
   unitProblems: result.units.problems,
   ...outcomeOf(result),
+  ...(result.check ? { check: result.check } : {}),
   ...(result.entries ? { entries: Object.fromEntries(Object.entries(result.entries).map(([id, entry]) => [id, outcomeOf(entry)])) } : {}),
 });
 
@@ -29,6 +31,7 @@ export const previewState = (result: RelatedPreview) => ({
  * is. `ends`: it belongs to a relationship, and can read `source [x]`.
  */
 export function definedFormulaError(attribute: NodeAttribute, attributes: NodeAttribute[], ends: boolean, lists: ValueList[]): string | null {
+  if (attribute.type === "check") return definedCheckError(attribute.formula ?? "", attributes);
   try {
     for (const reference of frameReferences(readFormula(attribute.formula ?? "", readOptionsOf(attribute.type)))) {
       if (reference.scope === "link") throw new Error(LINK_OUTSIDE);
@@ -46,5 +49,6 @@ export function definedFormulaError(attribute: NodeAttribute, attributes: NodeAt
 export function definedNote(attribute: NodeAttribute, lists: ValueList[], otherwise: string): string {
   const list = lists.find(({ id }) => id === attribute.per);
   if (list) return `Calculated for each entry of ${list.name}, by whatever is made from this.`;
+  if (attribute.type === "check") return "Each element of this type decides it over the elements that satisfy it.";
   return attribute.type === "derived" && !readsModel(attribute) ? "Calculated by whatever is made from this, from its values for the entries of a list." : otherwise;
 }

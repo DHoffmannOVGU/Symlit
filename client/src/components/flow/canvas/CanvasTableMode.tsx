@@ -150,7 +150,7 @@ function AttributeCell({
     field = (
       <span
         className="px-2 text-sm"
-        title={attribute.type === "stock" ? "A stock, calculated in its balance space" : attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
+        title={attribute.type === "check" ? "Whether the elements that satisfy it keep its check" : attribute.type === "stock" ? "A stock, calculated in its balance space" : attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
       >
         {attribute.value || "–"}
       </span>

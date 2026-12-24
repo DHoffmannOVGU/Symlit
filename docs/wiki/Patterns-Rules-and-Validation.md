@@ -118,6 +118,8 @@ that diagram.
 - that every element has the attributes its type (and the types it specializes) defines and that a
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),
+- the [checks](Metamodels#checks-what-a-requirement-demands) of requirements: a broken one is reported with the
+  requirement, its limit and the value of each element that breaks it; one that cannot be decided with what it waits for,
 - your model rules, and that each is for a type there is: a rule for a relationship, or for a
   misspelt or deleted type, checks nothing and is named,
 - that every attribute is of a kind Symlit knows (a file can hold any),

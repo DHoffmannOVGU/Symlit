@@ -67,6 +67,7 @@ import {
 } from "./formula";
 import { timeUnitOf, TIME_UNIT_KEYS, type TimeUnit } from "./time-units";
 import { isTableFunction } from "./lookup-table";
+import { parseUnit } from "./unit-algebra";
 import type { WantedEntry } from "./value-lists";
 
 /**
@@ -135,7 +136,8 @@ export function forEntry<E extends Expr>(node: E, entry: { list: string; id: str
 }
 
 export type Expr =
-  | { kind: "number"; value: number }
+  /** `unit`: as written after it (`500 m`), where units are read (a requirement's check). */
+  | { kind: "number"; value: number; unit?: string }
   /** A text in quotes. `start`/`end`: where it stands in the text, quotes included. */
   | { kind: "text"; value: string; start?: number; end?: number }
   /** `yes`, `no`, `true`, `false`, as written. */
@@ -216,6 +218,8 @@ export interface ReadOptions {
   related?: boolean;
   /** A Stock's formula: `starts at … changes by … per h`. It may read related elements. */
   stock?: boolean;
+  /** A number may have a unit: `[spacing] <= 500 m`. It is compared with the units of the attributes, and changes no value. */
+  units?: boolean;
 }
 
 /** How the formula of an attribute of this kind is read. */
@@ -269,7 +273,7 @@ const textInCalculation = (text: string) =>
 /** Where an expression is written, for what it must give and how its mistakes are worded. */
 type Place = "formula" | "condition";
 
-function read(text: string, tokens: FormulaToken[], place: Place, related: boolean, stock = false): Expr {
+function read(text: string, tokens: FormulaToken[], place: Place, related: boolean, stock = false, units?: ReadonlyMap<number, string>): Expr {
   let position = 0;
   const peek = (offset = 0): FormulaToken | undefined => tokens[position + offset];
   const isSymbol = (token: FormulaToken | undefined, value: string) => token?.type === "symbol" && token.value === value;
@@ -560,7 +564,10 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     const before = tokens[position - 1];
     const token = tokens[position++];
     if (!token) throw missingAfter(before);
-    if (token.type === "number") return { kind: "number", value: token.value };
+    if (token.type === "number") {
+      const unit = units?.get(token.start);
+      return { kind: "number", value: token.value, ...(unit ? { unit } : {}) };
+    }
     if (token.type === "reference") return referenceOf(token, "focus");
     if (token.type === "string") return { kind: "text", value: token.value, start: token.start, end: token.end };
     if (token.type === "name") return named(token);
@@ -894,15 +901,38 @@ export function readFormula(text: string, options: ReadOptions = {}): Expr {
   return node;
 }
 
+/** What can stand after a number and is no unit. */
+const NOT_A_UNIT: ReadonlySet<string> = new Set([...Array.from(JOINING_WORDS), ...Array.from(PATH_WORDS), "over", "at", "in", "per", "for"]);
+
+/**
+ * The units written after numbers (`500 m`, `3.5 W/m²K`), by where their
+ * number starts, and the text with spaces in their place, so that everything
+ * else in it stays where it was. A time after `at` belongs to that moment.
+ */
+function takeUnits(text: string): { rest: string; found: Map<number, string> } {
+  const found = new Map<number, string>();
+  const pieces = /\[[^\]]*\]|"[^"]*"|“[^”]*”|„[^“”]*[“”]|[A-Za-z_][A-Za-z0-9_]*|(\d+(?:\.\d+)?|\.\d+)(\s*)([^\s\d()[\],<>=!"“„^*+-][^\s()[\],<>=!"“„*+]*)?/g;
+  let before = "";
+  const rest = text.replace(pieces, (piece: string, number: string | undefined, space: string, unit: string | undefined, start: number) => {
+    const isTime = before === "at";
+    before = piece.toLowerCase();
+    if (number === undefined || !unit || isTime || unit.startsWith("/") || NOT_A_UNIT.has(unit.toLowerCase()) || !parseUnit(unit)) return piece;
+    found.set(start, unit);
+    return `${number}${space}${" ".repeat(unit.length)}`;
+  });
+  return { rest, found };
+}
+
 /**
  * Reads a condition: an expression that gives yes or no, as a model rule
  * holds and as `where`, `has` and `if(…)` take. Empty text is no condition
  * (null). Throws an Error that says what is wrong.
  */
 export function readCondition(text: string, options: ReadOptions = {}): Expr | null {
-  const tokens = tokenizeFormula(text);
+  const units = options.units ? takeUnits(text) : null;
+  const tokens = tokenizeFormula(units?.rest ?? text);
   if (tokens.length === 0) return null;
-  const node = read(text, tokens, "condition", options.related ?? true);
+  const node = read(text, tokens, "condition", options.related ?? true, false, units?.found);
   check(node, "truth");
   return node;
 }
@@ -957,7 +987,7 @@ export function printExpression(node: Expr): string {
   const value = (current: Expr, context = 0, right = false): string => {
     switch (current.kind) {
       case "number":
-        return numberLiteral(current.value);
+        return `${numberLiteral(current.value)}${current.unit ? ` ${current.unit}` : ""}`;
       case "text":
         return quoteText(current.value);
       case "truth":

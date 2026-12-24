@@ -11,6 +11,7 @@ export const ATTRIBUTE_KIND_LABELS = {
   derived: "Derived Formula",
   related: "Related Formula",
   stock: "Stock",
+  check: "Check",
   boolean: "Yes/No",
   date: "Date",
   list: "List",
@@ -18,13 +19,16 @@ export const ATTRIBUTE_KIND_LABELS = {
   table: "Table",
 } as const;
 
-const CALCULATED_KINDS: ReadonlySet<unknown> = new Set(["derived", "related", "stock"]);
+const CALCULATED_KINDS: ReadonlySet<unknown> = new Set(["derived", "related", "stock", "check"]);
 
 /** Whether an attribute of this kind has a formula that gives its value, instead of an entered one. */
 export const isCalculatedKind = (kind: unknown) => CALCULATED_KINDS.has(kind);
 
+/** Whether an attribute of this kind is a check on a requirement: a condition, whose value says whether it is met (shared/requirement-check.ts). */
+export const isCheckKind = (kind: unknown) => kind === "check";
+
 /** Whether an attribute of this kind is a number, entered or calculated: it has a unit, and can have a range. */
-export const isNumericKind = (kind: unknown) => kind === "number" || isCalculatedKind(kind);
+export const isNumericKind = (kind: unknown) => kind === "number" || (isCalculatedKind(kind) && !isCheckKind(kind));
 
 /** What files written by hand call a kind, and the kind they mean. */
 const KIND_ALIASES: Record<string, keyof typeof ATTRIBUTE_KIND_LABELS> = {

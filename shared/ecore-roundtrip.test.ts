@@ -182,3 +182,24 @@ test("an imported rule about a type that is no class of the file is named in the
   const imported = ecoreToProjectFile(metamodelToEcore(elsewhere, [baseMetamodel]));
   assert.match(imported.notes.join("\n"), /The rule "Long lead time" is about "Nowhere", which is no class of this file/);
 });
+
+test("a check comes back with its text and the relationship it follows (#299)", () => {
+  const checks = { relationship: "applies to", direction: "outgoing" };
+  const rule = { id: "rule", type: "requirementdef", data: { label: "Rule", type: "Need", attributes: [{ id: "c", name: "check", type: "check", formula: "[noise] <= 70 dB", checks, value: "", unit: "" }] } };
+  const source = { project: { id: 7, name: "Rules", projectType: "metamodel" }, views: [{ name: "Types", nodes: [rule], edges: [] }] } as unknown as EcoreSourceProject;
+  const { main } = sources(ecoreToProjectFile(metamodelToEcore(source)).file);
+  const [attribute] = (main.views[0].nodes[0].data as { attributes: Array<Record<string, unknown>> }).attributes;
+  assert.equal(attribute.formula, "[noise] <= 70 dB");
+  assert.equal(attribute.type, "check");
+  assert.deepEqual(attribute.checks, checks);
+
+  // Each requirement's own check travels with the model.
+  const own = { id: "R1", type: "part", data: { label: "Quiet hours", type: "Rule", typeId: "mm:7:rule", attributes: [{ ...rule.data.attributes[0], formula: "[noise] <= 40 dB", value: "failed", inheritedFrom: { nodeId: "mm:7:rule", attrId: "c" } }] } };
+  const instance = { project: { id: 8, name: "Hotel", projectType: "instance", referencedMetamodels: [7] }, views: [{ name: "Night", nodes: [own], edges: [] }] } as unknown as EcoreSourceProject;
+  const xmi = modelToXmi(instance, [source]);
+  assert.match(xmi, /check="\[noise\] &lt;= 40 dB"/);
+  const back = sources(xmiToProjectFile(xmi, metamodelToEcore(source), "Hotel").file).main;
+  const [copy] = (back.views[0].nodes[0].data as { attributes: Array<Record<string, unknown>> }).attributes;
+  assert.equal(copy.formula, "[noise] <= 40 dB");
+  assert.equal(copy.value, "");
+});
