@@ -1,10 +1,10 @@
 import type { ProjectType } from "@shared/schema";
 import { type MouseEvent } from "react";
-import { Link } from "wouter";
+import { Link, useRoute } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Home } from "lucide-react";
 import { Table2 as TableIcon, SquareDashed as BalanceIcon, List as ListIcon } from "lucide-react";
-import { Download as DownloadIcon, ListChecks as ListChecksIcon, Sparkles as SparklesIcon } from "lucide-react";
+import { Download as DownloadIcon, ListChecks as ListChecksIcon, MessageCircleQuestion as AskIcon, Sparkles as SparklesIcon } from "lucide-react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { Separator } from "@/components/ui/separator";
 import { SidebarFooter, SidebarMenu, SidebarMenuItem, SidebarMenuButton } from "@/components/ui/sidebar";
@@ -35,6 +35,11 @@ export function SidebarFooterActions({
   setListsDialogOpen,
   handleLinkClick,
 }: SidebarFooterActionsProps) {
+  // The page the model asks its questions on; the project's id is the address' (/project/<id>/…).
+  const [, onProject] = useRoute("/project/:id");
+  const [, inProject] = useRoute("/project/:id/*");
+  const projectId = onProject?.id ?? inProject?.id;
+  const askHref = projectId ? `/project/${projectId}/ask` : null;
   return (
     <SidebarFooter className="px-3 py-2 border-t border-fg/10 bg-sidebar gap-1">
               <Separator className="bg-fg/10" />
@@ -108,6 +113,20 @@ export function SidebarFooterActions({
                 <DownloadIcon className="w-4 h-4 mr-2" />
                 Export project
               </Button>
+              {/* An experiment. Here and not in the diagram toolbar, which is full. */}
+              {projectType === "instance" && askHref ? (
+                <Button asChild variant="ghost" className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10">
+                  <Link
+                    href={askHref}
+                    onClick={(event) => handleLinkClick(event, askHref)}
+                    title="The model asks you questions, and your answers build it (an experiment)"
+                    data-testid="button-open-interview"
+                  >
+                    <AskIcon className="w-4 h-4 mr-2" />
+                    Let the model ask
+                  </Link>
+                </Button>
+              ) : null}
               <Separator className="bg-fg/10" />
               <SidebarMenu className="flex-row items-center gap-2">
                 <SidebarMenuItem className="min-w-0 flex-1">
