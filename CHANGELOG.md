@@ -430,6 +430,9 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
+  once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
+- **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.
 - `lookup` and `step` take a calculated value as it is shown, as a comparison does (#497): 0.7 + 0.1 is in a
   row for `>= 0.8`. Rounding inside the calculation made it miss the row and gave another one's value.
 - `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
