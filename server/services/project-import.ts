@@ -16,6 +16,7 @@ import { typeParentMap } from "@shared/metamodel-inheritance";
 import { linkedToTypeAttributes, missingTypeAttributeCopies } from "@shared/type-attributes";
 import { db } from "../db";
 import { chunks } from "./chunks";
+import { matchMetamodels, type MatchedMetamodel, type MetamodelComparison } from "./metamodel-match";
 
 /*
  * Imports a Symlit project file (docs/decisions/project-templates.md):
@@ -50,6 +51,12 @@ export interface ImportOptions {
    * apart. A name given in `main` is kept as it is.
    */
   markTakenNames?: boolean;
+  /**
+   * Metamodels the user has already, defined as the file's are, take the place
+   * of those the file brings along (#58, `matchMetamodels`). Not for a
+   * workspace backup, which restores what it holds.
+   */
+  useOwnMetamodels?: boolean;
 }
 
 /** `name`, or the first of "name (imported)", "name (imported 2)", … that is not taken. */
@@ -66,6 +73,8 @@ export interface ImportResult {
   project: Project;
   /** Its first diagram, if any. */
   firstViewId: number | null;
+  /** The user's metamodels the imported projects use instead of the file's. */
+  usedMetamodels: Project[];
   /** All created projects, keyed by their id in the file. */
   projects: Map<number, Project>;
   /** The first diagram of each created project, keyed by its id in the file. */
@@ -75,7 +84,34 @@ export interface ImportResult {
 type Bundled = Pick<ProjectFile, "project" | "views" | "patterns">;
 type FileView = ProjectFile["views"][number];
 
-export async function importProjectFile(raw: unknown, options: ImportOptions): Promise<ImportResult> {
+/** Stands for a project that is not in the file; its ids there are positive. */
+const OUTSIDE_FILE = -1;
+
+/**
+ * A metamodel of the user written with the ids the file has for it, so that
+ * the file's elements get what their types have there now. What the file does
+ * not know keeps its id.
+ */
+function asInFile(fileId: number, { project, elements, views }: MatchedMetamodel) {
+  const idInFile = new Map(Array.from(elements, ([id, own]) => [own, id]));
+  const inFile = (id: string) => idInFile.get(id) ?? id;
+  // Other projects' ids here say nothing in the file, where the same number can be another project.
+  const ownerInFile = (projectId: number | null | undefined) => (projectId === project.id ? fileId : OUTSIDE_FILE);
+  return {
+    project: { id: fileId, projectType: "metamodel" as const },
+    views: views.map((view) => ({
+      nodes: view.nodes.map((node) => {
+        const data = (node.data ?? {}) as Record<string, unknown>;
+        const typeId = typeof data.typeId === "string" ? data.typeId.replace(/^mm:(\d+):(.+)$/, (_all, owner: string, id: string) => `mm:${ownerInFile(Number(owner))}:${inFile(id)}`) : undefined;
+        return { id: inFile(node.id), projectId: ownerInFile(node.projectId), data: { ...data, ...(typeId === undefined ? {} : { typeId }) } };
+      }),
+      edges: view.edges.map((edge) => ({ edgeType: edge.edgeType, source: inFile(edge.source), target: inFile(edge.target) })),
+    })),
+  };
+}
+
+/** Reads a file into its projects, metamodels first, and the main one among them. */
+function readBundle(raw: unknown): { isBackup: boolean; bundle: Bundled[]; file: Bundled } {
   // A workspace backup holds every project of a workspace, each once (#84).
   const isBackup = isWorkspaceBackup(raw);
   const parsed = isBackup ? workspaceBackupSchema.safeParse(raw) : projectFileSchema.safeParse(raw);
@@ -83,28 +119,37 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     const issue = parsed.error.issues[0];
     throw new ProjectFileError(`Not a valid ${isBackup ? "workspace backup" : "project file"}: ${issue.path.join(".")} ${issue.message}`);
   }
-  let bundle: Bundled[];
-  let file: Bundled;
   if ("projects" in parsed.data) {
-    // Metamodels first; the main project is the first model (or the first metamodel).
+    // The main project is the first model (or the first metamodel).
     const all = parsed.data.projects;
-    bundle = [...all.filter((entry) => entry.project.projectType === "metamodel"), ...all.filter((entry) => entry.project.projectType !== "metamodel")];
-    file = all.find((entry) => entry.project.projectType !== "metamodel") ?? all[0];
-  } else {
-    // Referenced metamodels first, so they exist when the main project refers to them.
-    file = parsed.data;
-    bundle = [...(parsed.data.referencedMetamodels ?? []), parsed.data];
+    return {
+      isBackup,
+      bundle: [...all.filter((entry) => entry.project.projectType === "metamodel"), ...all.filter((entry) => entry.project.projectType !== "metamodel")],
+      file: all.find((entry) => entry.project.projectType !== "metamodel") ?? all[0],
+    };
   }
-  const fileProjectIds = new Set(bundle.map((entry) => entry.project.id));
-  if (fileProjectIds.size !== bundle.length) {
+  // Referenced metamodels first, so they exist when the main project refers to them.
+  return { isBackup, bundle: [...(parsed.data.referencedMetamodels ?? []), parsed.data], file: parsed.data };
+}
+
+/** The metamodels a file brings along, compared with those the user has (#58). A backup's are always restored. */
+export async function compareFileMetamodels(raw: unknown, userId: number): Promise<MetamodelComparison[]> {
+  const { isBackup, bundle, file } = readBundle(raw);
+  return isBackup ? [] : matchMetamodels(bundle.filter((entry) => entry !== file), userId);
+}
+
+export async function importProjectFile(raw: unknown, options: ImportOptions): Promise<ImportResult> {
+  const { isBackup, bundle: inFile, file } = readBundle(raw);
+  const fileProjectIds = new Set(inFile.map((entry) => entry.project.id));
+  if (fileProjectIds.size !== inFile.length) {
     throw new ProjectFileError("A project appears twice in the file");
   }
-  const kindOf = new Map(bundle.map((entry) => [entry.project.id, entry.project.projectType]));
+  const kindOf = new Map(inFile.map((entry) => [entry.project.id, entry.project.projectType]));
   const existing = new Set(options.existingMetamodels ?? []);
   for (const id of Array.from(existing)) {
     if (fileProjectIds.has(id)) existing.delete(id);
   }
-  for (const { project } of bundle) {
+  for (const { project } of inFile) {
     for (const ref of project.referencedMetamodels ?? []) {
       if (kindOf.get(ref) !== "metamodel" && !existing.has(ref)) {
         throw new ProjectFileError(
@@ -114,11 +159,27 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     }
   }
 
+  // The user's metamodels that take the place of the file's, by their id in the file.
+  const reused = new Map<number, MatchedMetamodel>();
+  if (options.useOwnMetamodels && !isBackup) {
+    for (const { fileId, match } of await matchMetamodels(inFile.filter((entry) => entry !== file), options.userId)) {
+      if (match) reused.set(fileId, match);
+    }
+  }
+  const bundle = inFile.filter((entry) => !reused.has(entry.project.id));
+
   // Elements: one fresh id per element id in the file. Ids are global, so an
   // element shown in several diagrams (or a metamodel element placed in an
   // instance diagram) is the same element everywhere.
   const elementIds = new Map<string, string>();
   const elementOwner = new Map<string, number>();
+  // What names an element of such a metamodel follows it there.
+  for (const [fileId, { elements }] of Array.from(reused)) {
+    for (const [id, own] of Array.from(elements)) {
+      elementIds.set(id, own);
+      elementOwner.set(id, fileId);
+    }
+  }
   const elementRecord = new Map<string, { type: string; data: Record<string, unknown> }>();
   const recordedFromOwner = new Set<string>();
   const diagramsOf = (entry: Bundled) => [...entry.views, ...(entry.patterns ?? [])];
@@ -137,7 +198,13 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
           elementOwner.set(node.id, owner);
           continue;
         }
-        if (!fileProjectIds.has(owner)) {
+        const inOwn = reused.get(owner)?.elements.get(node.id);
+        if (inOwn !== undefined) {
+          elementIds.set(node.id, inOwn);
+          elementOwner.set(node.id, owner);
+          continue;
+        }
+        if (!fileProjectIds.has(owner) || reused.has(owner)) {
           throw new ProjectFileError(`Element ${node.id} belongs to a project that is not in the file`);
         }
         const known = elementOwner.get(node.id);
@@ -165,7 +232,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   const typeAttributes = new Map<string, unknown>();
   const typeEdges: Array<{ edgeType: string; sourceTypeId: string; targetTypeId: string }> = [];
   const typeNodes: Array<{ id: string; data: { typeId?: string | null } }> = [];
-  for (const entry of bundle) {
+  for (const entry of [...Array.from(reused, ([fileId, match]) => asInFile(fileId, match)), ...bundle]) {
     if (entry.project.projectType !== "metamodel") continue;
     const key = (id: string) => `mm:${entry.project.id}:${id}`;
     for (const view of entry.views) {
@@ -196,7 +263,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   // Relationships get new ids too. What names one by its id (a Related
   // Formula's or a rule's `"rel:<id>"`, the metamodel relationship a model's
   // relationship records) follows it; an id outside the file stays.
-  const relationshipIds = new Map<string, string>();
+  const relationshipIds = new Map<string, string>(Array.from(reused.values()).flatMap(({ relationships }) => Array.from(relationships)));
   for (const entry of bundle) {
     for (const view of diagramsOf(entry)) {
       for (const edge of view.edges) if (edge.id) relationshipIds.set(edge.id, `edge_${randomUUID()}`);
@@ -262,7 +329,8 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         .returning();
       created.set(source.id, project);
     }
-    const newProjectId = (fileId: number) => created.get(fileId)?.id ?? fileId;
+    const projectOf = (fileId: number) => created.get(fileId) ?? reused.get(fileId)?.project;
+    const newProjectId = (fileId: number) => projectOf(fileId)?.id ?? fileId;
 
     for (const { project } of bundle) {
       const refs = project.referencedMetamodels ?? [];
@@ -283,7 +351,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       if (typeof value !== "string") return value;
       if (value.startsWith("node:")) return `node:${remapType(value.slice("node:".length))}`;
       const match = /^mm:(\d+):(.+)$/.exec(value);
-      if (match && created.has(Number(match[1]))) {
+      if (match && projectOf(Number(match[1]))) {
         return `mm:${newProjectId(Number(match[1]))}:${elementIds.get(match[2]) ?? match[2]}`;
       }
       return elementIds.get(value) ?? value;
@@ -331,7 +399,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
 
     // Diagrams and patterns first: an element made from a pattern names it
     // by its new id. Created in file order, each project's views first.
-    const viewIds = new Map<number, number>();
+    const viewIds = new Map<number, number>(Array.from(reused.values()).flatMap(({ patterns }) => Array.from(patterns)));
     const firstViewIds = new Map<number, number | null>();
     const diagrams: Array<{ view: FileView; id: number }> = [];
     for (const entry of bundle) {
@@ -399,7 +467,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       if (!origin || typeof origin !== "object") return undefined;
       const { patternId: filePatternId, projectId: fileProjectId, elementId } = origin as Record<string, unknown>;
       const patternId = viewIds.get(Number(filePatternId));
-      const projectId = created.get(Number(fileProjectId))?.id;
+      const projectId = projectOf(Number(fileProjectId))?.id;
       if (patternId === undefined || projectId === undefined) return undefined;
       return {
         ...origin,
@@ -423,13 +491,14 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     // Elements, once each, in the project that owns them.
     const elementRows: Array<typeof nodes.$inferInsert> = [];
     for (const [fileId, newId] of Array.from(elementIds)) {
-      if (existing.has(elementOwner.get(fileId)!)) continue;
+      const owner = elementOwner.get(fileId)!;
+      if (existing.has(owner) || reused.has(owner)) continue;
       const record = elementRecord.get(fileId)!;
       const { typeId, pattern: _origin, ...data } = record.data;
       const origin = origins.get(fileId);
       elementRows.push({
         id: newId,
-        projectId: newProjectId(elementOwner.get(fileId)!),
+        projectId: newProjectId(owner),
         type: record.type,
         data: {
           ...remapCompanions(remapFormulas(remapInheritedFrom(data))),
@@ -504,6 +573,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     return {
       project: created.get(file.project.id)!,
       firstViewId: firstViewIds.get(file.project.id) ?? null,
+      usedMetamodels: Array.from(reused.values(), ({ project }) => project),
       projects: created,
       firstViewIds,
     };

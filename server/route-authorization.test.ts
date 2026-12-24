@@ -22,6 +22,8 @@ const WORKSPACE_ROUTES = new Set([
   "GET /api/projects",
   "POST /api/projects",
   "POST /api/projects/import",
+  // Reads the file it is sent and the user's own metamodels.
+  "POST /api/projects/import/check",
   "POST /api/projects/import-ecore",
   "GET /api/project-templates",
   "POST /api/project-templates/:templateId/projects",

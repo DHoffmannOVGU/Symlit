@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Import can use a metamodel you have** (#58): when a file brings a metamodel that is in the workspace
+  already, Symlit asks whether to use yours or add a copy, so that models imported one by one share types,
+  patterns and rules. If yours differs, the message says in what. API: `POST /api/projects/import/check`,
+  `?useOwnMetamodels=true` on the import.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it

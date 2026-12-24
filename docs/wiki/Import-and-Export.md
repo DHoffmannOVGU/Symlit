@@ -133,6 +133,13 @@ export dialog is ticked by default (and `includeReferencedMetamodels` defaults t
 API): the file then brings the metamodels along, and importing creates them as new projects next
 to the model. Untick it only for a file that will not be imported again.
 
+When your workspace already has a metamodel the file brings along, Symlit asks which to use. **Use
+mine** puts the imported model on your metamodel, together with your other models: they share its
+types, patterns and rules. **Add a copy** creates the file's own. Yours is offered when it has the
+same name and defines everything the file's does, in the same way; it may define more, and look
+different. If it differs, the message after the import says in what. In the API, `POST
+/api/projects/import/check` compares and `POST /api/projects/import?useOwnMetamodels=true` uses yours.
+
 ## Backing up and moving a workspace
 
 **Back up all** on the project list downloads every project of the workspace in one file
