@@ -319,6 +319,17 @@ function ruleSpans(condition: Expr | null): RuleSpans {
   };
 }
 
+/** What a stored condition names: attributes, relationships and types, by id (`attr:`, `rel:`, `type:`) or by name. Throws when it cannot be read. */
+export function namesInRule(stored: string): { attributes: string[]; relationships: string[]; types: string[] } {
+  const { references, selectors, types } = ruleSpans(parseRuleCondition(stored));
+  const unique = (names: string[]) => Array.from(new Set(names));
+  return {
+    attributes: unique(references.map((reference) => reference.name)),
+    relationships: unique(selectors.map((selector) => selector.relationship)),
+    types: unique(types.map((type) => type.value)),
+  };
+}
+
 /** Replaces spans of the text from the last to the first, so earlier positions stay valid. */
 function rewrite(text: string, spans: Array<{ start: number; end: number; replacement: string | null }>) {
   let next = text;
@@ -455,9 +466,20 @@ export function displayRuleCondition(
  */
 export function remapRuleIds(
   stored: string,
-  map: { type?: (target: string) => string; relationship?: (id: string) => string },
+  map: {
+    type?: (target: string) => string;
+    relationship?: (id: string) => string;
+    /** The name to write in place of an attribute's id; undefined keeps the id. */
+    attributeName?: (id: string) => string | undefined;
+  },
 ): string {
   let next = stored;
+  if (map.attributeName) {
+    next = next.replace(/\[attr:([^\]]+)\]/g, (match, id: string) => {
+      const name = map.attributeName!(id);
+      return name === undefined ? match : `[${name}]`;
+    });
+  }
   if (map.type) next = next.replace(/"type:([^"]+)"/g, (_match, value: string) => `"${TYPE_PREFIX}${map.type!(value)}"`);
   if (map.relationship) {
     next = next.replace(/"rel:([^"]+)"/g, (_match, id: string) => `"${RELATIONSHIP_PREFIX}${map.relationship!(id)}"`);

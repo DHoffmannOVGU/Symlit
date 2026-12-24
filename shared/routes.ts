@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertProjectSchema, insertViewSchema } from './contracts';
+import { insertProjectSchema, insertViewSchema, modelRuleSchema, type ModelRule } from './contracts';
 import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
 import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema, projectTemplateSummarySchema } from './project-file';
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
@@ -299,6 +299,17 @@ const createFromTemplateInputSchema = z.object({
   metamodelSetup: metamodelSetupSchema.nullable().optional(),
 });
 
+/** A metamodel a model's rule could be moved to. */
+const modelRuleDestinationSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  /** Why the rule cannot be moved there. */
+  problem: z.string().optional(),
+  /** The other models the rule would then be checked in. */
+  otherModels: z.array(z.string()),
+});
+export type ModelRuleDestination = z.infer<typeof modelRuleDestinationSchema>;
+
 // ============================================
 // SHARED ERROR SCHEMAS
 // ============================================
@@ -522,6 +533,46 @@ export const api = {
       path: '/api/projects/:id/diagram-issues',
       responses: {
         200: z.array(z.object({ viewId: z.number(), name: z.string(), issues: z.number() })),
+        404: errorSchemas.notFound,
+      },
+    },
+    /**
+     * Changes the rules of a model (#530), which apply to all its diagrams:
+     * `rules` are added (stored with the diagram `viewId`) or, where the model
+     * has a rule of that id, take its place; `removed` are taken out. Rules
+     * that are not named stay. Answers the model's rules.
+     */
+    updateModelRules: {
+      method: 'PATCH' as const,
+      path: '/api/projects/:id/model-rules',
+      input: z.object({
+        viewId: z.number().int().positive().optional(),
+        rules: z.array(modelRuleSchema).default([]),
+        removed: z.array(z.string()).default([]),
+      }),
+      responses: {
+        200: z.array(z.custom<ModelRule>()),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    /** The metamodels of a model that a rule of it can be moved to, or why it cannot. */
+    modelRuleDestinations: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/model-rules/:ruleId/destinations',
+      responses: {
+        200: z.array(modelRuleDestinationSchema),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** Moves a rule of a model to one of its metamodels: it then applies to every model that uses it. */
+    moveModelRule: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/model-rules/:ruleId/move',
+      input: z.object({ metamodelId: z.number().int().positive() }),
+      responses: {
+        200: z.object({ metamodelId: z.number(), viewId: z.number() }),
+        400: errorSchemas.validation,
         404: errorSchemas.notFound,
       },
     },
