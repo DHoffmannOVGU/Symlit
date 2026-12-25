@@ -173,7 +173,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Trace an existing requirement",
         instruction:
           "In Bracket production, open the requirement Carries 5 kg and read its criterion. Then draw a relationship from the product Bracket to Carries 5 kg and confirm it.",
-        hint: "The direction says who is responsible: the Bracket satisfies the requirement, so start at Bracket. A line drawn the other way does not count and stays in the model: select it and press Delete.",
+        hint: "The direction says who is responsible: the Bracket satisfies the requirement, so the line runs from Bracket to it. If you start at the requirement, Symlit turns the line round and says so.",
         done: "The model now says that the Bracket has to carry the load. The requirement has an owner.",
         scope: "instance",
         check: (state) => related(state, named(state, "Bracket"), named(state, "Carries 5 kg")),
@@ -278,7 +278,7 @@ const LESSONS: TutorialLesson[] = [
         id: "validate",
         title: "Validate the model",
         instruction: "First guess: will validation report Bending, which no machine executes? Then press Validate and read what is reported.",
-        done: "A rule reports Corrosion protection: nothing satisfies it. Leave it for now; it is the task of the last lesson. Bending is not reported: no rule asks for a resource yet. A relationship reported as not allowed was drawn the wrong way round: click the issue, press Delete and draw it again.",
+        done: "A rule reports Corrosion protection: nothing satisfies it. Leave it for now; it is the task of the last lesson. Bending is not reported: no rule asks for a resource yet. A relationship reported as not allowed joins two elements the metamodel does not relate: click the issue and press Delete.",
         signal: "validation-run",
         scope: "instance",
         highlight: [VALIDATE],

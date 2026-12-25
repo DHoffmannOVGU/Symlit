@@ -16,7 +16,7 @@ import {
 } from "./multiplicity";
 
 /** The kinds of element a model without a metamodel is made of. */
-const BUILT_IN_TYPE_IDS: ReadonlySet<string> = new Set(magicNodeTypeCatalog.map((kind) => kind.builtInTypeId));
+export const BUILT_IN_TYPE_IDS: ReadonlySet<string> = new Set(magicNodeTypeCatalog.map((kind) => kind.builtInTypeId));
 
 export interface ValidationIssue {
   type: "node" | "edge";
@@ -40,7 +40,8 @@ export interface ValidationAttribute {
 export interface ValidationModelNode {
   id: string;
   type?: string | null;
-  data?: { label?: string; typeId?: string; attributes?: ValidationAttribute[] } | null;
+  /** `type`: the name its type had when it was chosen. */
+  data?: { label?: string; typeId?: string; type?: string; attributes?: ValidationAttribute[] } | null;
 }
 
 export interface ValidationModelEdge {
@@ -144,7 +145,7 @@ export function validateInstanceModel(
       issues.push({
         type: "node",
         id: node.id,
-        message: `Node "${nodeLabel}" references missing type "${typeLabelById.get(data.typeId) || data.typeId}".`,
+        message: `Node "${nodeLabel}" references missing type "${data.type?.trim() || data.typeId}". It was deleted, or its metamodel is no longer used: choose another type in the element's editor.`,
       });
     }
 
@@ -233,23 +234,28 @@ function realizeEdges(
 
     const sourceAncestors = getTypeAncestors(sourceTypeId, metamodel.fitMap ?? metamodel.parentMap);
     const targetAncestors = getTypeAncestors(targetTypeId, metamodel.fitMap ?? metamodel.parentMap);
-    const matchingMetaEdges = metamodel.relationEdges.filter(
-      (meta) =>
-        !!meta.sourceTypeId &&
-        !!meta.targetTypeId &&
-        sourceAncestors.has(meta.sourceTypeId) &&
-        targetAncestors.has(meta.targetTypeId),
-    );
+    const definedBetween = (from: Set<string>, to: Set<string>) =>
+      metamodel.relationEdges.filter((meta) => !!meta.sourceTypeId && !!meta.targetTypeId && from.has(meta.sourceTypeId) && to.has(meta.targetTypeId));
+    const matchingMetaEdges = definedBetween(sourceAncestors, targetAncestors);
 
     // No metamodel says how the built-in kinds relate, so any relationship is fine between them (#487).
     if (matchingMetaEdges.length === 0 && BUILT_IN_TYPE_IDS.has(sourceTypeId) && BUILT_IN_TYPE_IDS.has(targetTypeId)) return;
 
     const allowed = matchingMetaEdges.some((meta) => meta.edgeType === edgeType);
     if (!allowed) {
+      const from = typeLabelById.get(sourceTypeId) || sourceTypeId;
+      const to = typeLabelById.get(targetTypeId) || targetTypeId;
+      // Drawn the wrong way round (#500).
+      const otherWay = matchingMetaEdges.length === 0 ? definedBetween(targetAncestors, sourceAncestors) : [];
+      const names = Array.from(new Set(otherWay.map((meta) => (meta.label ?? "").trim()).filter(Boolean)));
+      const advice =
+        otherWay.length > 0
+          ? ` The metamodel has ${names.length > 0 ? names.map((name) => `"${name}"`).join(", ") : "a relationship"} the other way round, ${to} → ${from}: reverse it.`
+          : "";
       issues.push({
         type: "edge",
         id: edge.id,
-        message: `Edge "${edgeLabel || "unnamed"}" is not allowed for ${typeLabelById.get(sourceTypeId) || sourceTypeId} → ${typeLabelById.get(targetTypeId) || targetTypeId}.`,
+        message: `Edge "${edgeLabel || "unnamed"}" is not allowed for ${from} → ${to}.${advice}`,
       });
       return;
     }

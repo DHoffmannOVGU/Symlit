@@ -57,6 +57,9 @@ function numbersRead(calculator: RelatedCalculator, related: RelatedElement, nam
  * the same rack ×116). What already takes the number into account is left
  * alone: a relationship with a quantity of its own, a formula that reads one,
  * or a value calculated with that very number ([installed] * [rate per unit]).
+ *
+ * `along "consists of"` reaches the parts of the parts, but not how many of
+ * each there are, so there the parts themselves are looked at too (#147).
  */
 export function uncountedElementIssues(
   graph: RelatedGraph,
@@ -98,6 +101,7 @@ export function uncountedElementIssues(
   };
 
   const problems: FormulaProblem[] = [];
+  const alongProblems: FormulaProblem[] = [];
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     for (const attribute of element?.attributes ?? []) {
@@ -115,17 +119,18 @@ export function uncountedElementIssues(
       for (const { node: aggregate, nested } of pathExpressions(node)) {
         if (nested || aggregate.kind !== "aggregate" || aggregate.fn !== "sum" || readsQuantity(aggregate)) continue;
         const own = factorsOf(id);
-        for (const related of calculator.related(id, aggregate.path[0].selector)) {
+        const { selector } = aggregate.path[0];
+        for (const related of calculator.related(id, selector)) {
           if (relationshipQuantity(related.via) !== undefined) continue;
           // Reached as a part or as the whole: the quantity on that relationship is the formula's to read.
-          if ((wholes.get(related.id) ?? []).some((entry) => entry.whole === id)) continue;
+          if (!selector.along && (wholes.get(related.id) ?? []).some((entry) => entry.whole === id)) continue;
           if ((wholes.get(id) ?? []).some((entry) => entry.whole === related.id)) continue;
           const many = Array.from(factorsOf(related.id)).filter(([key]) => !own.has(key));
           if (many.length === 0) continue;
           const product = many.reduce((total, [, quantity]) => total * quantity, 1);
           const numbers = numbersRead(calculator, related, references.filter((reference) => reference.within === aggregate).map((reference) => reference.name));
           if (numbers.has(product) || many.some(([, quantity]) => numbers.has(quantity))) continue;
-          problems.push({
+          (selector.along ? alongProblems : problems).push({
             attribute: nameAsWritten(attribute),
             formula,
             problem: `${related.name || "an element"} stands for ${quantityLabel(product)} in its whole, and is added up once`,
@@ -137,9 +142,16 @@ export function uncountedElementIssues(
       }
     }
   }
-  return groupedFormulaIssues(
-    problems,
-    (group) =>
-      `"${group.attribute}" ${group.where} may be too small: ${group.problem}. If it means all of them, give the relationship a quantity and multiply by it. Formula: ${group.formula}`,
-  );
+  return [
+    ...groupedFormulaIssues(
+      problems,
+      (group) =>
+        `"${group.attribute}" ${group.where} may be too small: ${group.problem}. If it means all of them, give the relationship a quantity and multiply by it. Formula: ${group.formula}`,
+    ),
+    ...groupedFormulaIssues(
+      alongProblems,
+      (group) =>
+        `"${group.attribute}" ${group.where} may be too small: ${group.problem}. "along" takes each element once and cannot read quantities; to count them, let each level add up the one below: [mass] + sum([quantity] * [total mass] of "consists of"). Formula: ${group.formula}`,
+    ),
+  ];
 }

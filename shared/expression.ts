@@ -21,11 +21,12 @@
  *               | ["own"] ("[attribute]" | name | type | description)
  *               | function "(" [expression ("," expression)*] ")"
  *               | "if" "(" expression "," expression "," expression ")"
- *               | aggregate "(" [expression] "of" selector ["where" expression] ")"
- *               | "divisor" "(" expression "of" selector ["where" expression] "," sum "," "method" ")"
+ *               | aggregate "(" [expression] reach ["where" expression] ")"
+ *               | "divisor" "(" expression reach ["where" expression] "," sum "," "method" ")"
  *               | "share" "(" "sum" "(" sum ")" comparator sum "along" selector ["by" "[attribute]"] ")"
- *               | quantifier "of" selector ["where" not] [("has" | "have") not]
+ *               | quantifier reach ["where" not] [("has" | "have") not]
  *               | "(" expression ")"
+ *   reach      := "of" selector | "along" selector
  *   selector   := ["incoming" | "outgoing"] "relationship" | "all" ["incoming" | "outgoing"]
  *   quantifier := any | some | all | every | none | no
  *
@@ -42,6 +43,10 @@
  * the related element. `own [x]` reads the element the formula or rule
  * belongs to from anywhere.
  *
+ * `of "feeds"` takes the elements one step away; `along "feeds"` those any
+ * number of steps away, each once, so that it ends on a ring (#147). Several
+ * relationships can lead to one of them, so `link` reads none there.
+ *
  * A phrase over related elements (`any of "consists of" where … has …`) has
  * no parentheses of its own, so its `where` and `has` end at the next `and`
  * or `or`; several conditions for them go in parentheses.
@@ -56,6 +61,7 @@ import {
   conditionOperatorText,
   dateText,
   numberLiteral,
+  printReach,
   printSelector,
   quoteText,
   tokenizeFormula,
@@ -257,6 +263,8 @@ const NO_TRUTH_RESULT =
   'A formula gives a number, a text or a date, not yes or no. For a text, write it in quotes: if([mass] > 5, "yes", "no").';
 const PICK_SHAPE = 'After "for" comes the name of a list\'s entry in quotes, right after the attribute: [flow] for "NH3".';
 const SHARE_LIMIT = "share compares a route's total with a number or own [attribute].";
+const ALONG_ONE_WAY = 'along goes one way, or it would come back at every step: along "feeds", along incoming "feeds", along all outgoing or along all incoming.';
+const ALONG_NO_LINK = 'link [x] reads the relationship to the next element, and along can go over several to reach one. Use of "relationship" for a single step.';
 const PHRASE_PART = (word: string) =>
   `"${word}" belongs to a phrase over related elements, such as any of "consists of" ${word} …; several conditions after where or has go in parentheses: where (… and …).`;
 
@@ -297,7 +305,7 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
   };
 
   /** Which related elements: what follows `of` or `along`. */
-  const selector = (): RelatedSelector => {
+  const selector = (after: "of" | "along" = "of"): RelatedSelector => {
     if (isWord(peek(), "all")) {
       position += 1;
       if (isWord(peek(), "outgoing") || isWord(peek(), "incoming")) {
@@ -311,13 +319,28 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     }
     const name = tokens[position++];
     if (name?.type !== "string" || !name.value.trim()) {
-      throw new Error('After "of" comes a relationship\'s name in quotes, for example of "consists of", or all.');
+      throw new Error(`After "${after}" comes a relationship's name in quotes, for example ${after} "consists of", or all${after === "along" ? " outgoing" : ""}.`);
     }
     return { direction, relationship: name.value.trim(), start: name.start, end: name.end };
   };
 
+  /** The related elements an aggregate or a phrase looks at, from "of" (the next ones) or "along" (however many steps away) on. */
+  const reach = (): RelatedSelector => {
+    if (!isWord(tokens[position++], "along")) return selector();
+    const found = selector("along");
+    if (found.direction === "both") throw new Error(ALONG_ONE_WAY);
+    return { ...found, along: true };
+  };
+  const startsReach = (token: FormulaToken | undefined) => isWord(token, "of") || isWord(token, "along");
+  /** Along several steps there is no one relationship to read (`parts`: what is read on the elements reached). */
+  const assertNoLink = (step: Step, parts: Array<Expr | null>) => {
+    if (step.selector.along && parts.some((part) => part && frameReferences(part).some(({ scope }) => scope === "link"))) throw new Error(ALONG_NO_LINK);
+  };
+
   /** How two steps are written, for who wrote `of … of …`; `position` is at the second "of". */
   const twoSteps = (fn: PathFunction, value: Expr | null, first: Step): string => {
+    // An element that several of the steps in between lead to would count for each of them.
+    if (first.selector.along || isWord(peek(), "along")) return "Follow one relationship here, and give the elements in between a Related Formula for the other.";
     position += 1;
     let second: RelatedSelector | null = null;
     try {
@@ -359,15 +382,16 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
   /** The rest of an aggregate, from "of" to its closing parenthesis. */
   const aggregate = (fn: PathFunction, value: Expr | null): Expr => {
     needsRelated();
-    if (!isWord(tokens[position++], "of")) {
+    if (!startsReach(peek())) {
       throw new Error(fn === "count" ? COUNT_SIGNATURE : `${fn} over related elements reads ${fn}([attribute] of "relationship").`);
     }
-    const step: Step = { selector: selector(), where: null };
+    const step: Step = { selector: reach(), where: null };
     if (isWord(peek(), "where")) {
       position += 1;
       step.where = expression();
     }
-    if (isWord(peek(), "of")) {
+    assertNoLink(step, [value, step.where]);
+    if (startsReach(peek())) {
       // sum([x] of "made by" of "contains"): two steps (#183).
       throw new Error(`An aggregate follows one relationship only, not "of … of …". ${twoSteps(fn, value, step)}`);
     }
@@ -417,11 +441,10 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     return { kind: "share", value, operator: operator as RouteOperator, limit, path: [step], by };
   };
 
-  /** any of "consists of" where … has …, from "of" on. */
+  /** any of "consists of" where … has …, from "of" (or "along") on. */
   const quantified = (quantifier: Quantifier): Expr => {
     needsRelated();
-    position += 1; // "of"
-    const step: Step = { selector: selector(), where: null };
+    const step: Step = { selector: reach(), where: null };
     if (isWord(peek(), "where")) {
       position += 1;
       step.where = not();
@@ -431,6 +454,7 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
       position += 1;
       has = not();
     }
+    assertNoLink(step, [step.where, has]);
     return { kind: "quantified", quantifier, path: [step], has };
   };
 
@@ -461,7 +485,7 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     }
     // any of "consists of" …: a condition over related elements.
     const quantifier = QUANTIFIER_WORDS.get(lower);
-    if (quantifier && isWord(peek(), "of")) return quantified(quantifier);
+    if (quantifier && startsReach(peek())) return quantified(quantifier);
     const called = isSymbol(peek(), "(");
     // time, time in h, time when [level] < 5: a balance space's span.
     if (lower === "time" && !called) {
@@ -520,8 +544,8 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
     if (!called) throw new Error(`"${token.value}" needs its values in parentheses: ${signature}.`);
     position += 1;
     // count(of "consists of"): counts related elements, without a value.
-    if (isAggregate && isWord(peek(), "of")) {
-      if (fnName !== "count") throw new Error(`${fnName} needs a value before "of": ${fnName}([attribute] of …).`);
+    if (isAggregate && startsReach(peek())) {
+      if (fnName !== "count") throw new Error(`${fnName} needs a value before "${wordOf(peek())}": ${fnName}([attribute] of …).`);
       return aggregate("count", null);
     }
     const args: Expr[] = [];
@@ -530,7 +554,7 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
       // max([level] over time): the value over a balance space's span.
       if (isWord(peek(), "over")) return overTime(fnName, args[0]);
       // sum([mass] of "consists of"): the value is followed by "of".
-      if (isAggregate && isWord(peek(), "of")) {
+      if (isAggregate && startsReach(peek())) {
         if (fnName === "count") throw new Error(COUNT_SIGNATURE);
         return aggregate(fnName as PathFunction, args[0]);
       }
@@ -943,7 +967,7 @@ export function printExpression(node: Expr): string {
       }
       case "quantified": {
         const [step] = current.path;
-        const parts = [`${current.quantifier} of ${printSelector(step.selector)}`];
+        const parts = [`${current.quantifier} ${printReach(step.selector)}`];
         if (step.where) parts.push(`where ${condition(step.where, "part")}`);
         if (current.has) parts.push(`${current.quantifier === "all" ? "have" : "has"} ${condition(current.has, "part")}`);
         return open ? `(${parts.join(" ")})` : parts.join(" ");
@@ -987,7 +1011,7 @@ export function printExpression(node: Expr): string {
         const given = current.value ? `${condition(current.value, "top")} ` : "";
         const where = step.where ? ` where ${condition(step.where, "top")}` : "";
         const sharesOut = current.sharesOut ? `, ${value(current.sharesOut.total)}, ${quoteText(current.sharesOut.method)}` : "";
-        return `${current.fn}(${given}of ${printSelector(step.selector)}${where}${sharesOut})`;
+        return `${current.fn}(${given}${printReach(step.selector)}${where}${sharesOut})`;
       }
       case "share": {
         const [step] = current.path;

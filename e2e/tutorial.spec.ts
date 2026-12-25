@@ -99,15 +99,16 @@ test("a learner works through the whole tutorial, and every step checks the resu
   await page.getByTestId("input-attr-value-0").fill("12");
   await saveEditor(page);
   await expectDone(page, "set-value");
-  // From the camera to the drone is not the way the metamodel relates them.
+  // A camera on a battery is not what the metamodel allows.
   const modelEdges = await page.locator(".react-flow__edge").count();
-  await connect(page, "Nose camera", "top", "Courier X1", "top");
+  await connect(page, "Nose camera", "top", "Pack B", "top");
   await expect(page.locator(".react-flow__edge")).toHaveCount(modelEdges + 1);
   await expectStays(page, "connect-instances", "current");
   await page.locator(".react-flow__pane").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.locator(".react-flow__edge")).toHaveCount(modelEdges);
-  await connect(page, "Courier X1", "top", "Nose camera", "top");
+  // Drawn from the camera to the drone, the line is turned round (#500).
+  await connect(page, "Nose camera", "top", "Courier X1", "top");
   await expectDone(page, "connect-instances");
   await saveDiagram(page);
   await finishLesson(page, 2);
@@ -285,26 +286,30 @@ test("the PPR tutorial leads from a requirement to product, process and resource
   await saveDiagram(page);
   await expectDone(page, "save-metamodel");
   await openOtherProject(page, "Bracket");
-  // The trace runs from what satisfies to the requirement, not back.
-  await connect(page, "Carries 5 kg", "left", "Bracket", "left");
-  await expectStays(page, "trace-load", "current");
-  await connect(page, "Bracket", "top", "Carries 5 kg", "bottom");
-  await expectDone(page, "trace-load");
-  await add("Requirement", "Mounting angle", "90 degrees, plus or minus 1");
-  await expectDone(page, "add-requirement");
-  await connect(page, "Bracket", "right", "Mounting angle", "right");
-  await lesson(1);
-
-  // --- Lesson 3: derive the process ---
-  await add("Process", "Bending", "15");
-  await expectDone(page, "add-process");
-  // The process does not go into the product: the Blank goes into Bending.
   const undoLastLine = async () => {
     const edges = await page.locator(".react-flow__edge").count();
     await page.locator(".react-flow__pane").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("ControlOrMeta+z");
     await expect(page.locator(".react-flow__edge")).toHaveCount(edges - 1);
   };
+  // It is the Bracket that carries the load, not the Blank.
+  await connect(page, "Blank", "left", "Carries 5 kg", "left");
+  await expectStays(page, "trace-load", "current");
+  await undoLastLine();
+  // Drawn from the requirement to the product, the line is turned round (#500).
+  await connect(page, "Carries 5 kg", "bottom", "Bracket", "top");
+  await expectDone(page, "trace-load");
+  await add("Requirement", "Mounting angle", "90 degrees, plus or minus 1");
+  await expectDone(page, "add-requirement");
+  await connect(page, "Bracket", "right", "Mounting angle", "right");
+  // Between two requirements the metamodel has nothing: the line stays, and validating reports it below.
+  await connect(page, "Carries 5 kg", "right", "Mounting angle", "left");
+  await lesson(1);
+
+  // --- Lesson 3: derive the process ---
+  await add("Process", "Bending", "15");
+  await expectDone(page, "add-process");
+  // The process does not go into the product: the Blank goes into Bending.
   await connect(page, "Bending", "top", "Blank", "bottom");
   await expectStays(page, "process-input", "current");
   await undoLastLine();
@@ -314,12 +319,12 @@ test("the PPR tutorial leads from a requirement to product, process and resource
   await lesson(2);
 
   // --- Lesson 4: check completeness ---
-  // The trace drawn the wrong way round above is not in the metamodel: it is reported.
+  // The line between two requirements above is not in the metamodel: it is reported, before the rules (#500).
   await page.getByTestId("button-toolbar-validate").click();
   await expect(issues).toContainText("Corrosion protection: Nothing satisfies this requirement yet.");
   await expect(issues).toContainText("is not allowed");
   await expectDone(page, "validate");
-  await page.getByTestId("validation-issue-1").click();
+  await page.getByTestId("validation-issue-0").click();
   await page.keyboard.press("Delete");
   const confirmDelete = page.getByRole("alertdialog").getByRole("button", { name: /delete/i });
   if (await confirmDelete.isVisible().catch(() => false)) await confirmDelete.click();

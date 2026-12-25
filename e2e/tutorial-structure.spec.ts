@@ -108,16 +108,17 @@ test("Structure and views: what a relationship says, Generalization, one element
   await attributeIndex(page, "mass");
   await cancelEditor(page);
   await expectDone(page, "add-grinder");
-  // Drawn from the grinder to E1, it is no part of E1.
+  // The grinder is a part of E1, not of the boiler.
   const edgesBefore = await page.locator(".react-flow__edge").count();
-  await connect(page, "New Grinder", "left", "E1", "bottom");
+  await connect(page, "New Grinder", "left", "Boiler", "bottom");
   await expect(page.locator(".react-flow__edge")).toHaveCount(edgesBefore + 1);
   await expectNotDone(page, "compose-grinder");
   await waitForStillCanvas(page);
   await page.locator(".react-flow__pane").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.locator(".react-flow__edge")).toHaveCount(edgesBefore);
-  await connect(page, "E1", "right", "New Grinder", "top");
+  // Drawn from the part to the whole, the line is turned round (#500).
+  await connect(page, "New Grinder", "top", "E1", "right");
   await confirmSuggestion(page);
   await expectDone(page, "compose-grinder");
   await saveDiagram(page);

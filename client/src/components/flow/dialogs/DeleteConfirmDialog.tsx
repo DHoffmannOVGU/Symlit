@@ -18,6 +18,8 @@ type DeleteConfirmDialogProps = {
   description?: string;
   /** The button that does it. */
   action?: string;
+  /** What deleting it does elsewhere, if anything. */
+  consequence?: string | null;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
 };
@@ -26,8 +28,9 @@ export function DeleteConfirmDialog({
   open,
   label,
   title = "Delete item?",
-  description = `This will permanently delete ${label || "this item"}. This action cannot be undone.`,
+  description = `This deletes ${label || "this item"}. Undo (Ctrl+Z) brings it back until you leave the diagram.`,
   action = "Delete",
+  consequence,
   onOpenChange,
   onConfirm,
 }: DeleteConfirmDialogProps) {
@@ -47,6 +50,11 @@ export function DeleteConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
+          {consequence ? (
+            <p className="text-sm font-medium text-amber-700 dark:text-amber-500" role="status" data-testid="delete-consequence">
+              {consequence}
+            </p>
+          ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

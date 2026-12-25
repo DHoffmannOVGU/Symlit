@@ -220,10 +220,6 @@ export function useDiagramValidation({
 
     if (projectType !== "instance") return;
 
-    const issues: ValidationIssue[] = modelRuleIssues(modelRules, nodes, edges, ruleGraph, {
-      projectType,
-      inheritedRuleIds: inheritedModelRuleIds,
-    });
     const structuralIssues = validateInstanceModel(
       {
         nodes: nodes.map((node) => ({
@@ -254,7 +250,11 @@ export function useDiagramValidation({
       // Multiplicities count the relationships of all the model's diagrams, as formulas and rules do.
       ruleGraph ? wholeModelOf(ruleGraph) : undefined,
     );
-    issues.push(...structuralIssues);
+    // First what is wrong with elements and relationships: a rule may only fail because of it (#500).
+    const issues: ValidationIssue[] = [
+      ...structuralIssues,
+      ...modelRuleIssues(modelRules, nodes, edges, ruleGraph, { projectType, inheritedRuleIds: inheritedModelRuleIds }),
+    ];
     issues.push(...targetIssues(), ...kindIssues());
     issues.push(...invalidFormulaIssues(nodes.map(graphElementOf)));
     // An icon an element cannot show (a misspelt name, a missing symbol) shows the box (#57).

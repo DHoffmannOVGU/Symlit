@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useReactFlow } from "@xyflow/react";
 import { api, type PatternListing } from "@shared/routes";
 import { fitsSlot, type PatternSlotSummary } from "@shared/patterns";
-import { configurationProblems, defaultConfiguration } from "@shared/variability";
+import { configurationProblems, defaultConfiguration, toggleFeature } from "@shared/variability";
 import { apiCall } from "@/lib/api-client";
 import { PATTERN_DRAG_MIME, subscribeDiagramEvent } from "@/lib/diagram-events";
 import { useToast } from "@/hooks/use-toast";
@@ -237,41 +237,11 @@ export function usePatternInsertFlow(
     [configuration, pattern],
   );
 
-  /** Ticks or unticks an option, keeping the choice tidy: parents come along, children go with it, alternatives exclude each other. */
+  /** Ticks or unticks an option; what follows from it is decided in shared/variability.ts. */
   const toggleOption = useCallback(
     (optionName: string, on: boolean) => {
       const model = pattern?.featureModel;
-      if (!model) return;
-      const same = (a: string | null, b: string | null) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
-      const find = (name: string | null) => model.features.find((feature) => same(feature.name, name));
-      const descendants = (name: string): string[] =>
-        model.features.filter((feature) => same(feature.parent, name)).flatMap((feature) => [feature.name, ...descendants(feature.name)]);
-      setConfiguration((current) => {
-        const next = new Set(current);
-        const feature = find(optionName);
-        if (!feature) return current;
-        if (!on) {
-          [feature.name, ...descendants(feature.name)].forEach((name) => next.delete(name));
-          return [...next];
-        }
-        if (feature.link === "alternative") {
-          model.features
-            .filter((other) => other !== feature && other.link === "alternative" && same(other.parent, feature.parent))
-            .forEach((other) => [other.name, ...descendants(other.name)].forEach((name) => next.delete(name)));
-        }
-        for (let current: typeof feature | undefined = feature; current; current = find(current.parent)) {
-          next.add(current.name);
-        }
-        const addMandatory = (name: string) =>
-          model.features
-            .filter((child) => same(child.parent, name) && child.link === "mandatory")
-            .forEach((child) => {
-              next.add(child.name);
-              addMandatory(child.name);
-            });
-        addMandatory(feature.name);
-        return [...next];
-      });
+      if (model) setConfiguration((current) => toggleFeature(model, current, optionName, on));
     },
     [pattern],
   );

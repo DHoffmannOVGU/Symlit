@@ -216,6 +216,19 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - One relationship per aggregate. For a second step, write one aggregate inside the other; the inner
   one is taken on each related element: `sum(count(of "contains") of "consists of")`. For a total
   over several levels, the related elements read their own Related Formula, as in the last example.
+- `along` instead of `of` goes on from element to element, over any number of steps, and takes every
+  element it reaches **once**, also when several ways lead to it:
+  `count(along "feeds" where [nitrate] > 50)`, `max([nitrate] along incoming "feeds")`,
+  `list(name along "depends on")`.
+  - It ends on a ring by itself. An element on the ring is then reached too, coming round, so it counts
+    itself; `where name != own name` leaves it out.
+  - It goes one way: with the relationship, against it (`along incoming "feeds"`), or over every
+    relationship (`along all outgoing`, `along all incoming`).
+  - It adds up elements, not quantities on the way: for the mass of 4 wheels, let each level add up the
+    one below, as in the last example. Validate points it out. For the same reason it cannot read a
+    relationship's attributes (`link [x]`).
+  - Names after `along` stay names, since they stand for elements and relationships of several types: a
+    rename is not followed.
 - A loop (a rework path back to an earlier step, a recycle in a process) has a value when less comes
   back each round than went in, for example `[time] + sum([share] * [total] of "next")` with a 5 % share
   back. Symlit solves the loop's values together, as equations, so a recycle with a small purge or a
@@ -226,8 +239,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
-- `share` is the one aggregate that goes further than one step: it follows a relationship from this
-  element to where it ends, keeps every route apart, and gives the percentage of routes whose total
+- `share` keeps routes apart: it follows a relationship from this element to where it ends, route by
+  route, and gives the percentage of routes whose total
   meets a comparison:
   `share(sum([duration]) <= 240 along "followed by" by [share])` is the share of patients who are
   through within 240 minutes. A mean cannot say that: where routes come together in one element, one

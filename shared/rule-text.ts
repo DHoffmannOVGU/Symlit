@@ -29,6 +29,7 @@ import {
   readCondition,
   scopedReferences,
   type Expr,
+  type NamedSelector,
   type Quantifier,
 } from "./expression";
 import { operatorTakesNoValue, printConditionValue, quoteText, type ConditionOperator, type RelatedSelector } from "./formula";
@@ -167,6 +168,8 @@ function comparisonOf(node: Expr): RuleBuilderComparison | null {
   }
   if (node.kind !== "quantified") return null;
   const [{ selector, where }] = node.path;
+  // The lists look one step away.
+  if (selector.along) return null;
   const direction: RuleBuilderComparison["direction"] = selector.direction === "both" ? "any" : selector.direction;
   let targetType = "all";
   if (where) {
@@ -294,10 +297,10 @@ export interface RuleTextContext {
 }
 
 interface RuleSpans {
-  /** `scoped`: an attribute of related elements, not of the element the rule looks at. */
-  references: Array<{ name: string; start: number; end: number; scoped: boolean }>;
+  /** `scoped`: an attribute of related elements, not of the element the rule looks at. `along`: of those any number of steps away. */
+  references: Array<{ name: string; start: number; end: number; scoped: boolean; along: boolean }>;
   /** `nested`: reached from a related element, where what it may stand for is not known here. */
-  selectors: Array<{ relationship: string; direction: RelatedSelector["direction"]; start: number; end: number; nested: boolean }>;
+  selectors: NamedSelector[];
   types: Array<{ value: string; start: number; end: number }>;
 }
 
@@ -313,7 +316,7 @@ function ruleSpans(condition: Expr | null): RuleSpans {
     }
   }
   return {
-    references: scopedReferences(condition).map(({ name, start, end, within }) => ({ name, start, end, scoped: within !== null })),
+    references: scopedReferences(condition).map(({ name, start, end, within }) => ({ name, start, end, scoped: within !== null, along: within?.path[0].selector.along ?? false })),
     selectors: namedSelectors(condition),
     types,
   };
@@ -379,12 +382,13 @@ export function storeRuleCondition(text: string, context: RuleTextContext): stri
   const spans = ruleSpans(condition);
   return rewrite(text, [
     ...spans.references.map((reference) => {
-      if (reference.name.startsWith(ATTRIBUTE_PREFIX)) return { ...reference, replacement: null };
+      // Along several steps names fit every element and relationship on the way; an id only some.
+      if (reference.along || reference.name.startsWith(ATTRIBUTE_PREFIX)) return { ...reference, replacement: null };
       const id = linkedAttribute(reference.name, reference.scoped ? context.relatedAttributes : context.ownAttributes);
       return { ...reference, replacement: id ? `[${ATTRIBUTE_PREFIX}${id}]` : null };
     }),
     ...spans.selectors.map((selector) => {
-      if (selector.nested || selector.relationship.startsWith(RELATIONSHIP_PREFIX)) return { ...selector, replacement: null };
+      if (selector.nested || selector.along || selector.relationship.startsWith(RELATIONSHIP_PREFIX)) return { ...selector, replacement: null };
       const ids = new Set(context.relationCandidates(selector.relationship, selector.direction));
       return { ...selector, replacement: ids.size === 1 ? `"${RELATIONSHIP_PREFIX}${Array.from(ids)[0]}"` : null };
     }),
