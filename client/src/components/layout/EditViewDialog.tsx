@@ -25,7 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useLocation } from "wouter";
+import { useLocation, useRoute } from "wouter";
 
 interface EditViewDialogProps {
   view: View | null;
@@ -44,6 +44,7 @@ type EditViewErrors = Partial<Record<keyof EditViewValues, string>>;
 export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps) {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const [, openDiagram] = useRoute("/project/:id/view/:viewId");
   const updateView = useUpdateView();
   const deleteView = useDeleteView();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -103,8 +104,9 @@ export function EditViewDialog({ view, open, onOpenChange }: EditViewDialogProps
         description: "The diagram has been deleted.",
       });
       onOpenChange(false);
-      // If we are currently on this view's page, redirect to project overview
-      setLocation(`/project/${view.projectId}`);
+      // Only the deleted diagram's own page is left. Another open diagram stays, with what is
+      // not saved in it.
+      if (Number(openDiagram?.viewId) === view.id) setLocation(`/project/${view.projectId}`);
     } catch (error) {
       toast({
         title: "Delete failed",
