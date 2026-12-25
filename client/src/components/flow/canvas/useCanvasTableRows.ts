@@ -6,6 +6,8 @@ import type { GraphAttribute } from "@shared/related-formula";
 import { unfoldAttributes } from "@shared/value-lists";
 import { useValueLists } from "@/components/lists/ValueLists";
 import type { NodeAttribute } from "../types";
+import type { EdgeTableRow, NodeTableRow } from "./CanvasTableMode";
+import { useFilteredRows } from "./useFilteredRows";
 import { type CustomEdgeData } from "../edges/CustomEdges";
 import { evaluateModelRuleResults } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
@@ -14,6 +16,20 @@ export interface UseCanvasTableRowsParams {
   nodeTableFilter: string;
   edgeTableFilter: string;
 }
+
+/** What the elements' filter looks in. */
+const elementText = (row: NodeTableRow) =>
+  [
+    row.name,
+    row.type,
+    row.description,
+    ...row.tags.map((tag) => tag.label),
+    ...row.attributes.flatMap((attr) => [attr.name, displayAttributeValue(attr), attr.unit]),
+  ].join(" ");
+
+/** What the relationships' filter looks in. */
+const relationshipText = (row: EdgeTableRow) =>
+  [row.name, row.type, row.description, row.sourceName, row.targetName].join(" ");
 
 export function useCanvasTableRows({
   nodeTableFilter,
@@ -105,46 +121,16 @@ export function useCanvasTableRows({
     [edges, nameById],
   );
 
-  const normalizedNodeTableFilter = nodeTableFilter.trim().toLowerCase();
-  const normalizedEdgeTableFilter = edgeTableFilter.trim().toLowerCase();
-
-  const filteredNodeTableRows = useMemo(() => {
-    if (!normalizedNodeTableFilter) return nodeTableRows;
-    return nodeTableRows.filter((row) =>
-      [
-        row.name,
-        row.type,
-        row.description,
-        ...row.tags.map((tag) => tag.label),
-        ...row.attributes.flatMap((attr) => [attr.name, displayAttributeValue(attr), attr.unit]),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalizedNodeTableFilter),
-    );
-  }, [nodeTableRows, normalizedNodeTableFilter]);
-
-  const filteredEdgeTableRows = useMemo(() => {
-    if (!normalizedEdgeTableFilter) return edgeTableRows;
-    return edgeTableRows.filter((row) =>
-      [
-        row.name,
-        row.type,
-        row.description,
-        row.sourceName,
-        row.targetName,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalizedEdgeTableFilter),
-    );
-  }, [edgeTableRows, normalizedEdgeTableFilter]);
+  const elements = useFilteredRows(nodeTableRows, nodeTableFilter, elementText);
+  const relationships = useFilteredRows(edgeTableRows, edgeTableFilter, relationshipText);
 
   return {
     nodeTableRows,
     attributeColumns,
-    filteredNodeTableRows,
+    filteredNodeTableRows: elements.rows,
+    onTypeInNode: elements.keep,
     edgeTableRows,
-    filteredEdgeTableRows,
+    filteredEdgeTableRows: relationships.rows,
+    onTypeInEdge: relationships.keep,
   };
 }

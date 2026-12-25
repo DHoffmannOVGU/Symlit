@@ -13,7 +13,7 @@ import {
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { fittingTypes } from "@shared/same-as";
 import { useFlow } from "@/hooks/use-flow";
-import { useView } from "@/hooks/use-views";
+import { useModelRules, useView } from "@/hooks/use-views";
 import type { NodeAttribute, NodeData } from "../types";
 import { useMetamodelParts } from "../hooks/useMetamodelParts";
 import { useDiagramStore } from "./DiagramStoreProvider";
@@ -80,7 +80,14 @@ function useDiagramModelValue({
   const { availablePartDefNodes, availablePartDefEdges, referencedModelRules, referencedRelationTypes } =
     metamodelParts;
 
-  const localModelRules = useMemo(() => viewQuery.data?.modelRules ?? [], [viewQuery.data?.modelRules]);
+  /** The rules written here: a model's apply to all its diagrams (#530), a metamodel's and a pattern's are the diagram's own. */
+  const rulesOfWholeModel = projectType === "instance" && viewQuery.data !== undefined && !isPatternView;
+  const { data: wholeModelRules } = useModelRules(projectId, projectType === "instance");
+  const diagramRules = viewQuery.data?.modelRules;
+  const localModelRules = useMemo(
+    () => (rulesOfWholeModel ? wholeModelRules : diagramRules) ?? [],
+    [diagramRules, rulesOfWholeModel, wholeModelRules],
+  );
   const activeModelRules = useMemo(
     () =>
       projectType === "metamodel"
@@ -168,6 +175,7 @@ function useDiagramModelValue({
       isExternalNode,
       ...metamodelParts,
       localModelRules,
+      rulesOfWholeModel,
       activeModelRules,
       inheritedModelRuleIds,
       typeMetaById,
@@ -189,6 +197,7 @@ function useDiagramModelValue({
       isExternalNode,
       metamodelParts,
       localModelRules,
+      rulesOfWholeModel,
       activeModelRules,
       inheritedModelRuleIds,
       typeMetaById,

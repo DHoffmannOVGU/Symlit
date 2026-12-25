@@ -17,7 +17,7 @@
  * attribute without a unit fits anything. Nothing here changes a value: the
  * findings are warnings Validate shows.
  */
-import { literalValue, readFormula, readOptionsOf, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ReferenceScope, type ShareExpr } from "./expression";
+import { literalValue, readFormula, readOptionsOf, scopedComparisons, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ReferenceScope, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
   resolveAttributeReference,
@@ -42,7 +42,7 @@ import {
   unitProduct,
   type Unit,
 } from "./unit-algebra";
-import { FORMULA_FUNCTIONS } from "./formula";
+import { FORMULA_FUNCTIONS, type RelatedSelector } from "./formula";
 
 /**
  * What a part of a formula is known to be: a value in a unit; a plain value
@@ -166,8 +166,10 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
   const unitOf = (reference: ReferenceExpr) =>
     reference.scope === "own" ? sources.own(reference.name) : sources.reference(reference.name, reference.scope);
   switch (node.kind) {
-    case "number":
-      return plain(node.value);
+    case "number": {
+      const unit = parseUnit(node.unit);
+      return unit ? { kind: "unit", unit, factor: 1 } : plain(node.value);
+    }
     case "reference":
       return unitOf(node);
     case "negate":
@@ -259,6 +261,10 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
   }
 }
 
+/** Whether a side of a comparison is a number without a unit, or a text, written in the condition. */
+const fitsAnyUnit = (side: Expr): boolean =>
+  literalValue(side) !== null && !(side.kind === "number" && side.unit) && !(side.kind === "negate" && side.operand.kind === "number" && side.operand.unit);
+
 /**
  * A comparison of two values that are read or calculated compares two units:
  * `[max voltage] < own [voltage]`. A number or text written in the condition
@@ -275,7 +281,7 @@ export function checkCondition(condition: Expr, sources: UnitSources, warn: (mes
       checkCondition(condition.operand, sources, warn);
       return;
     case "compare":
-      if (!condition.right || literalValue(condition.left) !== null || literalValue(condition.right) !== null) return;
+      if (!condition.right || fitsAnyUnit(condition.left) || fitsAnyUnit(condition.right)) return;
       agree(inferUnit(condition.left, sources, warn), inferUnit(condition.right, sources, warn), "compares", warn);
       return;
     case "quantified":
@@ -380,6 +386,55 @@ export class FormulaUnits {
     return Array.from(problems);
   }
 
+  /**
+   * What does not fit in a requirement's check (shared/requirement-check.ts),
+   * which is read on each of the elements that satisfy it. A number without
+   * a unit fits one unit only, so elements whose values are in different
+   * ones cannot be compared with the same number. `isFollowed`: whether a
+   * selector names the relationship that leads to them.
+   */
+  checkProblems(requirement: GraphElement, elements: RelatedElement[], check: Expr, isFollowed: (selector: RelatedSelector) => boolean): string[] {
+    const problems = new Set<string>();
+    const warn = (message: string) => void problems.add(message);
+    const { own } = this.sourcesOf(requirement);
+    const sources = elements.map((element): UnitSources => ({
+      reference: this.unitsAt(element),
+      own,
+      related: (path, said) => this.related(isFollowed(path.path[0].selector) ? requirement : element, path, own, said),
+      time: () => this.calculator.timeUnitOf(element.id),
+    }));
+    for (const each of sources) checkCondition(check, each, warn);
+    for (const { left, right } of scopedComparisons(check).flatMap(({ node, related }) => (related ? [] : [node]))) {
+      if (!right || fitsAnyUnit(left) === fitsAnyUnit(right)) continue;
+      const read = fitsAnyUnit(left) ? right : left;
+      const units = sources.flatMap((each, index) => {
+        const unit = inferUnit(read, each, () => {});
+        return unit.kind === "unit" ? [{ unit: unit.unit, element: elements[index] }] : [];
+      });
+      const [first] = units;
+      const other = units.find(({ unit }) => !sameDimension(unit, first.unit) || !sameScale(unit.scale, first.unit.scale));
+      if (!other) continue;
+      warn(
+        `it compares one number with values in ${first.unit.text || "no unit"} (${first.element.name || "an element"}) and ${other.unit.text || "no unit"} (${other.element.name || "an element"})` +
+          (sameDimension(first.unit, other.unit) ? `: 1 ${first.unit.text} = ${formatFactor(conversionFactor(first.unit, other.unit))} ${other.unit.text}` : ", which measure different things"),
+      );
+    }
+    return Array.from(problems);
+  }
+
+  /** The units of what is read of a related element, or of the relationship to it. */
+  private unitsAt(candidate: RelatedElement) {
+    return (name: string, scope?: ReferenceScope): InferredUnit => {
+      try {
+        if (scope === "link") return candidate.via ? this.attributeUnit(candidate.via, resolveAttributeReference(name, candidate.via.attributes, undefined, "any")) : UNKNOWN;
+        const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate, "any");
+        return this.attributeUnit(holder, attribute);
+      } catch {
+        return UNKNOWN;
+      }
+    };
+  }
+
   /** Where an element's formula (of the attribute `exclude`) or a rule about it gets its units from. */
   private sourcesOf(owner: GraphElement, exclude?: string): UnitSources {
     const own = (name: string): InferredUnit => {
@@ -409,15 +464,7 @@ export class FormulaUnits {
   ): InferredUnit {
     const [step] = node.path;
     const related: RelatedElement[] = this.calculator.related(owner.id, step.selector);
-    const ofCandidate = (candidate: RelatedElement) => (name: string, scope?: ReferenceScope): InferredUnit => {
-      try {
-        if (scope === "link") return candidate.via ? this.attributeUnit(candidate.via, resolveAttributeReference(name, candidate.via.attributes, undefined, "any")) : UNKNOWN;
-        const { owner: holder, attribute } = resolveRelatedAttribute(name, candidate, "any");
-        return this.attributeUnit(holder, attribute);
-      } catch {
-        return UNKNOWN;
-      }
-    };
+    const ofCandidate = (candidate: RelatedElement) => this.unitsAt(candidate);
     if (node.kind === "share") return this.share(owner, node, ofCandidate, own, warn);
     const nested = this.nested(own, warn);
     for (const condition of [step.where, node.kind === "quantified" ? node.has : null]) {

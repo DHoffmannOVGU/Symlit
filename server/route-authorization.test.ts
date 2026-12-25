@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 import { api } from "@shared/routes";
@@ -135,5 +136,54 @@ describe("route authorization", () => {
     assert.ok(await storage.getProject(project.id), "the project is still there");
     assert.ok(await storage.getView(view.id), "the diagram is still there");
     assert.equal((await storage.getFlow(view.id)).nodes.length, 1, "the element is still there");
+  });
+
+  test("another user's project is refused however its path is written, and an own element does not stand in for it", async () => {
+    const stranger = await storage.getOrCreateUser("route-spelling-stranger");
+    const project = await storage.createProject({ userId: stranger.id, name: "Not mine", projectType: "metamodel" });
+    const view = await storage.createView({ projectId: project.id, name: "Hidden" });
+    const element = (id: string) => ({ id, type: "part", position: { x: 0, y: 0 }, data: { label: id } });
+    await storage.syncFlow(view.id, [element("aliens")], []);
+    // An own element whose id, as written in a path, reads as the other's.
+    const own = await storage.createProject({ userId: (await storage.getOrCreateUser("local")).id, name: "Mine", projectType: "metamodel" });
+    const ownView = await storage.createView({ projectId: own.id, name: "Mine" });
+    await storage.syncFlow(ownView.id, [element("%61liens")], []);
+
+    // `fetch` tidies paths up, so these are sent as they are.
+    const { port } = new URL(baseUrl);
+    const status = (method: string, path: string) =>
+      new Promise<number>((resolve, reject) => {
+        const request = http.request({ host: "127.0.0.1", port, method, path }, (response) => {
+          response.resume();
+          response.on("end", () => resolve(response.statusCode!));
+        });
+        request.on("error", reject);
+        request.end();
+      });
+    const encoded = (id: number) => Array.from(String(id), (digit) => `%3${digit}`).join("");
+    const paths = [
+      `/api/Projects/${project.id}`,
+      `/API/projects/${project.id}`,
+      `/api/projects/${encoded(project.id)}`,
+      `/api/projects/${project.id}%23`,
+      `/api/projects/${project.id}#x`,
+      `/api//projects/${project.id}`,
+      `${baseUrl}/api/projects/${project.id}`,
+      `/api/Views/${view.id}`,
+      `/api/views/${encoded(view.id)}/flow`,
+      `${baseUrl}/api/views/${view.id}/flow`,
+      "/api/Nodes/aliens",
+      "/api/nodes/%61liens",
+    ];
+    for (const path of paths) {
+      for (const method of ["GET", "DELETE"]) {
+        const answered = await status(method, path);
+        assert.ok(answered === 403 || answered === 404, `${method} ${path} -> ${answered}`);
+      }
+    }
+    assert.ok(await storage.getProject(project.id), "the project is still there");
+    assert.ok(await storage.getView(view.id), "the diagram is still there");
+    assert.equal(await status("GET", "/api/projects/%E0%A4%A"), 400, "a path that cannot be decoded");
+    assert.equal(await status("GET", `/api/projects/${encoded(own.id)}`), 200, "the own project, written the same way");
   });
 });

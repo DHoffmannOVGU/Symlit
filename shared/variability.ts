@@ -220,7 +220,10 @@ export function configurationProblems(model: FeatureModel, chosenNames: Iterable
 /** The configuration to start from: mandatory features, and the first of each alternative or or group. */
 export function defaultConfiguration(model: FeatureModel): string[] {
   const chosen: string[] = [];
+  const visited = new Set<string>();
   const visit = (parent: string) => {
+    if (visited.has(parent)) return; // Two options of one name, one below the other.
+    visited.add(parent);
     let alternativeTaken = false;
     let orTaken = false;
     for (const feature of model.features.filter((candidate) => parentKey(candidate) === parent)) {
@@ -237,6 +240,58 @@ export function defaultConfiguration(model: FeatureModel): string[] {
   };
   visit("");
   return chosen;
+}
+
+/**
+ * The configuration after ticking or unticking one option, kept valid where
+ * the model leaves no choice: what an option refines comes along with it and
+ * brings its mandatory options, alternatives give way to each other, and what
+ * refines an unticked option goes with it. Real choices stay open: a group
+ * nothing is chosen of, requires and excludes (`configurationProblems` names them).
+ */
+export function toggleFeature(model: FeatureModel, configuration: Iterable<string>, name: string, on: boolean): string[] {
+  const chosen = new Map([...configuration].map((entry) => [key(entry), entry]));
+  const feature = model.features.find((candidate) => key(candidate.name) === key(name));
+  if (!feature) return [...chosen.values()];
+  const childrenOf = (parent: Feature) => model.features.filter((candidate) => parentKey(candidate) === key(parent.name));
+
+  const untick = (option: Feature, seen = new Set<Feature>()) => {
+    if (seen.has(option)) return;
+    seen.add(option);
+    chosen.delete(key(option.name));
+    childrenOf(option).forEach((child) => untick(child, seen));
+  };
+  const tickMandatoryBelow = (option: Feature, seen = new Set<Feature>()) => {
+    if (seen.has(option)) return;
+    seen.add(option);
+    for (const child of childrenOf(option).filter((candidate) => candidate.link === "mandatory")) {
+      chosen.set(key(child.name), child.name);
+      tickMandatoryBelow(child, seen);
+    }
+  };
+
+  if (!on) {
+    untick(feature);
+    return [...chosen.values()];
+  }
+  // The option, then everything it refines, each as if ticked itself.
+  const path = new Set<Feature>();
+  for (let option: Feature | undefined = feature; option && !path.has(option); ) {
+    path.add(option);
+    const above = parentKey(option);
+    option = model.features.find((candidate) => key(candidate.name) === above);
+  }
+  for (const option of path) {
+    if (option.link !== "alternative") continue;
+    model.features
+      .filter((other) => other !== option && other.link === "alternative" && parentKey(other) === parentKey(option))
+      .forEach((other) => untick(other));
+  }
+  for (const option of path) {
+    chosen.set(key(option.name), option.name);
+    tickMandatoryBelow(option);
+  }
+  return [...chosen.values()];
 }
 
 /*
@@ -338,6 +393,13 @@ export function repeatCount(data: unknown, chosen: ReadonlySet<string>): number 
   return found ? found.count : 1;
 }
 
+/** Without its condition: what a configuration keeps is simply there (V3). */
+function withoutPresence<T extends { data?: unknown }>(item: T): T {
+  if (!item.data || typeof item.data !== "object" || !("presence" in item.data)) return item;
+  const { presence: _presence, ...data } = item.data;
+  return { ...item, data };
+}
+
 /** The element's data with the values its options set, and without what configured it. */
 function configuredData(data: unknown, chosen: ReadonlySet<string>): unknown {
   if (!data || typeof data !== "object") return data;
@@ -373,8 +435,8 @@ function numbered(data: unknown, n: number, count: number): unknown {
 /**
  * A pattern as one configuration of it: elements and relationships whose
  * condition does not hold are left out, and so are relationships to left-out
- * elements and elements nested in them. Throws PresenceSyntaxError for a
- * broken condition, naming the element.
+ * elements and elements nested in them. What is kept carries no condition any
+ * more. Throws PresenceSyntaxError for a broken condition, naming the element.
  */
 export function configurePattern<
   N extends { id: string; parentId?: string | null; data?: unknown },
@@ -399,9 +461,11 @@ export function configurePattern<
     const parent = node.parentId ? byId.get(node.parentId) : undefined;
     return !parent || depth > 50 || present(parent, depth + 1);
   };
-  const kept = flow.nodes.filter((node) => present(node));
+  const kept = flow.nodes.filter((node) => present(node)).map(withoutPresence);
   const keptIds = new Set(kept.map((node) => node.id));
-  const keptEdges = flow.edges.filter((edge) => keptIds.has(edge.source) && keptIds.has(edge.target) && holdsFor(edge.data));
+  const keptEdges = flow.edges
+    .filter((edge) => keptIds.has(edge.source) && keptIds.has(edge.target) && holdsFor(edge.data))
+    .map(withoutPresence);
 
   // What the options set (#134): values, and how often an element is copied.
   const labelOf = (data: unknown) => {

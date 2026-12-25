@@ -35,6 +35,10 @@ There is one row per end of the spine (per cause, or per action when a cause has
 cells of the levels above are merged over the rows below them. An element with nothing below it
 keeps its row, with the rest empty: a failure mode without a cause shows as one.
 
+Rows start at the first level. An element of a later level that nothing in the sheet leads to, such
+as a requirement that no system element satisfies, has no row. It is named above the table with the
+relationship that is missing, and under the table in the Excel file.
+
 What lies **beside** the spine is not a level but a column of the level it hangs on. Each level
 has columns, and a column shows one of:
 
@@ -146,7 +150,8 @@ different. If it differs, the message after the import says in what. In the API,
 (`symlit-workspace-<date>.json`, also `GET /api/workspace/backup`): diagrams, patterns, rules and
 symbols, each project once, with the metamodels of others that your models build on. **Import**
 reads the file back: every project in it becomes a new project, as with a project file, and the
-references between them are kept.
+references between them are kept. An import can have up to 100 MB, and each project in it up to 12 MB;
+Symlit warns when it writes a backup that is larger.
 
 You can also copy the database: the `./data/` folder for the embedded database (with the server
 stopped), or a dump of your PostgreSQL database. That keeps the timeline too, which a backup

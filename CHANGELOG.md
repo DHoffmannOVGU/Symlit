@@ -19,10 +19,26 @@
 - **On and off with two levels** (#474): a Stock can switch,
   `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
   off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
+- **Along a relationship** (part of #147): `along "feeds"` in the place of `of "feeds"` takes the elements any
+  number of steps away, each once, and ends on a ring: `count(along "feeds" where [nitrate] > 50)` in a
+  Related Formula, `any along incoming "feeds" has [nitrate] > 50` in a rule. Names after `along` are not
+  linked, so a rename is not followed.
+- **A relationship drawn the wrong way round** (#500) is turned to the direction the metamodel has, with its
+  name, and Symlit says so; one it has in neither direction is said not to be allowed. **Reverse** gives a
+  line the name it has in its new direction. Validate names the right direction, and lists what is wrong with
+  elements and relationships before the rules that may only fail because of it.
+- **Deleting a type** (#491) names the models that use it and how many of their elements. Validate then calls
+  the missing type by its name instead of an id. The question no longer says that deleting cannot be undone:
+  Ctrl+Z brings the element back. API: `GET /api/projects/:id/type-usage`.
 - **Tables over time** (part of #222): `step([day], time in h, "price")` keeps each row of a Table until
   the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
   `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
   the time and that no Stock depends on is now added up through its own steps too.
+- **Rules for the whole model** (#530): a rule written in a model applies to all its diagrams, also a rule saved
+  before; one that was copied into several diagrams counts once, and deleting a diagram keeps the model's rules.
+  **Move to metamodel** in the rules panel makes it a rule of a metamodel, checked in every model that uses it;
+  it first names those models, or says what the metamodel lacks. API: `PATCH /api/projects/:id/model-rules`,
+  `GET …/model-rules/:ruleId/destinations`, `POST …/model-rules/:ruleId/move`.
 - **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
   `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
   relationship's attribute where the related element has one of the same name. Validate reports a
@@ -51,6 +67,12 @@
   pattern slots of the types it is Same as, and a rule reads them by the
   attributes said to be the same. Where there is none, Validate says that the
   rule could not be checked instead of reporting a missing value.
+- **A check on a requirement** (#299, #343): an attribute of the kind **Check** holds what each element that
+  satisfies the requirement must keep, such as `[spacing] <= 500 m`, `[mass] <= own [limit]` or, for all of them
+  together, `sum([mass] of "satisfied by") <= 120`. Validate names the requirement, its limit and the value of
+  each element that breaks it, and says what a check that cannot be decided waits for. Its value (passed, failed,
+  undecided) can be read by other formulas: the status in the library's Requirements metamodel (version 2) turns to
+  "failed" with it, whatever a verification says. Copies made earlier keep their status formula.
 - **Paste** brings the relationships between the copied elements along, with
   their values (part of #466), and says how many lead elsewhere and were left out.
 - `lowest()` and `highest()` read the range of a calculated value too (#457), and
@@ -369,6 +391,9 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **Update from pattern** compares each value on its own (#527): a copy adapted in one value takes over
+  the pattern's changes to others and keeps its own. Only a value changed in both is a conflict, listed
+  by itself with both values. Copies inserted before this are compared as a whole until their next update.
 - Derived Formulas are calculated in the editor by the same calculator as
   everywhere else (the panel, the table and new elements from a type had
   their own). A loop of Derived Formulas that settles now shows its value in
@@ -434,6 +459,12 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
+  once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
+- **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.
+- **One reading of API paths**: the server reads an API address the same way in every step, and as it is
+  written (`/api/Projects` is not `/api/projects`). A metamodel's renamed relationships and changed formulas,
+  units and ranges are carried into its owner's models.
 - `lookup` and `step` take a calculated value as it is shown, as a comparison does (#497): 0.7 + 0.1 is in a
   row for `>= 0.8`. Rounding inside the calculation made it miss the row and gave another one's value.
 - `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
@@ -447,6 +478,8 @@
   that cannot have a value is refused with the reason, worked out once and
   given to every attribute of the loop (before: retried per attribute, with
   a different message on some).
+- **A sheet says what it leaves out** (#515): a requirement that no stakeholder need leads to, or that no
+  system element satisfies, has no row. It is now named above the table, and under it in the Excel file.
 - **Eight things that misled people** (found by playing people's goals through the interface, see
   `scenarios/`):
   - A number field takes `3,2` as 3.2 instead of 32 (#483). What can mean two numbers (`1,200`) is asked
@@ -485,12 +518,21 @@
 - **What is typed in an editor is not lost by closing it** (#492): Escape, the X and a click beside the element
   or relationship editor ask whether to apply, discard or keep editing when something was changed. Cancel
   still discards at once. Enter in the name field applies.
+- **Sheets, balance spaces, lists and model rules ask too** (#535): Esc, the X or a click beside them threw away what
+  was typed without a word, and unsaved rules went with the diagram. Each now asks whether to save, discard or keep
+  editing, and Symlit's own question comes before a sheet, a balance space or a list in use is deleted, not the
+  browser's. Sheets and balance spaces are edited in one and the same frame, where Save and Cancel stay in view.
 - **Copies no longer land on each other** (#506, #516): each further paste goes one step beside the one before.
   A pattern, or an element of another diagram, placed by a click goes to the nearest free place beside the
   middle of the screen, and a pattern is brought into view. An element that *Update from pattern* adds does
   not cover one that is there.
 - A **Stock's formula follows a renamed attribute** (#490), as other formulas do, and the note beside a blocked
   Apply names the attribute whose formula is wrong, and why.
+- **Large backups can be restored** (#526): an import can have up to 100 MB instead of 10, and each project in it
+  up to 12 MB. What is larger is refused with a message that names the limit, and **Back up all** warns when its
+  file could not be imported. Large elements are written in several steps, which the embedded database needs.
+- **Derived Formulas are calculated after an import** (#525): in a model without a Related Formula they kept the
+  value the file held, or stayed empty, in the editor and in exports, while Validate calculated them.
 - **More units are checked** (#458): T, Wb, H, C, S, eV, lm, lx and cd with their usual prefixes, and dpt. mT on
   an attribute in T, or eV on one in keV, passed without a word before. The unit picker offers them too.
 - **A pattern always starts with the same option** (#424): without a choice, an

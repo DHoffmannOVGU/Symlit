@@ -14,6 +14,7 @@ import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { linkedToTypeAttributes, missingTypeAttributeCopies } from "@shared/type-attributes";
+import { projectSizeProblem } from "@shared/import-limits";
 import { db } from "../db";
 import { chunks } from "./chunks";
 import { matchMetamodels, type MatchedMetamodel, type MetamodelComparison } from "./metamodel-match";
@@ -140,6 +141,10 @@ export async function compareFileMetamodels(raw: unknown, userId: number): Promi
 
 export async function importProjectFile(raw: unknown, options: ImportOptions): Promise<ImportResult> {
   const { isBackup, bundle: inFile, file } = readBundle(raw);
+  for (const entry of inFile) {
+    const problem = projectSizeProblem(entry);
+    if (problem) throw new ProjectFileError(problem);
+  }
   const fileProjectIds = new Set(inFile.map((entry) => entry.project.id));
   if (fileProjectIds.size !== inFile.length) {
     throw new ProjectFileError("A project appears twice in the file");

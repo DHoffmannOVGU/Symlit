@@ -155,7 +155,9 @@ const describeAttributes = (stored: NodeAttribute[]): TutorialAttribute[] => {
         ? getDisplayFormula(attribute.formula ?? "", attributes, attribute.id)
         : attribute.type === "related" || attribute.type === "stock"
           ? displayRelatedFormula(attribute.formula ?? "", relatedFormulaContext(null, "", attributes, attribute.id))
-          : "",
+          : attribute.type === "check"
+            ? (attribute.formula ?? "")
+            : "",
       references,
       options: attribute.options ?? [],
     };
@@ -180,6 +182,7 @@ export function useTutorialModelReporter(enabled: boolean, isDirty: boolean) {
   const ruleContextFor = useRuleTextContext();
   const { data: view } = useView(enabled ? viewId : 0);
   const { data: views } = useViews(enabled ? projectId : 0);
+  const diagramsLoaded = views !== undefined;
   // As text, so that the state below only changes when the names do: the list
   // itself is a new array on every render of the page, and a new state makes
   // the page render again.
@@ -192,8 +195,9 @@ export function useTutorialModelReporter(enabled: boolean, isDirty: boolean) {
   const state = useMemo<TutorialModelState | null>(() => {
     if (!enabled || (projectType !== "metamodel" && projectType !== "instance")) return null;
     // Not before the diagram itself is loaded: its name and its rules come
-    // with it, and a step must not be judged on a diagram without its rules.
-    if (!view) return null;
+    // (a model's, those of all its diagrams) come with it, and a step must not
+    // be judged on a diagram without its rules.
+    if (!view || !diagramsLoaded) return null;
     // Nor before the types of the model's metamodels are known: until then
     // elements and rules cannot be told what they are. (When some types
     // resolve and others do not, a type is really missing, and that is reported.)
@@ -258,6 +262,7 @@ export function useTutorialModelReporter(enabled: boolean, isDirty: boolean) {
     nodeTableFilter,
     nodes,
     diagramNames,
+    diagramsLoaded,
     metamodelNames,
     projectType,
     ruleContextFor,
