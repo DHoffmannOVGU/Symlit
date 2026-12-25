@@ -101,7 +101,7 @@ export const BaseCustomEdge = ({
   const anchoredSourcePosition = sideToPosition(resolvedSourceAnchor.side);
   const anchoredTargetPosition = sideToPosition(resolvedTargetAnchor.side);
 
-  // A route from Magic layout is followed while both ends are where it expects them.
+  // A route from Auto layout is followed while both ends are where it expects them.
   const routed = fitRoute(
     edgeData?.route,
     anchoredSource,

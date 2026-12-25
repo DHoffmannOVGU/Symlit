@@ -23,6 +23,7 @@ import {
   startTutorial,
   waitForStillCanvas,
 } from "./support/tutorial";
+import { autoLayout } from "./support/auto-layout";
 
 // The tutorial on relationships, Generalization and several diagrams, walked as a learner would.
 
@@ -133,7 +134,7 @@ test("Structure and views: what a relationship says, Generalization, one element
     await showExistingElement(page, "Structure", element);
   }
   await expectDone(page, "place-elements");
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await waitForStillCanvas(page);
   await connect(page, "Water tank", "bottom", "Vibration pump", "bottom");
   await confirmSuggestion(page);
@@ -187,7 +188,7 @@ test("Structure and views: what a relationship says, Generalization, one element
   await openEditor(page, "New Object");
   await page.getByTestId("input-node-label").fill("Steam wand");
   await saveEditor(page);
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await connect(page, "Steam wand", "top", "Component", "bottom");
   await openRelationship(page);
   await page.getByTestId("toggle-edge-type").getByText("Generalization").click();

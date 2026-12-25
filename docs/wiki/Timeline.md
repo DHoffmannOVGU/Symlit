@@ -11,7 +11,8 @@ created or deleted. Steps appear when a diagram is **saved** (or saved automatic
 
 - Each changed element or relationship is its own step. More than five changes of the same kind
   in one save (a paste, a pattern, an import) are one step with a count.
-- Moving elements is one step per arrangement, however many saves it took.
+- Moving elements is one step per arrangement, however many saves it took. The lines Auto layout redraws
+  belong to it.
 - Quick changes to the same element (a name typed with auto-save on) become one step; a change
   that takes the last step back removes it.
 - Hover a step to read what it was, in which diagram and when. Steps made in another diagram than

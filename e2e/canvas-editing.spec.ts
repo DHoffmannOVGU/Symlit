@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { autoLayout } from "./support/auto-layout";
 
 // Full-stack checks of canvas interactions that run through the diagram store:
-// creating an element by dragging a relationship onto empty canvas, Auto Layout, undo,
+// creating an element by dragging a relationship onto empty canvas, Auto layout, undo,
 // the element panel, and table mode.
 
 test("drag a relationship onto empty canvas, create the element, undo, and edit in the panel", async ({ page, request }) => {
@@ -45,16 +46,11 @@ test("drag a relationship onto empty canvas, create the element, undo, and edit 
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
 
-  // Auto Layout (its engine loads on first use) moves the elements; undo restores them.
   const positions = () =>
     page.locator(".react-flow__node").evaluateAll((els) => els.map((el) => (el as HTMLElement).style.transform).join("|"));
   const beforeLayout = await positions();
-  await page.getByTestId("button-toolbar-auto-layout").click();
-  await expect.poll(positions).not.toBe(beforeLayout);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect.poll(positions).toBe(beforeLayout);
 
-  // Magic layout draws the relationship in right angles only (no slanted line); undo restores the diagram.
+  // Auto layout moves the elements and draws the relationship in right angles only (no slanted line); undo restores the diagram.
   const slanted = () =>
     page.locator(".react-flow__edge-path").evaluateAll((paths) =>
       paths.some((path) => {
@@ -66,7 +62,7 @@ test("drag a relationship onto empty canvas, create the element, undo, and edit 
         return Math.abs(x1 - x2) > 2 && Math.abs(y1 - y2) > 2 && length < (Math.abs(x1 - x2) + Math.abs(y1 - y2)) * 0.9;
       }),
     );
-  await page.getByTestId("button-toolbar-magic-layout").click();
+  await autoLayout(page);
   await expect.poll(positions).not.toBe(beforeLayout);
   await expect.poll(slanted).toBe(false);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
