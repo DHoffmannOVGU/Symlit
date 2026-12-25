@@ -29,9 +29,24 @@ Capturing
 - **C3** Types, labels, descriptions, attribute values, relationship types,
   sides, labels and the relative layout are kept.
 - **C4** A pattern is a copy: editing the source does not change it, and
-  editing the pattern does not change the source.
+  editing the pattern does not change the source by itself. A source that is
+  the first copy (F1) is offered the pattern's changes for review.
 - **C5** Nesting is kept; nested elements stay relative to their parent.
 - A pattern saved from inserted copies is a new pattern (origins dropped).
+
+First copy (decided 2026-12-25, #536; tested in `server/patterns.test.ts`,
+`e2e/pattern-first-copy.spec.ts`)
+- **F1** The Save pattern dialog asks, ticked at first, whether the saved
+  elements are the pattern's first copy. If so they and the relationships
+  between them record the pattern as their origin, exactly as an insert would
+  (I1, U1). Saving answers with these origins (`origins`); the editor sets them
+  in the open diagram as one undo step, stored when the diagram is saved.
+- **F2** An element has one origin. One that already is a copy of a pattern
+  that still exists keeps it, and the dialog says so. The new pattern treats
+  it like an element bound to a slot (`bound`): never changed or offered
+  again, but relationships new in the pattern reach it.
+- **F3** Not asked in a pattern's own diagram, where copies are not updated,
+  or when every element follows a pattern already.
 
 Where patterns live
 - **L1** A project's own patterns are usable in all its diagrams.

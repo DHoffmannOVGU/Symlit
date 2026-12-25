@@ -46,7 +46,10 @@ export interface PatternOrigin {
   parts?: PartFingerprints;
   /** Ids of the pattern's elements and relationships at that time; ones added later are new. */
   members?: string[];
-  /** Slots bound on insert: slot id to the existing element that took its place. */
+  /**
+   * What stands in for a part of the pattern without being a copy of it: slots bound on insert (slot id to
+   * element id), and in a first copy the elements and relationships that already followed another pattern.
+   */
   bound?: Record<string, string>;
   /** A shared element: one per model, linked from every insert of the pattern. */
   shared?: boolean;
@@ -520,7 +523,7 @@ export function planPatternUpdate(
       });
     }
     for (const source of pattern.edges) {
-      if (edgeCopyOf.has(source.id)) continue;
+      if (edgeCopyOf.has(source.id) || bound[source.id] !== undefined) continue;
       const from = placed.get(source.source);
       const to = placed.get(source.target);
       if (!from || !to) continue; // An end is gone (a bound element was deleted).
@@ -585,6 +588,44 @@ function relationshipLabel(edge: PlanEdge, nodes: Map<string, PlanNode>, added: 
     labelOf(nodes.get(id)?.data ?? added.find((change) => change.node?.id === id)?.node?.data, "?");
   const kind = text(asData(edge.data).label) || edge.edgeType || "relationship";
   return `${nameOf(edge.source)} → ${nameOf(edge.target)} (${kind})`;
+}
+
+/**
+ * What saving a selection as a pattern answers: the origin each selected
+ * element and relationship has as the pattern's first copy, by its id.
+ */
+export const firstCopyOriginsSchema = z.object({
+  nodes: z.record(z.string(), patternOriginSchema),
+  edges: z.record(z.string(), patternOriginSchema),
+});
+export type FirstCopyOrigins = { nodes: Record<string, PatternOrigin>; edges: Record<string, PatternOrigin> };
+
+/**
+ * Makes the elements and relationships a pattern was saved from its first
+ * copy, as if they had been inserted (F1, #536). An item has one origin:
+ * those `follows` holds for keep theirs, and stand in for their part of the
+ * new pattern like elements bound to slots do.
+ */
+export function asFirstCopy<N extends { id: string; data?: unknown }, E extends { id: string; data?: unknown }>(
+  graph: { nodes: N[]; edges: E[] },
+  origins: FirstCopyOrigins,
+  follows: (data: unknown) => boolean,
+): { nodes: N[]; edges: E[] } {
+  const bound: Record<string, string> = {};
+  const standIn = (item: { id: string; data?: unknown }, origin: PatternOrigin | undefined) => {
+    if (origin && follows(item.data)) bound[origin.elementId] = item.id;
+  };
+  graph.nodes.forEach((node) => standIn(node, origins.nodes[node.id]));
+  graph.edges.forEach((edge) => standIn(edge, origins.edges[edge.id]));
+
+  const link = <T extends { id: string; data?: unknown }>(item: T, origin: PatternOrigin | undefined): T => {
+    if (!origin || follows(item.data)) return item;
+    return { ...item, data: { ...asData(item.data), pattern: { ...origin, ...(Object.keys(bound).length > 0 ? { bound } : {}) } } };
+  };
+  return {
+    nodes: graph.nodes.map((node) => link(node, origins.nodes[node.id])),
+    edges: graph.edges.map((edge) => link(edge, origins.edges[edge.id])),
+  };
 }
 
 /** The copy's origin after a review was applied: the pattern as it is now is the new base. */

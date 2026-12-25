@@ -8,7 +8,7 @@ import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
 import { projectBalanceSpacesSchema, spaceBalanceSchema } from './balance-spaces';
 import { conceptRelationshipsSchema, correspondencesSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
-import { patternInsertionReviewSchema } from './pattern-updates';
+import { firstCopyOriginsSchema, patternInsertionReviewSchema } from './pattern-updates';
 import type { FeatureModel } from './variability';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
@@ -1058,6 +1058,8 @@ export const api = {
           parentId: z.string().min(1).nullable().optional(),
         })).min(1, "A pattern needs at least one element"),
         edges: z.array(z.object({
+          /** The relationship it is saved from; `origins` names it by this. */
+          id: z.string().min(1).optional(),
           source: z.string().min(1),
           target: z.string().min(1),
           edgeType: z.enum(magicRelationTypeEnum).optional(),
@@ -1067,7 +1069,8 @@ export const api = {
         })),
       }),
       responses: {
-        201: z.object({ success: z.boolean() }),
+        // `origins`: what makes the saved elements the pattern's first copy (F1).
+        201: z.object({ success: z.boolean(), origins: firstCopyOriginsSchema }),
         400: errorSchemas.validation,
       },
     },

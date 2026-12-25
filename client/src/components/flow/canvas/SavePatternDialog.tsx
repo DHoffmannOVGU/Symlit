@@ -8,6 +8,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -21,6 +22,8 @@ export interface SavePatternDialogProps {
   setPatternDescription: React.Dispatch<React.SetStateAction<string>>;
   patternSnapshot: { nodes: Node[]; edges: DiagramEdge[]; } | null;
   setPatternSnapshot: React.Dispatch<React.SetStateAction<{ nodes: Node[]; edges: DiagramEdge[]; } | null>>;
+  /** Whether the saved elements become the pattern's first copy; `following` of them keep following another pattern. */
+  firstCopy: { offered: boolean; following: number; checked: boolean; setChecked: (checked: boolean) => void };
   handleCreatePattern: () => Promise<void>;
 }
 
@@ -33,6 +36,7 @@ export function SavePatternDialog({
   setPatternDescription,
   patternSnapshot,
   setPatternSnapshot,
+  firstCopy,
   handleCreatePattern,
 }: SavePatternDialogProps) {
   return (
@@ -63,6 +67,29 @@ export function SavePatternDialog({
                     rows={3}
                   />
                 </div>
+                {firstCopy.offered ? (
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      id="pattern-first-copy"
+                      checked={firstCopy.checked}
+                      onCheckedChange={(value) => firstCopy.setChecked(value === true)}
+                      className="mt-0.5"
+                      data-testid="checkbox-pattern-first-copy"
+                    />
+                    <div className="space-y-1">
+                      <Label htmlFor="pattern-first-copy">These elements are the first copy</Label>
+                      <p className="text-xs text-muted-foreground">
+                        When the pattern changes, Update from pattern offers them the changes too.
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+                {firstCopy.following > 0 ? (
+                  <p className="text-xs text-muted-foreground" data-testid="text-pattern-already-following">
+                    {firstCopy.following === 1 ? "1 element already follows" : `${firstCopy.following} elements already follow`} another
+                    pattern and will keep doing so.
+                  </p>
+                ) : null}
                 <div className="text-xs text-muted-foreground">
                   Saving {patternSnapshot?.nodes.length ?? 0} nodes and{" "}
                   {patternSnapshot?.edges.length ?? 0} edges.

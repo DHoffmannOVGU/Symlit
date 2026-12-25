@@ -19,8 +19,8 @@ export function registerPatternRoutes(app: Express) {
   app.post(api.patterns.create.path, async (req, res) => {
     try {
       const input = api.patterns.create.input.parse(req.body);
-      await createPattern(Number(req.params.projectId), input);
-      res.status(201).json({ success: true });
+      const origins = await createPattern(Number(req.params.projectId), input);
+      res.status(201).json({ success: true, origins });
     } catch (err) {
       sendError(res, err);
     }
