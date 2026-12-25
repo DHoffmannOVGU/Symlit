@@ -113,16 +113,31 @@ async function requireProjectAccess(req: Request, res: Response, projectId: numb
   return project;
 }
 
-function pathParts(req: Request) {
-  return req.originalUrl.split("?")[0].split("/").filter(Boolean);
+/** The path as Express reads it to choose the route, so that both always see the same one. */
+const requestPath = (req: Request) => `${req.baseUrl}${req.path}`;
+
+/** The path's parts, decoded as Express decodes route parameters. Null when one cannot be decoded. */
+function pathParts(req: Request): string[] | null {
+  try {
+    return requestPath(req).split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
 }
 
-/** The project a request targets: directly, or through a view or node id. */
+/** What follows `/api/projects/` without being a project's id: files that become new projects. */
+const PROJECT_ACTIONS = new Set(["import", "import-ecore"]);
+
+/**
+ * The project a request targets: directly, or through a view or node id. A
+ * project, view or node that cannot be told from the path is not found: only
+ * a path that names none of them targets no project.
+ */
 async function targetProjectId(
   parts: string[],
 ): Promise<{ projectId?: number; notFound?: string }> {
-  if (parts[1] === "projects" && parts[2] && isDatabaseId(parts[2])) {
-    return { projectId: Number(parts[2]) };
+  if (parts[1] === "projects" && parts[2] && !PROJECT_ACTIONS.has(parts[2])) {
+    return isDatabaseId(parts[2]) ? { projectId: Number(parts[2]) } : { notFound: "Not Found" };
   }
   if (parts[1] === "views" && parts[2]) {
     if (!isDatabaseId(parts[2])) return { notFound: "View not found" };
@@ -183,13 +198,14 @@ export async function readShare(token: string): Promise<Share | null> {
 export function authorizeWorkspaceApi(signInUrl?: string): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction) => {
     const parts = pathParts(req);
+    if (!parts) return res.status(400).json({ message: "Invalid path" });
     if (parts[1] === "config" || (parts[1] === "auth" && parts[2] === "me")) {
       return next();
     }
     // Public share links need no account; their routes only read a shared project.
     if (parts[1] === "shares" && req.method === "GET") return next();
     const shareToken = req.header("x-symlit-share");
-    const path = req.originalUrl.split("?")[0];
+    const path = requestPath(req);
     if (shareToken && req.method === "GET" && SHARE_VIEW_ROUTES.some((route) => route.test(path))) {
       try {
         const [share, target] = await Promise.all([readShare(shareToken), targetProjectId(parts)]);
