@@ -85,6 +85,9 @@ for Machine where count(of "consists of") < 2
   calculate (`has [capacity] * [count] < own [range] / 2`); several go
   in parentheses: `has ([capacity] < 100 and [mass] > 1)`. An `and` after them is about the element itself
   again. `all of` needs at least one related element.
+- `any along`, `all along` and `none along` look at the elements any number of steps away, each once:
+  `for Supply zone where any along incoming "feeds" has [nitrate] > 50` finds the zones that water over the
+  limit gets to, through whatever reservoirs and mains (see *Calculated over related elements*).
 - In `where` and `has`, `own [attribute]` is the element's own value, to compare a related element's with:
   `any of "includes" where type = "HV component" has [voltage rating] < own [max voltage]`. When the element
   has no such value, the comparison does not hold.

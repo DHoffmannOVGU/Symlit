@@ -62,8 +62,9 @@ element*, so that one relationship, drawn by the learner, lets any of them satis
 - The rules are about relationships, not values, which the basics tutorial did not cover. The
   learner's rule is written before the resource is assigned, so that it visibly reports Bending and
   then visibly stops doing so.
-- Checks ask for the PPR direction: a trace from the requirement to the product, or a process
-  pointing at the product that should go into it, does not complete a step.
+- Checks ask for the PPR direction: a process pointing at the product that should go into it does not
+  complete a step. A trace drawn from the requirement to the product does: the metamodel has only the
+  other direction, so Symlit turns the line round and says so (#500).
 - In lesson 6 either the coated product or the coating process may satisfy the requirement. Both
   are defensible, and the check accepts both.
 

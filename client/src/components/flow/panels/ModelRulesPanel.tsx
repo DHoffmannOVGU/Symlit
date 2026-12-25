@@ -475,7 +475,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
             <div className="mt-2 space-y-1 text-muted-foreground">
               <p>A rule says which elements it looks at and when its outcome applies: <code>for</code> a type (or {ALL_ELEMENTS}) <code>where</code> a condition. Attributes go in square brackets, texts in quotes.</p>
               <p>Compare with <code>= != &lt; &gt; &lt;= &gt;=</code> or <code>contains</code>, or check with <code>is set</code>, <code>is not set</code>, <code>is true</code>, <code>is false</code>. Both sides can be values or calculations, also over related elements as in a Related Formula. Combine with <code>and</code>, <code>or</code>, <code>not</code> and parentheses.</p>
-              <p>About related elements: <code>any of</code>, <code>all of</code> or <code>none of</code> a relationship (<code>"consists of"</code>, <code>incoming "executes"</code>, <code>all</code>), then <code>where</code> to keep some and <code>has</code> for what they must meet. Relationships count from all diagrams of the project.</p>
+              <p>About related elements: <code>any of</code>, <code>all of</code> or <code>none of</code> a relationship (<code>"consists of"</code>, <code>incoming "executes"</code>, <code>all</code>), then <code>where</code> to keep some and <code>has</code> for what they must meet. <code>any along</code> instead of <code>any of</code> goes on over any number of steps: <code>any along incoming "feeds" has [nitrate] &gt; 50</code>. Relationships count from all diagrams of the project.</p>
               <ul className="space-y-0.5 font-mono">{RULE_EXAMPLES.map((example) => <li key={example}>{example}</li>)}</ul>
             </div>
           </details>

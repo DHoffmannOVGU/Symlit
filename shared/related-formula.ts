@@ -947,15 +947,17 @@ export class RelatedCalculator {
 
   /**
    * The elements a selector reaches from an element, each once, with the
-   * relationship that reaches it (the first, when several do).
+   * relationship that reaches it (the first, when several do). `along` a
+   * relationship they are any number of steps away, without the relationship.
    */
   related(elementId: string, selector: RelatedSelector): RelatedElement[] {
-    if (this.moments.length === 0) return this.reachedBy(elementId, selector);
+    const reach = () => (selector.along ? this.reachedAlong(elementId, selector) : this.reachedBy(elementId, selector));
+    if (this.moments.length === 0) return reach();
     // Asked again at every moment, and always the same.
-    const key = `${elementId}\u0000${selector.direction}\u0000${selector.relationship ?? "\u0000"}`;
+    const key = `${elementId}\u0000${selector.direction}\u0000${selector.along ?? false}\u0000${selector.relationship ?? "\u0000"}`;
     let found = this.reachedInMoments.get(key);
     if (!found) {
-      found = this.reachedBy(elementId, selector);
+      found = reach();
       this.reachedInMoments.set(key, found);
     }
     return found;
@@ -986,6 +988,26 @@ export class RelatedCalculator {
       result.push(relationship.attributes?.length ? { ...element, via: this.linkElement(relationship) } : element);
     }
     return result;
+  }
+
+  /**
+   * The elements reached over one or more steps, the nearest first, each once
+   * (#147). On a ring that includes the element it starts from, as one step of
+   * a relationship from an element to itself does.
+   */
+  private reachedAlong(elementId: string, selector: RelatedSelector): RelatedElement[] {
+    const [next, end] = selector.direction === "incoming" ? ([this.incoming, "source"] as const) : ([this.outgoing, "target"] as const);
+    const reached = new Map<string, GraphElement>();
+    const queue = [elementId];
+    for (const from of queue) {
+      for (const relationship of next.get(from) ?? []) {
+        const element = this.elements.get(relationship[end]);
+        if (!element || reached.has(element.id) || !selectorMatches(relationship, selector.relationship)) continue;
+        reached.set(element.id, element);
+        queue.push(element.id);
+      }
+    }
+    return Array.from(reached.values());
   }
 
   private readonly links = new Map<GraphRelationship, GraphElement>();
@@ -3547,7 +3569,8 @@ export function storeRelatedFormula(text: string, context: RelatedFormulaContext
         } catch {
           replacement = null;
         }
-      } else if (!reference.nested) {
+      } else if (!reference.nested && !reference.within.path[0].selector.along) {
+        // Along several steps, the next element's attribute and relationship may not be those further on: names fit them all.
         // What is reached from a related element (one aggregate inside another) is not known here: it stays by name.
         const linked = linkedRelatedAttribute(reference.name, context.relatedAttributes(reference.within.path[0].selector));
         replacement = linked ? `[${ATTRIBUTE_REFERENCE_PREFIX}${linked.id}]` : null;
@@ -3556,7 +3579,7 @@ export function storeRelatedFormula(text: string, context: RelatedFormulaContext
     return { start: reference.start, end: reference.end, replacement };
   });
   const selectors = parts.selectors.map((selector) => {
-    if (selector.nested || storedRelationId(selector.relationship) !== null) return { start: selector.start, end: selector.end, replacement: null };
+    if (selector.nested || selector.along || storedRelationId(selector.relationship) !== null) return { start: selector.start, end: selector.end, replacement: null };
     const candidates = new Set(context.relationCandidates(selector.relationship, selector.direction));
     return {
       start: selector.start,
