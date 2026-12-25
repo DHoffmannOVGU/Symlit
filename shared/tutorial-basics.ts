@@ -405,7 +405,7 @@ const LESSONS: TutorialLesson[] = [
         id: "own-validate",
         title: "Check your work",
         instruction: "Validate the model. Fix whatever it reports until there are no issues.",
-        hint: "A relationship that runs the other way than in the metamodel is reported: click it and press Reverse edge direction.",
+        hint: "A relationship that runs the other way than in the metamodel is reported: click it and press Reverse direction.",
         done: "Your own extension follows the metamodel and passes every rule.",
         signal: "validation-passed",
         scope: "instance",
