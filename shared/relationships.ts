@@ -78,7 +78,7 @@ export const relationshipDataSchema = z
     animated: z.boolean().optional(),
     sourceAnchor: anchorSchema.optional(),
     targetAnchor: anchorSchema.optional(),
-    /** The right-angled line Magic layout drew; followed while both ends stay where it expects them. */
+    /** The right-angled line Auto layout drew; followed while both ends stay where it expects them. */
     route: edgeRouteSchema.optional(),
     /** In a model: the id of the metamodel relationship it was made from. */
     relationId: z.string().min(1).optional(),

@@ -239,7 +239,7 @@ export async function recordSteps(
         await tx.delete(timelineSteps).where(eq(timelineSteps.id, last.id));
         return [];
       }
-      const size = draft.kind === "layout" ? merged.length : 1;
+      const size = draft.kind === "layout" ? Math.max(1, merged.filter((op) => op.op === "placement-move").length) : 1;
       const [updated] = await tx
         .update(timelineSteps)
         .set({ ops: merged, count: size, title: describeStep(draft.kind, merged, size, labelOf), createdAt: now })

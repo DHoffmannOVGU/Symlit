@@ -205,7 +205,7 @@
   (radians), `rad(degrees)` and `deg(radians)`, `pi`, and `today()`. A date
   in quotes calculates as a date: `("2026-12-13" - [launch date]) / 365.25`.
   (#175)
-- Magic layout: one click (the wand next to Auto layout) arranges a diagram
+- Auto layout (named Magic layout in earlier builds): one click arranges a diagram
   so that it reads well. Relationships run in horizontal and vertical lines
   only, around the elements, and attach to the side that faces where they go;
   several on one side are spread out, and labels get a place of their own.
@@ -216,7 +216,7 @@
   picture. Also without the editor: `POST /api/views/:id/layout` lays out a
   stored diagram and saves it. Moving an element afterwards redraws its
   relationships the ordinary way.
-  In a model with Behaviors or Events, Magic layout follows the flow: steps
+  In a model with Behaviors or Events, Auto layout follows the flow: steps
   and the objects they hand on run left to right in flow order, the other
   relationships run the same way, and parts of the diagram the flow does not
   reach are placed below it.
@@ -371,6 +371,10 @@
   the panel, as Validate and exports already calculated it, and messages are
   the same in both places: `"capacity" of this element holds "78 Ah", which
   is not a number.` (#269)
+- **One layout button** (#513): **Auto layout** now does what the wand (Magic layout) did, and the wand is
+  gone. Lines run around elements and a diagram drawn from left to right no longer becomes one long row.
+  Rows arranged by hand are not kept. The button shows while it is working, and the timeline records a
+  layout as one step, with the lines it redrew.
 - **Empty values in formulas** (#279, #372): when there are related elements
   and one of them has no value to take, or a `where` cannot be decided for it,
   the result stays empty and names the element and attribute, instead of

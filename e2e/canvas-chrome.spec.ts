@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
+import { autoLayout } from "./support/auto-layout";
 
 // The canvas's own controls must not cover each other.
 
@@ -63,7 +64,7 @@ test("the save button says what it does; the state is shown next to it; Ctrl+S s
   await expect(save).toBeDisabled();
   await expect(status).toHaveText("All changes saved");
 
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await expect(status).toHaveText("Unsaved changes");
   await expect(save).toBeEnabled();
 
@@ -236,10 +237,12 @@ test("auto-save is off by default; switched on, changes save by themselves and q
   await page.goto(`/project/${project.id}/view/${firstViewId}`);
   const status = page.getByTestId("diagram-save-status");
   const positions = async () =>
-    (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).nodes.map((node: { position: { x: number } }) => node.position.x);
+    (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).nodes.map(
+      (node: { position: { x: number; y: number } }) => `${node.position.x},${node.position.y}`,
+    );
 
   // Off by default: a change stays unsaved until the user saves.
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await expect(status).toHaveText("Unsaved changes");
   await page.waitForTimeout(2500);
   await expect(status).toHaveText("Unsaved changes");

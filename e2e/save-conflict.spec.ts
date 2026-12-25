@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { autoLayout } from "./support/auto-layout";
 
 // A diagram that changed elsewhere after it was opened (another tab, or an
 // element edited in another diagram) is not overwritten unnoticed: the save
@@ -20,7 +21,7 @@ async function openDiagram(page: Page, request: APIRequestContext, name: string)
   expect((await request.post(`/api/views/${view.id}/sync`, { data: { nodes: renamed, edges: [] } })).ok()).toBe(true);
 
   // A local edit, then save.
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await expect(page.getByTestId("diagram-save-status").getByText("Unsaved changes")).toBeVisible();
   await page.getByTestId("button-save-diagram-header").click();
   await expect(page.getByTestId("dialog-save-conflict")).toBeVisible();

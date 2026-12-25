@@ -326,7 +326,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Tidy the diagram",
         instruction: "Guess first: will Auto layout change any value or relationship? Then switch back to Diagram and press Auto layout.",
         hint: "Undo (Ctrl+Z, or Cmd+Z on a Mac) puts everything back if you prefer your own layout.",
-        done: "Auto layout arranges elements along their relationships. It changes positions only, never the model.",
+        done: "Auto layout arranges elements along their relationships. It moves cards and redraws lines, and never changes the model.",
         signal: "auto-layout",
         scope: "instance",
         highlight: ['[data-testid="button-toolbar-graph"]', '[data-testid="button-toolbar-auto-layout"]'],

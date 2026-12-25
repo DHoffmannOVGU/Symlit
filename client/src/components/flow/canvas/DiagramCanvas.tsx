@@ -143,7 +143,7 @@ function FlowInner({
     isSaving,
     isDirty,
   } = useDiagramSaving();
-  const { autoLayout, magicLayout, layoutSelected, centerSelected } = useLayoutActions(viewId);
+  const { autoLayout, isLayingOut, layoutSelected, centerSelected } = useLayoutActions(viewId);
   const handleAddNode = useAddElement();
 
   const {
@@ -508,7 +508,7 @@ function FlowInner({
               patternUpdate.hasCopies && !patternUpdate.loading ? () => void patternUpdate.start() : undefined
             }
             onAutoLayout={autoLayout}
-            onMagicLayout={() => void magicLayout()}
+            isLayingOut={isLayingOut}
             onLayoutSelected={layoutSelected}
             onCenterSelected={centerSelected}
             onScreenshot={takeScreenshot}
