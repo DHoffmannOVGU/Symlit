@@ -14,6 +14,7 @@ import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { linkedToTypeAttributes, missingTypeAttributeCopies } from "@shared/type-attributes";
+import { projectSizeProblem } from "@shared/import-limits";
 import { db } from "../db";
 import { chunks } from "./chunks";
 
@@ -94,6 +95,10 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     // Referenced metamodels first, so they exist when the main project refers to them.
     file = parsed.data;
     bundle = [...(parsed.data.referencedMetamodels ?? []), parsed.data];
+  }
+  for (const entry of bundle) {
+    const problem = projectSizeProblem(entry);
+    if (problem) throw new ProjectFileError(problem);
   }
   const fileProjectIds = new Set(bundle.map((entry) => entry.project.id));
   if (fileProjectIds.size !== bundle.length) {

@@ -61,6 +61,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { api } from "@shared/routes";
+import { backupSizeProblem } from "@shared/import-limits";
 import { isWorkspaceBackup } from "@shared/project-file";
 import {
   BLANK_MODEL,
@@ -668,6 +669,11 @@ export default function ProjectList() {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(blobUrl);
+      const problem = backupSizeProblem(JSON.parse(await blob.text()));
+      if (problem) {
+        toast({ title: "Backup created, but too large to import", description: problem, variant: "destructive" });
+        return;
+      }
       toast({ title: "Backup created", description: "Every project is in the file. Import restores them as new projects.", duration: 3000 });
     } catch (error) {
       toast({

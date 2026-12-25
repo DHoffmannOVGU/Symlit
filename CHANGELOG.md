@@ -506,6 +506,11 @@
   not cover one that is there.
 - A **Stock's formula follows a renamed attribute** (#490), as other formulas do, and the note beside a blocked
   Apply names the attribute whose formula is wrong, and why.
+- **Large backups can be restored** (#526): an import can have up to 100 MB instead of 10, and each project in it
+  up to 12 MB. What is larger is refused with a message that names the limit, and **Back up all** warns when its
+  file could not be imported. Large elements are written in several steps, which the embedded database needs.
+- **Derived Formulas are calculated after an import** (#525): in a model without a Related Formula they kept the
+  value the file held, or stayed empty, in the editor and in exports, while Validate calculated them.
 - **More units are checked** (#458): T, Wb, H, C, S, eV, lm, lx and cd with their usual prefixes, and dpt. mT on
   an attribute in T, or eV on one in keV, passed without a word before. The unit picker offers them too.
 - **A pattern always starts with the same option** (#424): without a choice, an

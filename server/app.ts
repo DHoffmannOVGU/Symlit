@@ -5,12 +5,21 @@ import { authorizeWorkspaceApi, createLocalAuth, type AuthProvider } from "./aut
 import type { AppConfig } from "./config";
 import { catchAsyncRouteErrors, guardLocalApi, rejectInvalidIds } from "./http-guards";
 import { log } from "./log";
+import { IMPORT_LIMIT_MB, REQUEST_LIMIT_MB } from "@shared/import-limits";
+import { api } from "@shared/routes";
 
 export interface CreatedApp {
   app: express.Express;
   httpServer: Server;
   auth: AuthProvider;
 }
+
+const isImport = (req: Request) => req.method === "POST" && req.path.replace(/\/$/, "").toLowerCase() === api.projects.import.path;
+
+const tooLargeMessage = (req: Request) =>
+  isImport(req)
+    ? `The file is too large: an import can have up to ${IMPORT_LIMIT_MB} MB. Import its projects in several files.`
+    : `This is too large: up to ${REQUEST_LIMIT_MB} MB can be sent at once. Split a diagram of this size into several.`;
 
 /**
  * Builds the Express application without listening or serving the client.
@@ -40,7 +49,9 @@ export async function createApp(
   app.use(guardLocalApi(config.allowedHosts));
   // JSON only: form-encoded bodies are what other sites can post without a
   // CORS preflight, and no client of this API sends them.
-  app.use(express.json({ limit: "10mb" }));
+  // An import can be larger; it is read below, once the user is known.
+  const readJson = express.json({ limit: `${REQUEST_LIMIT_MB}mb` });
+  app.use((req, res, next) => (isImport(req) ? next() : readJson(req, res, next)));
 
   if (options.requestLogging ?? true) {
     // Log method, path, status and duration only. Response bodies contain
@@ -62,18 +73,21 @@ export async function createApp(
     next();
   });
   app.use("/api", authorizeWorkspaceApi(auth.signInUrl));
+  app.post(api.projects.import.path, express.json({ limit: `${IMPORT_LIMIT_MB}mb` }));
 
   await registerRoutes(httpServer, app, config);
 
-  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
     const details = (typeof err === "object" && err !== null ? err : {}) as {
       status?: number;
       statusCode?: number;
       message?: string;
+      type?: string;
     };
     const status = details.status || details.statusCode || 500;
     if (status >= 500) console.error(err);
     if (res.headersSent) return next(err);
+    if (details.type === "entity.too.large") return res.status(status).json({ message: tooLargeMessage(req) });
     res.status(status).json({
       message: status >= 500 ? "Internal Server Error" : details.message || "Request failed",
     });

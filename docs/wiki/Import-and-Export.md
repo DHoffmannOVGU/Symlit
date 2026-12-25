@@ -143,7 +143,8 @@ to the model. Untick it only for a file that will not be imported again.
 (`symlit-workspace-<date>.json`, also `GET /api/workspace/backup`): diagrams, patterns, rules and
 symbols, each project once, with the metamodels of others that your models build on. **Import**
 reads the file back: every project in it becomes a new project, as with a project file, and the
-references between them are kept.
+references between them are kept. An import can have up to 100 MB, and each project in it up to 12 MB;
+Symlit warns when it writes a backup that is larger.
 
 You can also copy the database: the `./data/` folder for the embedded database (with the server
 stopped), or a dump of your PostgreSQL database. That keeps the timeline too, which a backup
