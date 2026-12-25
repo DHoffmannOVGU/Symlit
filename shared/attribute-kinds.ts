@@ -13,9 +13,9 @@ export const ATTRIBUTE_KIND_LABELS = {
   stock: "Stock",
   boolean: "Yes/No",
   date: "Date",
-  list: "List",
+  list: "Choice",
   multiselect: "Multiselect",
-  table: "Table",
+  table: "Lookup table",
 } as const;
 
 const CALCULATED_KINDS: ReadonlySet<unknown> = new Set(["derived", "related", "stock"]);
@@ -32,6 +32,8 @@ const KIND_ALIASES: Record<string, keyof typeof ATTRIBUTE_KIND_LABELS> = {
   bool: "boolean",
   yesno: "boolean",
   "yes/no": "boolean",
+  choice: "list",
+  "lookup table": "table",
 };
 
 const isKind = (kind: string): kind is keyof typeof ATTRIBUTE_KIND_LABELS =>

@@ -30,6 +30,11 @@
   the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
   `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
   the time and that no Stock depends on is now added up through its own steps too.
+- **Rules for the whole model** (#530): a rule written in a model applies to all its diagrams, also a rule saved
+  before; one that was copied into several diagrams counts once, and deleting a diagram keeps the model's rules.
+  **Move to metamodel** in the rules panel makes it a rule of a metamodel, checked in every model that uses it;
+  it first names those models, or says what the metamodel lacks. API: `PATCH /api/projects/:id/model-rules`,
+  `GET …/model-rules/:ruleId/destinations`, `POST …/model-rules/:ruleId/move`.
 - **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
   `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
   relationship's attribute where the related element has one of the same name. Validate reports a
@@ -216,7 +221,7 @@
   (radians), `rad(degrees)` and `deg(radians)`, `pi`, and `today()`. A date
   in quotes calculates as a date: `("2026-12-13" - [launch date]) / 365.25`.
   (#175)
-- Magic layout: one click (the wand next to Auto layout) arranges a diagram
+- Auto layout (named Magic layout in earlier builds): one click arranges a diagram
   so that it reads well. Relationships run in horizontal and vertical lines
   only, around the elements, and attach to the side that faces where they go;
   several on one side are spread out, and labels get a place of their own.
@@ -227,7 +232,7 @@
   picture. Also without the editor: `POST /api/views/:id/layout` lays out a
   stored diagram and saves it. Moving an element afterwards redraws its
   relationships the ordinary way.
-  In a model with Behaviors or Events, Magic layout follows the flow: steps
+  In a model with Behaviors or Events, Auto layout follows the flow: steps
   and the objects they hand on run left to right in flow order, the other
   relationships run the same way, and parts of the diagram the flow does not
   reach are placed below it.
@@ -376,12 +381,22 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
+  and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
+  In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a
+  *Model rule* or a *Metamodel rule*. The attribute kinds *List* and *Table* are called **Choice** and **Lookup table**.
+  Screen readers hear a relationship by its label and the names of its ends. Only words change: models, files,
+  formulas and the API's paths and fields stay as they are.
 - Derived Formulas are calculated in the editor by the same calculator as
   everywhere else (the panel, the table and new elements from a type had
   their own). A loop of Derived Formulas that settles now shows its value in
   the panel, as Validate and exports already calculated it, and messages are
   the same in both places: `"capacity" of this element holds "78 Ah", which
   is not a number.` (#269)
+- **One layout button** (#513): **Auto layout** now does what the wand (Magic layout) did, and the wand is
+  gone. Lines run around elements and a diagram drawn from left to right no longer becomes one long row.
+  Rows arranged by hand are not kept. The button shows while it is working, and the timeline records a
+  layout as one step, with the lines it redrew.
 - **Empty values in formulas** (#279, #372): when there are related elements
   and one of them has no value to take, or a `where` cannot be decided for it,
   the result stays empty and names the element and attribute, instead of
@@ -500,6 +515,10 @@
 - **What is typed in an editor is not lost by closing it** (#492): Escape, the X and a click beside the element
   or relationship editor ask whether to apply, discard or keep editing when something was changed. Cancel
   still discards at once. Enter in the name field applies.
+- **Sheets, balance spaces, lists and model rules ask too** (#535): Esc, the X or a click beside them threw away what
+  was typed without a word, and unsaved rules went with the diagram. Each now asks whether to save, discard or keep
+  editing, and Symlit's own question comes before a sheet, a balance space or a list in use is deleted, not the
+  browser's. Sheets and balance spaces are edited in one and the same frame, where Save and Cancel stay in view.
 - **Copies no longer land on each other** (#506, #516): each further paste goes one step beside the one before.
   A pattern, or an element of another diagram, placed by a click goes to the nearest free place beside the
   middle of the screen, and a pattern is brought into view. An element that *Update from pattern* adds does

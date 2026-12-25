@@ -65,7 +65,7 @@ test("an attribute it has none for is not reported as missing, but as not checke
   assert.deepEqual(errors("[cost] > 1"), ["steel"]);
   assert.equal(
     check("[hazard class] = 1", "node:material", "oil").map((issue) => issue.message).join("\n"),
-    'Instance rule · Rule: could not be checked for oil: it reads "hazard class" of oil (Substance has no attribute said to be the same).',
+    'Model rule · Rule: could not be checked for oil: it reads "hazard class" of oil (Substance has no attribute said to be the same).',
   );
   // What decides the rule without it, does.
   assert.deepEqual(errors("[density] < 1000 or [hazard class] = 9"), ["oil"]);

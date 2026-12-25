@@ -103,7 +103,7 @@ test("interpolate over a grid of two values (a COP map)", () => {
   assert.throws(() => interpolateInTable(parseLookupTable("x;y\n1;a"), [1]), /row 1 of the table has "a" under y/);
 });
 
-test("lookup and interpolate in a formula read a Table attribute", () => {
+test("lookup and interpolate in a formula read a Lookup table attribute", () => {
   const values = { table: PRIORITY, S: 9, O: 5, D: 8, curve: HEATING_CURVE, outdoor: -6, map: COP_MAP, source: 5, sink: 35 };
   assert.equal(calc("lookup([table], [S], [O], [D])", values), "H");
   assert.equal(calc("lookup([table], [S], [O], 2)", values), "M");

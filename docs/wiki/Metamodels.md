@@ -38,8 +38,8 @@ Double-click a type to edit it:
   the range is shown under it and in the table, and Validate says when the value lies outside it.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of ten kinds: Text, Number (with a unit from the unit catalog),
-  Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
-  Table (rows of values for a formula to look up, see below), Derived Formula, Related Formula and Stock
+  Yes/No, Date, Choice (one choice from options), Multiselect (any number of choices from options),
+  Lookup table (rows of values for a formula to look up, see below), Derived Formula, Related Formula and Stock
   (all calculated, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
@@ -78,7 +78,7 @@ element:
   written as after `where` and as in a model rule, and is about the element itself:
   `if([shape] = "ring", 1, 2)`, `if([electrified] is true and [length] > 10, 1.2, 1)`,
   `if([measured] >= [target] * 0.9, 1, 0)`, `if(not [refrigerated], 20, 4)`. A Yes/No attribute alone
-  is a condition. A List, Yes/No or Multiselect value is
+  is a condition. A Choice, Yes/No or Multiselect value is
   tested this way (`[zones] = "1"` holds when zone 1 is chosen). Only the value taken is
   calculated. The condition compares as `where` does: an empty number compared by size (`<`, `>`)
   makes the result *not calculated yet*.
@@ -117,7 +117,7 @@ element:
   further up a chain is still said. `max([step] of "has" where [step] is set)` leaves out the last
   of a chain, whose step to the next cannot be calculated.
 - `lookup([table], a, b, …)`, `step([table], x)` and `interpolate([table], x)` read an attribute of the
-  kind **Table**, see *Lookup tables* below.
+  kind **Lookup table**, see *Lookup tables* below.
 - When an attribute it uses has no value yet, or it would divide by zero, the result is *not
   calculated yet*: it stays empty and nothing is blocked.
 - Results follow their inputs wherever those are edited: in the editor, in the table, and for a
@@ -145,7 +145,7 @@ Model rules can test a calculated value like any other. The editor's **Help** li
 
 ## Lookup tables
 
-An attribute of the kind **Table** holds rows of values that formulas look up: a priority over
+An attribute of the kind **Lookup table** holds rows of values that formulas look up: a priority over
 ranges of ratings (an FMEA's action priority over severity, occurrence and detection), a tariff
 by band, a heating curve given as points, a heat pump's COP over two temperatures. Its value is
 written as text, one row per line, the first line naming the columns; the cells are separated by
@@ -178,7 +178,7 @@ starts with, and an element can change its own copy (one heating curve per netwo
 - In a balance space with a time span the value looked up can be the time:
   `step([day], time in h, "price")`. The value changes exactly where the table does, also between
   two steps of the span.
-- The first value of all three is a Table attribute of the same element, or the table a related
+- The first value of all three is a Lookup table attribute of the same element, or the table a related
   element holds, read with `only`: `interpolate(only([fuel index table] of "is of type"), [fuel])`
   in a Related Formula, so a table kept once on an aircraft type serves every aircraft of it. For
   a table two steps away, the element in between passes it on with a Related Formula

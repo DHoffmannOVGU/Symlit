@@ -22,7 +22,7 @@ function buildDragPreviewNode(dragPreview: DragPreviewState): Node {
     selectable: false,
     connectable: false,
     data: {
-      label: dragPreview.typeLabel || "New node",
+      label: dragPreview.typeLabel || "New element",
       type:
         dragPreview.typeLabel ||
         magicNodeTypeCatalog.find((kind) => kind.id === dragPreview.nodeType)?.label,

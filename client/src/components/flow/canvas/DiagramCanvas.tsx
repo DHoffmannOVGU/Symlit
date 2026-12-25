@@ -1,3 +1,4 @@
+import { CANVAS_ARIA_LABELS } from "./relationship-name";
 import { BalanceSpaceFrames } from "@/components/balance/BalanceSpaceFrames";
 import { DiagramLoadError } from "./DiagramLoadError";
 import { RelatedCalculationProvider } from "../related/RelatedCalculationProvider";
@@ -143,7 +144,7 @@ function FlowInner({
     isSaving,
     isDirty,
   } = useDiagramSaving();
-  const { autoLayout, magicLayout, layoutSelected, centerSelected } = useLayoutActions(viewId);
+  const { autoLayout, isLayingOut, layoutSelected, centerSelected } = useLayoutActions(viewId);
   const handleAddNode = useAddElement();
 
   const {
@@ -213,6 +214,10 @@ function FlowInner({
     aiAssistantOpen,
     setAiAssistantOpen,
     closeModelRules,
+    rulesUnsaved,
+    setRulesUnsaved,
+    rulesHandleRef,
+    saveModelRules,
     setModelRulesPanelHeight,
   } = useCanvasSidePanels({
     canvasShellRef,
@@ -317,6 +322,8 @@ function FlowInner({
   const leaveConfirmation = useDiagramLeaveConfirmation({
     viewId,
     isDirty,
+    unsavedRules: rulesUnsaved,
+    saveRules: saveModelRules,
     isSaving,
     setSuspendFlowLoad,
     handleSaveAsync,
@@ -418,6 +425,7 @@ function FlowInner({
           value={edgeRelationConfirmationValue}
         >
         <ReactFlow
+          ariaLabelConfig={CANVAS_ARIA_LABELS}
           nodes={displayNodes}
           edges={canvasEdges}
           onNodesChange={onNodesChange}
@@ -508,7 +516,7 @@ function FlowInner({
               patternUpdate.hasCopies && !patternUpdate.loading ? () => void patternUpdate.start() : undefined
             }
             onAutoLayout={autoLayout}
-            onMagicLayout={() => void magicLayout()}
+            isLayingOut={isLayingOut}
             onLayoutSelected={layoutSelected}
             onCenterSelected={centerSelected}
             onScreenshot={takeScreenshot}
@@ -518,7 +526,7 @@ function FlowInner({
         </EdgeRelationConfirmationProvider>
       ) : (
         <div className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">
-          Loading view…
+          Loading diagram…
         </div>
       )}
       </div>
@@ -561,6 +569,8 @@ function FlowInner({
         onClose={closeModelRules}
         height={modelRulesPanelHeight}
         onHeightChange={setModelRulesPanelHeight}
+        onUnsavedChange={setRulesUnsaved}
+        handleRef={rulesHandleRef}
       />
       </MountWhenOpened>
 

@@ -418,7 +418,7 @@ export async function syncFlow(
   validateFlowRecords(newNodes, newEdges);
 
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
-  if (!view) throw new NotFoundError("View not found");
+  if (!view) throw new NotFoundError("Diagram not found");
 
   const [project] = await db
     .select({
@@ -464,7 +464,7 @@ export async function syncFlow(
     // and the second overwrote the first. NO KEY UPDATE still lets elements
     // be placed in the diagram meanwhile (that only needs a key-share lock).
     const [locked] = await tx.select({ id: views.id }).from(views).where(eq(views.id, viewId)).for("no key update");
-    if (!locked) throw new NotFoundError("View not found");
+    if (!locked) throw new NotFoundError("Diagram not found");
     if (options.baseRevision !== undefined) {
       const stored = await currentRevision(viewId, tx);
       if (stored !== null && stored !== options.baseRevision) throw new FlowConflictError();
@@ -626,7 +626,7 @@ export async function insertNodeIntoView(
   position: { x: number; y: number },
 ): Promise<void> {
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
-  if (!view) throw new NotFoundError("View not found");
+  if (!view) throw new NotFoundError("Diagram not found");
 
   const [project] = await db
     .select({
@@ -638,12 +638,12 @@ export async function insertNodeIntoView(
   if (!project) throw new NotFoundError("Project not found");
 
   const [node] = await db.select().from(nodes).where(eq(nodes.id, nodeId));
-  if (!node) throw new NotFoundError("Node not found");
+  if (!node) throw new NotFoundError("Element not found");
   const canReference =
     node.projectId === view.projectId ||
     (project.referencedMetamodels ?? []).includes(node.projectId);
   if (!canReference) {
-    throw new ForeignElementError("Node does not belong to this project or a referenced metamodel");
+    throw new ForeignElementError("Element does not belong to this project or a referenced metamodel");
   }
 
   await db.transaction(async (tx) => {

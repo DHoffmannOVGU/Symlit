@@ -346,7 +346,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
                   backgroundColor: elementTint(tag.color || "#6366f1"),
                   color: elementInk(tag.color || "#6366f1"),
                 }}
-                title={`Derived by ${tag.origin === "meta" ? "meta rule" : tag.origin === "instance" ? "instance rule" : "model rule"}: ${tag.ruleName}`}
+                title={`Derived by ${tag.origin === "meta" ? "metamodel rule" : "model rule"}: ${tag.ruleName}`}
               >
                 {tag.label}
               </span>

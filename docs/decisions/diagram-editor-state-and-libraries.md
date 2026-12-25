@@ -91,3 +91,17 @@ relationships) and drops routes.
 **Revisit when** relationships should keep their routes while elements are dragged (then routing
 has to run in the client, on every move).
 
+## One Auto layout (2026-12-23)
+
+**Decision (David):** the toolbar has one button, **Auto layout**, and it does what Magic layout did.
+Two buttons for one wish had to be told apart, and the one with a visible name gave the worse picture:
+relationships between left and right sides put both elements into one row, so a diagram drawn from left
+to right became one long line. On 233 diagrams of the example models its lines ran through other
+elements about 3,000 times even with all sides cleared; Magic layout's never did (issue #513).
+
+**Removed:** the dagre layout of a whole diagram (`autolayout.ts`) with its samples and measures.
+dagre stays for selected elements (`dagre-layout.ts`). The engine keeps its name in the code and the
+sections above, `server/services/magic-layout.ts`.
+
+**Given up:** rows arranged by hand are not kept, and a dense diagram takes seconds (#455). The button
+shows that it is working.

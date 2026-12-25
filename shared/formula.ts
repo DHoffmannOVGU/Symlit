@@ -528,7 +528,7 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
   lookup: {
     signature: 'lookup([table], a, b, …) or lookup([table], a, b, …, "column")',
     description:
-      "from a Table attribute, the next column's cell of the first row whose cells match a, b, …: a number, a range such as 9..10 or >= 7, a text, or * for any (#222)",
+      "from a Lookup table attribute, the next column's cell of the first row whose cells match a, b, …: a number, a range such as 9..10 or >= 7, a text, or * for any (#222)",
     minArgs: 2,
     maxArgs: Infinity,
     // Calculated by evaluateFormula, which hands it the table's text.
@@ -537,7 +537,7 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
   interpolate: {
     signature: "interpolate([table], x) or interpolate([table], x, y)",
     description:
-      "from a Table attribute of points (first column) and values (second), the value at x on straight lines between the points, flat beyond the ends; with x and y, over a grid of three columns (#222)",
+      "from a Lookup table attribute of points (first column) and values (second), the value at x on straight lines between the points, flat beyond the ends; with x and y, over a grid of three columns (#222)",
     minArgs: 2,
     maxArgs: 4,
     // Calculated by evaluateFormula, which hands it the table's text.
@@ -546,7 +546,7 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
   step: {
     signature: 'step([table], x) or step([table], x, "column")',
     description:
-      "from a Table attribute, the value of the last row whose first cell is not above x: it holds until the next row starts, as in a schedule or a tariff; a column's name in quotes picks one of several values",
+      "from a Lookup table attribute, the value of the last row whose first cell is not above x: it holds until the next row starts, as in a schedule or a tariff; a column's name in quotes picks one of several values",
     minArgs: 2,
     maxArgs: 3,
     // Calculated by evaluateFormula, which hands it the table's text.
@@ -796,7 +796,7 @@ function applyTableFunction(
   const named = tableNode?.kind === "aggregate" ? tableNode.value : tableNode;
   const shown = named?.kind === "reference" ? `[${named.name}]` : "the table";
   if (typeof table !== "string" || dateText(table) !== null) {
-    throw new Error(`${name}: ${shown} is not a table. Its first value is a Table attribute, as in ${FORMULA_FUNCTIONS[name].signature}, or only([table] of "relationship") for a related element's.`);
+    throw new Error(`${name}: ${shown} is not a table. Its first value is a Lookup table attribute, as in ${FORMULA_FUNCTIONS[name].signature}, or only([table] of "relationship") for a related element's.`);
   }
   const parsed = parseLookupTable(table);
   const given = keysAt((key) => turningPoints(parsed, key)).map((value) => {

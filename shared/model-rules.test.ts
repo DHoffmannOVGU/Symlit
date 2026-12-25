@@ -47,10 +47,10 @@ test("a rule that cannot be checked because a value it reads cannot be calculate
   assert.deepEqual(
     issues.map((issue) => [issue.id, issue.message]),
     [
-      ["M3", "Instance rule · Train longer than a station box: M3 matches this condition. Because of Train (length = 130, shortest station box of M3 = 120)."],
+      ["M3", "Model rule · Train longer than a station box: M3 matches this condition. Because of Train (length = 130, shortest station box of M3 = 120)."],
       [
         "M4",
-        'Instance rule · Train longer than a station box: could not be checked for M4: it reads "shortest station box" of M4 ("box length" of Orientkaj has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
+        'Model rule · Train longer than a station box: could not be checked for M4: it reads "shortest station box" of M4 ("box length" of Orientkaj has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
       ],
     ],
   );
@@ -117,7 +117,7 @@ test("a rule that cannot be checked for many elements is one issue that marks th
     inheritedRuleIds: new Set(["spare"]),
   });
   assert.equal(issues.length, 1);
-  assert.match(issues[0].message, /^Meta rule · Spare part over 20 % of a phone's price: could not be checked for 8 elements \(M1, M2, M3, M4, M5 and 3 more\): they read "spare price x5"/);
+  assert.match(issues[0].message, /^Metamodel rule · Spare part over 20 % of a phone's price: could not be checked for 8 elements \(M1, M2, M3, M4, M5 and 3 more\): they read "spare price x5"/);
   assert.equal(issues[0].id, "M1");
   assert.deepEqual(issues[0].relatedNodeIds, ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"]);
 });
@@ -150,7 +150,7 @@ test("a rule's issue names the related elements that made it hold, with the valu
   const [issue] = modelRuleIssues([rule], nodes, [], graph, { projectType: "instance", inheritedRuleIds: new Set(["service"]) });
   assert.equal(
     issue.message,
-    "Meta rule · Constellation misses a service requirement: Galileo matches this condition. Because of Full service (minimum usable satellites = 30, usable satellites of Galileo = 28); Extended service (minimum usable satellites = 32, usable satellites of Galileo = 28).",
+    "Metamodel rule · Constellation misses a service requirement: Galileo matches this condition. Because of Full service (minimum usable satellites = 30, usable satellites of Galileo = 28); Extended service (minimum usable satellites = 32, usable satellites of Galileo = 28).",
   );
   assert.deepEqual(issue.relatedNodeIds, ["Galileo", "Full service", "Extended service"]);
 

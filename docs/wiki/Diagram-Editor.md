@@ -6,8 +6,7 @@ The same editor is used for metamodels and models.
 
 - Each element has one handle per side; drag from a handle to draw a relationship, and let go on
   a handle of the other element or anywhere on it (it connects to the nearest handle).
-- **Auto Layout** arranges the diagram.
-- **Magic layout** (the wand) arranges the diagram and also redraws the relationships: in
+- **Auto layout** arranges the diagram and redraws the relationships: in
   horizontal and vertical lines around the elements, attached to the sides that face where they
   go, with a place for every label. Many like elements that hang on the same elements become a
   grid with one trunk line per row; elements that hang on one element alone are listed below it.
@@ -16,7 +15,7 @@ The same editor is used for metamodels and models.
   on the trunk (select a branch to see its own). A relationship from an element to itself is a
   loop beside the element with its label next to it.
   When you move an element afterwards, its relationships are drawn the ordinary way again; click
-  Magic layout once more to tidy up. It can be undone like any other change.
+  Auto layout once more to tidy up. It can be undone like any other change.
   Without the editor: `POST /api/views/:id/layout` lays out the stored diagram and saves it
   (optional body: `direction` `"DOWN"` or `"RIGHT"`, `sizes` by element id as drawn).
 - Select two or more elements to align them or to save them as a [pattern](Patterns-Rules-and-Validation).
@@ -36,6 +35,9 @@ usual order. Empty cells come last, and the order stays while you type in a valu
 - The element and relationship panels say **Apply**: they change the diagram, Save writes it. `Enter` in the
   name field applies too. Closing a panel with `Esc`, the X or a click beside it asks first when something was
   changed; **Cancel** discards at once.
+- **Sheets**, **Balance spaces**, **Lists** and **Model rules** are saved with the **Save** button of their own editor,
+  apart from the diagram. They ask in the same way before typed changes are lost; rules that are not saved are also
+  asked about before another diagram is opened. These changes have no undo and are no steps of the timeline.
 - **Auto-save** is optional and is turned on in the canvas settings.
 - If the diagram was changed elsewhere (another tab, or through another diagram), Symlit does
   not overwrite it silently: a dialog lets you choose which version to keep.

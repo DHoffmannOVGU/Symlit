@@ -770,7 +770,7 @@ export function NodeAttributePanel({
 
         {hasDuplicateAttributeNames ? (
           <p className="mt-4 text-sm text-destructive">
-            Attribute names must be unique before saving this node.
+            Attribute names must be unique before you can apply.
           </p>
         ) : null}
 

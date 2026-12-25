@@ -259,7 +259,7 @@ export function SidebarTabsContent({
                                         asChild
                                         className="text-fg/60"
                                       >
-                                        <span>Loading referenced views...</span>
+                                        <span>Loading referenced diagrams...</span>
                                       </SidebarMenuButton>
                                     </SidebarMenuItem>
                                   )}
@@ -323,7 +323,7 @@ export function SidebarTabsContent({
                             data-testid="button-create-view-sidebar"
                           >
                             <Plus className="w-4 h-4" />
-                            Create view
+                            Create diagram
                           </Button>
                         </div>
                       </SidebarGroupContent>

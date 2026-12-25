@@ -97,6 +97,50 @@ export const canonicalizeReferencedModelRule = (
     : {}),
 });
 
+/** Where a rule is stored: the diagram, and its place in that diagram's list. */
+export type RulePlace = { viewId: number; index: number };
+export type PlacedModelRule = { rule: ModelRule; places: RulePlace[] };
+
+/** What a rule says, without its id: two rules alike in this are one. */
+const ruleContent = ({ name, enabled, targetType, check, severity, condition, expression, outcome }: ModelRule) =>
+  JSON.stringify([name, enabled, targetType, check, severity, condition, expression, outcome]);
+
+/**
+ * The rules of a model (#530): those of all its diagrams, each once. A rule
+ * is stored with the diagram it was written in and applies to the whole
+ * model. The same rule written into several diagrams, as was needed before,
+ * is one rule with several places. Different rules that share an id (copies
+ * changed since) are told apart by the diagram's id behind it.
+ */
+export function placedModelRules(diagrams: Array<{ id: number; modelRules?: ModelRule[] | null }>): PlacedModelRule[] {
+  const byContent = new Map<string, PlacedModelRule>();
+  const ids = new Set<string>();
+  for (const { id: viewId, modelRules } of diagrams) {
+    (Array.isArray(modelRules) ? modelRules : []).forEach((rule, index) => {
+      const content = ruleContent(rule);
+      const known = byContent.get(content);
+      if (known) {
+        known.places.push({ viewId, index });
+        return;
+      }
+      let id = rule.id;
+      for (let copy = 1; ids.has(id); copy += 1) id = `${rule.id}~${viewId}${copy > 1 ? `.${copy}` : ""}`;
+      ids.add(id);
+      byContent.set(content, { rule: id === rule.id ? rule : { ...rule, id }, places: [{ viewId, index }] });
+    });
+  }
+  return Array.from(byContent.values());
+}
+
+export const modelRulesOf = (diagrams: Parameters<typeof placedModelRules>[0]): ModelRule[] =>
+  placedModelRules(diagrams).map(({ rule }) => rule);
+
+/** A metamodel's type as a model refers to it: `mm:<project>:<type>`, also behind `node:`. */
+export function metamodelTypeRef(target: string): { projectId: number; typeId: string } | null {
+  const match = /^(?:node:)?mm:(\d+):(.+)$/.exec(target);
+  return match ? { projectId: Number(match[1]), typeId: match[2] } : null;
+}
+
 /**
  * Whether an element of the diagram is of the type a rule looks at: that
  * type, or (with `parents`, from the metamodels) a type that specializes it.
@@ -127,7 +171,7 @@ const evaluateLegacyRule = (
   }
   return targets.flatMap((node) => {
     const data = node.data as RuleNodeData | undefined;
-    const nodeLabel = data?.label?.trim() || "Unnamed node";
+    const nodeLabel = data?.label?.trim() || "Unnamed element";
     const failed = rule.check === "missing-name"
       ? !data?.label?.trim()
       : rule.check === "missing-description"
@@ -209,9 +253,9 @@ export function evaluateModelRuleResults(
       if (held.length === 0) return [];
       const entries = entriesText(held);
       const data = node.data as RuleNodeData | undefined;
-      const nodeLabel = data?.label?.trim() || "Unnamed node";
+      const nodeLabel = data?.label?.trim() || "Unnamed element";
       if (rule.outcome!.kind === "tag") {
-        const message = `${nodeLabel} is classified as ${rule.outcome!.label}${entries}.`;
+        const message = `${nodeLabel} gets the tag “${rule.outcome!.label}”${entries}.`;
         return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message }];
       }
       const custom = rule.outcome!.message?.trim();
@@ -300,7 +344,7 @@ function rulesOverTime(rules: ModelRule[], nodes: RuleNode[], edges: RuleEdge[],
 /**
  * The issues Validate lists for the rules: one per element a rule with an
  * issue outcome reports. In a model, a rule from a metamodel (`inherited`) is
- * a "Meta rule", the model's own an "Instance rule".
+ * a "Metamodel rule", the model's own a "Model rule".
  */
 export function modelRuleIssues(
   rules: ModelRule[],
@@ -312,7 +356,7 @@ export function modelRuleIssues(
   const prefix = (rule: { id: string; name: string }) =>
     options.projectType === "metamodel"
       ? `${rule.name}: `
-      : `${options.inheritedRuleIds?.has(rule.id) ? "Meta rule" : "Instance rule"} · ${rule.name}: `;
+      : `${options.inheritedRuleIds?.has(rule.id) ? "Metamodel rule" : "Model rule"} · ${rule.name}: `;
   const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = rulesOverTime(rules, nodes, edges, graph).map(
     (violation) => ({
       type: "node",
@@ -489,7 +533,7 @@ export function uncheckedRuleElements(
             ruleHolds(each.condition, element, calculate()) ? [] : ruleBlockers(each.condition, element, calculate()),
           );
           if (blockers.length === 0) return [];
-          const nodeLabel = (node.data as RuleNodeData | undefined)?.label?.trim() || "Unnamed node";
+          const nodeLabel = (node.data as RuleNodeData | undefined)?.label?.trim() || "Unnamed element";
           return [{ rule, nodeId: node.id, nodeLabel, blockers }];
         });
     });

@@ -237,7 +237,7 @@ export function DiagramRecoveryDialog({
                       {initialIssues.map((issue, index) => (
                         <div key={`${issue.type}-${issue.id}-${issue.index}-${index}`}>
                           <strong>
-                            {issue.type === "node" ? "Node" : "Relationship"}{" "}
+                            {issue.type === "node" ? "Element" : "Relationship"}{" "}
                             {issue.id}
                           </strong>{" "}
                           · {issue.field}: {issue.message}
@@ -257,7 +257,7 @@ export function DiagramRecoveryDialog({
 
                 <section className="space-y-3">
                   <div>
-                    <h3 className="font-medium">Nodes ({draft.nodes.length})</h3>
+                    <h3 className="font-medium">Elements ({draft.nodes.length})</h3>
                     <p className="text-sm text-muted-foreground">
                       Repair invalid coordinates or remove an element and its relationships.
                     </p>
@@ -286,7 +286,7 @@ export function DiagramRecoveryDialog({
                               variant="ghost"
                               size="sm"
                               onClick={() => removeNode(node.id)}
-                              aria-label={`Remove node ${node.id}`}
+                              aria-label={`Remove element ${node.id}`}
                             >
                               <Trash2 className="mr-2 h-4 w-4" />
                               Remove
@@ -326,7 +326,7 @@ export function DiagramRecoveryDialog({
                       Relationships ({draft.edges.length})
                     </h3>
                     <p className="text-sm text-muted-foreground">
-                      Choose valid source and target nodes, or remove a relationship.
+                      Choose valid source and target elements, or remove a relationship.
                     </p>
                   </div>
                   {draft.edges.length === 0 ? (

@@ -339,7 +339,7 @@ describe("views and diagrams", () => {
     const view = await createView(project.id);
     const missing = await request("POST", `/api/views/${view.id}/nodes/no-such-element/insert`, { position: { x: 0, y: 0 } });
     assert.equal(missing.status, 404, missing.text);
-    assert.equal(missing.json.message, "Node not found");
+    assert.equal(missing.json.message, "Element not found");
 
     const stranger = await createProject({ name: "Stranger" });
     const strangerView = await createView(stranger.id);
@@ -347,7 +347,7 @@ describe("views and diagrams", () => {
     await request("POST", `/api/views/${strangerView.id}/sync`, flow);
     const foreign = await request("POST", `/api/views/${view.id}/nodes/${flow.nodes[0].id}/insert`, { position: { x: 0, y: 0 } });
     assert.equal(foreign.status, 400, foreign.text);
-    assert.equal(foreign.json.message, "Node does not belong to this project or a referenced metamodel");
+    assert.equal(foreign.json.message, "Element does not belong to this project or a referenced metamodel");
 
     // Saving a diagram that shows it is refused the same way, and changes nothing.
     const save = await request("POST", `/api/views/${view.id}/sync`, { nodes: [flow.nodes[0]], edges: [] });
@@ -892,7 +892,7 @@ describe("guided tutorial", () => {
     const { issues } = (await request("POST", `/api/views/${instanceViewId}/validate`)).json;
     assert.deepEqual(
       issues.map((issue: { message: string }) => issue.message),
-      ["Instance rule · Every battery needs a capacity: Pack B: No capacity entered."],
+      ["Model rule · Every battery needs a capacity: Pack B: No capacity entered."],
     );
     await request("DELETE", "/api/tutorial");
   });
@@ -934,8 +934,8 @@ describe("guided tutorial", () => {
     // nothing produces the Bracket, and no requirement is traced yet (which the rule reports).
     const { issues } = (await request("POST", `/api/views/${instanceViewId}/validate`)).json;
     assert.deepEqual(issues.map((issue: { message: string }) => issue.message).sort(), [
-      "Instance rule · Every requirement is satisfied: Carries 5 kg: Nothing satisfies this requirement yet.",
-      "Instance rule · Every requirement is satisfied: Corrosion protection: Nothing satisfies this requirement yet.",
+      "Model rule · Every requirement is satisfied: Carries 5 kg: Nothing satisfies this requirement yet.",
+      "Model rule · Every requirement is satisfied: Corrosion protection: Nothing satisfies this requirement yet.",
     ]);
     const model = (await request("GET", `/api/views/${instanceViewId}/flow`)).json;
     type Element = { id: string; data: { label: string; type: string } };
@@ -959,7 +959,7 @@ describe("guided tutorial", () => {
       // Whatever the model is meant to lack (which its rules may report), it is typed by its
       // metamodel, uses only relationships the metamodel allows, and has its types' attributes.
       const { issues } = (await request("POST", `/api/views/${instanceViewId}/validate`)).json;
-      const structural = (issues as Array<{ message: string }>).filter((issue) => !/^(Instance|Meta) rule · /.test(issue.message));
+      const structural = (issues as Array<{ message: string }>).filter((issue) => !/^(Model|Metamodel) rule · /.test(issue.message));
       assert.deepEqual(structural, [], `${tutorial.id}: ${JSON.stringify(structural)}`);
       const removed = await request("DELETE", `/api/tutorial/${tutorial.id}`);
       assert.ok(removed.json.deletedProjects >= 2, tutorial.id);
@@ -2357,9 +2357,9 @@ describe("validating through the API (#51, #52)", () => {
     assert.deepEqual(messages, [
       // Its colour is missing too, but nothing reads it.
       'bare: Node "Imported platform" lacks the attribute "mass" of its type "Offshore platform": a formula or rule reads it, and leaves this element out. Add it in the element\'s attributes.',
-      "p: Instance rule · Light: Topside A: is light",
-      "s: Meta rule · Heavy lift by name: Hornsea substation: needs a heavy-lift vessel",
-      "s: Meta rule · Heavy lift: Hornsea substation: needs a heavy-lift vessel",
+      "p: Model rule · Light: Topside A: is light",
+      "s: Metamodel rule · Heavy lift by name: Hornsea substation: needs a heavy-lift vessel",
+      "s: Metamodel rule · Heavy lift: Hornsea substation: needs a heavy-lift vessel",
     ]);
   });
 

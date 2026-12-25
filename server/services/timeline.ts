@@ -30,6 +30,7 @@ import {
   type TimelineView,
 } from "@shared/timeline";
 import { db } from "../db";
+import { keepModelRulesOf } from "./model-rule-store";
 import { chunks } from "./chunks";
 import { readBalanceSpaces, type BalanceSpace } from "@shared/balance-spaces";
 import { type FlowLike, graphFromFlows, isCalculatedAttribute, linkRelationships, RelatedCalculator } from "@shared/related-formula";
@@ -239,7 +240,7 @@ export async function recordSteps(
         await tx.delete(timelineSteps).where(eq(timelineSteps.id, last.id));
         return [];
       }
-      const size = draft.kind === "layout" ? merged.length : 1;
+      const size = draft.kind === "layout" ? Math.max(1, merged.filter((op) => op.op === "placement-move").length) : 1;
       const [updated] = await tx
         .update(timelineSteps)
         .set({ ops: merged, count: size, title: describeStep(draft.kind, merged, size, labelOf), createdAt: now })
@@ -712,6 +713,9 @@ export async function restoreTimeline(projectId: number, target: number): Promis
     // Only what differs is written and recorded, not every change of the undone steps (see netOps).
     const applied = netOps(before, state);
     if (applied.length === 0) throw new TimelineError("The model already is as it was at this step.", 409);
+    // A model's rules apply to all its diagrams: they stay when the one they were written in goes (#530).
+    const leaving = applied.flatMap((op) => (op.op === "view-delete" ? [op.view] : []));
+    if (await keepModelRulesOf(tx, projectId, leaving.map((view) => view.id))) for (const view of leaving) view.modelRules = [];
     await writeOps(tx, projectId, applied);
     await tx.update(projects).set({ updatedAt: timelineClock.now() }).where(eq(projects.id, projectId));
 

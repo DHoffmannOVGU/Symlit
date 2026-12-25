@@ -8,6 +8,7 @@ import { currentRevision, flowRevision, renamedRelationships } from "../services
 import { recordRelationshipLinks } from "../services/relationship-links";
 import { hiddenRelationshipsOf } from "../services/flow-mutations";
 import { diagramIssueCounts, validateProject, validateView } from "../services/model-validation";
+import { modelRuleDestinations, moveModelRule, updateModelRules } from "../services/model-rule-store";
 import { layoutView } from "../services/view-layout";
 
 export function registerFlowRoutes(app: Express) {
@@ -15,7 +16,7 @@ export function registerFlowRoutes(app: Express) {
   app.get(api.flow.get.path, async (req, res) => {
     const viewId = Number(req.params.viewId);
     const view = await storage.getView(viewId);
-    if (!view) return res.status(404).json({ message: "View not found" });
+    if (!view) return res.status(404).json({ message: "Diagram not found" });
     try {
       const flow = await storage.getFlow(viewId);
       res.json({ ...flow, revision: flowRevision(flow) });
@@ -34,7 +35,7 @@ export function registerFlowRoutes(app: Express) {
   app.get(api.flow.recovery.path, async (req, res) => {
     const viewId = Number(req.params.viewId);
     const recovery = await storage.getFlowRecovery(viewId);
-    if (!recovery) return res.status(404).json({ message: "View not found" });
+    if (!recovery) return res.status(404).json({ message: "Diagram not found" });
     res.json(recovery);
   });
 
@@ -50,10 +51,35 @@ export function registerFlowRoutes(app: Express) {
     res.json(counts);
   });
 
+  app.patch(api.projects.updateModelRules.path, async (req, res) => {
+    try {
+      res.json(await updateModelRules(Number(req.params.id), api.projects.updateModelRules.input.parse(req.body)));
+    } catch (err) {
+      sendError(res, err, "The model rules could not be saved.");
+    }
+  });
+
+  app.get(api.projects.modelRuleDestinations.path, async (req, res) => {
+    try {
+      res.json(await modelRuleDestinations(Number(req.params.id), String(req.params.ruleId)));
+    } catch (err) {
+      sendError(res, err, "The metamodels could not be read.");
+    }
+  });
+
+  app.post(api.projects.moveModelRule.path, async (req, res) => {
+    try {
+      const { metamodelId } = api.projects.moveModelRule.input.parse(req.body);
+      res.json(await moveModelRule(Number(req.params.id), String(req.params.ruleId), metamodelId));
+    } catch (err) {
+      sendError(res, err, "The rule could not be moved.");
+    }
+  });
+
   app.post(api.flow.validate.path, async (req, res) => {
     const viewId = Number(req.params.viewId);
     const issues = await validateView(viewId);
-    if (issues === null) return res.status(404).json({ message: "View not found" });
+    if (issues === null) return res.status(404).json({ message: "Diagram not found" });
     res.json({ issues });
   });
 
@@ -61,7 +87,7 @@ export function registerFlowRoutes(app: Express) {
     try {
       const viewId = Number(req.params.viewId);
       const view = await storage.getView(viewId);
-      if (!view) return res.status(404).json({ message: "View not found" });
+      if (!view) return res.status(404).json({ message: "Diagram not found" });
       const input = api.flow.sync.input.parse(req.body);
       // Renaming a metamodel relationship renames the model relationships made from it. Those
       // that do not record it yet (imported since the server started) are linked first, while
@@ -86,7 +112,7 @@ export function registerFlowRoutes(app: Express) {
     try {
       const input = api.flow.layout.input.parse(req.body ?? {});
       const result = await layoutView(Number(req.params.viewId), input);
-      if (!result) return res.status(404).json({ message: "View not found" });
+      if (!result) return res.status(404).json({ message: "Diagram not found" });
       res.json(result);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -101,7 +127,7 @@ export function registerFlowRoutes(app: Express) {
   app.get(api.flow.hiddenRelationships.path, async (req, res) => {
     const nodeId = typeof req.query.nodeId === "string" && req.query.nodeId ? req.query.nodeId : undefined;
     const relationships = await hiddenRelationshipsOf(Number(req.params.viewId), nodeId);
-    if (!relationships) return res.status(404).json({ message: "View not found" });
+    if (!relationships) return res.status(404).json({ message: "Diagram not found" });
     res.json({ relationships });
   });
 

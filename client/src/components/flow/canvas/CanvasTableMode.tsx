@@ -399,7 +399,7 @@ const ElementRow = memo(function ElementRow({
           <SelectContent>
             {projectType === "instance" && (
               <SelectItem value="untyped">
-                Unmapped
+                No type
               </SelectItem>
             )}
             {nodeTypeOptions.map((option) => (
@@ -833,7 +833,7 @@ export function CanvasTableMode({
                       >
                         {edgeTableRows.length === 0
                           ? "No relationships in this diagram."
-                          : "No edges match the current filter."}
+                          : "No relationships match the current filter."}
                       </TableCell>
                     </TableRow>
                   ) : (

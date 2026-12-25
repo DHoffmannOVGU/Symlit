@@ -90,7 +90,7 @@ export interface CustomEdgeData {
   animated?: boolean;
   sourceAnchor?: EdgeAnchor;
   targetAnchor?: EdgeAnchor;
-  /** The right-angled line Magic layout drew (see shared/edge-route.ts). */
+  /** The right-angled line Auto layout drew (see shared/edge-route.ts). */
   route?: EdgeRoute;
   /** In a model: the metamodel relationship it was made from (that relationship's id). */
   relationId?: string;

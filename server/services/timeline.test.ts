@@ -294,7 +294,7 @@ describe("recording steps", () => {
     await insertNodeIntoView(second.id, id("a"), { x: 50, y: 60 });
     const recorded = (await steps(project.id)).slice(base);
     assert.deepEqual(recorded.map((step) => [step.kind, step.title, step.viewId]), [["element-placed", 'Placed "Arm" in the diagram', second.id]]);
-    await assert.rejects(() => insertNodeIntoView(second.id, "no-such-element", { x: 0, y: 0 }), /Node not found/);
+    await assert.rejects(() => insertNodeIntoView(second.id, "no-such-element", { x: 0, y: 0 }), /Element not found/);
     assert.equal((await steps(project.id)).length, base + 1);
   });
 
@@ -1137,7 +1137,7 @@ describe("restoring an earlier state", () => {
     assert.deepEqual({ first: await stored(view.id), second: await stored(second.id) }, before);
   });
 
-  test("a deleted diagram comes back as it was: same id, name, rules, content", async () => {
+  test("a deleted diagram comes back as it was: same id, name, content; the model's rules stayed with the model", async () => {
     const { project, view, id } = await setup();
     const rule = { id: "r1", name: "Named", enabled: true, targetType: "all", expression: "", outcome: { kind: "tag" as const, label: "ok" } };
     await db.update(views).set({ description: "The big picture", modelRules: [rule] }).where(eq(views.id, view.id));
@@ -1155,10 +1155,13 @@ describe("restoring an earlier state", () => {
     assert.equal((await db.select().from(nodes).where(eq(nodes.id, id("shared")))).length, 1, "shown in the other diagram: kept");
     assert.equal((await timelineFlowAt(project.id, view.id, (await lastStep(project.id)).id)).exists, false);
     assert.deepEqual(await asOf(project.id, view.id, beforeDelete.id), content, "the timeline still shows it");
+    const rulesOf = async (id: number) => (await db.select().from(views).where(eq(views.id, id)))[0].modelRules;
+    assert.deepEqual(await rulesOf(second.id), [rule], "a rule applies to the whole model (#530): kept with the other diagram");
 
     await restoreTimeline(project.id, beforeDelete.id);
     const [restored] = await db.select().from(views).where(eq(views.id, view.id));
-    assert.deepEqual(restored, row);
+    assert.deepEqual(restored, { ...row, modelRules: [] });
+    assert.deepEqual(await rulesOf(second.id), [rule]);
     assert.deepEqual(await stored(view.id), content);
     await assertProjectValid(project.id);
 

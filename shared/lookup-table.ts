@@ -1,5 +1,5 @@
 /**
- * Lookup tables (#222): the value of a Table attribute and the two formula
+ * Lookup tables (#222): the value of a Lookup table attribute and the two formula
  * functions that read one.
  *
  * A table is written as text, one row per line, its first line naming the
@@ -37,7 +37,7 @@ export interface LookupTable {
   rows: string[][];
 }
 
-/** The functions that take a Table attribute as their first value. */
+/** The functions that take a Lookup table attribute as their first value. */
 export const TABLE_FUNCTIONS = ["lookup", "interpolate", "step"] as const;
 export const isTableFunction = (name: string) => (TABLE_FUNCTIONS as readonly string[]).includes(name.toLowerCase());
 

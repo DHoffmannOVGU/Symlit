@@ -96,6 +96,7 @@ export default function ProjectView() {
     "graph" | "table"
   >("graph");
   const [activeDiagramDirtyState, setActiveDiagramDirtyState] = useState(false);
+  const [hasUnsavedRules, setHasUnsavedRules] = useState(false);
   const [activeDiagramSaveState, setActiveDiagramSaveState] = useState(false);
   // The modeling timeline's marker: null in the present, a step (or 0, the start) while looking back.
   const [timelineMarker, setTimelineMarker] = useState<TimelineMarker>(null);
@@ -104,7 +105,7 @@ export default function ProjectView() {
     project: project ?? undefined,
     allProjects,
     viewId,
-    isDiagramDirty: activeDiagramDirtyState,
+    isDiagramDirty: activeDiagramDirtyState || hasUnsavedRules,
   });
 
   useEffect(() => {
@@ -129,6 +130,7 @@ export default function ProjectView() {
   useEffect(() => {
     if (!viewId) {
       setActiveDiagramDirtyState(false);
+      setHasUnsavedRules(false);
       setActiveDiagramSaveState(false);
       return;
     }
@@ -138,6 +140,7 @@ export default function ProjectView() {
       (detail) => {
         if (detail.viewId !== viewId) return;
         setActiveDiagramDirtyState(detail.isDirty);
+        setHasUnsavedRules(detail.unsavedRules);
       },
     );
     const unsubscribeSave = subscribeDiagramEvent(
@@ -183,16 +186,16 @@ export default function ProjectView() {
    */
   const handleTimelineMarkerChange = useCallback(
     (marker: TimelineMarker) => {
-      if (marker !== null && viewId && (activeDiagramDirtyState || activeDiagramSaveState)) {
+      if (marker !== null && viewId && (activeDiagramDirtyState || hasUnsavedRules || activeDiagramSaveState)) {
         toast({
           title: "Save your changes first",
-          description: "The timeline shows saved states. Save the diagram, then look back.",
+          description: `The timeline shows saved states. Save the ${hasUnsavedRules ? "model rules" : "diagram"}, then look back.`,
         });
         return;
       }
       setTimelineMarker(marker);
     },
-    [activeDiagramDirtyState, activeDiagramSaveState, toast, viewId],
+    [activeDiagramDirtyState, activeDiagramSaveState, hasUnsavedRules, toast, viewId],
   );
 
   const handleSaveDiagram = () => {
@@ -462,7 +465,7 @@ export default function ProjectView() {
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
                       <h2 className="text-3xl font-bold tracking-tight text-foreground">
-                        Views
+                        Diagrams
                       </h2>
                       <p className="text-muted-foreground mt-1">
                         Open a diagram or create one to start modeling.

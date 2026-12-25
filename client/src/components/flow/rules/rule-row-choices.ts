@@ -28,7 +28,7 @@ export function operatorsFor(field: RuleBuilderComparison["field"], type: string
   }
 }
 
-/** Values offered while typing a row's value: a List's or Multiselect's options, yes/no for a Yes/No. */
+/** Values offered while typing a row's value: a Choice's or Multiselect's options, yes/no for a Yes/No. */
 export function valueSuggestionsFor(attribute: AttributeChoice | undefined): string[] {
   if (attribute?.type === "list" || attribute?.type === "multiselect") return attribute.options;
   if (attribute?.type === "boolean") return ["yes", "no"];

@@ -95,7 +95,7 @@ for Machine where count(of "consists of") < 2
 The rules panel builds the common cases with lists: a comparison of the element's own field with a value,
 or "Incoming from · none · Resource · exists" for related elements, optionally by one relationship
 ("Incoming “executes” from"). The comparisons offered fit the attribute (numbers, yes/no, lists), and a
-list attribute suggests its options. The text and the lists edit the same rule and always show it the same
+Choice attribute suggests its options. The text and the lists edit the same rule and always show it the same
 way; a condition the lists cannot show (two values compared, a calculation, `not`) is edited as text. The
 outcome (tag and colour, or issue, severity and message) is chosen in its lists.
 
@@ -109,8 +109,18 @@ them is the value, *contains* when one of them contains it, *is set* when at lea
 An element without the attribute only meets *is not set*.
 
 A rule in a **metamodel** applies to every model built from it; in the model it is listed under
-*Rules from metamodels* (as its text) and cannot be changed there. A rule in a model's diagram applies to
-that diagram.
+*Rules from metamodels* (as its text) and cannot be changed there. In the metamodel itself it is listed with
+the diagram it was written in.
+
+A rule in a **model** applies to all diagrams of that model, whichever diagram it was written in; the rules
+panel lists the same *Rules of this model* in each. A rule that was written into several diagrams counts once.
+Deleting a diagram keeps the model's rules, as long as another diagram is left. A rule in a pattern applies to
+that pattern only.
+
+**Move to metamodel** on a model's rule makes it a rule of a metamodel the model uses: it then applies to every
+model that uses the metamodel, also in other projects. Before it moves, Symlit names the other models it will be
+checked in. A rule that reads something the metamodel does not have (an attribute added to one element, a
+relationship or a type of another metamodel) cannot be moved there, and the dialog says what is missing.
 
 ## Validation
 
@@ -131,7 +141,7 @@ that diagram.
 - that a number, entered or calculated, of an element or a relationship, lies within the range given
   for it (and that its lowest value is not above its highest),
 - that no two elements of a type share a value of an attribute marked **Unique within the type**
-  (in the type's attribute editor, for Text, Number, Date and List attributes). Elements of the
+  (in the type's attribute editor, for Text, Number, Date and Choice attributes). Elements of the
   types that specialize it count too, in all diagrams of the model; texts compare without case and
   empty values are not compared. Each element with a shared value is reported, naming the others.
 - that no calculated value is left empty by a loop of formulas that does not settle (a Related Formula that, through its
@@ -169,6 +179,9 @@ lists for that diagram (rules of the metamodels and the model, structure, attrib
 formulas), so a script or CI can check a model. `POST /api/projects/:id/validate` does it for all of
 a model's diagrams at once and lists each issue once, and `GET /api/projects/:id/diagram-issues` counts them per diagram. `GET /api/projects/:id/graph` returns a model's
 elements with their calculated values.
+
+`PATCH /api/projects/:id/model-rules` changes a model's rules: `rules` are added or, by their id, replaced,
+`removed` lists ids to take out, and the others stay.
 
 The server applies the same checks when saving: elements and relationships that do not fit
 the stored format are refused with a message rather than stored.

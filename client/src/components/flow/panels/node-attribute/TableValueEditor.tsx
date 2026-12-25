@@ -18,7 +18,7 @@ const PLACEHOLDER = `severity ; occurrence ; detection ; AP
 * ; * ; * ; L`;
 
 /**
- * The value of a Table attribute (#222): rows as text, pasted from a
+ * The value of a Lookup table attribute (#222): rows as text, pasted from a
  * spreadsheet or typed with `;` between the cells, and a preview of the
  * table as formulas read it.
  */

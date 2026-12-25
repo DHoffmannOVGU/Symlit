@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { operatorsFor, valueSuggestionsFor } from "./rule-row-choices";
 
-test("a List attribute is compared like a choice and offers its options", () => {
+test("a Choice attribute is compared like a choice and offers its options", () => {
   assert.deepEqual(operatorsFor("attribute", "list"), ["equals", "not-equals", "exists", "missing"]);
   assert.deepEqual(valueSuggestionsFor({ name: "Status", type: "list", options: ["draft", "released"] }), ["draft", "released"]);
 });
