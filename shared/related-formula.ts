@@ -33,7 +33,6 @@ import {
   type Expr,
   type StockExpr,
   type TimeExpr,
-  type FieldExpr,
   type NamedSelector,
   type PathExpr,
   type QuantifiedExpr,
@@ -786,16 +785,22 @@ function ofRelated<T>(element: GraphElement, calculate: () => T): T {
  */
 export type Verdict = boolean | undefined;
 
-/** A side of a comparison that is a value as entered, not a calculation. */
-type Plain = { kind: "literal"; value: string } | { kind: "field"; node: FieldExpr } | { kind: "attribute"; reference: ReferenceExpr };
+/**
+ * A side of a comparison: its value as it is entered or shown, and its kind
+ * (an attribute's type; "number" also for a number written in the condition
+ * and for a calculated one).
+ */
+type Side = { value: string; type?: string; calculated?: boolean };
 
-const plainOf = (operand: Expr): Plain | null => {
-  const literal = literalValue(operand);
-  if (literal !== null) return { kind: "literal", value: literal };
-  if (operand.kind === "field") return { kind: "field", node: operand };
-  if (operand.kind === "reference") return { kind: "attribute", reference: operand };
-  return null;
-};
+/** Whether a side is written in the condition itself: a number, a text, yes or no. */
+const isWritten = (operand: Expr) => literalValue(operand) !== null;
+
+/** A calculated value as a side; a calculated date compares as a date (#165). */
+const calculatedSide = (value: FormulaValue): Side => ({
+  value: formatCalculatedValue(value),
+  type: typeof value === "number" ? "number" : value instanceof FormulaDate ? "date" : "string",
+  calculated: true,
+});
 
 const MIRRORED: Partial<Record<ComparisonOperator, ComparisonOperator>> = {
   "less-than": "greater-than",
@@ -810,33 +815,19 @@ const SIZE_OPERATORS: ReadonlySet<ComparisonOperator> = new Set(["less-than", "l
 const fieldText = (element: GraphElement, field: ElementField) =>
   field === "name" ? element.name : field === "type" ? element.type : (element.description ?? "");
 
-/** `compareValue` for a condition: throws NotComparableError when < or > stands between values without an order (#468). */
-function compareInCondition(value: unknown, operator: ComparisonOperator, expected: string | undefined, type?: string): boolean {
+/**
+ * Compares two sides. A calculated number is compared as it is shown (0.1 +
+ * 0.2 = 0.3), and so is the number it is compared with. Throws
+ * NotComparableError when < or > stands between values without an order (#468).
+ */
+function compareSides(left: Side, operator: ComparisonOperator, right: Side | null): boolean {
+  const asShown = left.calculated || right?.calculated;
+  const text = ({ value, type }: Side) =>
+    asShown && type === "number" && value.trim() !== "" && Number.isFinite(Number(value)) ? formatCalculatedValue(Number(value)) : value;
+  const value = text(left);
+  const expected = right ? text(right) : undefined;
   if (SIZE_OPERATORS.has(operator)) assertOrdered(value, expected);
-  return compareValue(value, operator, expected, type);
-}
-
-/** Compares numbers that come out of calculations. */
-function compareNumbers(left: number, operator: ComparisonOperator, right: number): boolean {
-  // Calculated values are compared as they are shown: 0.1 + 0.2 = 0.3.
-  const a = Number(formatCalculatedValue(left));
-  const b = Number(formatCalculatedValue(right));
-  switch (operator) {
-    case "equals":
-      return a === b;
-    case "not-equals":
-      return a !== b;
-    case "less-than":
-      return a < b;
-    case "less-than-or-equal":
-      return a <= b;
-    case "greater-than":
-      return a > b;
-    case "greater-than-or-equal":
-      return a >= b;
-    default:
-      return false;
-  }
+  return compareValue(value, operator, expected, left.type, right?.type);
 }
 
 /**
@@ -1712,9 +1703,11 @@ export class RelatedCalculator {
 
   /** The number a route's total is compared with: written in the formula, or read where the share stands. */
   private routeLimit(limit: Expr, frame: Frame): number {
-    // An attribute alone compares as it is shown, as in a condition.
-    const value = limit.kind === "reference" ? Number(this.shown(limit, frame, true) ?? Number.NaN) : this.valueIn(limit, frame);
-    if (typeof value !== "number" || !Number.isFinite(value)) {
+    // Read as a side of a comparison is: a calculated value counts as it is shown.
+    const side = this.side(limit, frame, true, "less-than");
+    if (side?.value.trim() === "" && limit.kind === "reference") throw this.noValueYet(limit, frame);
+    const value = side ? Number(side.value) : Number.NaN;
+    if (!Number.isFinite(value)) {
       throw new Error(`share compares a route's total with a number; ${printExpression(limit)} is not one.`);
     }
     return value;
@@ -2510,7 +2503,7 @@ export class RelatedCalculator {
     // Two times are the same when less than an instant apart, in the unit they are compared in.
     const same = instant / secondsOf(unit) / 10;
     const compared = Math.abs(now) <= same ? 0 : now;
-    return compareNumbers(compared, operator as ComparisonOperator, 0);
+    return compareSides(calculatedSide(compared), operator, { value: "0", type: "number" });
   }
 
   /**
@@ -3012,6 +3005,8 @@ export class RelatedCalculator {
       this.valueIn(operand, frame);
       return null;
     } catch (error) {
+      // An entered attribute that holds a text is compared as it is.
+      if (operand.kind === "reference" && error instanceof NotANumberError && !isCalculatedAttribute(this.resolve(operand, frame).attribute)) return null;
       return this.isUncalculable(error, operand, frame) ? (error as Error).message : null;
     }
   }
@@ -3121,154 +3116,73 @@ export class RelatedCalculator {
   }
 
   /**
-   * One comparison. Values as they are entered (an attribute, a name, a
-   * number or text written in the condition) compare the way model rules
-   * always have: as text, numbers, dates, yes/no or chosen options, by the
-   * attribute's kind. With a calculation on a side, the calculated values
-   * compare, numbers as they are shown. In a rule, a side that cannot be
-   * calculated leaves it undecided, except for is set and is not set, which
-   * ask just that.
+   * One comparison: both sides are read (`side`), then compared
+   * (`compareSides`), whether they are entered, written in the condition or
+   * calculated. In a rule, a side that cannot be calculated leaves the
+   * comparison undecided, except for is set and is not set, which ask just that.
    */
   private compares(node: CompareExpr, frame: Frame, strict: boolean): Verdict {
-    const { operator } = node;
     if (node.right && (readsTime(node.left) || readsTime(node.right))) {
-      const answer = this.comparesTime(node.left, operator, node.right, frame);
+      const answer = this.comparesTime(node.left, node.operator, node.right, frame);
       if (answer !== null) return answer;
     }
-    const left = plainOf(node.left);
-    const right = node.right ? plainOf(node.right) : null;
-    if (left && (right || !node.right)) return this.comparesEntered(operator, left, right, frame, strict);
-    const calculated = (operand: Expr): number | string => {
-      if (operand.kind === "text" || operand.kind === "truth") return operand.value;
-      if (operand.kind === "field") return fieldText(operand.scope === "own" ? frame.own : frame.focus, operand.field);
-      // A calculated date compares as a date (#165).
-      const value = this.valueIn(operand, frame);
-      return value instanceof FormulaDate ? formatCalculatedValue(value) : value;
-    };
-    // Null: nothing there to compare; undefined: it cannot be calculated. In a formula, only a related
-    // element without the attribute is "not there" and, for "is set" and "is not set", a value that is
-    // empty (#372); anything else is thrown.
-    const side = (operand: Expr): number | string | null | undefined => {
-      try {
-        return calculated(operand);
-      } catch (error) {
-        if (strict && !(error instanceof NotThereError) && (node.right || !isEmptyValue(error))) throw error;
-        return !strict && this.isUncalculable(error, operand, frame) ? undefined : null;
-      }
-    };
-    const a = side(node.left);
-    if (!node.right) return operator === (a == null ? "missing" : "exists");
-    if (strict && a === null) return false;
-    const b = side(node.right);
-    if (a === undefined || b === undefined) return undefined;
-    if (a === null || b === null) return false;
-    if (typeof a === "number" && typeof b === "number") return compareNumbers(a, operator, b);
-    return compareInCondition(typeof a === "number" ? formatCalculatedValue(a) : a, operator, typeof b === "number" ? formatCalculatedValue(b) : b);
-  }
-
-  /** Whether a reference names a calculated value that cannot be calculated (`absentOnly`: one that is not there). */
-  private isUncalculated(reference: ReferenceExpr, frame: Frame, absentOnly = false): boolean {
-    try {
-      const { owner, attribute } = this.resolve(reference, frame);
-      if (attribute.absent || absentOnly) return !!attribute.absent;
-      return isCalculatedAttribute(attribute) && !this.hasValue(owner, attribute);
-    } catch (error) {
-      return error instanceof ListEntryError;
-    }
-  }
-
-  /** A comparison of values as they are entered; `right` is null for is set, is not set, is true and is false. */
-  private comparesEntered(operator: ComparisonOperator, left: Plain, right: Plain | null, frame: Frame, strict: boolean): Verdict {
-    if (!strict) {
-      // Whether a value is set can be said of one that cannot be calculated, but not of an attribute that is not there.
-      const setOrNot = operator === "exists" || operator === "missing";
-      const undecided = (side: Plain | null) => side?.kind === "attribute" && this.isUncalculated(side.reference, frame, setOrNot);
-      if (undecided(left) || undecided(right)) return undefined;
-    }
     // What is compared is the side that is read; a value written on the left turns the comparison round.
-    const flipped = left.kind === "literal" && right !== null && right.kind !== "literal";
-    const [subject, other] = flipped ? [right, left] : [left, right];
-    const effective = flipped ? (MIRRORED[operator] ?? operator) : operator;
-    let expected: string | undefined;
-    if (other) {
-      const value =
-        other.kind === "literal"
-          ? other.value
-          : other.kind === "field"
-            ? fieldText(other.node.scope === "own" ? frame.own : frame.focus, other.node.field)
-            : this.shown(other.reference, frame, strict);
-      // A value that is not there compares with nothing.
-      if (value === null) return false;
-      expected = value;
+    const flipped = node.right !== null && isWritten(node.left) && !isWritten(node.right);
+    const operator = flipped ? (MIRRORED[node.operator] ?? node.operator) : node.operator;
+    const subject = flipped ? node.right! : node.left;
+    const other = flipped ? node.left : node.right;
+
+    const left = this.side(subject, frame, strict, operator);
+    if (operator === "exists" || operator === "missing") return left === undefined ? undefined : (operator === "exists") === !!left?.value.trim();
+    // Both sides are read before either decides, so that a mistake in one always shows.
+    const right = other && this.side(other, frame, strict, operator);
+    if (left === undefined || right === undefined) return undefined;
+    // A value that is not there compares with nothing.
+    if (left === null || (other && !right?.value.trim())) {
+      if (strict && right && other?.kind === "reference") throw this.noValueYet(other, frame);
+      return false;
     }
-    if (subject.kind === "literal") return compareInCondition(subject.value, effective, expected);
-    if (subject.kind === "field") {
-      const element = subject.node.scope === "own" ? frame.own : frame.focus;
-      if (subject.node.field === "type") return typeMatches(element, effective, expected ?? "", this.typeParents, this.typeNames);
-      return compareInCondition(fieldText(element, subject.node.field), effective, expected);
+    // Neither is an empty one smaller or larger: in a formula it is not known yet.
+    if (strict && subject.kind === "reference" && SIZE_OPERATORS.has(operator) && left.value.trim() === "") throw this.noValueYet(subject, frame);
+    if (subject.kind === "field" && subject.field === "type") {
+      return typeMatches(subject.scope === "own" ? frame.own : frame.focus, operator, right?.value ?? "", this.typeParents, this.typeNames);
     }
-    let attribute: GraphAttribute;
-    let owner: GraphElement;
-    try {
-      ({ owner, attribute } = this.resolve(subject.reference, frame));
-    } catch (error) {
-      // In a formula a mistake is shown. Without the attribute, only "is not set" holds, as in model rules.
-      if (strict && !(error instanceof NotThereError)) throw error;
-      return effective === "missing";
-    }
-    let current: unknown = attribute.value;
-    if (isCalculatedAttribute(attribute)) {
-      // In a rule, a value that cannot be calculated is not set: only "is not set" holds (never read as 0).
-      if (!strict && !this.hasValue(owner, attribute)) return effective === "missing";
-      try {
-        current = strict ? formatCalculatedValue(this.attributeValue(owner, attribute)) : this.currentValue(owner, attribute);
-      } catch (error) {
-        // In a formula, only one that is empty is, not one with a gap further up a chain (#372).
-        if ((effective !== "exists" && effective !== "missing") || !isEmptyValue(error)) throw error;
-        return effective === "missing";
-      }
-    } else if (strict && SIZE_OPERATORS.has(effective) && String(current ?? "").trim() === "") {
-      // A number compared with nothing is not known yet.
-      throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || "a related element"} has no value yet.`);
-    } else if (strict && !operatorTakesNoValue(effective)) {
-      // A text in a number attribute ("8 °C") is not a number: the condition cannot be decided,
-      // so `if()` is not calculated rather than taking its else branch (#133).
-      assertNumberOrEmpty(attribute, owner);
-    }
-    return compareInCondition(current, effective, expected, attribute.type);
+    return compareSides(left, operator, right);
   }
 
   /**
-   * An attribute's value as a comparison takes it for its other side: as
-   * entered, or as a calculated value is shown. Null when there is none (in
-   * a rule; nothing then holds). In a formula a missing value makes the
-   * result not calculated yet, and a mistake is shown.
+   * A side of a comparison. Null: the element does not have what is read;
+   * undefined: it cannot be calculated (in a rule). Whether a value is set can
+   * be said of one that cannot be calculated, but not of an attribute that is
+   * not there. In a formula a mistake or a value that is missing is thrown,
+   * except that is set and is not set ask whether a value is empty (#372).
    */
-  private shown(reference: ReferenceExpr, frame: Frame, strict: boolean): string | null {
-    let attribute: GraphAttribute;
-    let owner: GraphElement;
+  private side(operand: Expr, frame: Frame, strict: boolean, operator: ComparisonOperator): Side | null | undefined {
+    const written = literalValue(operand);
+    if (written !== null) return { value: written, type: operand.kind === "number" || operand.kind === "negate" ? "number" : undefined };
+    if (operand.kind === "field") return { value: fieldText(operand.scope === "own" ? frame.own : frame.focus, operand.field) };
+    const asksIfSet = operator === "exists" || operator === "missing";
     try {
-      ({ owner, attribute } = this.resolve(reference, frame));
+      if (operand.kind !== "reference") return calculatedSide(this.valueIn(operand, frame));
+      const { owner, attribute } = this.resolve(operand, frame);
+      if (attribute.absent && asksIfSet) return undefined;
+      if (isCalculatedAttribute(attribute)) return calculatedSide(this.attributeValue(owner, attribute));
+      // A text in a number attribute ("8 °C") is not a number: the condition cannot be decided,
+      // so `if()` is not calculated rather than taking its else branch (#133).
+      if (strict && !operatorTakesNoValue(operator)) assertNumberOrEmpty(attribute, owner);
+      return { value: attribute.value == null ? "" : String(attribute.value), type: attribute.type };
     } catch (error) {
-      if (strict && !(error instanceof NotThereError)) throw error;
-      return null;
+      if (strict && !(error instanceof NotThereError) && !(asksIfSet && isEmptyValue(error))) throw error;
+      if (strict || !this.isUncalculable(error, operand, frame)) return null;
+      return asksIfSet && !(error instanceof ListEntryError) ? null : undefined;
     }
-    let raw: string;
-    if (isCalculatedAttribute(attribute)) {
-      try {
-        raw = formatCalculatedValue(this.attributeValue(owner, attribute));
-      } catch (error) {
-        if (strict) throw error;
-        return null;
-      }
-    } else {
-      raw = attribute.value == null ? "" : String(attribute.value).trim();
-      if (strict) assertNumberOrEmpty(attribute, owner);
-    }
-    if (raw.trim() !== "") return raw;
-    if (!strict) return null;
+  }
+
+  /** An attribute a formula compares is empty: the formula is not calculated yet. */
+  private noValueYet(reference: ReferenceExpr, frame: Frame): FormulaPendingError {
+    const { owner, attribute } = this.resolve(reference, frame);
     const whose = frame.top || reference.scope === "own" ? "this element" : "a related element";
-    throw new FormulaPendingError(`"${attribute.name}" of ${owner.name || whose} has no value yet.`);
+    return new FormulaPendingError(`"${attribute.name}" of ${owner.name || whose} has no value yet.`);
   }
 }
 

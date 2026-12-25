@@ -365,6 +365,13 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **Comparisons** (`=`, `<` and the others, in rules, `where` and `if`) work the
+  same whether a side is entered, written in the condition or calculated. A
+  number equals the same number written differently: `[width] = 0.3` holds for
+  an entered 0.30. Two texts stay texts ("1.10" is not "1.1"). A calculated
+  number is compared as it is shown, and an entered one it is compared with is
+  rounded alike. A text compared with a calculation by `=` or `!=` has an
+  answer instead of "could not be checked".
 - Derived Formulas are calculated in the editor by the same calculator as
   everywhere else (the panel, the table and new elements from a type had
   their own). A loop of Derived Formulas that settles now shows its value in

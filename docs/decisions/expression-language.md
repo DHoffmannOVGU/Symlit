@@ -55,10 +55,10 @@ refused now reads.
   `if(…)`) an empty value compared by size leaves the result not calculated
   yet. In a rule, at its top level and in the `where` and `has` of
   `any of` / `all of` / `none of`, the comparison does not hold.
-- **As entered and as calculated.** A comparison of an attribute, a name or a
-  text with another compares the values as they are entered (a list option,
-  a yes/no, a date, a text). A comparison with a calculation on either side
-  compares calculated values.
+- **One comparison.** Each side is read into its value as entered or shown and
+  its kind, then the two are compared, wherever they come from. If either is a
+  number, `=` compares numbers (0.30 is 0.3); two texts stay texts. A calculated
+  number counts as it is shown, and so does the number it is compared with.
 - **Inside another expression, names stay names.** An aggregate or phrase
   inside another is not linked to attribute and relationship ids, since the
   element it starts from is only known when it is calculated.

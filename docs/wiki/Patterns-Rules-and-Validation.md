@@ -72,6 +72,8 @@ for Machine where count(of "consists of") < 2
   `is true`, `is false`. Combine with `and`, `or`, `not` and parentheses.
 - An empty value is not smaller or larger than anything: `<`, `>`, `<=` and `>=` do not hold for it, on
   either side (it is not read as 0). Check for it with `is not set`.
+- A number equals the same number written differently: `[width] = 0.3` holds for an entered 0.30. Two texts
+  stay texts: "1.10" is not "1.1". A calculated number is compared as it is shown.
 - Dates compare in time when both sides are ISO dates, as a date attribute stores them:
   `[commissioned] > "2022-01-01"`, `[end] >= [start]`. A time may follow (`2022-01-01T08:30`; UTC
   unless it says otherwise).
