@@ -220,7 +220,10 @@ export function configurationProblems(model: FeatureModel, chosenNames: Iterable
 /** The configuration to start from: mandatory features, and the first of each alternative or or group. */
 export function defaultConfiguration(model: FeatureModel): string[] {
   const chosen: string[] = [];
+  const visited = new Set<string>();
   const visit = (parent: string) => {
+    if (visited.has(parent)) return; // Two options of one name, one below the other.
+    visited.add(parent);
     let alternativeTaken = false;
     let orTaken = false;
     for (const feature of model.features.filter((candidate) => parentKey(candidate) === parent)) {
@@ -237,6 +240,58 @@ export function defaultConfiguration(model: FeatureModel): string[] {
   };
   visit("");
   return chosen;
+}
+
+/**
+ * The configuration after ticking or unticking one option, kept valid where
+ * the model leaves no choice: what an option refines comes along with it and
+ * brings its mandatory options, alternatives give way to each other, and what
+ * refines an unticked option goes with it. Real choices stay open: a group
+ * nothing is chosen of, requires and excludes (`configurationProblems` names them).
+ */
+export function toggleFeature(model: FeatureModel, configuration: Iterable<string>, name: string, on: boolean): string[] {
+  const chosen = new Map([...configuration].map((entry) => [key(entry), entry]));
+  const feature = model.features.find((candidate) => key(candidate.name) === key(name));
+  if (!feature) return [...chosen.values()];
+  const childrenOf = (parent: Feature) => model.features.filter((candidate) => parentKey(candidate) === key(parent.name));
+
+  const untick = (option: Feature, seen = new Set<Feature>()) => {
+    if (seen.has(option)) return;
+    seen.add(option);
+    chosen.delete(key(option.name));
+    childrenOf(option).forEach((child) => untick(child, seen));
+  };
+  const tickMandatoryBelow = (option: Feature, seen = new Set<Feature>()) => {
+    if (seen.has(option)) return;
+    seen.add(option);
+    for (const child of childrenOf(option).filter((candidate) => candidate.link === "mandatory")) {
+      chosen.set(key(child.name), child.name);
+      tickMandatoryBelow(child, seen);
+    }
+  };
+
+  if (!on) {
+    untick(feature);
+    return [...chosen.values()];
+  }
+  // The option, then everything it refines, each as if ticked itself.
+  const path = new Set<Feature>();
+  for (let option: Feature | undefined = feature; option && !path.has(option); ) {
+    path.add(option);
+    const above = parentKey(option);
+    option = model.features.find((candidate) => key(candidate.name) === above);
+  }
+  for (const option of path) {
+    if (option.link !== "alternative") continue;
+    model.features
+      .filter((other) => other !== option && other.link === "alternative" && parentKey(other) === parentKey(option))
+      .forEach((other) => untick(other));
+  }
+  for (const option of path) {
+    chosen.set(key(option.name), option.name);
+    tickMandatoryBelow(option);
+  }
+  return [...chosen.values()];
 }
 
 /*
