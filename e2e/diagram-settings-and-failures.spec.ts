@@ -102,6 +102,33 @@ test("deleting a diagram asks first, removes only that diagram and leaves it", a
   await expect(page.getByTestId(`button-toggle-view-elements-${spareId}`)).toBeVisible();
 });
 
+test("deleting another diagram leaves the open one as it is, with its unsaved changes", async ({ page, request }) => {
+  const { project, mainId, spareId } = await twoDiagrams(request, "Delete another diagram");
+  await page.goto(`/project/${project.id}/view/${mainId}`);
+  const cards = page.locator(".react-flow__node");
+  await cards.filter({ hasText: "Pump" }).click();
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
+
+  await openDiagramSettings(page, spareId);
+  await page.getByTestId("button-delete-view-trigger").click();
+  await page.getByTestId("button-confirm-delete-view").click();
+  await expect(page.getByTestId(`button-toggle-view-elements-${spareId}`)).toHaveCount(0);
+  expect((await request.get(`/api/views/${spareId}`)).status()).toBe(404);
+
+  await expect(page).toHaveURL(new RegExp(`/project/${project.id}/view/${mainId}$`));
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
+
+  // They can still be saved.
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
+  const flow = await (await request.get(`/api/views/${mainId}/flow`)).json();
+  expect(flow.nodes).toHaveLength(2);
+});
+
 test("an error while showing a page gives the error screen; Reload shows the page again", async ({ page, request }) => {
   const { project, mainId } = await twoDiagrams(request, "Error screen");
   // A label the editor cannot handle (an object instead of text) makes the page fail to render.

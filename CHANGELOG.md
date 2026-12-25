@@ -451,6 +451,8 @@
   row for `>= 0.8`. Rounding inside the calculation made it miss the row and gave another one's value.
 - `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
   that is not whole (`bar^0.5`, as rate constants have).
+- **Deleting another diagram keeps the open one open** (#551). It was closed before, and its unsaved changes were
+  lost without a question.
 - **Loops are solved as equations** (#441, #439): the values that go round a
   loop are solved together (Newton's method with a measured Jacobian), and
   only when that does not arrive by rounds as before. A loop whose values
