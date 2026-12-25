@@ -381,6 +381,9 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **Update from pattern** compares each value on its own (#527): a copy adapted in one value takes over
+  the pattern's changes to others and keeps its own. Only a value changed in both is a conflict, listed
+  by itself with both values. Copies inserted before this are compared as a whole until their next update.
 - Derived Formulas are calculated in the editor by the same calculator as
   everywhere else (the panel, the table and new elements from a type had
   their own). A loop of Derived Formulas that settles now shows its value in
