@@ -142,6 +142,30 @@ test("moving the marker back shows the diagram as it was, read-only, and back to
   expect((await timelineOf(request, seeded.project.id)).steps).toHaveLength(5);
 });
 
+test("stepping through the timeline keeps the diagram on screen: a new relationship is added, nothing reloads", async ({ page, request }) => {
+  const seeded = await seed(request, "Timeline: no reload");
+  await open(page, seeded);
+  await steps(page).nth(2).click();
+  await expect(preview(page).locator(".react-flow__node")).toHaveCount(2);
+  // Tag the canvas and an element: after the step they must be the same ones, not rebuilt.
+  await preview(page).locator(".react-flow").evaluate((canvas) => canvas.setAttribute("data-probe", "kept"));
+  await preview(page).locator(".react-flow__node").first().evaluate((node) => node.setAttribute("data-probe", "kept"));
+  // The loading text must never show while stepping.
+  await page.evaluate(() => {
+    const seen = { loading: false };
+    (window as unknown as { __seen: typeof seen }).__seen = seen;
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes("Loading the earlier state")) seen.loading = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+
+  await page.getByTestId("button-timeline-forward").click();
+  await expect(preview(page).locator(".react-flow__edge")).toHaveCount(1);
+  await expect(preview(page).locator('.react-flow[data-probe="kept"]')).toHaveCount(1);
+  await expect(preview(page).locator('.react-flow__node[data-probe="kept"]')).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { __seen: { loading: boolean } }).__seen.loading)).toBe(false);
+});
+
 test("looking back, an element's values and the table show the state of then, calculated values included (#200)", async ({ page, request }) => {
   const seeded = await seed(request, "Timeline: values");
   const crane = (status: string, capacity: string) => ({

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { earlierElements } from "./timeline-values";
 import { TimelineElementDetails, TimelineValuesTable } from "./TimelineValues";
 import "@xyflow/react/dist/style.css";
-import type { TimelineMarker } from "@shared/timeline";
+import { useQueryClient } from "@tanstack/react-query";
+import { moveTimelineMarker, type TimelineMarker } from "@shared/timeline";
 type TimelineFlow = ReturnType<typeof useTimelineFlow>["data"];
 import { AggregationMarkerDefs } from "@/components/flow/canvas/AggregationMarkerDefs";
 import type { DiagramCanvasProps } from "@/components/flow/canvas/DiagramCanvas";
@@ -18,7 +19,7 @@ import { nodeTypes } from "@/components/flow/nodes/nodeTypes";
 import { DiagramModelProvider } from "@/components/flow/state/DiagramModelProvider";
 import { DiagramStoreProvider, useDiagramStoreApi } from "@/components/flow/state/DiagramStoreProvider";
 import { canvasFitOptions } from "@/components/flow/utils/fit-options";
-import { useTimelineFlow } from "@/hooks/use-timeline";
+import { prefetchTimelineFlow, useTimeline, useTimelineFlow } from "@/hooks/use-timeline";
 
 export interface TimelinePreviewCanvasProps extends DiagramCanvasProps {
   /** The step the diagram is shown after (0: before the first step). */
@@ -41,6 +42,16 @@ const DISPLAY_ONLY = {
 
 function PreviewInner({ projectId, viewId, marker, latestStepId, title }: TimelinePreviewCanvasProps) {
   const { data, isLoading, isError } = useTimelineFlow(projectId, viewId, marker, latestStepId);
+  // The steps either side are loaded ahead, so stepping on or back shows them at once.
+  const queryClient = useQueryClient();
+  const steps = useTimeline(projectId).data?.steps;
+  useEffect(() => {
+    if (!steps || !viewId) return;
+    for (const direction of [1, -1] as const) {
+      const next = moveTimelineMarker(steps, marker, direction);
+      if (next !== null && next !== marker) void prefetchTimelineFlow(queryClient, projectId, viewId, next, latestStepId);
+    }
+  }, [steps, marker, projectId, viewId, latestStepId, queryClient]);
   return (
     <DisplayOnlyDiagram
       data={data}
@@ -95,18 +106,26 @@ export function DisplayOnlyDiagram({
   detailsNote,
 }: DisplayOnlyDiagramProps) {
   const diagramStore = useDiagramStoreApi();
-  const { fitView } = useReactFlow();
+  const { fitView, getInternalNode } = useReactFlow();
 
   // The earlier diagram goes into this canvas's own store: the element and
   // relationship renderers read it exactly as they do in the editor.
   useEffect(() => {
     const state = diagramStore.getState();
     const graph = data?.exists ? toCanvasGraph({ nodes: data.nodes, edges: data.edges }) : { nodes: [], edges: [] };
-    state.setNodes(graph.nodes);
+    // An element already on screen keeps its measured size: without it React
+    // Flow hides every element and its lines for a frame to measure them again,
+    // and stepping through the timeline flickers instead of adding what changed.
+    state.setNodes(
+      graph.nodes.map((node) => {
+        const measured = getInternalNode(node.id)?.measured;
+        return measured?.width && measured.height ? { ...node, measured: { ...measured } } : node;
+      }),
+    );
     state.setEdges(graph.edges);
     const frame = requestAnimationFrame(() => void fitView(canvasFitOptions(200)));
     return () => cancelAnimationFrame(frame);
-  }, [data, diagramStore, fitView]);
+  }, [data, diagramStore, fitView, getInternalNode]);
   useInheritedTypeStyles();
 
   const { displayNodes, displayEdges } = useCanvasDisplayGraph(DISPLAY_ONLY);
