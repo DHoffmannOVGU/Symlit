@@ -106,8 +106,18 @@ them is the value, *contains* when one of them contains it, *is set* when at lea
 An element without the attribute only meets *is not set*.
 
 A rule in a **metamodel** applies to every model built from it; in the model it is listed under
-*Rules from metamodels* (as its text) and cannot be changed there. A rule in a model's diagram applies to
-that diagram.
+*Rules from metamodels* (as its text) and cannot be changed there. In the metamodel itself it is listed with
+the diagram it was written in.
+
+A rule in a **model** applies to all diagrams of that model, whichever diagram it was written in; the rules
+panel lists the same *Rules of this model* in each. A rule that was written into several diagrams counts once.
+Deleting a diagram keeps the model's rules, as long as another diagram is left. A rule in a pattern applies to
+that pattern only.
+
+**Move to metamodel** on a model's rule makes it a rule of a metamodel the model uses: it then applies to every
+model that uses the metamodel, also in other projects. Before it moves, Symlit names the other models it will be
+checked in. A rule that reads something the metamodel does not have (an attribute added to one element, a
+relationship or a type of another metamodel) cannot be moved there, and the dialog says what is missing.
 
 ## Validation
 
@@ -166,6 +176,9 @@ lists for that diagram (rules of the metamodels and the model, structure, attrib
 formulas), so a script or CI can check a model. `POST /api/projects/:id/validate` does it for all of
 a model's diagrams at once and lists each issue once, and `GET /api/projects/:id/diagram-issues` counts them per diagram. `GET /api/projects/:id/graph` returns a model's
 elements with their calculated values.
+
+`PATCH /api/projects/:id/model-rules` changes a model's rules: `rules` are added or, by their id, replaced,
+`removed` lists ids to take out, and the others stay.
 
 The server applies the same checks when saving: elements and relationships that do not fit
 the stored format are refused with a message rather than stored.

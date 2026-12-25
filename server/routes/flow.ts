@@ -8,6 +8,7 @@ import { currentRevision, flowRevision, renamedRelationships } from "../services
 import { recordRelationshipLinks } from "../services/relationship-links";
 import { hiddenRelationshipsOf } from "../services/flow-mutations";
 import { diagramIssueCounts, validateProject, validateView } from "../services/model-validation";
+import { modelRuleDestinations, moveModelRule, updateModelRules } from "../services/model-rule-store";
 import { layoutView } from "../services/view-layout";
 
 export function registerFlowRoutes(app: Express) {
@@ -48,6 +49,31 @@ export function registerFlowRoutes(app: Express) {
     const counts = await diagramIssueCounts(Number(req.params.id));
     if (counts === null) return res.status(404).json({ message: "Project not found" });
     res.json(counts);
+  });
+
+  app.patch(api.projects.updateModelRules.path, async (req, res) => {
+    try {
+      res.json(await updateModelRules(Number(req.params.id), api.projects.updateModelRules.input.parse(req.body)));
+    } catch (err) {
+      sendError(res, err, "The model rules could not be saved.");
+    }
+  });
+
+  app.get(api.projects.modelRuleDestinations.path, async (req, res) => {
+    try {
+      res.json(await modelRuleDestinations(Number(req.params.id), String(req.params.ruleId)));
+    } catch (err) {
+      sendError(res, err, "The metamodels could not be read.");
+    }
+  });
+
+  app.post(api.projects.moveModelRule.path, async (req, res) => {
+    try {
+      const { metamodelId } = api.projects.moveModelRule.input.parse(req.body);
+      res.json(await moveModelRule(Number(req.params.id), String(req.params.ruleId), metamodelId));
+    } catch (err) {
+      sendError(res, err, "The rule could not be moved.");
+    }
   });
 
   app.post(api.flow.validate.path, async (req, res) => {

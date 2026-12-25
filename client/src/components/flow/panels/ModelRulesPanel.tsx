@@ -1,6 +1,7 @@
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { stableJson } from "@shared/relationship-copies";
 import { modelRuleSchema, type ModelRule } from "@shared/contracts";
 import {
   ALL_ELEMENTS,
@@ -20,6 +21,7 @@ import {
   type RuleBuilderGroup,
 } from "@shared/rule-text";
 import type { ConditionOperator } from "@shared/formula";
+import { UnsavedQuestion } from "@/components/editing/UnsavedQuestion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,9 +31,10 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { AlertTriangle, CheckCircle2, GripHorizontal, Lock, Plus, Save, Tag, Trash2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, GripHorizontal, Lock, Share2, Plus, Save, Tag, Trash2, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useUpdateView } from "@/hooks/use-views";
+import { useUpdateModelRules, useUpdateView } from "@/hooks/use-views";
+import { MoveRuleDialog } from "./MoveRuleDialog";
 import {
   evaluateModelRuleResults,
   getModelRuleTargetOptions,
@@ -47,7 +50,17 @@ type Props = {
   onClose: () => void;
   height: number;
   onHeightChange: (height: number) => void;
+  /** Whether there are rules written here that are not saved: they are lost with the diagram. */
+  onUnsavedChange: (unsaved: boolean) => void;
+  /** What the canvas asks of the panel: to close as its X does, and to save before the diagram is left. */
+  handleRef: MutableRefObject<ModelRulesHandle | null>;
 };
+
+export interface ModelRulesHandle {
+  requestClose: () => void;
+  /** Whether the rules were saved; if not, a message says why. */
+  save: () => Promise<boolean>;
+}
 
 const NO_RULES: ModelRule[] = [];
 
@@ -246,8 +259,8 @@ const RULE_EXAMPLES = [
   'for Machine where count(of "consists of") < 2',
 ];
 
-export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightChange }: Props) {
-  const { viewId, projectId, projectType, localModelRules: initialRules, referencedModelRules, typeMetaById } = useDiagramModel();
+export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightChange, onUnsavedChange, handleRef }: Props) {
+  const { viewId, projectId, projectType, localModelRules: initialRules, rulesOfWholeModel, referencedModelRules, referencedMetamodels, reloadMetamodels, typeMetaById } = useDiagramModel();
   const inheritedRules = projectType === "instance" ? referencedModelRules : NO_RULES;
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
@@ -262,12 +275,27 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   const isInstanceEditor = projectType === "instance";
   const resizeStart = useRef<{ y: number; height: number } | null>(null);
   const updateView = useUpdateView();
+  const updateModelRules = useUpdateModelRules();
+  const saving = updateView.isPending || updateModelRules.isPending;
+  const [movingRuleId, setMovingRuleId] = useState<string | null>(null);
   const { toast } = useToast();
-  useEffect(() => {
+  const [asking, setAsking] = useState(false);
+  const reset = () => {
     setRules(initialRules);
     setBuilders(new Map());
     setDrafts(new Map());
-  }, [initialRules, viewId]);
+  };
+  // By content: the same rules read again (as after the diagram was saved) leave what is being written.
+  const storedRules = stableJson(initialRules);
+  const resetRef = useRef(reset);
+  resetRef.current = reset;
+  useEffect(() => resetRef.current(), [storedRules, viewId]);
+  // A text that cannot be read is in no rule yet.
+  const unsaved = stableJson(rules) !== storedRules || Array.from(drafts.values()).some((draft) => draft.error);
+  useEffect(() => {
+    onUnsavedChange(unsaved);
+    return () => onUnsavedChange(false);
+  }, [onUnsavedChange, unsaved]);
 
   // A rule being written that looks at related elements sees those of the whole project.
   const localRulesNeedGraph = useMemo(
@@ -282,10 +310,14 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
     [rules],
   );
   useEffect(() => {
-    if (open && localRulesNeedGraph) requestGraph();
-  }, [localRulesNeedGraph, open, requestGraph]);
+    // The model's rules can be about elements of its other diagrams.
+    if (open && (localRulesNeedGraph || rulesOfWholeModel)) requestGraph();
+  }, [localRulesNeedGraph, open, requestGraph, rulesOfWholeModel]);
 
-  const targetOptions = useMemo(() => getModelRuleTargetOptions(nodes), [nodes]);
+  const targetOptions = useMemo(
+    () => getModelRuleTargetOptions(nodes, isInstanceEditor ? ruleGraph?.elements : []),
+    [isInstanceEditor, nodes, ruleGraph],
+  );
   const getTargetLabel = (target: string) => {
     if (target === "all") return "all objects";
     const options = [...targetOptions.builtInTypes, ...targetOptions.viewTypes];
@@ -296,6 +328,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       typeMetaById.get(typeId)?.label ??
       options.find((option) => option.value === target)?.label ??
       options.find((option) => option.value === typeId)?.label ??
+      ruleGraph?.elements.find((element) => element.id === typeId)?.name ??
       target
     );
   };
@@ -381,11 +414,24 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   const save = async () => {
     if (!rulesValid) {
       toast({ title: "Finish configuring the rule", description: "Finish each rule's condition (choose every attribute, enter each value, or correct the text) before saving.", variant: "destructive" });
-      return;
+      return false;
     }
+    const count = `${rules.length} rule${rules.length === 1 ? "" : "s"}`;
     try {
-      await updateView.mutateAsync({ id: viewId, projectId, modelRules: rules });
-      toast({ title: "Model rules saved", description: `${rules.length} rule${rules.length === 1 ? "" : "s"} stored for this view.` });
+      if (rulesOfWholeModel) {
+        // Only what was changed here, so that rules changed in another window stay.
+        const stored = new Map(initialRules.map((rule) => [rule.id, JSON.stringify(rule)]));
+        await updateModelRules.mutateAsync({
+          projectId,
+          viewId,
+          rules: rules.filter((rule) => stored.get(rule.id) !== JSON.stringify(rule)),
+          removed: initialRules.filter((rule) => !rules.some(({ id }) => id === rule.id)).map((rule) => rule.id),
+        });
+      } else {
+        await updateView.mutateAsync({ id: viewId, projectId, modelRules: rules });
+      }
+      toast({ title: "Model rules saved", description: rulesOfWholeModel ? `${count} for all diagrams of this model.` : `${count} stored for this ${isInstanceEditor ? "pattern" : "diagram"}.` });
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "The view could not be updated.";
       toast({
@@ -395,8 +441,20 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
           : message,
         variant: "destructive",
       });
+      return false;
     }
   };
+  /** Moves a rule as it is saved: what is written but not saved yet is saved first. */
+  const startMove = async (rule: ModelRule) => {
+    if (!unsaved || (await save())) setMovingRuleId(rule.id);
+  };
+  const requestClose = () => (unsaved ? setAsking(true) : onClose());
+  useEffect(() => {
+    handleRef.current = { requestClose, save };
+    return () => {
+      handleRef.current = null;
+    };
+  });
   const clampPanelHeight = (height: number) =>
     Math.min(Math.max(height, 280), Math.max(280, window.innerHeight - 120));
 
@@ -450,12 +508,12 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       <header className="flex items-center justify-between border-b px-5 py-3">
         <div>
           <div className="flex items-center gap-2"><h2 className="font-semibold">{isInstanceEditor ? "Model rules (this model and its metamodels)" : "Model rules"}</h2><Badge variant={issueCount ? "destructive" : "secondary"}>{issueCount ? `${issueCount} issue${issueCount === 1 ? "" : "s"}` : `${results.length} match${results.length === 1 ? "" : "es"}`}</Badge></div>
-          <p className="text-xs text-muted-foreground">{isInstanceEditor ? "Rules from the metamodels apply here and are read-only. Rules you add apply to this diagram only." : "Describe elements by their attributes and relationships, then add a tag or report an issue."} Write a rule as text, or build it with the lists: both stay in step.</p>
+          <p className="text-xs text-muted-foreground">{isInstanceEditor ? `Rules from the metamodels apply here and are read-only. ${rulesOfWholeModel ? "Rules you add apply to all diagrams of this model." : "Rules you add apply to this pattern only."}` : "Describe elements by their attributes and relationships, then add a tag or report an issue."} Write a rule as text, or build it with the lists: both stay in step.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setRules((current) => [...current, createRule()])} data-testid="button-add-rule"><Plus className="mr-1 h-4 w-4" />Add rule</Button>
-          <Button size="sm" onClick={save} disabled={updateView.isPending || !rulesValid} data-testid="button-save-rules"><Save className="mr-1 h-4 w-4" />Save</Button>
-          <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close model rules"><X className="h-4 w-4" /></Button>
+          <Button size="sm" onClick={save} disabled={saving || !rulesValid} data-testid="button-save-rules"><Save className="mr-1 h-4 w-4" />Save</Button>
+          <Button size="icon" variant="ghost" onClick={requestClose} aria-label="Close model rules"><X className="h-4 w-4" /></Button>
         </div>
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1.8fr)_minmax(280px,0.65fr)]">
@@ -469,7 +527,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
               {rule.outcome ? <p className="mt-1">Then {rule.outcome.kind === "tag" ? `add “${rule.outcome.label}”` : `report a ${rule.outcome.severity}`}.</p> : null}
             </div>)}
           </section> : null}
-          {isInstanceEditor ? <div className="mb-2 flex items-center gap-2"><h3 className="text-sm font-semibold">Rules of this diagram</h3><Badge variant="outline">{rules.length}</Badge></div> : null}
+          {isInstanceEditor ? <div className="mb-2 flex items-center gap-2"><h3 className="text-sm font-semibold">{rulesOfWholeModel ? "Rules of this model" : "Rules of this pattern"}</h3><Badge variant="outline">{rules.length}</Badge></div> : null}
           <details className="mb-3 rounded-md border bg-muted/10 px-3 py-2 text-xs" data-testid="rule-syntax-help">
             <summary className="cursor-pointer font-medium">How a rule is written</summary>
             <div className="mt-2 space-y-1 text-muted-foreground">
@@ -495,16 +553,19 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
               return <div key={rule.id} className="space-y-3 rounded-lg border bg-muted/10 p-3" data-testid="model-rule">
               <div className="grid grid-cols-[auto_minmax(180px,1fr)_minmax(160px,0.7fr)_auto] items-center gap-2">
                 <Switch checked={rule.enabled} onCheckedChange={(enabled) => updateRule(rule.id, { enabled })} aria-label={`Enable ${rule.name}`} />
-                <div className="flex items-center gap-2"><Input value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} aria-label="Rule name" />{isInstanceEditor ? <Badge variant="outline" className="shrink-0">Instance rule</Badge> : null}</div>
+                <Input value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} aria-label="Rule name" />
                 <TargetSelect value={rule.targetType} onChange={(targetType) => {
                   setMapEntry(setDrafts, rule.id, undefined);
                   updateRule(rule.id, legacy ? { targetType } : { targetType, expression: storedExpression(rule), condition: undefined });
                 }} options={selectOptions} />
+                <div className="flex items-center">
+                {rulesOfWholeModel && referencedMetamodels.length > 0 ? <Button size="sm" variant="ghost" className="whitespace-nowrap" disabled={saving} onClick={() => void startMove(rule)} title="Use this rule in every model of the metamodel" data-testid="button-move-rule"><Share2 className="mr-1 h-4 w-4" />Move to metamodel</Button> : null}
                 <Button size="icon" variant="ghost" onClick={() => {
                   setRules((current) => current.filter((item) => item.id !== rule.id));
                   setMapEntry(setDrafts, rule.id, undefined);
                   setMapEntry(setBuilders, rule.id, undefined);
                 }} aria-label={`Delete ${rule.name}`}><Trash2 className="h-4 w-4" /></Button>
+                </div>
               </div>
               {!legacy && rule.outcome ? <>
                 <div className="space-y-1">
@@ -541,10 +602,25 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
             })}
           </div>}
         </div>
-        <aside className="overflow-y-auto border-l bg-muted/20 p-4"><h3 className="mb-2 text-sm font-semibold">Live results</h3>
-          {results.length === 0 ? <div className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />No element matches a rule.</div> : <div className="space-y-2">{results.map((result, index) => <div key={`${result.ruleId}:${result.nodeId}:${index}`} className="rounded-md border bg-background p-2 text-xs"><div className="flex items-center gap-1 font-medium">{result.outcome.kind === "tag" ? <Tag className="h-3.5 w-3.5" style={{ color: result.outcome.color }} /> : <AlertTriangle className={result.outcome.severity === "error" ? "h-3.5 w-3.5 text-destructive" : "h-3.5 w-3.5 text-amber-500"} />}{result.ruleName}<Badge variant="outline" className="ml-auto text-[9px]">{inheritedRuleIds.has(result.ruleId) ? "Metamodel" : "This diagram"}</Badge></div><p className="mt-1 text-muted-foreground">{result.message}</p></div>)}</div>}
+        <aside className="overflow-y-auto border-l bg-muted/20 p-4"><h3 className="mb-2 text-sm font-semibold">{rulesOfWholeModel ? "Live results in this diagram" : "Live results"}</h3>
+          {results.length === 0 ? <div className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />No element matches a rule.</div> : <div className="space-y-2">{results.map((result, index) => <div key={`${result.ruleId}:${result.nodeId}:${index}`} className="rounded-md border bg-background p-2 text-xs"><div className="flex items-center gap-1 font-medium">{result.outcome.kind === "tag" ? <Tag className="h-3.5 w-3.5" style={{ color: result.outcome.color }} /> : <AlertTriangle className={result.outcome.severity === "error" ? "h-3.5 w-3.5 text-destructive" : "h-3.5 w-3.5 text-amber-500"} />}{result.ruleName}<Badge variant="outline" className="ml-auto text-[9px]">{inheritedRuleIds.has(result.ruleId) ? "Metamodel" : rulesOfWholeModel ? "This model" : isInstanceEditor ? "This pattern" : "This diagram"}</Badge></div><p className="mt-1 text-muted-foreground">{result.message}</p></div>)}</div>}
         </aside>
       </div>
+      <UnsavedQuestion
+        open={asking}
+        onOpenChange={setAsking}
+        what="the model rules"
+        action="Save"
+        canKeep={rulesValid && !saving}
+        onKeep={async () => {
+          if (await save()) onClose();
+        }}
+        onDiscard={() => {
+          reset();
+          onClose();
+        }}
+      />
+      <MoveRuleDialog projectId={projectId} rule={initialRules.find((rule) => rule.id === movingRuleId) ?? null} onClose={() => setMovingRuleId(null)} onMoved={reloadMetamodels} />
     </section>
   );
 }

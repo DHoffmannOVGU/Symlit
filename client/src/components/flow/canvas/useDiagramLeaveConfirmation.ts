@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
+import { useWarnBeforeUnload } from "@/components/editing/useWarnBeforeUnload";
 import {
   dispatchDiagramEvent,
   subscribeDiagramEvent,
@@ -8,12 +9,17 @@ import {
 interface UseDiagramLeaveConfirmationArgs {
   viewId: number;
   isDirty: boolean;
+  /** Rules in the rules panel that are not saved, and how to save them (false when that failed). */
+  unsavedRules: boolean;
+  saveRules: () => Promise<boolean>;
   isSaving: boolean;
   setSuspendFlowLoad: (suspended: boolean) => void;
   handleSaveAsync: () => Promise<unknown>;
 }
 
 interface UseDiagramLeaveConfirmationResult {
+  /** What would be lost, as it reads in the question. */
+  unsavedIn: string;
   leaveDialogOpen: boolean;
   isLeaving: boolean;
   handleCancelLeave: () => void;
@@ -26,7 +32,7 @@ interface UseDiagramLeaveConfirmationResult {
  *  - Publishes `diagram-dirty-state` / `diagram-save-state` so the rest of
  *    the app can react.
  *  - Intercepts in-app navigation (wouter location changes) and out-of-app
- *    navigation (`beforeunload`) when the diagram is dirty.
+ *    navigation (`beforeunload`) when the diagram is dirty or the rules panel has rules that are not saved.
  *  - Listens for `diagram-leave-request` events from other parts of the UI.
  *  - Returns dialog state + the three resolution handlers (cancel /
  *    leave-without-saving / save-and-leave).
@@ -34,6 +40,8 @@ interface UseDiagramLeaveConfirmationResult {
 export function useDiagramLeaveConfirmation({
   viewId,
   isDirty,
+  unsavedRules,
+  saveRules,
   isSaving,
   setSuspendFlowLoad,
   handleSaveAsync,
@@ -44,21 +52,13 @@ export function useDiagramLeaveConfirmation({
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
 
-  // Browser-level guard.
-  useEffect(() => {
-    const handler = (event: BeforeUnloadEvent) => {
-      if (!isDirty) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [isDirty]);
+  const unsaved = isDirty || unsavedRules;
+  useWarnBeforeUnload(unsaved);
 
   // Publish current state.
   useEffect(() => {
-    dispatchDiagramEvent("diagram-dirty-state", { viewId, isDirty });
-  }, [isDirty, viewId]);
+    dispatchDiagramEvent("diagram-dirty-state", { viewId, isDirty, unsavedRules });
+  }, [isDirty, unsavedRules, viewId]);
 
   useEffect(() => {
     dispatchDiagramEvent("diagram-save-state", { viewId, isSaving });
@@ -69,7 +69,7 @@ export function useDiagramLeaveConfirmation({
     () =>
       subscribeDiagramEvent("diagram-leave-request", (detail) => {
         if (!detail.href) return;
-        if (!isDirty) {
+        if (!unsaved) {
           setLocation(detail.href);
           return;
         }
@@ -77,13 +77,13 @@ export function useDiagramLeaveConfirmation({
         setLeaveDialogOpen(true);
         setSuspendFlowLoad(true);
       }),
-    [isDirty, setLocation, setSuspendFlowLoad],
+    [unsaved, setLocation, setSuspendFlowLoad],
   );
 
   // In-app navigation guard.
   useEffect(() => {
     if (location === lastLocationRef.current) return;
-    if (!isDirty) {
+    if (!unsaved) {
       lastLocationRef.current = location;
       return;
     }
@@ -91,7 +91,7 @@ export function useDiagramLeaveConfirmation({
     setSuspendFlowLoad(true);
     setLocation(lastLocationRef.current);
     setLeaveDialogOpen(true);
-  }, [isDirty, location, setLocation, setSuspendFlowLoad]);
+  }, [unsaved, location, setLocation, setSuspendFlowLoad]);
 
   const handleCancelLeave = useCallback(() => {
     pendingLocationRef.current = null;
@@ -118,7 +118,8 @@ export function useDiagramLeaveConfirmation({
     }
     setIsLeaving(true);
     try {
-      await handleSaveAsync();
+      if (unsavedRules && !(await saveRules())) return;
+      if (isDirty) await handleSaveAsync();
       pendingLocationRef.current = null;
       setSuspendFlowLoad(false);
       setLeaveDialogOpen(false);
@@ -129,9 +130,10 @@ export function useDiagramLeaveConfirmation({
     } finally {
       setIsLeaving(false);
     }
-  }, [handleSaveAsync, setLocation, setSuspendFlowLoad]);
+  }, [handleSaveAsync, isDirty, saveRules, setLocation, setSuspendFlowLoad, unsavedRules]);
 
   return {
+    unsavedIn: !unsavedRules ? "this diagram" : isDirty ? "this diagram and the model rules" : "the model rules",
     leaveDialogOpen,
     isLeaving,
     handleCancelLeave,

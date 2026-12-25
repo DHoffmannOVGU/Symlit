@@ -19,6 +19,11 @@
   the next one starts, and a column's name in quotes picks one of several values, also in `lookup` and
   `interpolate`. Over a time span the value changes exactly where the table does. A value that turns with
   the time and that no Stock depends on is now added up through its own steps too.
+- **Rules for the whole model** (#530): a rule written in a model applies to all its diagrams, also a rule saved
+  before; one that was copied into several diagrams counts once, and deleting a diagram keeps the model's rules.
+  **Move to metamodel** in the rules panel makes it a rule of a metamodel, checked in every model that uses it;
+  it first names those models, or says what the metamodel lacks. API: `PATCH /api/projects/:id/model-rules`,
+  `GET …/model-rules/:ruleId/destinations`, `POST …/model-rules/:ruleId/move`.
 - **Relationship ends** (#98): a relationship's Derived Formula reads its two ends with `source [x]` and
   `target [x]`, as in `[share] * source [flow]`. Inside an aggregate or `where`, `link [x]` names the
   relationship's attribute where the related element has one of the same name. Validate reports a
@@ -489,6 +494,10 @@
 - **What is typed in an editor is not lost by closing it** (#492): Escape, the X and a click beside the element
   or relationship editor ask whether to apply, discard or keep editing when something was changed. Cancel
   still discards at once. Enter in the name field applies.
+- **Sheets, balance spaces, lists and model rules ask too** (#535): Esc, the X or a click beside them threw away what
+  was typed without a word, and unsaved rules went with the diagram. Each now asks whether to save, discard or keep
+  editing, and Symlit's own question comes before a sheet, a balance space or a list in use is deleted, not the
+  browser's. Sheets and balance spaces are edited in one and the same frame, where Save and Cancel stay in view.
 - **Copies no longer land on each other** (#506, #516): each further paste goes one step beside the one before.
   A pattern, or an element of another diagram, placed by a click goes to the nearest free place beside the
   middle of the screen, and a pattern is brought into view. An element that *Update from pattern* adds does

@@ -38,6 +38,8 @@ export type DiagramSaveRequestDetail = {
 export type DiagramDirtyStateDetail = {
   viewId: number;
   isDirty: boolean;
+  /** Rules written in the rules panel that are not saved: they do not change the diagram, but leaving it loses them. */
+  unsavedRules: boolean;
 };
 
 export type DiagramSaveStateDetail = {
