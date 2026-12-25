@@ -6,6 +6,7 @@ import { Box, Copy, Eye, Layers, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getAppConfig } from "@/lib/app-config";
+import { noteCopyAsked, takeCopyAsked } from "@/lib/share-copy";
 import { setShareViewToken } from "@/lib/share-view";
 import { api, buildUrl, sharedProjectSummarySchema } from "@shared/routes";
 import type { ProjectType } from "@shared/schema";
@@ -67,6 +68,7 @@ export default function SharedProject() {
         // No workspace (or not signed in) yet: get one, then come back and copy.
         const body = (await me.json().catch(() => null)) as { signInUrl?: string } | null;
         if (body?.signInUrl) {
+          noteCopyAsked(token);
           const back = `/s/${token}?${COPY_PARAM}=1`;
           window.location.assign(`${body.signInUrl}?then=${encodeURIComponent(back)}`);
           return;
@@ -94,13 +96,13 @@ export default function SharedProject() {
     }
   };
 
-  // Back from making a workspace: copy right away.
+  // Back from making a workspace: copy right away, if the button was pressed here.
   useEffect(() => {
     if (autoCopied.current || !summary.data) return;
     if (new URLSearchParams(window.location.search).get(COPY_PARAM) === "1") {
       autoCopied.current = true;
       window.history.replaceState(null, "", `/s/${token}`);
-      void openCopy();
+      if (takeCopyAsked(token)) void openCopy();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary.data, token]);
