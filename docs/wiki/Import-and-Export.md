@@ -35,6 +35,10 @@ There is one row per end of the spine (per cause, or per action when a cause has
 cells of the levels above are merged over the rows below them. An element with nothing below it
 keeps its row, with the rest empty: a failure mode without a cause shows as one.
 
+Rows start at the first level. An element of a later level that nothing in the sheet leads to, such
+as a requirement that no system element satisfies, has no row. It is named above the table with the
+relationship that is missing, and under the table in the Excel file.
+
 What lies **beside** the spine is not a level but a column of the level it hangs on. Each level
 has columns, and a column shows one of:
 

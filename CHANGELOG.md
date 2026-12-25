@@ -433,6 +433,9 @@
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
   once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
 - **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.
+- **One reading of API paths**: the server reads an API address the same way in every step, and as it is
+  written (`/api/Projects` is not `/api/projects`). A metamodel's renamed relationships and changed formulas,
+  units and ranges are carried into its owner's models.
 - `lookup` and `step` take a calculated value as it is shown, as a comparison does (#497): 0.7 + 0.1 is in a
   row for `>= 0.8`. Rounding inside the calculation made it miss the row and gave another one's value.
 - `starts at steady` finds the state when an amount passes 0 on the way there, and a unit can have a power
@@ -446,6 +449,8 @@
   that cannot have a value is refused with the reason, worked out once and
   given to every attribute of the loop (before: retried per attribute, with
   a different message on some).
+- **A sheet says what it leaves out** (#515): a requirement that no stakeholder need leads to, or that no
+  system element satisfies, has no row. It is now named above the table, and under it in the Excel file.
 - **Eight things that misled people** (found by playing people's goals through the interface, see
   `scenarios/`):
   - A number field takes `3,2` as 3.2 instead of 32 (#483). What can mean two numbers (`1,200`) is asked
