@@ -17,9 +17,9 @@ export const attributeTypes = [
   { value: "stock", label: "Stock" },
   { value: "boolean", label: "Yes/No" },
   { value: "date", label: "Date" },
-  { value: "list", label: "List" },
+  { value: "list", label: "Choice" },
   { value: "multiselect", label: "Multiselect" },
-  { value: "table", label: "Table" },
+  { value: "table", label: "Lookup table" },
 ];
 
 export const sanitizeAttributeOptions = (options?: string[]) =>

@@ -270,7 +270,7 @@ export function useCanvasElementActions({
     (nodeId: string) => {
       const target = nodes.find((n) => n.id === nodeId);
       const label =
-        (target?.data as NodeData | undefined)?.label || "this node";
+        (target?.data as NodeData | undefined)?.label || "this element";
       requestDelete({ nodeIds: [nodeId], edgeIds: [], label });
     },
     [nodes, requestDelete],

@@ -89,7 +89,7 @@ edited in the table; a cause shared by two failure modes has one occurrence valu
 | Metamodel | `EPackage`; the metamodels it references are sub-packages |
 | Type | `EClass`; **Abstract** gives `abstract="true"`; Generalization gives `eSuperTypes` |
 | Text, Number, Yes/No, Date | `EAttribute` of `EString`, `EDouble`, `EBoolean`, `EDate` |
-| List, Multiselect | `EAttribute` typed by a generated `EEnum`, one value or many |
+| Choice, Multiselect | `EAttribute` typed by a generated `EEnum`, one value or many |
 | Derived and Related Formula | derived attribute (derived, volatile, transient, not changeable) |
 | Relationship | `EReference` from the source type, named after the target end's role name (else the label); Composition is containment; the multiplicity gives the bounds; a source role name or source multiplicity adds the opposite reference |
 | Relationship attributes | also a link class (association class) with `source`, `target` and the attributes |

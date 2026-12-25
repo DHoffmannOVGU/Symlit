@@ -134,7 +134,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Draw a second relationship",
         instruction:
           "Go back to Machine types. The Boiler heats the Brew group, and it also sends the water there. Draw a second relationship from Boiler to Brew group.",
-        hint: "Drag from a handle on the Boiler card to the Brew group card. Use other handles than the relationship heats, for example the lower ones, so that the two lines do not lie on top of each other. If the arrow points at the Boiler, click the line once and use Reverse edge direction on the bar that appears.",
+        hint: "Drag from a handle on the Boiler card to the Brew group card. Use other handles than the relationship heats, for example the lower ones, so that the two lines do not lie on top of each other. If the arrow points at the Boiler, click the line once and use Reverse direction on the bar that appears.",
         done: "Two relationships now lead from Boiler to Brew group. The new one has no name yet, so nobody can tell what it means.",
         scope: "metamodel",
         check: (state) => boilerToBrewGroup(state).length >= 2,
@@ -166,7 +166,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Make the Grinder a Component",
         instruction:
           "First guess: once the Grinder is a Component, will a machine be allowed to consist of a grinder? Draw a relationship from Grinder to Component. Then double-click it, choose Generalization as its Relationship Type and press Apply.",
-        hint: "The direction is from the special to the general: start at Grinder. The hollow triangle then points at Component. If it points at the Grinder, click the line once and use Reverse edge direction.",
+        hint: "The direction is from the special to the general: start at Grinder. The hollow triangle then points at Component. If it points at the Grinder, click the line once and use Reverse direction.",
         done: "A Grinder is a Component now. Without another line, a machine may consist of a grinder, and every grinder will have a part number and a mass.",
         scope: "metamodel",
         check: hasGrinderType,
@@ -262,7 +262,7 @@ const LESSONS: TutorialLesson[] = [
         id: "create-diagram",
         title: "Create the diagram Water path",
         instruction:
-          "Open the Diagrams tab in the sidebar, press Create view and name the new diagram Water path.",
+          "Open the Diagrams tab in the sidebar, press Create diagram and name the new diagram Water path.",
         hint: "The tutorial looks for a diagram named Water path. The new diagram opens empty.",
         done: "An empty diagram in the same project. The components are not in it yet, and they must not be created a second time.",
         scope: "instance",

@@ -185,7 +185,7 @@ export const attributeOf = (element: TutorialElement, name: string) =>
   element.attributes.find((candidate) => same(candidate.name, name));
 /**
  * The element has a value for the attribute (for any attribute when no name
- * is given). Yes/No and List attributes always have one, so this says
+ * is given). Yes/No and Choice attributes always have one, so this says
  * nothing about them.
  */
 export const hasValue = (element: TutorialElement, attribute?: string) =>

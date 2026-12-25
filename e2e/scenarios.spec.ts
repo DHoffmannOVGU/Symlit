@@ -235,7 +235,7 @@ test("S05 which requirement is not covered: the answer is complete", async ({ pa
 test("P02 a requirement nobody covers: a diagram of one's own is checked too", async ({ page }) => {
   await newProject(page, { template: "Requirements fulfilment" });
   await page.getByRole("tab", { name: "Diagrams" }).click();
-  await page.getByRole("button", { name: "Create view" }).click();
+  await page.getByRole("button", { name: "Create diagram" }).click();
   await page.getByRole("dialog").getByRole("textbox").first().fill("Bike light");
   await page.getByRole("dialog").getByRole("button", { name: /^Create/ }).click();
   await expect(page.getByText("This diagram is empty")).toBeVisible();
@@ -265,7 +265,7 @@ test("P02 a line drawn the wrong way round can be turned, and one sees it", asyn
   await page.mouse.click(middle.x, middle.y);
   const from = () => page.locator(".react-flow__edge").last().getAttribute("aria-label");
   const fromBefore = await from();
-  await page.locator('[title="Reverse edge direction"]').click();
+  await page.locator('[title="Reverse direction"]').click();
   await expect.poll(from).not.toBe(fromBefore);
   await page.waitForTimeout(300); // the line and its arrowhead are redrawn one after the other
   // The arrowhead moves to the other end (#499).

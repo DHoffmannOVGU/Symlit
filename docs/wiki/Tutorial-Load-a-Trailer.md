@@ -71,7 +71,7 @@ A trailer is overloaded when its load is above its max load. Symlit can watch fo
 
 2. On the left click **Model rules**, then **Add rule**.
 
-3. Replace **New descriptor rule** with `Overloaded`.
+3. Replace **New rule** with `Overloaded`.
 
 4. In the line below the name, type `for Trailer where [load] > [max load]`.
 

@@ -77,7 +77,7 @@ export function SidebarViewList({
             data-testid="button-create-view-sidebar"
           >
             <Plus className="h-4 w-4" />
-            Create view
+            Create diagram
           </Button>
         </div>
       </SidebarGroupContent>

@@ -234,7 +234,7 @@ export class DatabaseStorage implements IStorage {
       .set(update)
       .where(eq(views.id, id))
       .returning();
-    if (!view) throw new NotFoundError("View not found");
+    if (!view) throw new NotFoundError("Diagram not found");
     await this.touchProject(view.projectId);
     return view;
   }

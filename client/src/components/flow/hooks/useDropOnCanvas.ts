@@ -18,7 +18,7 @@ import { useAddRelationship } from "./useConnectElements";
 type ConnectionSource = { nodeId: string; handleId?: string | null };
 type NewElementOptions = { typeId?: string; typeLabel?: string; icon?: string; color?: string };
 
-/** Space the "Create node" menu needs, to keep it on screen. */
+/** Space the menu for the new element needs, to keep it on screen. */
 const MENU_SIZE = { width: 240, height: 260 };
 
 /**
@@ -125,7 +125,7 @@ export function useDropOnCanvas() {
           position: { x: flowPoint.x - NODE_WIDTH / 2, y: flowPoint.y - NODE_HEIGHT / 2 },
           data: {
             label: `New Object ${count + 1}`,
-            description: projectType === "metamodel" ? "Component definition" : "Component instance",
+            description: "",
             attributes: [],
             isDraft: true,
           },

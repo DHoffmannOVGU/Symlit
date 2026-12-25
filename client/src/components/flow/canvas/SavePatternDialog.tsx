@@ -64,8 +64,8 @@ export function SavePatternDialog({
                   />
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  Saving {patternSnapshot?.nodes.length ?? 0} nodes and{" "}
-                  {patternSnapshot?.edges.length ?? 0} edges.
+                  Saving {patternSnapshot?.nodes.length ?? 0} elements and{" "}
+                  {patternSnapshot?.edges.length ?? 0} relationships.
                 </div>
               </div>
               <DialogFooter>

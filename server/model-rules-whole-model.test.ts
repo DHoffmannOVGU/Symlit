@@ -77,7 +77,7 @@ describe("rules of a whole model", () => {
   test("a rule written in one diagram is checked in all, also one saved before", async () => {
     await storage.updateView(north, { modelRules: [rule("short", typeRef("Drone"), "[range] < 15")] });
     assert.equal((await messages(north, "short")).length, 1);
-    assert.match((await messages(south, "short"))[0], /Instance rule · short: D2/);
+    assert.match((await messages(south, "short"))[0], /Model rule · short: D2/);
     const whole = (await validateProject(projectId))!.filter((issue) => issue.message.includes("short"));
     assert.equal(whole.length, 2);
   });
@@ -154,9 +154,9 @@ describe("rules of a whole model", () => {
     assert.equal(stored.targetType, local("Drone"));
     assert.equal(stored.expression, `[attr:range] < 15 and none of "rel:${relationId}" where type = "type:${local("Battery")}"`);
     // The same finding as before, now from the metamodel; D1 has a battery.
-    assert.deepEqual(await messages(south, "lonely"), before.map((message) => message.replace("Instance rule", "Meta rule")));
+    assert.deepEqual(await messages(south, "lonely"), before.map((message) => message.replace("Model rule", "Metamodel rule")));
     assert.deepEqual(await messages(north, "lonely"), []);
-    assert.match((await messages(otherView.id, "lonely"))[0], /Meta rule · lonely: D9/);
+    assert.match((await messages(otherView.id, "lonely"))[0], /Metamodel rule · lonely: D9/);
   });
 
   test("a rule that reads what only this model has cannot be moved, and says why", async () => {

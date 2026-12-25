@@ -99,7 +99,7 @@ everything calculated from them changes with them, on relationships and elements
   Stock without a start, an amount that grows without limit, or something that switches on and off at
   a level without end (a pump that stops when full and starts when not). Close such a valve over a small
   band instead: `[flow] * max(0, min(1, ([limit] - [level]) / 0.001))`.
-- A schedule is a Table attribute, a row for each change, read with `step([day], time in h, "price")`
+- A schedule is a Lookup table attribute, a row for each change, read with `step([day], time in h, "price")`
   (see [Lookup tables](Metamodels#lookup-tables)).
 - Stocks are followed to about one part in a million. Steps in time (`if(time in h >= 2, …)`) are met
   exactly.

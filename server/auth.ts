@@ -140,13 +140,13 @@ async function targetProjectId(
     return isDatabaseId(parts[2]) ? { projectId: Number(parts[2]) } : { notFound: "Not Found" };
   }
   if (parts[1] === "views" && parts[2]) {
-    if (!isDatabaseId(parts[2])) return { notFound: "View not found" };
+    if (!isDatabaseId(parts[2])) return { notFound: "Diagram not found" };
     const view = await storage.getView(Number(parts[2]));
-    return view ? { projectId: view.projectId } : { notFound: "View not found" };
+    return view ? { projectId: view.projectId } : { notFound: "Diagram not found" };
   }
   if (parts[1] === "nodes" && parts[2]) {
     const node = await storage.getNodeById(String(parts[2]));
-    return node ? { projectId: node.projectId } : { notFound: "Node not found" };
+    return node ? { projectId: node.projectId } : { notFound: "Element not found" };
   }
   return {};
 }

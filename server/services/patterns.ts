@@ -355,13 +355,13 @@ export async function instantiatePattern(
   reused: string[];
 }> {
   const view = await storage.getView(viewId);
-  if (!view || view.viewType !== "view") throw new PatternError("View not found", 404);
+  if (!view || view.viewType !== "view") throw new PatternError("Diagram not found", 404);
   const pattern = await storage.getView(patternId);
   if (!pattern || pattern.viewType !== "pattern") throw new PatternError("Pattern not found", 404);
   const project = await storage.getProject(view.projectId);
   if (!project) throw new PatternError("Project not found", 404);
   if (project.projectType !== "instance") {
-    throw new PatternError("Patterns can only be inserted into instance models", 400);
+    throw new PatternError("Patterns can only be inserted into models", 400);
   }
   const usable = [project.id, ...(await referencedMetamodelChain(project.referencedMetamodels))];
   if (!usable.includes(pattern.projectId)) {
@@ -502,7 +502,7 @@ export async function reviewPatternUpdate(
   diagram: { nodes: PlanNode[]; edges: PlanEdge[]; insertionIds?: string[] },
 ) {
   const view = await storage.getView(viewId);
-  if (!view || view.viewType !== "view") throw new PatternError("View not found", 404);
+  if (!view || view.viewType !== "view") throw new PatternError("Diagram not found", 404);
   const pattern = await storage.getView(patternId);
   if (!pattern || pattern.viewType !== "pattern") throw new PatternError("Pattern not found", 404);
   const project = await storage.getProject(view.projectId);

@@ -92,7 +92,7 @@ for Machine where count(of "consists of") < 2
 The rules panel builds the common cases with lists: a comparison of the element's own field with a value,
 or "Incoming from · none · Resource · exists" for related elements, optionally by one relationship
 ("Incoming “executes” from"). The comparisons offered fit the attribute (numbers, yes/no, lists), and a
-list attribute suggests its options. The text and the lists edit the same rule and always show it the same
+Choice attribute suggests its options. The text and the lists edit the same rule and always show it the same
 way; a condition the lists cannot show (two values compared, a calculation, `not`) is edited as text. The
 outcome (tag and colour, or issue, severity and message) is chosen in its lists.
 
@@ -138,7 +138,7 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
 - that a number, entered or calculated, of an element or a relationship, lies within the range given
   for it (and that its lowest value is not above its highest),
 - that no two elements of a type share a value of an attribute marked **Unique within the type**
-  (in the type's attribute editor, for Text, Number, Date and List attributes). Elements of the
+  (in the type's attribute editor, for Text, Number, Date and Choice attributes). Elements of the
   types that specialize it count too, in all diagrams of the model; texts compare without case and
   empty values are not compared. Each element with a shared value is reported, naming the others.
 - that no calculated value is left empty by a loop of formulas that does not settle (a Related Formula that, through its

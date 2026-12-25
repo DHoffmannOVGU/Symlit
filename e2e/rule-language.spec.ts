@@ -59,12 +59,12 @@ test("a rule written as text shows in the lists, and a change in the lists shows
   // Text to lists.
   await ruleText(page).fill("for Drone where [range] < 15");
   await expect(lists.nth(0)).toHaveText("Drone");
-  await expect(lists.nth(2)).toHaveText("This object");
+  await expect(lists.nth(2)).toHaveText("This element");
   await expect(lists.nth(3)).toHaveText("range");
   await expect(lists.nth(4)).toHaveText("is less than");
   await expect(lastRule(page).getByPlaceholder("value")).toHaveValue("15");
-  await expect(results(page)).toContainText("D1 is classified as Descriptor");
-  await expect(results(page)).not.toContainText("D2 is classified");
+  await expect(results(page)).toContainText("D1 gets the tag “New tag”");
+  await expect(results(page)).not.toContainText("D2 gets the tag");
 
   // Lists to text.
   await lists.nth(4).click();
@@ -72,7 +72,7 @@ test("a rule written as text shows in the lists, and a change in the lists shows
   await expect(ruleText(page)).toHaveValue("for Drone where [range] <= 15");
   await lastRule(page).getByPlaceholder("value").fill("20");
   await expect(ruleText(page)).toHaveValue("for Drone where [range] <= 20");
-  await expect(results(page)).toContainText("D2 is classified as Descriptor");
+  await expect(results(page)).toContainText("D2 gets the tag “New tag”");
 
   // What the lists cannot show is edited as text; relationships count from all diagrams.
   await ruleText(page).fill('for Drone where count(of "has") < 1');
@@ -84,11 +84,11 @@ test("a rule written as text shows in the lists, and a change in the lists shows
   await ruleText(page).fill('for Drone where any of "has" has [capacity] < 100');
   await expect(lists.nth(2)).toHaveText("Outgoing “has” to");
   await expect(lists.nth(3)).toHaveText("at least one");
-  await expect(lists.nth(4)).toHaveText("connected object");
+  await expect(lists.nth(4)).toHaveText("connected element");
   await expect(lists.nth(5)).toHaveText("capacity");
   await expect(lists.nth(6)).toHaveText("is less than");
-  await expect(results(page)).toContainText("D1 is classified as Descriptor");
-  await expect(results(page)).not.toContainText("D2 is classified");
+  await expect(results(page)).toContainText("D1 gets the tag “New tag”");
+  await expect(results(page)).not.toContainText("D2 gets the tag");
 
   // A mistake is explained, and the rules cannot be saved until it is put right.
   await ruleText(page).fill("for Drone where [range] <");
@@ -172,8 +172,8 @@ test("in a model, a rule names the metamodel's types and relationships by id and
   await expect(lists.nth(3)).toHaveText("none");
   await expect(lists.nth(4)).toHaveText("Battery");
   await expect(lists.nth(5)).toHaveText("exists");
-  await expect(results(page)).toContainText("D2 is classified as Descriptor");
-  await expect(results(page)).not.toContainText("D1 is classified");
+  await expect(results(page)).toContainText("D2 gets the tag “New tag”");
+  await expect(results(page)).not.toContainText("D1 gets the tag");
   await page.getByTestId("button-save-rules").click();
   await expect(page.getByText("Model rules saved").first()).toBeVisible();
 
@@ -196,6 +196,6 @@ test("in a model, a rule names the metamodel's types and relationships by id and
   await page.reload();
   await page.getByTestId("button-model-rules").click();
   await expect(ruleText(page)).toHaveValue('for Drone where none of "carries" where type = "Power pack"');
-  await expect(results(page)).toContainText("D2 is classified as Descriptor");
-  await expect(results(page)).not.toContainText("D1 is classified");
+  await expect(results(page)).toContainText("D2 gets the tag “New tag”");
+  await expect(results(page)).not.toContainText("D1 gets the tag");
 });

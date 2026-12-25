@@ -370,6 +370,12 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
+  and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
+  In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a
+  *Model rule* or a *Metamodel rule*. The attribute kinds *List* and *Table* are called **Choice** and **Lookup table**.
+  Screen readers hear a relationship by its label and the names of its ends. Only words change: models, files,
+  formulas and the API's paths and fields stay as they are.
 - Derived Formulas are calculated in the editor by the same calculator as
   everywhere else (the panel, the table and new elements from a type had
   their own). A loop of Derived Formulas that settles now shows its value in

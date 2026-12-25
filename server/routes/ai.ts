@@ -11,7 +11,7 @@ export function registerAiRoutes(app: Express, config: AppConfig) {
       const projectId = Number(req.params.projectId);
       const viewId = Number(req.params.viewId);
       const [project, view] = await Promise.all([storage.getProject(projectId), storage.getView(viewId)]);
-      if (!project || !view || view.projectId !== projectId) return res.status(404).json({ message: "Metamodel view not found" });
+      if (!project || !view || view.projectId !== projectId) return res.status(404).json({ message: "Metamodel diagram not found" });
       if (!config.features.ai) return res.status(503).json({ message: "AI modeling is not configured. Set GEMINI_API_KEY on the server." });
       if (project.projectType !== "metamodel") return res.status(400).json({ message: "AI metamodeling is currently available only in metamodel projects" });
       const input = api.ai.proposeMetamodel.input.parse(req.body);

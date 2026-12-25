@@ -25,7 +25,7 @@ export function registerViewRoutes(app: Express) {
 
   app.get(api.views.get.path, async (req, res) => {
     const view = await storage.getView(Number(req.params.id));
-    if (!view) return res.status(404).json({ message: "View not found" });
+    if (!view) return res.status(404).json({ message: "Diagram not found" });
     res.json(view);
   });
 
@@ -36,14 +36,14 @@ export function registerViewRoutes(app: Express) {
       const view = await storage.updateView(id, input);
       res.json(view);
     } catch (err) {
-      sendError(res, err, "Failed to update view");
+      sendError(res, err, "Failed to update diagram");
     }
   });
 
   app.delete(api.views.delete.path, async (req, res) => {
     const viewId = Number(req.params.id);
     const view = await storage.getView(viewId);
-    if (!view) return res.status(404).json({ message: "View not found" });
+    if (!view) return res.status(404).json({ message: "Diagram not found" });
     await storage.deleteView(viewId);
     res.status(204).send();
   });
@@ -52,7 +52,7 @@ export function registerViewRoutes(app: Express) {
   app.get(api.nodes.get.path, async (req, res) => {
     const nodeId = String(req.params.nodeId);
     const node = await storage.getNodeById(nodeId);
-    if (!node) return res.status(404).json({ message: "Node not found" });
+    if (!node) return res.status(404).json({ message: "Element not found" });
     res.json(node);
   });
 

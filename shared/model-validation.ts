@@ -226,7 +226,7 @@ function realizeEdges(
       issues.push({
         type: "edge",
         id: edge.id,
-        message: `Edge "${edgeLabel || "unnamed"}" connects nodes with missing types.`,
+        message: `Relationship "${edgeLabel || "unnamed"}" connects elements without a type.`,
       });
       return;
     }

@@ -180,9 +180,9 @@ describe("library metamodels are verified on their examples", () => {
     const copy = await copyWithExample("library-requirements");
     assert.deepEqual(await issuesOf(copy.project.id), []);
     assert.deepEqual(await issuesOf(copy.example.id), [
-      "Meta rule · A must requirement has a verification: Front and rear lights are approved for road use: A must requirement without a verification.",
-      "Meta rule · Every need is refined: Park in a standard bike rack: No system requirement refines this need yet.",
-      "Meta rule · Every requirement is allocated: Front and rear lights are approved for road use: No system element satisfies this requirement yet.",
+      "Metamodel rule · A must requirement has a verification: Front and rear lights are approved for road use: A must requirement without a verification.",
+      "Metamodel rule · Every need is refined: Park in a standard bike rack: No system requirement refines this need yet.",
+      "Metamodel rule · Every requirement is allocated: Front and rear lights are approved for road use: No system element satisfies this requirement yet.",
     ]);
     const values = await calculatedValues(copy.example.id);
     const status = (name: string) => values.get(name)?.status;
@@ -204,8 +204,8 @@ describe("library metamodels are verified on their examples", () => {
     ]);
     // Two causes reach an RPN of 100 without an action yet: the rule points them out.
     assert.deepEqual(await issuesOf(copy.example.id), [
-      "Meta rule · A high RPN needs an action: Test pressure drifts low: The RPN is 100 or more and no action is planned.",
-      "Meta rule · A high RPN needs an action: Worn bit: The RPN is 100 or more and no action is planned.",
+      "Metamodel rule · A high RPN needs an action: Test pressure drifts low: The RPN is 100 or more and no action is planned.",
+      "Metamodel rule · A high RPN needs an action: Worn bit: The RPN is 100 or more and no action is planned.",
     ]);
     const values = await calculatedValues(copy.example.id);
     // Worst effect 8 (housing leaks), occurrence 5, best control 4.
