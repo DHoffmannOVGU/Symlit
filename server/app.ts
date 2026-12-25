@@ -31,6 +31,9 @@ export async function createApp(
   app.locals.auth = { kind: auth.kind, signInUrl: auth.signInUrl, signOutUrl: auth.signOutUrl };
 
   app.disable("x-powered-by");
+  // Paths are matched as written: `/api/Projects` is not `/api/projects`. Set before any
+  // route or middleware is added, which is when Express reads it.
+  app.enable("case sensitive routing");
   catchAsyncRouteErrors(app);
   rejectInvalidIds(app);
   // The whole app (pages included) is guarded, so a rebound domain gets nothing.

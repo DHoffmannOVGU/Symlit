@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Request, RequestHandler, Response } from "express";
 import type { AuthProvider } from "./auth";
+import type { User } from "@shared/schema";
 import type { BrowserAuthConfig } from "./config";
-import { readCookie, returnPath, setCookie, sign, verify } from "./session-cookie";
+import { readCookie, returnPath, setCookie, sign, userKey, verify } from "./session-cookie";
 import { storage } from "./storage";
 
 export const WORKSPACE_COOKIE = "symlit_workspace";
@@ -12,9 +13,13 @@ const CHECK_PATH = "/auth/start/check";
 const COOKIE_DAYS = 30;
 /** Renew the cookie at most once a day. */
 const RENEW_AFTER_MS = 86_400_000;
+/**
+ * Cookies written before they had a `key` are read when they are older than this, and renewed
+ * with one: the cookie is the only way back to a workspace. None is left 30 days later.
+ */
+const KEY_SINCE = Date.UTC(2027, 0, 1);
 
-
-type WorkspaceCookie = { uid: number; iat: number; exp: number };
+type WorkspaceCookie = { uid: number; key?: string; iat: number; exp: number };
 
 /**
  * The hosted edition without a login: the first visit of a browser creates a
@@ -43,12 +48,17 @@ export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
     return true;
   };
 
-  const writeCookie = (req: Request, res: Response, uid: number) => {
+  const writeCookie = (req: Request, res: Response, user: User) => {
     const now = Date.now();
     setCookie(
       res,
       WORKSPACE_COOKIE,
-      sign(config.sessionSecret, { uid, iat: now, exp: now + COOKIE_DAYS * 86_400_000 }),
+      sign(config.sessionSecret, {
+        uid: user.id,
+        key: userKey(config.sessionSecret, user.username),
+        iat: now,
+        exp: now + COOKIE_DAYS * 86_400_000,
+      }),
       { maxAgeSeconds: COOKIE_DAYS * 86_400, path: "/", secure: req.secure },
     );
   };
@@ -56,12 +66,23 @@ export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
   const readWorkspace = (req: Request) =>
     verify<WorkspaceCookie>(config.sessionSecret, readCookie(req, WORKSPACE_COOKIE));
 
+  /** The user a cookie was written for. */
+  const userOf = async (workspace: WorkspaceCookie | null) => {
+    const user = workspace ? await storage.getUserById(workspace.uid) : undefined;
+    if (!workspace || !user?.username.startsWith("browser:")) return undefined;
+    const known =
+      workspace.key === undefined
+        ? workspace.iat < KEY_SINCE
+        : workspace.key === userKey(config.sessionSecret, user.username);
+    return known ? user : undefined;
+  };
+
   const start: RequestHandler = async (req, res, next) => {
     try {
       // A browser that already has a workspace keeps it.
       const existing = readWorkspace(req);
       const then = returnPath(req.query.then);
-      if (existing && (await storage.getUserById(existing.uid))) return res.redirect(then);
+      if (await userOf(existing)) return res.redirect(then);
       if (!mayCreate(req.ip ?? "unknown")) {
         return res
           .status(429)
@@ -69,7 +90,7 @@ export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
           .send("Too many new workspaces from this address. Please try again in an hour.");
       }
       const user = await storage.getOrCreateUser(`browser:${randomUUID()}`);
-      writeCookie(req, res, user.id);
+      writeCookie(req, res, user);
       // Check that the browser kept the cookie, so one that blocks cookies is told so
       // instead of being sent round in a circle.
       res.redirect(`${CHECK_PATH}?then=${encodeURIComponent(then)}`);
@@ -81,11 +102,11 @@ export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
   const attachUser: RequestHandler = async (req, res, next) => {
     try {
       const workspace = readWorkspace(req);
-      const user = workspace ? await storage.getUserById(workspace.uid) : undefined;
+      const user = await userOf(workspace);
       if (workspace && user) {
         req.workspaceUser = user;
         req.workspaceRole = "admin";
-        if (Date.now() - workspace.iat > RENEW_AFTER_MS) writeCookie(req, res, user.id);
+        if (workspace.key === undefined || Date.now() - workspace.iat > RENEW_AFTER_MS) writeCookie(req, res, user);
       }
       next();
     } catch (error) {

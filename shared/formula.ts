@@ -206,6 +206,8 @@ export interface RelatedSelector {
   direction: "outgoing" | "incoming" | "both";
   /** The relationship's name; null for any relationship. */
   relationship: string | null;
+  /** `along "feeds"` instead of `of "feeds"`: the elements any number of steps away, not only the next ones (#147). */
+  along?: true;
   /** Where the relationship's name, quotes included, stands in the formula's text. */
   start?: number;
   end?: number;
@@ -922,6 +924,9 @@ export function printConditionValue(value: string): string {
   if (["yes", "no", "true", "false"].includes(trimmed.toLowerCase())) return trimmed.toLowerCase();
   return quoteText(value);
 }
+
+/** Which elements an aggregate or a phrase looks at, as it is written: `of "feeds"`, `along incoming "feeds"`. */
+export const printReach = (selector: RelatedSelector) => `${selector.along ? "along" : "of"} ${printSelector(selector)}`;
 
 /** Which related elements, as written after "of". */
 export function printSelector(selector: RelatedSelector): string {

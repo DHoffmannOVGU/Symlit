@@ -21,7 +21,10 @@ the three drift further apart.
   belongs to from anywhere.
 - **Related elements are reached along a path of steps.** A step is a
   relationship and the condition that keeps some of its elements. Today a
-  path has one step.
+  path has one step. `along "feeds"` in the place of `of "feeds"` makes it
+  the elements any number of steps away (#147): each once, over the
+  relationship in one direction, and by name, as an id would stand for the
+  relationship and attributes of the first step only.
 - **Order.** First the one grammar and one calculator, with no change to
   what existing models calculate. Paths over several relationships (#97)
   follow on that, then the further uses (relationship ends, tables, checks).

@@ -8,6 +8,9 @@ import { applyTypeStyle, pickElementStyle, withElementStyle } from "@/lib/elemen
 import { useCallback, useMemo } from "react";
 import type { DiagramNode as Node, NodeData } from "../types";
 import { getEdgeSemanticDefaults, getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
+import { metaRelationIdOf } from "@shared/related-formula";
+import { attributesForRelationChange } from "@/lib/type-attributes";
+import { allowedRelations, relationAfterReverse, typeIdOf } from "../utils/relationship-defaults";
 import { useDiagramClipboard } from "./useDiagramClipboard";
 
 export interface UseCanvasElementActionsParams {
@@ -31,7 +34,7 @@ export function useCanvasElementActions({
   const setSelectedNodeId = useDiagramStore((state) => state.setSelectedNodeId);
   const setSelectedEdgeId = useDiagramStore((state) => state.setSelectedEdgeId);
   const requestDelete = useDiagramStore((state) => state.requestDelete);
-  const { isExternalNode, partDefStyleById, partTypeOptions, projectType, edgeTypeCycle } = useDiagramModel();
+  const { isExternalNode, partDefStyleById, partTypeOptions, projectType, edgeTypeCycle, relationEdges, typeMetaById, fitMap } = useDiagramModel();
   /**
    * Instance elements that match their type take the type's whole style;
    * the others keep exactly the style they were saved with.
@@ -326,6 +329,10 @@ export function useCanvasElementActions({
       const target = edges.find((edge) => edge.id === edgeId);
       if (!target) return;
 
+      const typeOf = (id: string) => typeIdOf(nodes.find((node) => node.id === id), typeMetaById);
+      // The metamodel relationships that lead the new way (#500).
+      const allowed = projectType === "instance" ? allowedRelations(typeOf(target.target), typeOf(target.source), fitMap, relationEdges) : [];
+
       takeSnapshot(nodes, edges);
       setEdges((current) =>
         current.map((edge) => {
@@ -335,6 +342,7 @@ export function useCanvasElementActions({
               (edge.type as CustomEdgeData["edgeType"] | undefined) ||
               "association",
           };
+          const relation = relationAfterReverse(existingData, allowed);
           const swappedDataInput: CustomEdgeData = {
             ...existingData,
             // The other way round, it is not the metamodel relationship it was made from.
@@ -351,6 +359,16 @@ export function useCanvasElementActions({
               : {}),
             ...(Array.isArray(existingData.relationCorrespondences)
               ? { relationCorrespondences: swapRelationCorrespondences(readRelationCorrespondences(existingData)) }
+              : {}),
+            // It becomes the one the metamodel has in this direction, as if it had been drawn this way.
+            ...(relation
+              ? {
+                  ...(relation.edgeType !== existingData.edgeType ? getEdgeSemanticDefaults(relation.edgeType) : {}),
+                  edgeType: relation.edgeType,
+                  label: relation.label,
+                  relationId: metaRelationIdOf(relation.id),
+                  attributes: attributesForRelationChange(existingData.attributes, relation),
+                }
               : {}),
           };
           const {
@@ -373,7 +391,7 @@ export function useCanvasElementActions({
         }),
       );
     },
-    [edges, nodes, setEdges, takeSnapshot],
+    [edges, fitMap, nodes, projectType, relationEdges, setEdges, takeSnapshot, typeMetaById],
   );
 
   return {
