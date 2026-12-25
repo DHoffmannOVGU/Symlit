@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Download, Plus, X } from "lucide-react";
 import { api, buildUrl } from "@shared/routes";
 import { leftOutText, newSheetId, sheetSchema, type AvailableSheet, type Sheet, type SheetLevel, type SheetTable } from "@shared/sheets";
+import { DefinitionDialog } from "@/components/editing/DefinitionDialog";
+import { useDebounced } from "@/components/editing/useDebounced";
+import { useDefinitionDraft } from "@/components/editing/useDefinitionDraft";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
@@ -26,8 +28,6 @@ export interface SheetsDialogProps {
   canEdit: boolean;
 }
 
-type Draft = { sheet: Sheet; definedBy: number; isNew: boolean };
-
 const keyOf = (sheet: Pick<AvailableSheet, "id" | "projectId">) => `${sheet.projectId}:${sheet.id}`;
 
 const emptyLevel = (): SheetLevel => ({ type: "", relationship: "", direction: "outgoing", columns: [{ header: "", value: "name" }] });
@@ -40,21 +40,10 @@ const definitionOf = ({ id, name, description, levels }: AvailableSheet): Sheet 
   levels,
 });
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delay);
-    return () => window.clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-}
-
 export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEdit }: SheetsDialogProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [saving, setSaving] = useState(false);
 
   const sheetsQuery = useQuery({
     queryKey: [api.projects.sheets.path, projectId],
@@ -62,6 +51,23 @@ export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEd
     enabled: open,
   });
   const sheets = useMemo(() => sheetsQuery.data ?? [], [sheetsQuery.data]);
+  const saveSheets = async (definedBy: number, change: (current: Sheet[]) => Sheet[]) => {
+    const current = sheets.filter((sheet) => sheet.projectId === definedBy).map(definitionOf);
+    await apiCall(api.projects.update, { params: { id: definedBy }, body: { sheets: change(current) } });
+    await queryClient.invalidateQueries({ queryKey: [api.projects.sheets.path] });
+    await queryClient.invalidateQueries({ queryKey: [api.projects.sheetTable.path] });
+    await queryClient.invalidateQueries({ queryKey: [api.projects.get.path, definedBy] });
+  };
+
+  const editing = useDefinitionDraft<Sheet>({
+    noun: "sheet",
+    schema: sheetSchema,
+    store: async (sheet, { definedBy, isNew }) => {
+      await saveSheets(definedBy, (current) => (isNew ? [...current, sheet] : current.map((entry) => (entry.id === sheet.id ? sheet : entry))));
+      setSelectedKey(keyOf({ id: sheet.id, projectId: definedBy }));
+    },
+  });
+  const { draft } = editing;
   const selected = sheets.find((sheet) => keyOf(sheet) === selectedKey) ?? sheets[0] ?? null;
 
   // What the model holds, for suggestions: its types and the names of its relationships.
@@ -91,8 +97,7 @@ export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEd
     staleTime: 0,
   });
 
-  const parsedDraft = useMemo(() => (draft ? sheetSchema.safeParse(draft.sheet) : null), [draft]);
-  const previewInput = useDebounced(parsedDraft?.success ? parsedDraft.data : null, 400);
+  const previewInput = useDebounced(editing.complete, 400);
   const previewQuery = useQuery({
     queryKey: [api.projects.sheetPreview.path, projectId, previewInput],
     queryFn: () => apiCall(api.projects.sheetPreview, { params: { id: projectId }, body: previewInput! }),
@@ -102,41 +107,6 @@ export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEd
 
   const table = draft ? previewQuery.data : savedQuery.data;
   const loading = draft ? previewQuery.isLoading : savedQuery.isLoading;
-
-  const saveSheets = async (definedBy: number, change: (current: Sheet[]) => Sheet[]) => {
-    const current = sheets.filter((sheet) => sheet.projectId === definedBy).map(definitionOf);
-    await apiCall(api.projects.update, { params: { id: definedBy }, body: { sheets: change(current) } });
-    await queryClient.invalidateQueries({ queryKey: [api.projects.sheets.path] });
-    await queryClient.invalidateQueries({ queryKey: [api.projects.sheetTable.path] });
-    await queryClient.invalidateQueries({ queryKey: [api.projects.get.path, definedBy] });
-  };
-
-  const save = async () => {
-    if (!draft || !parsedDraft?.success) return;
-    setSaving(true);
-    try {
-      const sheet = parsedDraft.data;
-      await saveSheets(draft.definedBy, (current) =>
-        draft.isNew ? [...current, sheet] : current.map((entry) => (entry.id === sheet.id ? sheet : entry)),
-      );
-      setSelectedKey(keyOf({ id: sheet.id, projectId: draft.definedBy }));
-      setDraft(null);
-    } catch (error) {
-      toast({ variant: "destructive", title: "The sheet was not saved", description: error instanceof Error ? error.message : undefined });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const remove = async (sheet: AvailableSheet) => {
-    if (!window.confirm(`Delete the sheet "${sheet.name}"? The model's elements stay as they are.`)) return;
-    try {
-      await saveSheets(sheet.projectId, (current) => current.filter((entry) => entry.id !== sheet.id));
-      setSelectedKey(null);
-    } catch (error) {
-      toast({ variant: "destructive", title: "The sheet was not deleted", description: error instanceof Error ? error.message : undefined });
-    }
-  };
 
   const download = async (sheet: AvailableSheet) => {
     try {
@@ -157,111 +127,77 @@ export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEd
     }
   };
 
-  const startNew = () =>
-    setDraft({
-      definedBy: projectId,
-      isNew: true,
-      sheet: { id: newSheetId(), name: "", levels: [{ type: "", columns: [{ header: "", value: "name" }] }] },
-    });
-
   return (
-    <Dialog
+    <DefinitionDialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) setDraft(null);
-        onOpenChange(next);
+      onOpenChange={onOpenChange}
+      title="Sheets"
+      description={`Tables such as an FMEA form, filled in from the model as saved, over all its diagrams.${
+        projectType === "metamodel" ? " A sheet defined here is offered in every model that uses this metamodel." : ""
+      }`}
+      className="h-[90vh] w-[96vw] max-w-[96vw] p-4"
+      testIdPrefix="sheet"
+      canEdit={canEdit}
+      editing={editing}
+      items={sheets.map((sheet) => ({
+        key: keyOf(sheet),
+        id: sheet.id,
+        name: sheet.name,
+        hint: sheet.own ? sheet.description : `From ${sheet.projectName}${sheet.description ? `: ${sheet.description}` : ""}`,
+      }))}
+      selectedKey={selected ? keyOf(selected) : null}
+      onSelect={setSelectedKey}
+      onNew={() =>
+        editing.start({ id: newSheetId(), name: "", levels: [{ type: "", columns: [{ header: "", value: "name" }] }] }, projectId, true)
+      }
+      onEdit={() => selected && editing.start(definitionOf(selected), selected.projectId, false)}
+      onDelete={async () => {
+        if (!selected) return;
+        await saveSheets(selected.projectId, (current) => current.filter((entry) => entry.id !== selected.id));
+        setSelectedKey(null);
       }}
+      deleteNote={
+        selected && !selected.own
+          ? `It belongs to the metamodel “${selected.projectName}” and goes from every model that uses it. The elements stay as they are.`
+          : "The model's elements stay as they are."
+      }
+      empty={
+        sheetsQuery.isSuccess ? `No sheets yet.${projectType === "instance" ? " The metamodels of this model define none either." : ""}` : null
+      }
+      actions={
+        selected ? (
+          <Button size="sm" onClick={() => download(selected)} data-testid="button-sheet-download">
+            <Download className="mr-1 h-4 w-4" /> Excel
+          </Button>
+        ) : null
+      }
+      form={
+        draft ? (
+          <SheetForm
+            sheet={draft.value}
+            onChange={editing.change}
+            suggestions={suggestions}
+            definedIn={sheets.find((sheet) => sheet.projectId === draft.definedBy && !sheet.own)?.projectName}
+          />
+        ) : null
+      }
     >
-      <DialogContent className="flex h-[90vh] w-[96vw] max-w-[96vw] flex-col gap-3 p-4" data-testid="dialog-sheets">
-        <DialogHeader>
-          <DialogTitle>Sheets</DialogTitle>
-          <DialogDescription>
-            Tables such as an FMEA form, filled in from the model as saved, over all its diagrams.
-            {projectType === "metamodel" ? " A sheet defined here is offered in every model that uses this metamodel." : ""}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {sheets.map((sheet) => (
-            <Button
-              key={keyOf(sheet)}
-              size="sm"
-              variant={selected && keyOf(sheet) === keyOf(selected) && !draft?.isNew ? "default" : "outline"}
-              disabled={draft !== null}
-              onClick={() => setSelectedKey(keyOf(sheet))}
-              title={sheet.own ? sheet.description : `From ${sheet.projectName}${sheet.description ? `: ${sheet.description}` : ""}`}
-              data-testid={`button-sheet-${sheet.id}`}
-            >
-              {sheet.name}
-            </Button>
-          ))}
-          {sheetsQuery.isSuccess && sheets.length === 0 && !draft ? (
-            <span className="text-sm text-muted-foreground" data-testid="text-no-sheets">
-              No sheets yet.{projectType === "instance" ? " The metamodels of this model define none either." : ""}
-            </span>
-          ) : null}
-          <div className="ml-auto flex items-center gap-2">
-            {canEdit && !draft ? (
-              <Button size="sm" variant="outline" onClick={startNew} data-testid="button-sheet-new">
-                <Plus className="mr-1 h-4 w-4" /> New sheet
-              </Button>
-            ) : null}
-            {selected && !draft ? (
-              <>
-                {canEdit ? (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setDraft({ sheet: definitionOf(selected), definedBy: selected.projectId, isNew: false })}
-                      data-testid="button-sheet-edit"
-                    >
-                      <Pencil className="mr-1 h-4 w-4" /> Edit
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => remove(selected)} data-testid="button-sheet-delete">
-                      <Trash2 className="mr-1 h-4 w-4" /> Delete
-                    </Button>
-                  </>
-                ) : null}
-                <Button size="sm" onClick={() => download(selected)} data-testid="button-sheet-download">
-                  <Download className="mr-1 h-4 w-4" /> Excel
-                </Button>
-              </>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex min-h-0 flex-1 gap-3">
-          {draft ? (
-            <SheetEditor
-              draft={draft}
-              onChange={(sheet) => setDraft({ ...draft, sheet })}
-              suggestions={suggestions}
-              error={parsedDraft && !parsedDraft.success ? parsedDraft.error.issues[0].message : null}
-              saving={saving}
-              onSave={save}
-              onCancel={() => setDraft(null)}
-              definedIn={sheets.find((sheet) => sheet.projectId === draft.definedBy && !sheet.own)?.projectName}
-            />
-          ) : null}
-          <div className="min-w-0 flex-1 overflow-auto rounded-md border bg-background">
-            {table ? (
-              <SheetTableView table={table} />
-            ) : (
-              <p className="p-4 text-sm text-muted-foreground">
-                {loading
-                  ? "Filling in the sheet…"
-                  : draft
-                    ? "Name the sheet, give each level a type and add a column: the table shows here."
-                    : savedQuery.isError
-                      ? "The sheet could not be filled in."
-                      : "Choose a sheet."}
-              </p>
-            )}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+      <div className="min-w-0 flex-1 overflow-auto rounded-md border bg-background">
+        {table ? (
+          <SheetTableView table={table} />
+        ) : (
+          <p className="p-4 text-sm text-muted-foreground">
+            {loading
+              ? "Filling in the sheet…"
+              : draft
+                ? "Name the sheet, give each level a type and add a column: the table shows here."
+                : savedQuery.isError
+                  ? "The sheet could not be filled in."
+                  : "Choose a sheet."}
+          </p>
+        )}
+      </div>
+    </DefinitionDialog>
   );
 }
 
@@ -337,24 +273,19 @@ export function SheetTableView({ table }: { table: SheetTable }) {
   );
 }
 
-interface SheetEditorProps {
-  draft: Draft;
+interface SheetFormProps {
+  sheet: Sheet;
   onChange: (sheet: Sheet) => void;
   suggestions: { types: string[]; relationships: string[] };
-  error: string | null;
-  saving: boolean;
-  onSave: () => void;
-  onCancel: () => void;
   /** The metamodel the sheet belongs to, when it is not the open project's. */
   definedIn?: string;
 }
 
-function SheetEditor({ draft, onChange, suggestions, error, saving, onSave, onCancel, definedIn }: SheetEditorProps) {
-  const { sheet } = draft;
+function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) {
   const setLevel = (index: number, change: Partial<SheetLevel>) =>
     onChange({ ...sheet, levels: sheet.levels.map((level, at) => (at === index ? { ...level, ...change } : level)) });
   return (
-    <div className="flex w-[380px] shrink-0 flex-col gap-3 overflow-y-auto rounded-md border bg-muted/30 p-3" data-testid="sheet-editor">
+    <>
       <datalist id="sheet-types">
         {suggestions.types.map((type) => (
           <option key={type} value={type} />
@@ -476,19 +407,6 @@ function SheetEditor({ draft, onChange, suggestions, error, saving, onSave, onCa
       <Button size="sm" variant="outline" onClick={() => onChange({ ...sheet, levels: [...sheet.levels, emptyLevel()] })} data-testid="button-sheet-add-level">
         <Plus className="mr-1 h-4 w-4" /> Level
       </Button>
-      {error ? (
-        <p className="text-xs text-destructive" data-testid="sheet-editor-error">
-          {error}
-        </p>
-      ) : null}
-      <div className="mt-auto flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button size="sm" onClick={onSave} disabled={saving || error !== null} data-testid="button-sheet-save">
-          Save
-        </Button>
-      </div>
-    </div>
+    </>
   );
 }

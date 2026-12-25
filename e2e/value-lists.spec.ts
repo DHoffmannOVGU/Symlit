@@ -108,15 +108,11 @@ test("a list of gases on the metamodel gives an attribute a value for each, in t
   await page.goto(`/project/${metamodelId}/view/${await viewOf(metamodelId)}`);
   await page.getByTestId("button-value-lists").click();
   await lists.getByTestId("input-list-entry-0-0").fill("Hydrogen");
-  const asked = new Promise<string>((resolve) =>
-    page.once("dialog", (dialog) => {
-      resolve(dialog.message());
-      void dialog.dismiss();
-    }),
-  );
   await expect(lists).toContainText('Used by "flow", "share"');
   await lists.getByTestId("button-list-entry-remove-0-1").click();
-  expect(await asked).toContain('Take "N2" out of Gases?');
+  const question = page.getByTestId("delete-confirm");
+  await expect(question).toContainText("Take “N2” out of Gases?");
+  await question.getByRole("button", { name: "Cancel" }).click();
   await expect(lists.getByTestId("input-list-entry-0-1")).toHaveValue("N2");
   await lists.getByTestId("button-value-lists-save").click();
   await expect(lists).toHaveCount(0);
