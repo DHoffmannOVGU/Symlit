@@ -1,3 +1,4 @@
+import { isCheckKind } from "./attribute-kinds";
 import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
@@ -527,7 +528,8 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>, lists: Va
     );
     const readable = [...attributes, ...((holder.inherited ?? []) as typeof attributes)];
     for (const attribute of attributes) {
-      if (!isCalculatedAttribute(attribute)) continue;
+      // A requirement's check is a condition: see invalidCheckIssues and requirementCheckIssues.
+      if (!isCalculatedAttribute(attribute) || isCheckKind(attribute.type)) continue;
       const formula = typeof attribute.formula === "string" ? attribute.formula.trim() : "";
       if (!formula) continue;
       let error: string | null = null;
@@ -926,7 +928,7 @@ export function readAttributeKeys(
   };
   for (const element of elements) {
     for (const attribute of element.attributes ?? []) {
-      if (readOptionsOf(attribute?.type).related) addReferences(attribute.formula);
+      if (readOptionsOf(attribute?.type).related || isCheckKind(attribute?.type)) addReferences(attribute.formula);
     }
   }
   const addConditionAttributes = (value: unknown) => {

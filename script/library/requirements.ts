@@ -1,4 +1,4 @@
-import { attribute, ExampleDiagram, libraryFile, type LibraryDef, type TypeDef } from "./common";
+import { attribute, ExampleDiagram, libraryFile, type Attribute, type LibraryDef, type TypeDef } from "./common";
 
 /*
  * Library metamodel "Requirements": stakeholder, need, system requirement,
@@ -45,6 +45,7 @@ const TYPES: TypeDef[] = [
     attributes: [
       attribute("id", "text", "Its number in the specification"),
       attribute("priority", "list", "How much it matters", { value: "must", options: ["must", "should", "could"] }),
+      attribute("check", "check", "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty", { formula: "" }),
       attribute("allocations", "related", "How many system elements satisfy it", { formula: 'count(of "satisfied by")' }),
       attribute("verifications", "related", "How many verifications check it", { formula: 'count(of "verified by")' }),
       attribute("passed", "related", "How many of them passed", { formula: 'count(of "verified by" where [result] = "passed")' }),
@@ -52,7 +53,7 @@ const TYPES: TypeDef[] = [
       attribute("outstanding", "related", "How many verifications have not passed", { formula: "[verifications] - [passed]" }),
       attribute("status", "related", "Where the requirement stands", {
         formula:
-          'if([failed] > 0, "failed", if([allocations] = 0, "not allocated", if([verifications] = 0, "not verified", if([outstanding] = 0, "verified", "in verification"))))',
+          'if([failed] > 0 or ifempty([check], "none") = "failed", "failed", if([allocations] = 0, "not allocated", if([verifications] = 0 and [check] is not set, "not verified", if([outstanding] = 0 and ifempty([check], "none") != "undecided", "verified", "in verification"))))',
       }),
     ],
   },
@@ -85,9 +86,9 @@ const TYPES: TypeDef[] = [
 export const REQUIREMENTS: LibraryDef = {
   id: "library-requirements",
   name: "Requirements",
-  version: 1,
+  version: 2,
   description:
-    "Stakeholder needs refined into system requirements, allocated to system elements and verified. Works out where every requirement stands and how far each need is fulfilled.",
+    "Stakeholder needs refined into system requirements, allocated to system elements and verified. A requirement can hold a check, such as [mass] <= 25, that is read on the elements that satisfy it. Works out where every requirement stands and how far each need is fulfilled.",
   metamodel: {
     name: "Requirements",
     description:
@@ -108,7 +109,7 @@ export const REQUIREMENTS: LibraryDef = {
     rules: [
       {
         id: "rule_req_failed",
-        name: "A verification failed",
+        name: "A verification or the check failed",
         type: "System requirement",
         expression: '[status] = "failed"',
         outcome: { kind: "tag", label: "Failed", color: "#dc2626" },
@@ -129,10 +130,10 @@ export const REQUIREMENTS: LibraryDef = {
       },
       {
         id: "rule_req_must_verified",
-        name: "A must requirement has a verification",
+        name: "A must requirement has a verification or a check",
         type: "System requirement",
-        expression: '[priority] = "must" and none of "verified by"',
-        outcome: { kind: "issue", severity: "warning", message: "A must requirement without a verification." },
+        expression: '[priority] = "must" and none of "verified by" and [check] is not set',
+        outcome: { kind: "issue", severity: "warning", message: "A must requirement without a verification or a check." },
       },
       {
         id: "rule_need_refined",
@@ -153,6 +154,7 @@ interface RequirementDef {
   id: string;
   name: string;
   priority: string;
+  check?: string;
   satisfiedBy: Array<[element: string, contribution: string]>;
   verifiedBy: Array<[name: string, method: string, result: string, measured: string]>;
 }
@@ -227,6 +229,7 @@ const NEEDS: NeedDef[] = [
         id: "SR-06",
         name: "The continuous rated power is 250 W or less",
         priority: "must",
+        check: "[rated power] <= 250 W",
         satisfiedBy: [["Mid-drive motor", "250 W continuous rated power"]],
         verifiedBy: [["Review of the motor's type test certificate", "inspection", "passed", "250 W"]],
       },
@@ -255,6 +258,11 @@ const NEEDS: NeedDef[] = [
   { name: "Park in a standard bike rack", stakeholder: "Fleet operator", requirements: [] },
 ];
 
+/** What the example knows of its system elements, for the checks to read: attributes of their own, which the metamodel leaves open. */
+const KNOWN: Record<string, Attribute[]> = {
+  "Mid-drive motor": [attribute("rated power", "number", "Continuous rated power", { value: "250", unit: "W" })],
+};
+
 const COLUMN = { stakeholder: 0, need: 340, requirement: 720, side: 1160 };
 const ROW = 170;
 
@@ -274,12 +282,16 @@ function diagramOf(needs: NeedDef[]) {
         { id: requirement.id, priority: requirement.priority },
         { x: COLUMN.requirement, y: row * ROW },
       );
+      if (requirement.check) diagram.setFormula(requirementNode, "check", requirement.check);
       diagram.link("refined by", needNode, requirementNode);
       let side = row;
       for (const [name, contribution] of requirement.satisfiedBy) {
         const before = diagram.nodes.size;
         const target = diagram.element("System element", name, {}, { x: COLUMN.side, y: side * ROW });
-        if (diagram.nodes.size > before) side += 1;
+        if (diagram.nodes.size > before) {
+          side += 1;
+          diagram.addAttributes(target, KNOWN[name] ?? []);
+        }
         diagram.link("satisfied by", requirementNode, target, { contribution });
       }
       for (const [name, method, result, measured] of requirement.verifiedBy) {

@@ -31,7 +31,7 @@ offers metamodels that come with Symlit, ready to use:
 | Metamodel | Types | Calculates |
 | --- | --- | --- |
 | PPR (product, process, resource) | product, process, resource, requirement | cost per part of each step, time per part of each resource |
-| Requirements | stakeholder, need, system requirement, system element, verification | where each requirement stands, how far each need is fulfilled |
+| Requirements | stakeholder, need, system requirement, system element, verification | whether the elements keep a requirement's check, where each requirement stands, how far each need is fulfilled |
 | Process FMEA | process step, failure mode, effect, cause, control, recommended action | severity, detection, RPN |
 
 Each shows its types, relationships and the rules it brings. **Copy to my projects** makes it

@@ -106,3 +106,52 @@ test("an element new in the pattern does not cover one that stands in its place 
   const [a, b] = [(await element(page, "Seam A").boundingBox())!, (await element(page, "Camera").boundingBox())!];
   expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
 });
+
+test("a copy adapted to another size takes over a different change of its pattern (#527)", async ({ page, request }) => {
+  const suffix = `${Date.now()}-${++counter}`;
+  const project = await (await request.post("/api/projects", { data: { name: `Press ${suffix}`, projectType: "instance" } })).json();
+  const view = await (await request.post(`/api/projects/${project.id}/views`, { data: { name: "Press" } })).json();
+  const attributes = [
+    { id: "bore", name: "bore", type: "number", value: "63" },
+    { id: "force", name: "needed force", type: "number", value: "2500" },
+    { id: "both", name: "sum", type: "derived", formula: "[attr:bore] + [attr:force]", value: "2563" },
+  ];
+  await request.post(`/api/projects/${project.id}/patterns`, {
+    data: { name: "Press unit", nodes: [{ nodeId: "unit", type: "part", position: { x: 0, y: 0 }, data: { label: "Press unit", type: "Object", attributes } }], edges: [] },
+  });
+  const [pattern] = await (await request.get(`/api/projects/${project.id}/patterns`)).json();
+  const copy = await (await request.post(`/api/views/${view.id}/patterns/${pattern.id}/instantiate`, { data: { position: { x: 300, y: 200 } } })).json();
+  copy.nodes[0].data.attributes[0].value = "80";
+  copy.nodes[0].data.attributes[2].value = "2580";
+  await request.post(`/api/views/${view.id}/sync`, { data: { nodes: copy.nodes, edges: [] } });
+  const changePattern = async (values: string[]) => {
+    const flow = await (await request.get(`/api/views/${pattern.id}/flow`)).json();
+    values.forEach((value, index) => (flow.nodes[0].data.attributes[index].value = value));
+    await request.post(`/api/views/${pattern.id}/sync`, { data: flow });
+  };
+
+  await changePattern(["63", "1000", "1063"]);
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  await page.getByTestId("button-toolbar-update-from-pattern").click();
+  const dialog = page.getByTestId("pattern-update-dialog");
+  await expect(dialog).toContainText("Changed in the pattern: needed force (2500 → 1000)");
+  await expect(dialog.getByTestId("checkbox-pattern-change")).toHaveCount(1);
+  await expect(dialog.getByTestId("checkbox-pattern-change")).toBeChecked();
+  await page.getByTestId("button-apply-pattern-update").click();
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  const valuesSaved = async () =>
+    (await (await request.get(`/api/views/${view.id}/flow`)).json()).nodes[0].data.attributes.map((a: { value: string }) => a.value);
+  expect(await valuesSaved()).toEqual(["80", "1000", "1080"]);
+
+  // Both changed the bore: listed by itself, unticked, beside what only the pattern changed.
+  await changePattern(["100", "1200", "1300"]);
+  await page.getByTestId("button-toolbar-update-from-pattern").click();
+  const boxes = dialog.getByTestId("checkbox-pattern-change");
+  await expect(boxes).toHaveCount(2);
+  await expect(dialog).toContainText("bore (80 here, 100 in the pattern)");
+  await boxes.nth(1).click();
+  await page.getByTestId("button-apply-pattern-update").click();
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect.poll(valuesSaved).toEqual(["100", "1200", "1300"]);
+});
