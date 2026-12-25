@@ -59,7 +59,7 @@ test("a rule that divides by zero could not be checked, also with not in front",
 });
 
 test("other calculations without a result are reported with why", () => {
-  assert.match(lines("sqrt([ohmic power] - 5) < 1", "Driven")[0], /`sqrt\(\[ohmic power\] - 5\)` of Driven \(sqrt: the value must not be negative\)/);
+  assert.match(lines("sqrt([ohmic power] - 5) < 1", "Driven")[0], /`sqrt\(\[ohmic power\] - 5\)` of Driven \(sqrt of -5: the value must not be negative\)/);
   assert.match(lines("[fuel] + 1 > 1", "Driven")[0], /could not be checked for Driven: it reads `\[fuel\] \+ 1` of Driven/);
   assert.match(lines("5 < [heating power] / [ohmic power]", "Driven")[0], /Cannot divide by zero/);
 });

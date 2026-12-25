@@ -10,7 +10,9 @@ const outcomeOf = (result: CalculationResult): EntryResult =>
   result.problem
     ? result.problem.pending || result.problem.inputs
       ? { pending: result.problem.message }
-      : { error: result.problem.message }
+      : result.problem.outOfRange
+        ? { cannotCalculate: result.problem.message }
+        : { error: result.problem.message }
     : { value: formatDerivedValue(result.value ?? Number.NaN) };
 
 /** What the attribute editor shows of an attribute calculated over the model. */

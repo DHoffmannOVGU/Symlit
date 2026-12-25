@@ -25,7 +25,7 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult> };
+  derived?: { value?: string; error?: string; cannotCalculate?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult> };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
   /** The lists attributes can have values for, and a change of those values. */
@@ -197,6 +197,11 @@ export function AttributeSummaryRow({
             <span className="text-xs text-muted-foreground">{valueLabel}: </span>
             {shown}
             {unit && shown !== "–" ? ` ${unit}` : ""}
+          </p>
+        ) : null}
+        {calculated && derived?.cannotCalculate && !derived.error ? (
+          <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid={`attribute-out-of-range-${index}`}>
+            Cannot be calculated: {derived.cannotCalculate}
           </p>
         ) : null}
         {range ? (
