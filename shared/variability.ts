@@ -338,6 +338,13 @@ export function repeatCount(data: unknown, chosen: ReadonlySet<string>): number 
   return found ? found.count : 1;
 }
 
+/** Without its condition: what a configuration keeps is simply there (V3). */
+function withoutPresence<T extends { data?: unknown }>(item: T): T {
+  if (!item.data || typeof item.data !== "object" || !("presence" in item.data)) return item;
+  const { presence: _presence, ...data } = item.data;
+  return { ...item, data };
+}
+
 /** The element's data with the values its options set, and without what configured it. */
 function configuredData(data: unknown, chosen: ReadonlySet<string>): unknown {
   if (!data || typeof data !== "object") return data;
@@ -373,8 +380,8 @@ function numbered(data: unknown, n: number, count: number): unknown {
 /**
  * A pattern as one configuration of it: elements and relationships whose
  * condition does not hold are left out, and so are relationships to left-out
- * elements and elements nested in them. Throws PresenceSyntaxError for a
- * broken condition, naming the element.
+ * elements and elements nested in them. What is kept carries no condition any
+ * more. Throws PresenceSyntaxError for a broken condition, naming the element.
  */
 export function configurePattern<
   N extends { id: string; parentId?: string | null; data?: unknown },
@@ -399,9 +406,11 @@ export function configurePattern<
     const parent = node.parentId ? byId.get(node.parentId) : undefined;
     return !parent || depth > 50 || present(parent, depth + 1);
   };
-  const kept = flow.nodes.filter((node) => present(node));
+  const kept = flow.nodes.filter((node) => present(node)).map(withoutPresence);
   const keptIds = new Set(kept.map((node) => node.id));
-  const keptEdges = flow.edges.filter((edge) => keptIds.has(edge.source) && keptIds.has(edge.target) && holdsFor(edge.data));
+  const keptEdges = flow.edges
+    .filter((edge) => keptIds.has(edge.source) && keptIds.has(edge.target) && holdsFor(edge.data))
+    .map(withoutPresence);
 
   // What the options set (#134): values, and how often an element is copied.
   const labelOf = (data: unknown) => {

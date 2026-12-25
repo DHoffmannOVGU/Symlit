@@ -1080,6 +1080,8 @@ describe("options in patterns (variability)", () => {
     const flow = (await ok("GET", `/api/views/${pattern.id}/flow`)) as Json;
     flow.nodes.find((n: Json) => n.data.label === "Welding step").data.label = "Laser welding step";
     flow.nodes.push({ id: "p-torque", type: "part", position: { x: 200, y: 200 }, data: { label: "Torque check", type: "Object", presence: "Screwing" } });
+    const housing = flow.nodes.find((n: Json) => n.data.label === "Housing").id;
+    flow.edges.push({ id: "p-checked", source: "p-torque", target: housing, edgeType: "association", data: { label: "checks", presence: "Screwing" } });
     await ok("POST", `/api/views/${pattern.id}/sync`, {
       nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, data: n.data })),
       edges: flow.edges,
@@ -1091,7 +1093,13 @@ describe("options in patterns (variability)", () => {
     assert.equal(res.status, 200, res.text);
     const byInsertion = new Map(res.json.insertions.map((i: Json) => [i.insertionId, i.changes.map((c: Json) => `${c.action} ${c.label}`)]));
     assert.deepEqual(byInsertion.get(welded.nodes[0].data.pattern.insertionId), ["update Laser welding step"]);
-    assert.deepEqual(byInsertion.get(screwed.nodes[0].data.pattern.insertionId), ["add Torque check"]);
+    assert.deepEqual(byInsertion.get(screwed.nodes[0].data.pattern.insertionId), [
+      "add Torque check",
+      "add Torque check → Housing (checks)",
+    ]);
+    // What an update adds carries no condition, like what an insert copies (V3).
+    const added = res.json.insertions.flatMap((i: Json) => i.changes).filter((c: Json) => c.action === "add");
+    assert.deepEqual(added.map((c: Json) => (c.node ?? c.edge).data.presence), [undefined, undefined]);
   });
 
   test("V8: inserts with different options and their own shared elements are each reviewed once (#378)", async () => {
