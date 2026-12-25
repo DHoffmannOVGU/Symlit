@@ -430,6 +430,9 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
+  once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
+- **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.
 - **One reading of API paths**: the server reads an API address the same way in every step, and as it is
   written (`/api/Projects` is not `/api/projects`). A metamodel's renamed relationships and changed formulas,
   units and ranges are carried into its owner's models.

@@ -3,7 +3,7 @@ import * as oidc from "openid-client";
 import type { AuthProvider } from "./auth";
 import type { OidcAuthConfig } from "./config";
 import { log } from "./log";
-import { readCookie, returnPath, setCookie, sign, verify } from "./session-cookie";
+import { readCookie, returnPath, setCookie, sign, userKey, verify } from "./session-cookie";
 import { storage } from "./storage";
 
 const SESSION_COOKIE = "symlit_session";
@@ -147,7 +147,11 @@ export async function createOidcAuth(
     setCookie(
       res,
       SESSION_COOKIE,
-      sign(config.sessionSecret, { uid: user.id, exp: Date.now() + SESSION_DAYS * 86_400_000 }),
+      sign(config.sessionSecret, {
+        uid: user.id,
+        key: userKey(config.sessionSecret, user.username),
+        exp: Date.now() + SESSION_DAYS * 86_400_000,
+      }),
       { maxAgeSeconds: SESSION_DAYS * 86_400, path: "/", secure },
     );
     res.redirect(returnPath(login.then));
@@ -172,12 +176,12 @@ export async function createOidcAuth(
 
   const attachUser: RequestHandler = async (req, _res, next) => {
     try {
-      const session = verify<{ uid: number; exp: number }>(
+      const session = verify<{ uid: number; key?: string; exp: number }>(
         config.sessionSecret,
         readCookie(req, SESSION_COOKIE),
       );
       const user = session ? await storage.getUserById(session.uid) : undefined;
-      if (user) {
+      if (user && session?.key === userKey(config.sessionSecret, user.username)) {
         req.workspaceUser = user;
         req.workspaceRole = "admin";
       }

@@ -27,11 +27,23 @@ export function verify<T extends { exp: number }>(secret: string, value: string 
   }
 }
 
+/**
+ * Names the user a cookie was written for, beside the id. Checked when the
+ * cookie is read.
+ */
+export function userKey(secret: string, username: string): string {
+  return createHmac("sha256", secret).update(`user:${username}`).digest("base64url");
+}
+
 export function readCookie(req: Request, name: string): string | undefined {
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const index = part.indexOf("=");
     if (index > 0 && part.slice(0, index).trim() === name) {
-      return decodeURIComponent(part.slice(index + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(index + 1).trim());
+      } catch {
+        return undefined; // not a cookie of ours
+      }
     }
   }
   return undefined;
