@@ -37,9 +37,10 @@ shared/   Database schema, API contract and domain logic used by both sides
 
 ## Editing this wiki
 
-The wiki pages are kept in the repository under `docs/wiki/` and published from there with
-`script/publish-wiki.sh`. Change them in the repository so that they are reviewed with the
-code; edits made directly in the wiki are overwritten by the next publish.
+The wiki pages are kept in the repository under `docs/wiki/`. A change that reaches `main` is
+published from there by the *Publish wiki* workflow, which runs `script/publish-wiki.sh`. Change
+them in the repository so that they are reviewed with the code; edits made directly in the wiki
+are overwritten by the next publish.
 
 ## Guided tutorials
 

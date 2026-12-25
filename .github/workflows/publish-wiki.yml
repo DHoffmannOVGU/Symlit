@@ -1,0 +1,28 @@
+name: Publish wiki
+
+# The wiki is written in docs/wiki/ and only copied to GitHub's wiki (see docs/wiki/Development.md).
+on:
+  push:
+    branches: [main]
+    paths: ["docs/wiki/**", "script/publish-wiki.sh", ".github/workflows/publish-wiki.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-wiki
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Copy docs/wiki to the wiki
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash script/publish-wiki.sh
+        env:
+          WIKI_URL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.wiki.git

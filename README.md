@@ -148,7 +148,7 @@ for how the code is organised.
 ## Documentation
 
 The user guide lives in the [wiki](https://github.com/DHoffmannOVGU/Symlit/wiki). Its pages are
-kept in [`docs/wiki/`](docs/wiki/Home.md) and published with `bash script/publish-wiki.sh`.
+kept in [`docs/wiki/`](docs/wiki/Home.md) and published from there when a change reaches `main`.
 
 ## Status
 
