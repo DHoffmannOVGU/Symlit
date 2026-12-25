@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isNumericKind } from "./attribute-kinds";
 import { isCalculatedAttribute, RelatedCalculator, type CurvePoint, type GraphAttribute, type GraphElement, type GraphRelationship, type RelatedGraph } from "./related-formula";
 import { entryAttributeName, unfoldedNamed } from "./value-lists";
 import { secondsOf, TIME_UNIT_KEYS, timeUnitOf, type TimeUnit } from "./time-units";
@@ -187,7 +188,7 @@ export interface SpaceBalance {
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const isNumeric = (attribute: GraphAttribute) =>
-  attribute.type === "number" || isCalculatedAttribute(attribute);
+  isNumericKind(attribute.type);
 
 interface Cut {
   relationship: GraphRelationship;

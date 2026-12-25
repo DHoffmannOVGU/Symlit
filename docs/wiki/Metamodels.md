@@ -37,10 +37,10 @@ Double-click a type to edit it:
   type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
-- **Attributes:** named values of ten kinds: Text, Number (with a unit from the unit catalog),
+- **Attributes:** named values of eleven kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Table (rows of values for a formula to look up, see below), Derived Formula, Related Formula and Stock
-  (all calculated, see below). The value given on a type is the default each new
+  (all calculated, see below), and Check (what a requirement demands, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
@@ -366,6 +366,39 @@ Any formula and rule of such a model can read the time:
   to MWh;
 - `[level] at 6 h`, `[level] at start`, `[level] at end`;
 - `time when [level] > 3`: the first moment at which it holds.
+
+### Checks: what a requirement demands
+
+An attribute of the kind **Check** holds what the elements that satisfy a requirement must keep, as a
+condition: `[spacing] <= 500`. It is read on **each** element the requirement is "satisfied by", and its value
+is `passed`, `failed` or `undecided`. Give the requirement's type the attribute and leave it empty; each
+requirement then gets its own. A check written on the type is what its requirements start with.
+
+- `[mass] <= own [limit]`: `own` reads the requirement, so its limit can be an attribute;
+- `[spacing] <= 500 m`: a number can have a unit, which must be that of the attribute;
+- `[length] <= link [limit]`: `link` reads the relationship between the two;
+- `[runtime] >= 6 and [weight] <= 120`: each part concerns the elements that have the attribute;
+- `sum([mass] of "satisfied by") <= 120`: all of them **together**. `[mass] <= 120` lets every one weigh 120;
+- `any of "satisfied by" has [deceleration] >= 5`: one is enough; `count(of "satisfied by") >= 2`: there are two.
+
+What is not known is neither kept nor broken:
+
+- An element without the attribute is left out, and the editor lists it. When no element has it, the check is a
+  mistake, and Validate offers the name that was probably meant.
+- While a value is empty or cannot be calculated, the check is undecided. One element that breaks it is enough
+  for failed all the same.
+- Units that do not fit (a limit in g, a mass in kg; or a plain 120 for elements in g and in kg) are reported, and
+  the check stays undecided. Nothing is converted.
+- With a time span, it must hold at every moment, not only at the end.
+
+If the relationship is called something else, choose it in the attribute's editor under **Read on the elements
+of**, best on the type. Without a choice it is "satisfied by", or "satisfies" drawn from the element.
+
+A status follows a check when its formula reads it:
+`if(ifempty([check], "none") = "failed", "failed", …)`. The Requirements metamodel of the
+[library](Projects#metamodel-library) does so. A copy made before it had checks keeps its formula: add the
+attribute and the condition to it yourself. A check names attributes by their names; when one is renamed,
+Validate says that the check no longer finds it.
 
 ## Relationships between types
 

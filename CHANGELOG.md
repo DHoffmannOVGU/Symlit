@@ -63,6 +63,12 @@
   pattern slots of the types it is Same as, and a rule reads them by the
   attributes said to be the same. Where there is none, Validate says that the
   rule could not be checked instead of reporting a missing value.
+- **A check on a requirement** (#299, #343): an attribute of the kind **Check** holds what each element that
+  satisfies the requirement must keep, such as `[spacing] <= 500 m`, `[mass] <= own [limit]` or, for all of them
+  together, `sum([mass] of "satisfied by") <= 120`. Validate names the requirement, its limit and the value of
+  each element that breaks it, and says what a check that cannot be decided waits for. Its value (passed, failed,
+  undecided) can be read by other formulas: the status in the library's Requirements metamodel (version 2) turns to
+  "failed" with it, whatever a verification says. Copies made earlier keep their status formula.
 - **Paste** brings the relationships between the copied elements along, with
   their values (part of #466), and says how many lead elsewhere and were left out.
 - `lowest()` and `highest()` read the range of a calculated value too (#457), and
