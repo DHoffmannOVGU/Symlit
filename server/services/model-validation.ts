@@ -419,22 +419,14 @@ export async function validateView(
           );
         })();
   const rules = project.projectType === "instance" ? [...modelRules, ...ownRules] : modelRules;
-  if (rules.length > 0) {
-    issues.push(
-      ...modelRuleIssues(rules, model.nodes, model.edges, graph, {
-        projectType: "instance",
-        inheritedRuleIds: new Set(modelRules.map((rule) => rule.id)),
-      }),
-    );
-  }
-
+  // First what is wrong with elements and relationships: a rule may only fail because of it (#500).
   issues.push(
     ...validateInstanceModel(
       {
         nodes: model.nodes.map((n) => ({
           id: n.id,
           type: n.type,
-          data: (n.data ?? {}) as { label?: string; typeId?: string; attributes?: ValidationAttribute[] },
+          data: (n.data ?? {}) as { label?: string; typeId?: string; type?: string; attributes?: ValidationAttribute[] },
         })),
         edges: model.edges.map((e) => ({
           id: e.id,
@@ -449,6 +441,14 @@ export async function validateView(
       project.projectType === "instance" ? wholeModelOf(graph) : undefined,
     ),
   );
+  if (rules.length > 0) {
+    issues.push(
+      ...modelRuleIssues(rules, model.nodes, model.edges, graph, {
+        projectType: "instance",
+        inheritedRuleIds: new Set(modelRules.map((rule) => rule.id)),
+      }),
+    );
+  }
   if (wholeModelChecks) issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
   // An attribute of a kind there is not (#196).
   if (wholeModelChecks) issues.push(...unknownKindIssues(model.nodes.map(graphElementOf)));

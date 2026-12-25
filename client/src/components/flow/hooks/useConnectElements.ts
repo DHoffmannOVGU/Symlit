@@ -1,19 +1,21 @@
 import { attributesFromRelation } from "@/lib/type-attributes";
 import { useCallback } from "react";
 import { addEdge, type Connection } from "@xyflow/react";
+import { useToast } from "@/hooks/use-toast";
 import type { MagicRelationType } from "@shared/metamodel-setup";
 import { normalizeHandleId } from "@shared/relationships";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { newEdgeId } from "@/lib/ids";
 import type { PendingEdgeRelationConfirmation } from "../edges/EdgeRelationConfirmation";
-import type { DiagramEdge } from "../types";
+import type { DiagramEdge, DiagramNode } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import {
-  allowedRelations,
   defaultRelation,
+  drawnNotice,
   newRelationshipEdge,
   relationOptions,
+  relationsToDraw,
   typeIdOf,
 } from "../utils/relationship-defaults";
 
@@ -38,10 +40,29 @@ export function useAddRelationship() {
   );
 }
 
+/** Says when a line was turned round, or is one the metamodel does not allow (#500). */
+export function useDrawnNotice() {
+  const { toast } = useToast();
+  const { typeMetaById } = useDiagramModel();
+  return useCallback(
+    (drawn: { turned: boolean; refused: boolean }, source: DiagramNode | undefined, target: DiagramNode | undefined, label?: string) => {
+      const nameOf = (node: DiagramNode | undefined) => node?.data?.label?.trim() || "an element";
+      const typeOf = (node: DiagramNode | undefined) => typeMetaById.get(typeIdOf(node, typeMetaById) ?? "")?.label || nameOf(node);
+      const notice = drawnNotice(
+        drawn,
+        { source: nameOf(source), target: nameOf(target), sourceType: typeOf(source), targetType: typeOf(target) },
+        label,
+      );
+      if (notice) toast(notice);
+    },
+    [toast, typeMetaById],
+  );
+}
+
 /**
  * Drawing a relationship between two elements. In an instance model the
  * metamodel decides the default type (and the user can pick another one via
- * `onEdgeCreated`); in a metamodel it is the first allowed relationship type.
+ * `onEdgeCreated`) and the direction, when it allows only one; in a metamodel it is the first allowed relationship type.
  */
 export function useConnectElements({
   allowedEdgeTypes,
@@ -54,6 +75,7 @@ export function useConnectElements({
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   const { projectType, relationEdges, typeMetaById, fitMap } = useDiagramModel();
   const addRelationship = useAddRelationship();
+  const sayHowDrawn = useDrawnNotice();
 
   return useCallback(
     (connection: Connection) => {
@@ -62,10 +84,14 @@ export function useConnectElements({
       const sourceNode = nodes.find((node) => node.id === connection.source);
       const targetNode = nodes.find((node) => node.id === connection.target);
 
-      const matches =
+      const drawn =
         projectType === "instance"
-          ? allowedRelations(typeIdOf(sourceNode, typeMetaById), typeIdOf(targetNode, typeMetaById), fitMap, relationEdges)
-          : [];
+          ? relationsToDraw(typeIdOf(sourceNode, typeMetaById), typeIdOf(targetNode, typeMetaById), fitMap, relationEdges)
+          : { matches: [], turned: false, refused: false };
+      const { matches, turned } = drawn;
+      const from = { id: connection.source, handle: connection.sourceHandle };
+      const to = { id: connection.target, handle: connection.targetHandle };
+      const [start, end] = turned ? [to, from] : [from, to];
       const suggested = defaultRelation(matches);
       const edgeType: MagicRelationType =
         projectType === "metamodel"
@@ -77,17 +103,20 @@ export function useConnectElements({
       const added = addRelationship(
         newRelationshipEdge({
           id,
-          source: connection.source,
-          target: connection.target,
-          sourceHandle: normalizeHandleId("source", connection.sourceHandle),
-          targetHandle: normalizeHandleId("target", connection.targetHandle),
+          source: start.id,
+          target: end.id,
+          sourceHandle: normalizeHandleId("source", start.handle),
+          targetHandle: normalizeHandleId("target", end.handle),
           edgeType,
           label: suggested?.label,
           relationId: suggested?.id,
           attributes: attributesFromRelation(suggested),
         }),
       );
-      if (added) takeSnapshot(before.nodes, before.edges);
+      if (added) {
+        takeSnapshot(before.nodes, before.edges);
+        sayHowDrawn(drawn, sourceNode, targetNode, suggested?.label);
+      }
       if (projectType === "instance") {
         onEdgeCreated?.(
           added && suggested
@@ -96,6 +125,6 @@ export function useConnectElements({
         );
       }
     },
-    [addRelationship, allowedEdgeTypes, diagramStore, onEdgeCreated, fitMap, projectType, relationEdges, takeSnapshot, typeMetaById],
+    [addRelationship, allowedEdgeTypes, diagramStore, onEdgeCreated, fitMap, projectType, relationEdges, sayHowDrawn, takeSnapshot, typeMetaById],
   );
 }

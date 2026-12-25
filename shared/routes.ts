@@ -127,6 +127,16 @@ const validateFlowIdentity = <
   });
 };
 
+/** A type of a metamodel, how many diagrams show it, and how many elements of one model are of it. */
+const typeUsageSchema = z.object({
+  nodeId: z.string(),
+  diagrams: z.number(),
+  projectId: z.number(),
+  projectName: z.string(),
+  elements: z.number(),
+});
+export type TypeUsage = z.infer<typeof typeUsageSchema>;
+
 export const flowSyncInputSchema = z
   .object({
     nodes: z.array(flowNodeInputSchema),
@@ -513,6 +523,15 @@ export const api = {
             relatedNodeIds: z.array(z.string()).optional(),
           })),
         }),
+        404: errorSchemas.notFound,
+      },
+    },
+    /** The elements of the user's models that are of this metamodel's types, as saved (#491). */
+    typeUsage: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/type-usage',
+      responses: {
+        200: z.array(typeUsageSchema),
         404: errorSchemas.notFound,
       },
     },

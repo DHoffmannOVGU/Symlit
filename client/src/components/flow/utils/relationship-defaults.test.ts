@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PartDefEdge } from "../hooks/useMetamodelParts";
 import type { DiagramNode } from "../types";
-import { allowedRelations, defaultRelation, newRelationshipEdge, relationOptions, typeIdOf } from "./relationship-defaults";
+import { allowedRelations, defaultRelation, drawnNotice, newRelationshipEdge, relationAfterReverse, relationOptions, relationsToDraw, typeIdOf } from "./relationship-defaults";
 
 // Metamodel: Drone --composition "powered by"--> Battery, Drone --association--> Payload,
 // and Camera is a kind of Payload (generalization).
@@ -28,6 +28,43 @@ test("finds the relationships the metamodel allows, including via supertypes", (
 test("suggests a named relationship first", () => {
   assert.equal(defaultRelation(allowedRelations("drone", "camera", parentMap, relations))?.id, "r3");
   assert.equal(defaultRelation([]), undefined);
+});
+
+test("a line drawn against the only direction there is, is turned round (#500)", () => {
+  const draw = (source: string | undefined, target: string | undefined, extra: PartDefEdge[] = []) => {
+    const { matches, turned, refused } = relationsToDraw(source, target, parentMap, [...relations, ...extra]);
+    return { ids: matches.map((relation) => relation.id), turned, refused };
+  };
+  assert.deepEqual(draw("drone", "battery"), { ids: ["r1"], turned: false, refused: false });
+  assert.deepEqual(draw("battery", "drone"), { ids: ["r1"], turned: true, refused: false });
+  assert.deepEqual(draw("camera", "drone"), { ids: ["r2", "r3"], turned: true, refused: false }, "also through a supertype");
+  const back: PartDefEdge = { id: "r4", edgeType: "association", label: "powers", sourceTypeId: "battery", targetTypeId: "drone" };
+  assert.deepEqual(draw("battery", "drone", [back]), { ids: ["r4"], turned: false, refused: false }, "never when both directions are allowed");
+  assert.deepEqual(draw("battery", "payload"), { ids: [], turned: false, refused: true });
+  assert.deepEqual(draw(undefined, "drone"), { ids: [], turned: false, refused: false }, "an element without a type is not judged");
+  assert.deepEqual(draw("__default_part__", "__default_action__"), { ids: [], turned: false, refused: false }, "nor are the built-in kinds");
+  assert.deepEqual(draw("drone", "drone"), { ids: [], turned: false, refused: true });
+});
+
+test("says how a line was drawn, by the names on the cards", () => {
+  const names = { source: "Li-Ion", target: "Mavic", sourceType: "Battery", targetType: "Drone" };
+  assert.equal(drawnNotice({ turned: false, refused: false }, names, "powered by"), null);
+  assert.deepEqual(drawnNotice({ turned: true, refused: false }, names, "powered by"), {
+    title: "Drawn from Mavic to Li-Ion",
+    description: 'The metamodel has "powered by" only in this direction, from Drone to Battery.',
+  });
+  assert.match(drawnNotice({ turned: false, refused: true }, names)!.description, /none between Battery and Drone, in either direction/);
+});
+
+test("a reversed line becomes the metamodel relationship of its new direction", () => {
+  const [poweredBy, plain, carries] = relations;
+  assert.equal(relationAfterReverse({ label: "" }, [poweredBy]), poweredBy, "an unnamed one gets the name");
+  assert.equal(relationAfterReverse({ label: "powered by" }, [poweredBy]), poweredBy, "one named by hand is that relationship");
+  assert.equal(relationAfterReverse({ label: "carries" }, [plain, carries]), carries);
+  assert.equal(relationAfterReverse({ label: "" }, [plain, carries]), undefined, "several to choose from: none is guessed");
+  assert.equal(relationAfterReverse({ label: "my own words" }, [poweredBy]), undefined, "a name of one's own stays");
+  assert.equal(relationAfterReverse({ label: "powers", relationId: "x" }, [poweredBy]), poweredBy, "the other direction's name does not");
+  assert.equal(relationAfterReverse({ label: "powered by" }, []), undefined);
 });
 
 test("labels the choices for the confirmation popover", () => {

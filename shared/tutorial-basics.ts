@@ -195,7 +195,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Connect it to the drone",
         instruction:
           "Drag from a handle on Courier X1 and let go on the camera. Symlit looks up which relationship the metamodel allows between a Drone and a Camera; confirm its suggestion with the check mark.",
-        hint: "Start at Courier X1, as in the metamodel: the relationship there runs from Drone to Camera.",
+        hint: "The relationship runs from Drone to Camera, as in the metamodel. If you start at the camera, Symlit turns the line round and says so.",
         done: "The model now says that Courier X1 has this camera, in the way the metamodel allows.",
         scope: "instance",
         check: (state) => related(state, ofType(state, "Drone"), ofType(state, "Camera")),
@@ -405,7 +405,7 @@ const LESSONS: TutorialLesson[] = [
         id: "own-validate",
         title: "Check your work",
         instruction: "Validate the model. Fix whatever it reports until there are no issues.",
-        hint: "A relationship that runs the other way than in the metamodel is reported: delete it and draw it from the charger to the battery.",
+        hint: "A relationship that runs the other way than in the metamodel is reported: click it and press Reverse edge direction.",
         done: "Your own extension follows the metamodel and passes every rule.",
         signal: "validation-passed",
         scope: "instance",
