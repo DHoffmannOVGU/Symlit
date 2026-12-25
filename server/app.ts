@@ -14,7 +14,9 @@ export interface CreatedApp {
   auth: AuthProvider;
 }
 
-const isImport = (req: Request) => req.method === "POST" && req.path.replace(/\/$/, "").toLowerCase() === api.projects.import.path;
+/** An import, and the question that comes before it: both send the whole file. */
+const IMPORT_PATHS: string[] = [api.projects.import.path, api.projects.checkImport.path];
+const isImport = (req: Request) => req.method === "POST" && IMPORT_PATHS.includes(req.path.replace(/\/$/, "").toLowerCase());
 
 const tooLargeMessage = (req: Request) =>
   isImport(req)
@@ -73,7 +75,7 @@ export async function createApp(
     next();
   });
   app.use("/api", authorizeWorkspaceApi(auth.signInUrl));
-  app.post(api.projects.import.path, express.json({ limit: `${IMPORT_LIMIT_MB}mb` }));
+  app.post(IMPORT_PATHS, express.json({ limit: `${IMPORT_LIMIT_MB}mb` }));
 
   await registerRoutes(httpServer, app, config);
 

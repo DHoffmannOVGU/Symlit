@@ -62,6 +62,8 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { api } from "@shared/routes";
 import { backupSizeProblem } from "@shared/import-limits";
+import { apiCall } from "@/lib/api-client";
+import { ImportMetamodelsDialog, type ComparedMetamodel } from "@/components/projects/ImportMetamodelsDialog";
 import { isWorkspaceBackup } from "@shared/project-file";
 import {
   BLANK_MODEL,
@@ -531,7 +533,11 @@ export default function ProjectList() {
   };
   const importProject = useImportProject();
   const [isBackingUp, setBackingUp] = useState(false);
+  const [isCheckingImport, setCheckingImport] = useState(false);
+  // A file whose metamodels the workspace has already: which to use is asked first.
+  const [importChoice, setImportChoice] = useState<{ content: unknown; metamodels: ComparedMetamodel[] } | null>(null);
   const importEcore = useImportEcore();
+  const isImporting = isCheckingImport || importProject.isPending || importEcore.isPending;
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const [search, setSearch] = useState("");
@@ -622,8 +628,31 @@ export default function ProjectList() {
       });
       return;
     }
+    if (!isWorkspaceBackup(content)) {
+      setCheckingImport(true);
+      try {
+        const { metamodels } = await apiCall(api.projects.checkImport, { body: content });
+        if (metamodels.some((metamodel) => metamodel.existing)) {
+          setImportChoice({ content, metamodels });
+          return;
+        }
+        await importContent(content, { metamodels });
+        return;
+      } catch {
+        // The import itself says what is wrong with the file.
+      } finally {
+        setCheckingImport(false);
+      }
+    }
+    await importContent(content);
+  };
+
+  const importContent = async (
+    content: unknown,
+    { useOwnMetamodels = false, metamodels = [] }: { useOwnMetamodels?: boolean; metamodels?: ComparedMetamodel[] } = {},
+  ) => {
     try {
-      const result = await importProject.mutateAsync(content);
+      const result = await importProject.mutateAsync({ file: content, useOwnMetamodels });
       // A workspace backup brings every project back as a new one; the list shows them (#84).
       if (isWorkspaceBackup(content)) {
         toast({
@@ -635,10 +664,13 @@ export default function ProjectList() {
       const extra = result.createdProjects - 1;
       toast({
         title: `Imported "${result.project.name}"`,
-        description:
+        description: [
           extra > 0
             ? `It brought ${extra} metamodel${extra === 1 ? "" : "s"} along; they were added as new projects.`
             : "It was added as a new project.",
+          ...(result.usedMetamodels.length > 0 ? [`It uses your ${result.usedMetamodels.map((name) => `"${name}"`).join(" and ")}.`] : []),
+          ...metamodels.flatMap(({ name, difference }) => (difference ? [`Your "${name}" could not be used: ${difference}.`] : [])),
+        ].join(" "),
       });
       setLocation(
         result.firstViewId
@@ -846,13 +878,13 @@ export default function ProjectList() {
             <Button
               variant="outline"
               className="w-full sm:w-auto"
-              disabled={importProject.isPending || importEcore.isPending}
+              disabled={isImporting}
               onClick={() => importInputRef.current?.click()}
               title="Open a project file (a JSON export), an Ecore model, or a model as XMI (with its .ecore) as a new project"
               data-testid="button-import-project"
             >
               <Upload className="mr-2 h-4 w-4" />
-              {importProject.isPending || importEcore.isPending ? "Importing…" : "Import"}
+              {isImporting ? "Importing…" : "Import"}
             </Button>
             {hasProjects && <Button
               variant="outline"
@@ -1034,6 +1066,15 @@ export default function ProjectList() {
           onRemoveTutorial={() => void tutorialCoach.remove()}
         />
       )}
+      <ImportMetamodelsDialog
+        metamodels={importChoice?.metamodels ?? null}
+        onClose={() => setImportChoice(null)}
+        onChoose={(useOwnMetamodels) => {
+          const { content, metamodels } = importChoice!;
+          setImportChoice(null);
+          void importContent(content, { useOwnMetamodels, metamodels });
+        }}
+      />
       <ProjectEditDialog
         project={editingProject}
         name={editProjectName}

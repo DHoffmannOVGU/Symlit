@@ -743,7 +743,33 @@ export const api = {
         200: z.any(),
       },
     },
-    /** Creates the projects of a project file (the JSON export) or a workspace backup, with fresh ids. */
+    /**
+     * The metamodels a project file brings along, compared with those of the
+     * workspace: `existing` is one that is defined the same, so that the
+     * import can use it (#58); `difference` says why the one of this name
+     * cannot be used. A workspace backup answers none. Nothing is saved.
+     */
+    checkImport: {
+      method: 'POST' as const,
+      path: '/api/projects/import/check',
+      input: z.unknown(),
+      responses: {
+        200: z.object({
+          metamodels: z.array(
+            z.object({
+              name: z.string(),
+              existing: z.object({ id: z.number(), name: z.string() }).optional(),
+              difference: z.string().optional(),
+            }),
+          ),
+        }),
+        400: errorSchemas.validation,
+      },
+    },
+    /**
+     * Creates the projects of a project file (the JSON export) or a workspace backup, with fresh ids.
+     * With `?useOwnMetamodels=true` those `checkImport` finds are used instead of created again.
+     */
     import: {
       method: 'POST' as const,
       path: '/api/projects/import',
@@ -754,6 +780,8 @@ export const api = {
           firstViewId: z.number().nullable(),
           /** How many projects were created (the project and the metamodels it brought). */
           createdProjects: z.number(),
+          /** The names of the workspace's metamodels it uses instead of the file's. */
+          usedMetamodels: z.array(z.string()),
         }),
         400: errorSchemas.validation,
       },

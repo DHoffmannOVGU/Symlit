@@ -36,6 +36,9 @@ usual order. Empty cells come last, and the order stays while you type in a valu
 - The element and relationship panels say **Apply**: they change the diagram, Save writes it. `Enter` in the
   name field applies too. Closing a panel with `Esc`, the X or a click beside it asks first when something was
   changed; **Cancel** discards at once.
+- **Sheets**, **Balance spaces**, **Lists** and **Model rules** are saved with the **Save** button of their own editor,
+  apart from the diagram. They ask in the same way before typed changes are lost; rules that are not saved are also
+  asked about before another diagram is opened. These changes have no undo and are no steps of the timeline.
 - **Auto-save** is optional and is turned on in the canvas settings.
 - If the diagram was changed elsewhere (another tab, or through another diagram), Symlit does
   not overwrite it silently: a dialog lets you choose which version to keep.
