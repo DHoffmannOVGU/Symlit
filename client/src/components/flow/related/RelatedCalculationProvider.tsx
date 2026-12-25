@@ -85,6 +85,16 @@ interface RelatedCalculation {
   ruleGraph: RelatedGraph | null;
   /** Asks for the project's relationships (a rule being written looks at related elements). */
   requestGraph: () => void;
+  /**
+   * With decisions in the model (#219): the elements no sequence gets to (with the
+   * reason) and the relationships that are not followed. Null without decisions.
+   */
+  reach: Reach | null;
+}
+
+export interface Reach {
+  notReached: Map<string, string>;
+  notFollowed: Set<string>;
 }
 
 const RelatedCalculationContext = createContext<RelatedCalculation>({
@@ -94,6 +104,7 @@ const RelatedCalculationContext = createContext<RelatedCalculation>({
   formulaContext: (nodeId, attributes, attributeId) => relatedFormulaContext(null, nodeId, attributes, attributeId),
   ruleGraph: null,
   requestGraph: () => undefined,
+  reach: null,
 });
 
 const attributesOf = (data: unknown): NodeAttribute[] => {
@@ -157,7 +168,12 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       }),
     [calculates, relationEdges],
   );
-  const enabled = (calculates && liveHasRelated) || wanted || rulesNeedGraph || multiplicitiesNeedGraph;
+  // A decision's outcomes read values that may come from other diagrams, and its sequence may go on there.
+  const liveHasDecisions = useMemo(
+    () => calculates && nodes.some((node) => node.data?.decision === true),
+    [calculates, nodes],
+  );
+  const enabled = (calculates && (liveHasRelated || liveHasDecisions)) || wanted || rulesNeedGraph || multiplicitiesNeedGraph;
   // The types' names: a rule that names its type by name takes in its subtypes too.
   const typeNames = useMemo(
     () =>
@@ -342,9 +358,33 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
   );
 
   const requestGraph = useCallback(() => setWanted(true), []);
+  // What the decisions leave out, for the canvas to fade.
+  const reach = useMemo<Reach | null>(() => {
+    if (!calculates || !calculator || !graph || !calculator.hasDecisions) return null;
+    const notReached = new Map<string, string>();
+    for (const node of nodes) {
+      try {
+        if (!calculator.isReached(node.id)) notReached.set(node.id, calculator.whyNotReached(node.id));
+      } catch {
+        // A decision before it cannot be decided yet: Validate says why, nothing is faded.
+      }
+    }
+    const shown = new Set(edges.map((edge) => edge.id));
+    const notFollowed = new Set<string>();
+    for (const relationship of graph.relationships) {
+      const id = relationship.id;
+      if (!id || !shown.has(id)) continue;
+      try {
+        if (!calculator.isFollowed(relationship)) notFollowed.add(id);
+      } catch {
+        // As above.
+      }
+    }
+    return notReached.size > 0 || notFollowed.size > 0 ? { notReached, notFollowed } : null;
+  }, [calculates, calculator, edges, graph, nodes]);
   const value = useMemo(
-    () => ({ preview, previewRelationship, relationshipsOf, formulaContext, ruleGraph, requestGraph }),
-    [formulaContext, preview, previewRelationship, relationshipsOf, requestGraph, ruleGraph],
+    () => ({ preview, previewRelationship, relationshipsOf, formulaContext, ruleGraph, requestGraph, reach }),
+    [formulaContext, preview, previewRelationship, reach, relationshipsOf, requestGraph, ruleGraph],
   );
   return <RelatedCalculationContext.Provider value={value}>{children}</RelatedCalculationContext.Provider>;
 }

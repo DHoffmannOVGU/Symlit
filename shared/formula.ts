@@ -21,6 +21,17 @@ export class FormulaPendingError extends Error {
   readonly pending = true;
 }
 
+/**
+ * A value that is not calculated because its element is not reached (#219):
+ * a decision before it took another outcome. Not a mistake and nothing to
+ * fill in: rules do not report it as a value they could not check.
+ */
+export class NotReachedError extends FormulaPendingError {
+  readonly notReached = true;
+}
+
+export const isNotReached = (error: unknown): error is NotReachedError => error instanceof NotReachedError;
+
 export const isFormulaPending = (error: unknown): error is FormulaPendingError =>
   error instanceof FormulaPendingError;
 
@@ -452,6 +463,14 @@ export const FORMULA_FUNCTIONS: Record<string, FormulaFunction> = {
     maxArgs: 1,
     apply: ([value]) => (value * 180) / Math.PI,
   },
+  reached: {
+    signature: "reached()",
+    description: "1 when the element is reached, 0 when a decision before it took another outcome",
+    minArgs: 0,
+    maxArgs: 0,
+    // Asked of the scope (FormulaScope.reached) by evaluateFormula.
+    apply: () => 1,
+  },
   today: {
     signature: "today()",
     description: "today's date: today() - [launch date] is an age in days",
@@ -687,6 +706,8 @@ export interface FormulaScope {
   chosen?(reference: ReferenceExpr): number;
   /** The lowest or highest value of a Number attribute's range; undefined when it has none, and its value is meant. */
   bound?(reference: ReferenceExpr, which: RangeBound): number | undefined;
+  /** Whether the element is reached: no decision before it took another outcome (#219). Left out: reached. */
+  reached?(): boolean;
 }
 
 /**
@@ -737,6 +758,7 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
             return evaluate(current.args[1]);
           }
         }
+        if (current.name === "reached") return !scope.reached || scope.reached() ? 1 : 0;
         // count([zones]), lowest([x]) and highest([x]) read one attribute, not its value.
         const [first] = current.args;
         if (current.name === "count") {

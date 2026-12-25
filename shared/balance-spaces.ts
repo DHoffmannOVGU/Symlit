@@ -309,6 +309,14 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
     for (const [readFrom, holder] of places) {
       const attribute = holder.attributes?.find((candidate) => sameName(candidate.name ?? "", name));
       if (!attribute) continue;
+      // Nothing crosses where a decision went another way (#219); while it cannot be decided, that is not known.
+      let followed: boolean | null = null;
+      try {
+        followed = calculator.isFollowed(cut.relationship);
+      } catch {
+        // Validate says why at the decision.
+      }
+      if (followed !== true) return { readFrom, value: followed === null ? null : 0, unit: (attribute.unit ?? "").trim() };
       const link = readFrom === "relationship" && holder.id ? calculator.link(holder.id) : undefined;
       const number = numberAt(readFrom === "relationship" ? (link ?? null) : (holder as GraphElement), attribute);
       return { readFrom, value: Number.isFinite(number) ? number : null, unit: (attribute.unit ?? "").trim() };

@@ -3,7 +3,7 @@ import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
 import { magicNodeTypeCatalog } from "./metamodel-setup";
-import { formulaReferenceNames, frameReferences, pathExpressions, readFormula, readOptionsOf, scopedReferences, type Expr } from "./expression";
+import { formulaReferenceNames, frameReferences, pathExpressions, readFormula, readOptionsOf, scopedReferences, wantedEntry, type Expr } from "./expression";
 import { ELEMENT_FIELDS, ENDS_OUTSIDE, LINK_OUTSIDE, isCalculatedAttribute, listFormulaError, resolveAttributeReference, type RelatedCalculator, type RelatedGraph, nameAsWritten, type GraphAttribute } from "./related-formula";
 import { ListEntryError, type ValueList } from "./value-lists";
 import { FormulaUnits, resultUnitProblem } from "./formula-units";
@@ -685,7 +685,7 @@ export function unmatchedAggregateIssues(
           continue;
         }
         // What one aggregate inside another reaches starts at a related element: only its names are looked for.
-        const reached = nested ? [] : calculator.related(id, selector);
+        const reached = nested ? [] : calculator.linked(id, selector);
         const texts = path.kind === "aggregate" && (path.fn === "list" || path.fn === "only");
         for (const reference of references) {
           if (reference.within !== path || reference.name.trim().startsWith("attr:")) continue;
@@ -812,6 +812,146 @@ export function unevenShareIssues(calculator: RelatedCalculator, elementIds: Ite
     }
   }
   return Array.from(issues.values());
+}
+
+/**
+ * Decisions that do not decide (#219): an outcome that cannot be read or
+ * worked out, a relationship beside the outcomes that has none (it is
+ * always followed), several outcomes that hold at once, none that holds
+ * with no `otherwise`, and an outcome on a relationship whose element is no
+ * decision (it is not read). One issue each, for the elements asked about.
+ */
+export function decisionIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const taken: DecisionTaken[] = [];
+  const quote = (text: string) => `"${text}"`;
+  for (const id of Array.from(new Set(elementIds))) {
+    const element = calculator.element(id);
+    if (!element) continue;
+    const name = element.name?.trim() || "an element";
+    const target = (relationship: { target: string }) => calculator.element(relationship.target)?.name?.trim() || "an element";
+    const outgoing = calculator.outgoingOf(id);
+    if (!element.decision) {
+      const ignored = outgoing.filter((relationship) => relationship.outcome);
+      if (ignored.length > 0) {
+        issues.push({
+          type: "node",
+          id,
+          message: `${name} is not a decision, so the outcome ${ignored.map((relationship) => quote(relationship.outcome!)).join(", ")} on its relationship to ${ignored.map(target).join(", ")} is not read. Mark ${name} as a decision, or remove the outcome.`,
+        });
+      }
+      continue;
+    }
+    const withOutcome = calculator.outcomesOf(id);
+    if (withOutcome.length === 0) {
+      issues.push({
+        type: "node",
+        id,
+        message: `${name} is a decision, but none of its relationships has an outcome: everything after it is followed. Give each relationship that leaves it an outcome (a condition, or otherwise).`,
+      });
+      continue;
+    }
+    let unreadable = false;
+    for (const relationship of withOutcome) {
+      const read = calculator.readOutcome(relationship.outcome!);
+      if (!(read instanceof Error)) continue;
+      unreadable = true;
+      issues.push({
+        type: "node",
+        id,
+        message: `The outcome ${quote(relationship.outcome!)} of ${name} (to ${target(relationship)}) cannot be read: ${read.message} An outcome is a condition on the decision's values, such as [remaining] >= 3970, or otherwise.`,
+      });
+    }
+    // A misspelt attribute would make the outcome never hold, without a word.
+    for (const relationship of withOutcome) {
+      const read = calculator.readOutcome(relationship.outcome!);
+      if (read instanceof Error || read === "otherwise") continue;
+      const unknown = new Set<string>();
+      for (const reference of frameReferences(read)) {
+        // `source [x]` and `link [x]` belong to relationships: what is wrong with them is said when it is decided.
+        if (reference.scope !== "focus" && reference.scope !== "own") continue;
+        try {
+          resolveAttributeReference(reference.name, element.attributes, undefined, wantedEntry(reference) ?? "any");
+        } catch {
+          unknown.add(reference.name.trim());
+        }
+      }
+      if (unknown.size > 0) {
+        unreadable = true;
+        issues.push({
+          type: "node",
+          id,
+          message: `The outcome ${quote(relationship.outcome!)} of ${name} reads ${Array.from(unknown).map((attribute) => `[${attribute}]`).join(", ")}, which ${name} does not have, so it never holds. Is a name misspelt?`,
+        });
+      }
+    }
+    const families = new Map<string, typeof withOutcome>();
+    for (const relationship of withOutcome) {
+      const family = relationship.name.trim().toLowerCase();
+      families.set(family, [...(families.get(family) ?? []), relationship]);
+    }
+    for (const [family, outcomes] of Array.from(families.entries())) {
+      const label = outcomes[0].name.trim() ? quote(outcomes[0].name.trim()) : "relationship";
+      const beside = outgoing.filter((relationship) => !relationship.outcome && relationship.name.trim().toLowerCase() === family);
+      if (beside.length > 0) {
+        issues.push({
+          type: "node",
+          id,
+          message: `${name} decides along ${label}, but its relationship to ${beside.map(target).join(", ")} has no outcome and is always followed. Give it an outcome (a condition, or otherwise).`,
+        });
+      }
+      const otherwise = outcomes.filter((relationship) => calculator.readOutcome(relationship.outcome!) === "otherwise");
+      if (otherwise.length > 1) {
+        issues.push({ type: "node", id, message: `${name} has ${otherwise.length} relationships with the outcome otherwise (to ${otherwise.map(target).join(", ")}): all of them are followed when no other outcome holds.` });
+      }
+      if (!unreadable) taken.push({ id, name, outcomes, open: otherwise.length === 0 });
+    }
+  }
+  issues.push(...decisionsTaken(calculator, taken));
+  return issues;
+}
+
+/** A decision along one relationship: its outcomes, and whether it has no `otherwise` (`open`). */
+type DecisionTaken = { id: string; name: string; outcomes: ReturnType<RelatedCalculator["outcomesOf"]>; open: boolean };
+
+/**
+ * What is wrong with how decisions turn out: several outcomes hold at once,
+ * none does, or a value is missing. A decision that changes over the time
+ * span of a balance space is looked at at every moment of it, and the first
+ * at which something is wrong is reported; any other once.
+ */
+function decisionsTaken(calculator: RelatedCalculator, decisions: DecisionTaken[]): ValidationIssue[] {
+  const quote = (text: string) => `"${text}"`;
+  const target = (relationship: { target: string }) => calculator.element(relationship.target)?.name?.trim() || "an element";
+  const problemOf = ({ id, name, outcomes, open }: DecisionTaken): string | null => {
+    try {
+      if (!calculator.isReached(id)) return null;
+    } catch {
+      return null; // The decision that cannot be decided before it is reported there.
+    }
+    try {
+      const holding = outcomes.filter((relationship) => calculator.readOutcome(relationship.outcome!) !== "otherwise" && calculator.outcomeHolds(relationship));
+      if (holding.length > 1) {
+        return `${holding.length} outcomes of ${name} hold at once (${holding.map((relationship) => `${quote(relationship.outcome!)} to ${target(relationship)}`).join(", ")}): all of them are followed. Outcomes of a decision should exclude each other.`;
+      }
+      if (holding.length === 0 && open) {
+        return `No outcome of ${name} holds (${outcomes.map((relationship) => quote(relationship.outcome!)).join(", ")}), so nothing after it is reached. Add a relationship with the outcome otherwise, or let the outcomes cover every case.`;
+      }
+      return null;
+    } catch (error) {
+      return `${(error as Error).message.replace(/\.$/, "")}. Nothing after it can be calculated until it can.`;
+    }
+  };
+  const found = new Map<DecisionTaken, string>();
+  const moving = calculator.overMoments(decisions, problemOf, (decision, moment) => {
+    const problem = problemOf(decision);
+    if (problem) found.set(decision, `${moment}: ${problem}`);
+    return problem !== null;
+  });
+  return decisions.flatMap((decision) => {
+    const message = moving.has(decision) ? found.get(decision) : problemOf(decision);
+    return message ? [{ type: "node" as const, id: decision.id, message }] : [];
+  });
 }
 
 export function formulaLoopIssues(calculator: RelatedCalculator, elementIds: Iterable<string>): ValidationIssue[] {

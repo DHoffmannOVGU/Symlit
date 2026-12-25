@@ -90,6 +90,8 @@ export function NodeAttributePanel({
   const [description, setDescription] = useState("");
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
+  /** An element that decides how a sequence goes on: its outgoing relationships carry the outcomes (#219). */
+  const [isDecision, setIsDecision] = useState(false);
   /** In a pattern: whether the element is a slot, and what the slot stands for. */
   const { isPatternView, projectType, inheritedBy } = useDiagramModel();
   const [isSlot, setIsSlot] = useState(false);
@@ -163,6 +165,7 @@ export function NodeAttributePanel({
       setLabel(String(data?.label || ""));
       setDescription(String(data?.description || ""));
       setIsAbstract(data?.abstract === true);
+      setIsDecision(data?.decision === true);
       const slot = data?.slot && typeof data.slot === "object" ? (data.slot as { label?: string }) : null;
       setIsSlot(!!slot);
       setSlotLabel(slot?.label ?? "");
@@ -290,6 +293,7 @@ export function NodeAttributePanel({
       ...(inheritStyle && nodeTypeId ? {} : ownStyle),
       inheritStyle: inheritStyle && !!nodeTypeId,
       abstract: node.type !== "part" && isAbstract ? true : undefined,
+      decision: node.type === "part" && isDecision ? true : undefined,
       // Only a pattern's elements are slots.
       slot: isPatternView && node.type === "part" && isSlot ? { label: slotLabel.trim() || undefined } : undefined,
       shared: isPatternView && node.type === "part" && !isSlot && !optionLink && isShared ? true : undefined,
@@ -543,6 +547,24 @@ export function NodeAttributePanel({
                   <span className="font-medium">Abstract</span>
                   <span className="block text-xs text-muted-foreground">
                     Models use the types that specialize it, not this type itself.
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {node.type === "part" && !isPatternView && (
+              <label className="flex items-start gap-2 text-sm" data-testid="element-decision">
+                <Checkbox
+                  checked={isDecision}
+                  onCheckedChange={(checked) => setIsDecision(checked === true)}
+                  data-testid="checkbox-element-decision"
+                />
+                <span>
+                  <span className="font-medium">Decision</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Decides how the sequence goes on. Give each relationship that leaves it an outcome, such as
+                    [fuel] &gt;= 100 or otherwise. Steps behind an outcome that does not hold are not reached and
+                    are left out of calculations.
                   </span>
                 </span>
               </label>

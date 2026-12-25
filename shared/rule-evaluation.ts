@@ -167,6 +167,8 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
       .filter((read) => read && isCalculatedAttribute(read.attribute) && !calculator.hasValue(read.owner, read.attribute));
     for (const read of reads) {
       const { owner, attribute } = read!;
+      // Not reached (a decision took another outcome): nothing to check there, and nothing to fill in (#219).
+      if (calculator.isUnreachedValue(owner, attribute)) continue;
       const itself: Expr = { kind: "reference", scope: "focus", name: `${ATTRIBUTE_ID_PREFIX}${attribute.id}` };
       add(owner, attribute.id, { name: attribute.name, calculation: false, ...(attribute.absent ? { absent: true } : {}) }, calculator.calculationProblem(owner, itself) ?? "");
     }
@@ -176,6 +178,13 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
   const walk = (node: Expr | null, related: RelatedElement | null) => {
     const focus = related ?? element;
     if (!node || calculator.verdict(focus, node, element) !== undefined) return;
+    // A decision that cannot be decided leaves open what this looks at (#219).
+    const undecided = calculator.undecidedProblem(node, focus);
+    if (undecided !== null) {
+      const name = printExpression(node);
+      add(focus, name, { name, calculation: true }, undecided);
+      return;
+    }
     switch (node.kind) {
       case "and":
       case "or":

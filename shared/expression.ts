@@ -858,7 +858,8 @@ function check(node: Expr, at: Position): void {
   switch (at) {
     case "truth":
       // An attribute alone is a condition when it holds yes or no: [released] and [mass] < 5.
-      if (!isAsked && node.kind !== "reference") throw new Error(CONDITION_SHAPE);
+      // So is reached(), which gives 1 or 0 where a value is wanted (#219).
+      if (!isAsked && node.kind !== "reference" && !(node.kind === "call" && node.name === "reached")) throw new Error(CONDITION_SHAPE);
       break;
     case "number":
       if (gives === "truth") throw new Error("Yes or no cannot be calculated with. To turn a condition into a number, write if(…, 1, 0).");

@@ -115,7 +115,7 @@ export function uncountedElementIssues(
       for (const { node: aggregate, nested } of pathExpressions(node)) {
         if (nested || aggregate.kind !== "aggregate" || aggregate.fn !== "sum" || readsQuantity(aggregate)) continue;
         const own = factorsOf(id);
-        for (const related of calculator.related(id, aggregate.path[0].selector)) {
+        for (const related of calculator.linked(id, aggregate.path[0].selector)) {
           if (relationshipQuantity(related.via) !== undefined) continue;
           // Reached as a part or as the whole: the quantity on that relationship is the formula's to read.
           if ((wholes.get(related.id) ?? []).some((entry) => entry.whole === id)) continue;

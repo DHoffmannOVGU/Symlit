@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 
 import type { CustomEdgeData } from "../edges/CustomEdges";
-import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, listEntryIssues, readAttributeKeys, relationshipFormulaIssues, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
+import { balanceSpaceIssues, decisionIssues, formulaLoopIssues, formulaUnitIssues, invalidFormulaIssues, listEntryIssues, readAttributeKeys, relationshipFormulaIssues, unevenShareIssues, unmatchedAggregateIssues, validateInstanceModel, wholeModelOf, type ValidationIssue } from "@shared/model-validation";
 import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
@@ -285,6 +285,7 @@ export function useDiagramValidation({
       // An element that stands for many, added up as one (#316).
       issues.push(...uncountedElementIssues(ruleGraph, calculator, nodes.map((node) => node.id)));
       issues.push(...unevenShareIssues(calculator, nodes.map((node) => node.id)));
+      issues.push(...decisionIssues(calculator, nodes.map((node) => node.id)));
       issues.push(...formulaLoopIssues(calculator, nodes.map((node) => node.id)));
       issues.push(...listEntryIssues(calculator, nodes.map((node) => node.id)));
       // A value marked unique within its type, given to several elements of it (#190).

@@ -21,6 +21,8 @@ import {
   namedSelectors,
   pickedEntries,
   printExpression,
+  pathExpressions,
+  readCondition,
   readFormula,
   readOptionsOf,
   scopedReferences,
@@ -50,6 +52,8 @@ import {
   FormulaGapError,
   DivisionByZeroError,
   FormulaPendingError,
+  isNotReached,
+  NotReachedError,
   type FormulaScope,
   type FormulaValue,
   isEmptyValue,
@@ -98,6 +102,8 @@ export interface GraphElement {
   typeId?: string;
   /** What kind of element it is on the canvas (part, port, …). */
   kind?: string;
+  /** A decision (#219): which of its relationships are followed depends on their outcomes. */
+  decision?: boolean;
   attributes: GraphAttribute[];
 }
 
@@ -204,6 +210,11 @@ export interface GraphRelationship {
    * metamodel relationship's definitions), such as the cost of a link.
    */
   attributes?: GraphAttribute[];
+  /**
+   * From a decision (#219): when the relationship is followed, as a condition
+   * on the decision's values or `otherwise`. Read only when its source is a decision.
+   */
+  outcome?: string;
   /** On a metamodel's Same as: which attributes of its two types correspond. */
   correspondences?: AttributeCorrespondence[];
 }
@@ -521,6 +532,8 @@ export interface AggregateExplanation {
   leftOut: number;
   /** Related elements without the attribute it adds up. */
   without: number;
+  /** Related elements left out because a decision's outcome does not lead to them (#219). */
+  notTaken?: number;
   /** For `share` (#209): the routes it followed, those that count most first. */
   routes?: RouteExplanation;
 }
@@ -558,8 +571,9 @@ export interface CalculationResult {
   /**
    * Why there is no value: a mistake (error) or something still missing (pending).
    * `inputs`: the formula is written correctly, but its inputs have no order (#468).
+   * `notReached`: a decision before its element took another outcome (#219).
    */
-  problem: { message: string; pending: boolean; inputs?: boolean } | null;
+  problem: { message: string; pending: boolean; inputs?: boolean; notReached?: boolean } | null;
   explanations: AggregateExplanation[];
 }
 
@@ -871,6 +885,30 @@ function formatPercent(percent: number) {
   return percent.toLocaleString("en", { maximumSignificantDigits: 2, maximumFractionDigits: 20 });
 }
 
+/** Which relationship one is, for decisions: its name, so that a sequence stays one over several pairs of types. */
+const familyOf = (relationship: GraphRelationship) => normalName(relationship.name);
+
+/**
+ * Reads an outcome of a decision (#219): `otherwise`, or a condition on the
+ * decision's values, read as any other condition (`[remaining] >= 3970`,
+ * `[status] = "go" and [fuel] > [reserve]`).
+ */
+export function parseOutcome(text: string): Expr | "otherwise" | Error {
+  const trimmed = text.trim();
+  if (["otherwise", "else"].includes(trimmed.toLowerCase())) return "otherwise";
+  try {
+    const condition = readCondition(trimmed);
+    if (!condition) return new Error("An outcome is a condition, or otherwise.");
+    // On the decision's own values: what leads on from it cannot decide it.
+    if (pathExpressions(condition).length > 0) {
+      return new Error("An outcome compares the decision's own values; it cannot read related elements. Put the value in an attribute of the decision.");
+    }
+    return condition;
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}
+
 /**
  * Calculates the Derived and Related Formulas of a graph's elements, and
  * whether a condition (a model rule's, a `where`, an `if`) holds for one.
@@ -942,7 +980,259 @@ export class RelatedCalculator {
       const into = this.incoming.get(relationship.target) ?? [];
       into.push(relationship);
       this.incoming.set(relationship.target, into);
+      if (relationship.outcome && this.elements.get(relationship.source)?.decision) this.decided.add(familyOf(relationship));
     }
+  }
+
+  // ---- Decisions (#219) -------------------------------------------------
+  //
+  // A decision is an element whose outgoing relationships carry outcomes: a
+  // condition on the decision's own values, or `otherwise`. A relationship
+  // with an outcome is followed only when the outcome holds. Along the
+  // relationships decisions are made on ("followed by"), an element is
+  // reached when it starts the sequence (nothing leads to it) or a followed
+  // relationship from a reached element leads to it. Aggregates and rules see
+  // only followed relationships; an aggregate of an element that is not
+  // reached has no value (NotReachedError).
+  //
+  // A decision is taken anew at every moment of a balance space's span, as
+  // the condition of an if() is. What is followed and reached is remembered
+  // the way calculated values are (`memo`): with the moment it was found in,
+  // and with a loop's round while a loop is being solved.
+
+  /** The relationships decisions are made on: those with an outcome from a decision, by name. */
+  private readonly decided = new Set<string>();
+  private reachInProgress = new Set<string>();
+  /** Counts the times a loop was met while working out what is reached. */
+  private reachLoops = 0;
+  private readonly outcomes = new Map<string, Expr | "otherwise" | Error>();
+  /** A number for each relationship with an outcome, to remember the answer under. */
+  private readonly outcomeNumbers = new Map<GraphRelationship, number>();
+
+  /**
+   * A yes or no found out once for the moments it depends on. `work` says
+   * whether its answer may be kept. An error is not kept: the value that
+   * causes it is.
+   */
+  private remembered(key: string, work: () => { answer: boolean; keep: boolean }): boolean {
+    const known = this.memo.get(key);
+    if (known && "value" in known) {
+      this.touch(known.reads ?? 0);
+      return known.value === 1;
+    }
+    // Asked from outside any calculation, there is no entry yet that notes the moments read.
+    const outside = this.stack.length === 0;
+    if (outside) this.stack.push({ key: "", label: "a decision", place: { elementId: "", attributeId: "" }, reads: 0 });
+    const entry = this.stack[this.stack.length - 1];
+    const { reads } = entry;
+    const { explaining } = this;
+    entry.reads = 0;
+    this.explaining = null;
+    try {
+      const { answer, keep } = work();
+      if (keep) this.remember(key, { value: answer ? 1 : 0 });
+      return answer;
+    } finally {
+      entry.reads |= reads;
+      this.explaining = explaining;
+      if (outside) this.stack.pop();
+    }
+  }
+
+  /** Whether the model has decisions with outcomes at all. */
+  get hasDecisions(): boolean {
+    return this.decided.size > 0;
+  }
+
+  /** An outcome as written: a condition, `otherwise`, or why it cannot be read. */
+  readOutcome(text: string): Expr | "otherwise" | Error {
+    const key = text.trim();
+    let read = this.outcomes.get(key);
+    if (read === undefined) {
+      read = parseOutcome(key);
+      this.outcomes.set(key, read);
+    }
+    return read;
+  }
+
+  /** Every relationship that leaves an element (each once, whatever diagram shows it). */
+  outgoingOf(elementId: string): GraphRelationship[] {
+    return this.outgoing.get(elementId) ?? [];
+  }
+
+  /** The outgoing relationships of a decision that carry an outcome. */
+  outcomesOf(elementId: string): GraphRelationship[] {
+    if (!this.elements.get(elementId)?.decision) return [];
+    return (this.outgoing.get(elementId) ?? []).filter((relationship) => relationship.outcome);
+  }
+
+  /** The outgoing relationships of an element along the relationships decisions are made on. */
+  decidedRelationshipsOf(elementId: string): GraphRelationship[] {
+    return (this.outgoing.get(elementId) ?? []).filter((relationship) => this.decided.has(familyOf(relationship)));
+  }
+
+  /**
+   * Whether a relationship's outcome holds for its decision (true for one
+   * without an outcome, or whose source is no decision). `otherwise` holds
+   * when no other outcome of the decision along the same relationship does.
+   * Throws when a value the outcome compares cannot be calculated.
+   */
+  outcomeHolds(relationship: GraphRelationship): boolean {
+    const decision = this.elements.get(relationship.source);
+    if (!relationship.outcome || !decision?.decision) return true;
+    let number = this.outcomeNumbers.get(relationship);
+    if (number === undefined) this.outcomeNumbers.set(relationship, (number = this.outcomeNumbers.size));
+    return this.remembered(`outcome\u0000${number}`, () => ({ answer: this.decide(relationship, decision), keep: true }));
+  }
+
+  private decide(relationship: GraphRelationship, decision: GraphElement): boolean {
+    const read = this.readOutcome(relationship.outcome!);
+    if (read instanceof Error) {
+      throw new Error(`The outcome "${relationship.outcome}" of ${decision.name || "a decision"} cannot be read: ${read.message}`);
+    }
+    this.noteOutcomeTurns(relationship);
+    if (read === "otherwise") {
+      const family = familyOf(relationship);
+      return !this.outcomesOf(decision.id).some(
+        (other) =>
+          other !== relationship && familyOf(other) === family && this.readOutcome(other.outcome!) !== "otherwise" && this.outcomeHolds(other),
+      );
+    }
+    try {
+      return this.askedApart(() => this.meets(decision, read, true));
+    } catch (error) {
+      // A loop of formulas through the decision is solved, or reported, where it starts.
+      if (isNotReached(error) || error instanceof CircularFormulaError) throw error;
+      const message = `${decision.name || "A decision"} cannot be decided ("${relationship.outcome}"): ${(error as Error).message}`;
+      throw isFormulaPending(error) ? new FormulaPendingError(message) : new Error(message);
+    }
+  }
+
+  /**
+   * Looks at a decision's values. What they need to know about what is
+   * reached is a question of its own: a loop back to the decision is then
+   * found by its values, wherever the asking began.
+   */
+  private askedApart<T>(work: () => T): T {
+    const { reachInProgress } = this;
+    this.reachInProgress = new Set();
+    try {
+      return work();
+    } finally {
+      this.reachInProgress = reachInProgress;
+    }
+  }
+
+  /**
+   * Notes when the outcomes beside this one turn with the time, asked or not:
+   * a decision may be asked for the first time after one of them has turned.
+   */
+  private noteOutcomeTurns(relationship: GraphRelationship) {
+    if (!this.inSpan() || !relationship.outcome) return;
+    const decision = this.elements.get(relationship.source);
+    for (const { name, outcome } of this.outcomesOf(relationship.source)) {
+      const read = normalName(name) === familyOf(relationship) && this.readOutcome(outcome!);
+      if (read && read !== "otherwise" && !(read instanceof Error)) {
+        this.askedApart(() => this.noteTurns(read, { focus: decision!, own: decision!, top: true }));
+      }
+    }
+  }
+
+  /** Whether a relationship is followed: its source is reached and its outcome holds. */
+  isFollowed(relationship: GraphRelationship): boolean {
+    if (!this.decided.has(familyOf(relationship))) return true;
+    return this.isReached(relationship.source) && this.outcomeHolds(relationship);
+  }
+
+  /**
+   * Whether an element is reached: along every relationship decisions are
+   * made on, nothing leads to it (it starts the sequence) or a followed
+   * relationship does. Round a loop, an element counts as reached only when
+   * something from outside the loop leads into it.
+   */
+  isReached(elementId: string): boolean {
+    if (this.decided.size === 0) return true;
+    if (this.reachInProgress.has(elementId)) {
+      this.reachLoops += 1;
+      return false;
+    }
+    return this.remembered(`reached\u0000${elementId}`, () => {
+      const loopsBefore = this.reachLoops;
+      this.reachInProgress.add(elementId);
+      try {
+        const answer = this.findReached(elementId);
+        // "Not reached" found while a loop was open may only be so for now.
+        return { answer, keep: answer || this.reachLoops === loopsBefore || this.reachInProgress.size === 1 };
+      } finally {
+        this.reachInProgress.delete(elementId);
+      }
+    });
+  }
+
+  private findReached(elementId: string): boolean {
+    const byFamily = new Map<string, GraphRelationship[]>();
+    for (const relationship of this.incoming.get(elementId) ?? []) {
+      const family = familyOf(relationship);
+      if (!this.decided.has(family)) continue;
+      byFamily.set(family, [...(byFamily.get(family) ?? []), relationship]);
+      this.noteOutcomeTurns(relationship);
+    }
+    for (const leading of Array.from(byFamily.values())) {
+      let pending: unknown = null;
+      let followed = false;
+      for (const relationship of leading) {
+        try {
+          if (this.isFollowed(relationship)) {
+            followed = true;
+            break;
+          }
+        } catch (error) {
+          pending ??= error;
+        }
+      }
+      // Not known while a decision that leads here cannot be decided.
+      if (!followed && pending) throw pending;
+      if (!followed) return false;
+    }
+    return true;
+  }
+
+  /** Why an element is not reached: the decision that took another outcome, or what before it is not reached. */
+  whyNotReached(elementId: string): string {
+    const element = this.elements.get(elementId);
+    const name = element?.name || "This element";
+    for (const relationship of this.incoming.get(elementId) ?? []) {
+      if (!this.decided.has(familyOf(relationship))) continue;
+      const source = this.elements.get(relationship.source);
+      try {
+        if (source && this.isReached(source.id) && relationship.outcome && !this.outcomeHolds(relationship)) {
+          return `${name} is not reached: ${source.name || "a decision"} took another outcome than "${relationship.outcome}".`;
+        }
+      } catch {
+        // Told where the decision itself is looked at.
+      }
+    }
+    const before = (this.incoming.get(elementId) ?? [])
+      .filter((relationship) => this.decided.has(familyOf(relationship)))
+      .map((relationship) => this.elements.get(relationship.source)?.name)
+      .filter(Boolean);
+    return before.length ? `${name} is not reached: ${before.join(", ")} before it ${before.length === 1 ? "is" : "are"} not reached.` : `${name} is not reached.`;
+  }
+
+  /** Whether an attribute has no value only because its element, or one it reads, is not reached. */
+  isUnreachedValue(element: GraphElement, attribute: GraphAttribute): boolean {
+    if (this.decided.size === 0 || !isCalculatedAttribute(attribute)) return false;
+    try {
+      this.attributeValue(element, attribute);
+      return false;
+    } catch (error) {
+      return isNotReached(error);
+    }
+  }
+
+  /** Stops an aggregate of an element that is not reached: its sequence never gets there. */
+  private requireReached(element: GraphElement) {
+    if (this.decided.size > 0 && !this.isReached(element.id)) throw new NotReachedError(this.whyNotReached(element.id));
   }
 
   /**
@@ -951,20 +1241,44 @@ export class RelatedCalculator {
    */
   related(elementId: string, selector: RelatedSelector): RelatedElement[] {
     if (this.moments.length === 0) return this.reachedBy(elementId, selector);
-    // Asked again at every moment, and always the same.
+    // Asked again at every moment, and always the same, but where a decision says which relationships are followed.
     const key = `${elementId}\u0000${selector.direction}\u0000${selector.relationship ?? "\u0000"}`;
     let found = this.reachedInMoments.get(key);
-    if (!found) {
-      found = this.reachedBy(elementId, selector);
+    if (found === undefined) {
+      const decides = this.selected(elementId, selector).some((relationship) => this.decided.has(familyOf(relationship)));
+      found = decides ? null : this.reachedBy(elementId, selector);
       this.reachedInMoments.set(key, found);
     }
-    return found;
+    return found ?? this.reachedBy(elementId, selector);
   }
 
-  private readonly reachedInMoments = new Map<string, RelatedElement[]>();
+  /** What each selector reaches from each element; null where that turns on a decision. */
+  private readonly reachedInMoments = new Map<string, RelatedElement[] | null>();
 
-  private reachedBy(elementId: string, selector: RelatedSelector): RelatedElement[] {
-    const matches = (relationship: GraphRelationship) => selectorMatches(relationship, selector.relationship);
+  /** The relationships of an element a selector names, followed or not. */
+  private selected(elementId: string, selector: RelatedSelector): GraphRelationship[] {
+    return [
+      ...(selector.direction !== "incoming" ? (this.outgoing.get(elementId) ?? []) : []),
+      ...(selector.direction !== "outgoing" ? (this.incoming.get(elementId) ?? []) : []),
+    ].filter((relationship) => selectorMatches(relationship, selector.relationship));
+  }
+
+  /**
+   * As `related`, whichever way decisions go: for what looks at how the model
+   * is written (names, units, counts, the rows of a sheet) and not at its
+   * values. It never fails for a decision that cannot be decided yet.
+   */
+  linked(elementId: string, selector: RelatedSelector): RelatedElement[] {
+    return this.reachedBy(elementId, selector, () => true);
+  }
+
+  private reachedBy(
+    elementId: string,
+    selector: RelatedSelector,
+    // A relationship a decision does not follow leads nowhere (#219).
+    leads = (relationship: GraphRelationship) => this.isFollowed(relationship),
+  ): RelatedElement[] {
+    const matches = (relationship: GraphRelationship) => selectorMatches(relationship, selector.relationship) && leads(relationship);
     // An element counts once, except that each relationship with values of
     // its own counts on its own: two couplers from a division to itself, one
     // an octave down and one up, are two (#270).
@@ -1070,6 +1384,8 @@ export class RelatedCalculator {
         try {
           this.attributeValue(element!, attribute);
         } catch (error) {
+          // Empty because a decision went another way: no loop.
+          if (isNotReached(error)) continue;
           if (isFormulaPending(error)) {
             waiting.push({ elementId, attribute });
             continue;
@@ -1185,7 +1501,7 @@ export class RelatedCalculator {
       return { value: this.value(elementId, attributeId), problem: null, explanations };
     } catch (error) {
       const pending = error instanceof FormulaPendingError;
-      return { value: null, problem: { message: (error as Error).message, pending, inputs: error instanceof NotComparableError }, explanations };
+      return { value: null, problem: { message: (error as Error).message, pending, inputs: error instanceof NotComparableError, ...(isNotReached(error) ? { notReached: true } : {}) }, explanations };
     } finally {
       this.explaining = null;
     }
@@ -1756,7 +2072,7 @@ export class RelatedCalculator {
     const queue: GraphElement[] = [start];
     while (queue.length > 0 && seen.size <= ROUTE_STEP_LIMIT) {
       const from = queue.shift()!;
-      const next = this.related(from.id, selector);
+      const next = this.linked(from.id, selector);
       for (const candidate of next) {
         if (seen.has(candidate.id)) continue;
         seen.add(candidate.id);
@@ -1780,6 +2096,7 @@ export class RelatedCalculator {
   /** `sum([mass] of "consists of" where …)`: a value over the elements related to the one the frame looks at. */
   private aggregate(frame: Frame, node: AggregateExpr): { value: FormulaValue; explanation: AggregateExplanation } {
     const element = frame.focus;
+    this.requireReached(element);
     const [step] = node.path;
     const related = this.related(element.id, step.selector);
     // In where, [x] reads the related element, and own [x] the element the formula belongs to.
@@ -1788,6 +2105,8 @@ export class RelatedCalculator {
       ? related.filter((candidate) => ofRelated(candidate, () => this.truth(where, { focus: candidate, own: frame.own, top: false }, true)))
       : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };
+    const notTaken = this.notTaken(element.id, step.selector);
+    if (notTaken > 0) explanation.notTaken = notTaken;
     if (node.fn === "count") {
       explanation.used = matching.map((candidate) => candidate.name);
       return { value: matching.length, explanation };
@@ -1860,7 +2179,7 @@ export class RelatedCalculator {
     const [step] = node.path;
     const { where } = step;
     const reads = node.fn === "list" || node.fn === "only" ? "text" : "taken";
-    let candidates = this.related(elementId, step.selector);
+    let candidates = this.linked(elementId, step.selector);
     try {
       if (where) candidates = candidates.filter((candidate) => this.truth(where, { focus: candidate, own, top: false }, true));
     } catch {
@@ -1884,6 +2203,18 @@ export class RelatedCalculator {
       found.set(`${reference.scope}\u0000${name.toLowerCase()}`, { name, lacking, total: candidates.length });
     }
     return Array.from(found.values());
+  }
+
+  /** How many relationships a selector would reach that no decision follows. */
+  private notTaken(elementId: string, selector: RelatedSelector): number {
+    if (this.decided.size === 0) return 0;
+    return this.selected(elementId, selector).filter((relationship) => {
+      try {
+        return !this.isFollowed(relationship);
+      } catch {
+        return false;
+      }
+    }).length;
   }
 
   // --- Balance spaces: stocks, at rest or over time --------------------------
@@ -2080,19 +2411,36 @@ export class RelatedCalculator {
       return numberOf(this.valueIn(node, { focus: stock.element, own: stock.element, top: true }));
     } catch (error) {
       const named = `"${stock.attribute.name}" of ${stock.element.name || "an element"}: ${(error as Error).message}`;
+      if (isNotReached(error)) throw new NotReachedError(named);
       if (error instanceof FormulaPendingError) throw new FormulaPendingError(named);
       throw new Error(named);
     }
   }
 
-  /** The amounts per second the stocks change by, in a moment. */
-  private ratesIn(moment: Moment, stocks: StockPlace[]) {
+  /** What `work` gives for a stock, or `idle` at a moment at which its element is not reached and `work` needs it to be (#219). */
+  private whileReached<T>(stock: StockPlace, idle: T, work: () => T): T {
+    try {
+      return work();
+    } catch (error) {
+      if (isNotReached(error) && !this.isReached(stock.element.id)) return idle;
+      throw error;
+    }
+  }
+
+  /**
+   * The amounts per second the stocks change by, in a moment. Over a span
+   * (`passing`), the stock of a step that is not reached stays as it is.
+   */
+  private ratesIn(moment: Moment, stocks: StockPlace[], passing = false) {
     const nodes = stocks.map((stock) => this.stockNode(stock));
     return (values: number[]) => {
       stocks.forEach((stock, index) => moment.stocks.set(stock.key, values[index]));
       moment.memo.clear();
       moment.failed.clear();
-      return stocks.map((stock, index) => this.stockPart(stock, nodes[index].rate) / secondsOf(nodes[index].per));
+      return stocks.map((stock, index) => {
+        const rate = () => this.stockPart(stock, nodes[index].rate) / secondsOf(nodes[index].per);
+        return passing ? this.whileReached(stock, 0, rate) : rate();
+      });
     };
   }
 
@@ -2109,7 +2457,7 @@ export class RelatedCalculator {
       for (const { stock, index, turns } of switches) {
         const on = values[index] === 1;
         const { element } = stock;
-        if (this.truth(on ? turns.off : turns.on, { focus: element, own: element, top: true }, true) !== true) continue;
+        if (!this.whileReached(stock, false, () => this.truth(on ? turns.off : turns.on, { focus: element, own: element, top: true }, true) === true)) continue;
         after ??= [...values];
         after[index] = on ? 0 : 1;
       }
@@ -2245,7 +2593,7 @@ export class RelatedCalculator {
       const moment: Moment = { clock, time: 0, before: false, stocks: new Map(), memo: new Map(), failed: new Map() };
       const points = this.aside([moment], () => {
         const start = this.startIn(moment, stocks, false);
-        const calculate = this.ratesIn(moment, stocks);
+        const calculate = this.ratesIn(moment, stocks, true);
         const rates = (time: number, values: number[], before: boolean) => {
           moment.time = time;
           moment.before = before;
@@ -2303,7 +2651,7 @@ export class RelatedCalculator {
    */
   private fingerprint(clock: Clock): string {
     this.modelText ??= JSON.stringify([
-      this.graph.elements.map(({ id, name, type, typeId, attributes }) => [id, name, type, typeId, attributes.map(contentOf)]),
+      this.graph.elements.map(({ id, name, type, typeId, decision, attributes }) => [id, name, type, typeId, decision, attributes.map(contentOf)]),
       this.graph.relationships.map(({ attributes, ...relationship }) => [relationship, attributes?.map(contentOf)]),
       Array.from(this.typeParents ?? [], ([id, parents]) => [id, Array.from(parents)]),
       Array.from(this.typeNames ?? []),
@@ -2880,7 +3228,7 @@ export class RelatedCalculator {
     for (const path of paths) {
       const [step] = path.path;
       const parts = path.kind === "quantified" ? [step.where, path.has] : [path.value, step.where];
-      for (const candidate of this.related(frame.focus.id, step.selector)) {
+      for (const candidate of this.linked(frame.focus.id, step.selector)) {
         for (const part of parts) {
           const list = part && this.listRead(part, { focus: candidate, own: frame.own, top: false });
           if (list) return list;
@@ -2955,6 +3303,7 @@ export class RelatedCalculator {
         frame.explanations?.push(result.explanation);
         return result.value;
       },
+      reached: () => this.isReached(frame.focus.id),
       entries: (call) => this.perEntry(call, frame),
       chosen: (reference) => {
         const attribute = attributeOf(reference);
@@ -3074,6 +3423,22 @@ export class RelatedCalculator {
     };
   }
 
+  /**
+   * Why a part of a rule cannot be decided because a decision cannot be
+   * (#219): which elements a phrase looks at, or whether the element is
+   * reached. Null when that is known.
+   */
+  undecidedProblem(node: Expr, element: GraphElement): string | null {
+    if (this.decided.size === 0) return null;
+    try {
+      if (node.kind === "quantified") this.related(element.id, node.path[0].selector);
+      else if (node.kind === "call" && node.name === "reached") this.isReached(element.id);
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  }
+
   /** Whether a condition holds for the element a frame looks at. */
   private truth(node: Expr, frame: Frame, strict: boolean): Verdict {
     switch (node.kind) {
@@ -3103,6 +3468,7 @@ export class RelatedCalculator {
           return undefined;
         }
       case "quantified": {
+        if (!strict && this.undecidedProblem(node, frame.focus) !== null) return undefined;
         const { kept, matching, undecided } = this.phraseElements(node, frame.focus, frame.own, strict);
         if (node.quantifier === "all") {
           // One that fails decides it; all of nothing does not hold.
@@ -3116,6 +3482,10 @@ export class RelatedCalculator {
         // An attribute alone holds when it is yes (#272).
         return this.compares({ kind: "compare", operator: "is-true", left: node, right: null }, frame, strict);
       default:
+        // `if(reached(), …)`: whether the element is reached is a condition by itself (#219).
+        if (node.kind === "call" && node.name === "reached") {
+          return !strict && this.undecidedProblem(node, frame.focus) !== null ? undefined : this.isReached(frame.focus.id);
+        }
         throw new Error("A condition compares (for example [mass] > 5) or checks (for example [mass] is set).");
     }
   }
@@ -3297,6 +3667,7 @@ export function graphElementOf(node: { id: string; type?: string | null; data?: 
     type: typeof data.type === "string" ? data.type : (node.type ?? ""),
     ...(typeof data.typeId === "string" && data.typeId ? { typeId: data.typeId } : {}),
     ...(node.type ? { kind: node.type } : {}),
+    ...(data.decision === true ? { decision: true } : {}),
     attributes: Array.isArray(data.attributes) ? (data.attributes as GraphAttribute[]) : [],
   };
 }
@@ -3320,6 +3691,7 @@ export function graphRelationshipOf(edge: {
     ...(kind ? { kind } : {}),
     ...(typeof data.relationId === "string" && data.relationId ? { relationId: data.relationId } : {}),
     ...(Array.isArray(data.attributes) && data.attributes.length ? { attributes: data.attributes as GraphAttribute[] } : {}),
+    ...(typeof data.outcome === "string" && data.outcome.trim() ? { outcome: data.outcome.trim() } : {}),
     ...(kind === EQUIVALENCE_EDGE_TYPE ? { correspondences: readCorrespondences(data) } : {}),
   };
 }

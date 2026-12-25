@@ -540,6 +540,8 @@ export const api = {
               typeId: z.string().optional(),
               /** What kind of element it is on the canvas (part, port, …): Validate counts parts. */
               kind: z.string().optional(),
+              /** A decision: its relationships' outcomes say which are followed (#219). */
+              decision: z.boolean().optional(),
               attributes: z.array(z.record(z.string(), z.unknown())),
             }),
           ),
@@ -556,6 +558,8 @@ export const api = {
               relationId: z.string().optional(),
               /** The relationship's own attributes. */
               attributes: z.array(z.record(z.string(), z.unknown())).optional(),
+              /** From a decision: when the relationship is followed (#219). */
+              outcome: z.string().optional(),
               /** On a Same as between types: which of their attributes correspond. */
               correspondences: correspondencesSchema.optional(),
               viewId: z.number().optional(),
