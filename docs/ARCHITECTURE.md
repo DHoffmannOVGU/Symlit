@@ -68,13 +68,17 @@ Defined in `shared/schema.ts`:
 | Table | Meaning |
 | --- | --- |
 | `users` | Workspace users (one, `local`, in the local edition) |
-| `projects` | `metamodel` or `instance`. Instance projects list `referencedMetamodels` |
+| `projects` | `metamodel` or `instance`. Instance projects list `referencedMetamodels`; those with the same `link_group` are parts of one model |
 | `views` | Diagrams inside a project. `viewType` is `view` or `pattern` (saved pattern) |
 | `nodes` | Model elements. **They belong to the project, not to a view**; payload is JSON in `data` |
 | `node_views` | Where a node appears in a view (position, parent). Key: `(node_id, view_id)` |
 | `edges` | Relationships, stored per view |
 | `timeline_steps` | The modeling timeline: one row per recorded change, with the operations it made |
 | `timeline_groups` | Groups over the steps: `session` (a stretch of work), `domain` (a phase), and `session-group` (a named set of sessions, which point to it with `parent_id`) |
+
+Models can be split into linked projects (`docs/decisions/linked-projects.md`): an element belongs to one of
+them and the others can show it. What calculates or checks a model reads all of them, with `modelDataOf`
+(`server/services/linked-projects.ts`), not `getProjectExportData`.
 
 Patterns are stored as views with `viewType = "pattern"` plus normal nodes and edges. A
 metamodel's patterns hold model elements of its types; the editor opens them as a model that

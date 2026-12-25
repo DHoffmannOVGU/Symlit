@@ -3,6 +3,7 @@ import { api } from "@shared/routes";
 import { roleCapabilities } from "@shared/authorization";
 import { storage } from "../storage";
 import { sendError } from "../http-guards";
+import { moveDiagrams } from "../services/linked-projects";
 import { projectRole } from "../auth";
 import type { User } from "@shared/schema";
 
@@ -82,7 +83,7 @@ export function registerProjectRoutes(app: Express) {
     if (!project) return res.status(404).json({ message: "Project not found" });
     if (req.shareView) {
       // A visitor of a share link reads the project, not its owner's links.
-      return res.json({ ...project, shareToken: null });
+      return res.json({ ...project, shareToken: null, linkGroup: null });
     }
     res.json(project);
   });
@@ -110,6 +111,15 @@ export function registerProjectRoutes(app: Express) {
       res.json(project);
     } catch (err) {
       sendError(res, err, "Failed to update project");
+    }
+  });
+
+  app.post(api.projects.moveDiagrams.path, async (req, res) => {
+    try {
+      // The project of the path is checked for its owner; the target can only be one linked to it, which has the same owner.
+      res.json(await moveDiagrams(Number(req.params.id), api.projects.moveDiagrams.input.parse(req.body)));
+    } catch (err) {
+      sendError(res, err, "The diagrams could not be moved. Nothing was changed.");
     }
   });
 

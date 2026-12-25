@@ -93,7 +93,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   } else {
     // Referenced metamodels first, so they exist when the main project refers to them.
     file = parsed.data;
-    bundle = [...(parsed.data.referencedMetamodels ?? []), parsed.data];
+    bundle = [...(parsed.data.referencedMetamodels ?? []), ...(parsed.data.linkedProjects ?? []), parsed.data];
   }
   const fileProjectIds = new Set(bundle.map((entry) => entry.project.id));
   if (fileProjectIds.size !== bundle.length) {
@@ -215,6 +215,14 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         }
       : data;
 
+  // Models of the file that are linked are linked to each other again, not to what they were exported from.
+  const linkGroups = new Map<string, string>();
+  const groupOf = ({ projectType, linkGroup }: Bundled["project"]) => (projectType === "instance" && linkGroup ? linkGroup : undefined);
+  for (const { project } of bundle) {
+    const group = groupOf(project);
+    if (group && bundle.filter((entry) => groupOf(entry.project) === group).length > 1) linkGroups.set(group, linkGroups.get(group) ?? randomUUID());
+  }
+
   return db.transaction(async (tx) => {
     const created = new Map<number, Project>();
     // Chosen in the transaction, so that a failure leaves nothing behind, renamed or not.
@@ -249,6 +257,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
                 : source.metamodelSetup
                   ? normalizeMetamodelSetup(source.metamodelSetup)
                   : null,
+          linkGroup: linkGroups.get(groupOf(source) ?? "") ?? null,
           symbols: readProjectSymbols(source.symbols),
           sheets: readProjectSheets(source.sheets),
           valueLists: readValueLists(source.valueLists),

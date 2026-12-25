@@ -137,6 +137,11 @@ export dialog is ticked by default (and `includeReferencedMetamodels` defaults t
 API): the file then brings the metamodels along, and importing creates them as new projects next
 to the model. Untick it only for a file that will not be imported again.
 
+A model that was [split](Projects#splitting-a-project) is exported with the projects it is linked to
+(`includeLinkedProjects` in the API), and importing the file links the new projects to each other.
+Untick **Linked projects** for a file with this project alone: the elements it shows of the others
+are then its own.
+
 ## Backing up and moving a workspace
 
 **Back up all** on the project list downloads every project of the workspace in one file

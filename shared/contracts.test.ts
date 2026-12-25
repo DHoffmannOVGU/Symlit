@@ -26,7 +26,7 @@ function insertable(table: Table, omitted: string[], narrowed: Record<string, { 
 
 // The JSON columns and the project type are narrower in the input than in
 // the table: of these only the metamodel setup may be sent as null.
-const projectColumns = insertable(projects, ["id", "createdAt", "updatedAt", "shareToken"], {
+const projectColumns = insertable(projects, ["id", "createdAt", "updatedAt", "shareToken", "linkGroup"], {
   projectType: { nullable: false },
   referencedMetamodels: { nullable: false },
   metamodelSetup: { nullable: true },

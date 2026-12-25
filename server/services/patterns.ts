@@ -15,6 +15,8 @@ import {
 import { db } from "../db";
 import { edges, nodes, nodeViews, views } from "@shared/schema";
 import { storage } from "../storage";
+import { linkedProjectIds } from "./link-group";
+import { linkedProjects } from "./linked-projects";
 import { resolveMetamodel } from "./model-validation";
 import { isMagicNodeType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
@@ -309,13 +311,13 @@ function summarize(flow: { nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }) {
 }
 
 /**
- * The project's own patterns, then those of its referenced metamodels. Every
+ * The project's own patterns, then those of linked projects and of its referenced metamodels. Every
  * pattern's content is loaded at once (two queries), not pattern by pattern.
  */
 export async function listPatterns(projectId: number): Promise<PatternListing[]> {
   const project = await storage.getProject(projectId);
   if (!project) return [];
-  const owners = [project, ...(await referencedMetamodels(project.referencedMetamodels))];
+  const owners = [project, ...(await linkedProjects(project)), ...(await referencedMetamodels(project.referencedMetamodels))];
   const patternsByOwner = await Promise.all(owners.map((owner) => storage.getPatterns(owner.id)));
   const flows = await storage.getFlows(patternsByOwner.flat().map((pattern) => pattern.id));
   return owners.flatMap((owner, index) =>
@@ -363,7 +365,7 @@ export async function instantiatePattern(
   if (project.projectType !== "instance") {
     throw new PatternError("Patterns can only be inserted into instance models", 400);
   }
-  const usable = [project.id, ...(await referencedMetamodelChain(project.referencedMetamodels))];
+  const usable = [project.id, ...(await linkedProjectIds(db, project.id)), ...(await referencedMetamodelChain(project.referencedMetamodels))];
   if (!usable.includes(pattern.projectId)) {
     throw new PatternError("Pattern is not available in this project", 400);
   }
@@ -507,7 +509,7 @@ export async function reviewPatternUpdate(
   if (!pattern || pattern.viewType !== "pattern") throw new PatternError("Pattern not found", 404);
   const project = await storage.getProject(view.projectId);
   if (!project) throw new PatternError("Project not found", 404);
-  const usable = [project.id, ...(await referencedMetamodelChain(project.referencedMetamodels))];
+  const usable = [project.id, ...(await linkedProjectIds(db, project.id)), ...(await referencedMetamodelChain(project.referencedMetamodels))];
   if (!usable.includes(pattern.projectId)) {
     throw new PatternError("Pattern is not available in this project", 400);
   }

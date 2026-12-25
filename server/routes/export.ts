@@ -5,8 +5,8 @@ import { sendError } from "../http-guards";
 import { buildProjectExport, readEcoreImport } from "../services/project-export";
 import { importProjectFile } from "../services/project-import";
 import { buildWorkspaceBackup } from "../services/workspace-backup";
-import { readBalanceSpaces } from "@shared/balance-spaces";
 import { graphFromFlows, withCalculatedValues } from "@shared/related-formula";
+import { modelDataOf } from "../services/linked-projects";
 import { metamodelKnowledge } from "../services/relationship-links";
 import { storage } from "../storage";
 import { projectBalances } from "../services/balance-spaces";
@@ -19,18 +19,18 @@ import { availableSheets, fillSheet, projectSheetTable, sheetTableXlsx } from ".
 export function registerExportRoutes(app: Express) {
   app.get(api.projects.graph.path, async (req, res) => {
     try {
-      const data = await storage.getProjectExportData(Number(req.params.id));
-      // A model's calculated values, worked out over the whole project as the editor
-      // shows them, so that the graph can be checked without the editor.
+      const data = await modelDataOf(Number(req.params.id));
+      // A model's calculated values, worked out over the whole project (and those linked to it)
+      // as the editor shows them, so that the graph can be checked without the editor.
       const views =
         data.project.projectType === "instance"
           ? withCalculatedValues(
               data.views,
               await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []),
-              readBalanceSpaces(data.project.balanceSpaces),
+              data.spaces,
             )
           : data.views;
-      res.json(graphFromFlows(views));
+      res.json({ ...graphFromFlows(views), linkedSpaces: data.linkedSpaces });
     } catch (err) {
       sendError(res, err, "The project could not be read.");
     }

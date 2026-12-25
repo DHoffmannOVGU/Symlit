@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- **Split a project** into linked smaller ones: **Split project** in a model's sidebar moves diagrams, with the
+  elements only they show, into a new project. The projects stay one model: shared elements have one home and
+  are read-only elsewhere, and formulas, rules, sheets and balance spaces count what all of them hold, so no
+  value changes. Diagrams can move back the same way. Project files and backups keep the links (`linkedProjects`,
+  `projects.linkGroup`, migration 0016). See `docs/decisions/linked-projects.md`.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it

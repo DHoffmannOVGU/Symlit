@@ -91,6 +91,7 @@ export interface DiagramCanvasProps {
     name: string;
     metamodelSetup?: MetamodelSetup | null;
   }>;
+  linkedProjects?: Array<{ id: number; name: string }>;
   displayMode?: "graph" | "table";
   onDisplayModeChange?: (mode: "graph" | "table") => void;
   /** The project belongs to the guided tutorial, which follows what is built. */
