@@ -23,7 +23,7 @@ import {
   type ValidationTypeNode,
   type ValidationRelationEdge,
 } from "@shared/model-validation";
-import { calculatorFor, canonicalizeReferencedModelRule, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { calculatorFor, canonicalizeReferencedModelRule, modelRuleIssues, modelRulesOf, unknownRuleTargetIssues } from "@shared/model-rules";
 import {
   graphElementOf,
   graphFromFlows,
@@ -61,12 +61,18 @@ const rangeCheckRelationshipOf = (lists: ValueList[]) => (edge: FlowEdge) => ({
 /** The relationships of a diagram as the attribute kind check reads them. */
 const relationshipKindsOf = (edges: FlowEdge[]) => edges.map((edge) => ({ ...graphRelationshipOf(edge), id: edge.id }));
 
-/** A diagram's own rules, those that can be read. */
-const rulesOf = (view: { modelRules?: unknown }): ModelRule[] =>
-  (Array.isArray(view.modelRules) ? view.modelRules : []).flatMap((candidate) => {
+/** The rules that can be read. */
+const readableRules = (rules: unknown): ModelRule[] =>
+  (Array.isArray(rules) ? rules : []).flatMap((candidate) => {
     const parsed = modelRuleSchema.safeParse(candidate);
     return parsed.success ? [parsed.data] : [];
   });
+
+/** A diagram's own rules. */
+const rulesOf = (view: { modelRules?: unknown }) => readableRules(view.modelRules);
+
+/** The rules written in a model, which apply to all its diagrams (#530). */
+const rulesOfModel = async (projectId: number) => readableRules(modelRulesOf(await storage.getViews(projectId)));
 
 /** The custom symbols a project's elements can show: its own and its metamodels' (#57). */
 async function symbolIdsOf(project: Pick<Project, "symbols" | "referencedMetamodels">): Promise<Set<string>> {
@@ -306,6 +312,8 @@ export interface ProjectValidationContext {
   metamodel: () => ReturnType<typeof resolveMetamodel>;
   graph: () => Promise<RelatedGraph>;
   symbolIds: () => Promise<Set<string>>;
+  /** A model's own rules, of all its diagrams. */
+  modelRules: () => Promise<ModelRule[]>;
   /** The lists its attributes can have values for (#473). */
   lists: () => Promise<ValueList[]>;
 }
@@ -321,6 +329,7 @@ export function projectValidationContext(project: Project): ProjectValidationCon
     metamodel: once(() => resolveMetamodel(project)),
     graph: once(() => projectRuleGraph(project)),
     symbolIds: once(() => symbolIdsOf(project)),
+    modelRules: once(() => rulesOfModel(project.id)),
     lists: once(() => valueListsOf(project)),
   };
 }
@@ -360,7 +369,8 @@ export async function validateView(
   if (!project) return [];
   const context = options.context?.projectId === project.id ? options.context : projectValidationContext(project);
   const model = await storage.getFlow(viewId);
-  const ownRules = rulesOf(view);
+  // A model's rules apply to all its diagrams; a metamodel's rules, and a pattern's, are the diagram's own.
+  const ownRules = project.projectType === "instance" && view.viewType !== "pattern" ? await context.modelRules() : rulesOf(view);
 
   const wholeModelChecks = options.wholeModelChecks !== false;
   const lists = await context.lists();
@@ -529,7 +539,7 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   // A type's formula that cannot give a value leaves it empty on every element (#162).
   issues.push(...(project.projectType === "metamodel" ? invalidFormulaIssues(await formulaHoldersOf(nodes, context), lists) : invalidFormulaIssues(nodes.map(graphElementOf))));
   issues.push(...unknownKindIssues(nodes.map(graphElementOf)));
-  const ownRules = diagrams.flatMap(rulesOf);
+  const ownRules = project.projectType === "instance" ? await context.modelRules() : diagrams.flatMap(rulesOf);
   if (project.projectType === "metamodel" && ownRules.length > 0) {
     issues.push(...unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: ids[0] }));
   }

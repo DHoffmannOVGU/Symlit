@@ -97,6 +97,50 @@ export const canonicalizeReferencedModelRule = (
     : {}),
 });
 
+/** Where a rule is stored: the diagram, and its place in that diagram's list. */
+export type RulePlace = { viewId: number; index: number };
+export type PlacedModelRule = { rule: ModelRule; places: RulePlace[] };
+
+/** What a rule says, without its id: two rules alike in this are one. */
+const ruleContent = ({ name, enabled, targetType, check, severity, condition, expression, outcome }: ModelRule) =>
+  JSON.stringify([name, enabled, targetType, check, severity, condition, expression, outcome]);
+
+/**
+ * The rules of a model (#530): those of all its diagrams, each once. A rule
+ * is stored with the diagram it was written in and applies to the whole
+ * model. The same rule written into several diagrams, as was needed before,
+ * is one rule with several places. Different rules that share an id (copies
+ * changed since) are told apart by the diagram's id behind it.
+ */
+export function placedModelRules(diagrams: Array<{ id: number; modelRules?: ModelRule[] | null }>): PlacedModelRule[] {
+  const byContent = new Map<string, PlacedModelRule>();
+  const ids = new Set<string>();
+  for (const { id: viewId, modelRules } of diagrams) {
+    (Array.isArray(modelRules) ? modelRules : []).forEach((rule, index) => {
+      const content = ruleContent(rule);
+      const known = byContent.get(content);
+      if (known) {
+        known.places.push({ viewId, index });
+        return;
+      }
+      let id = rule.id;
+      for (let copy = 1; ids.has(id); copy += 1) id = `${rule.id}~${viewId}${copy > 1 ? `.${copy}` : ""}`;
+      ids.add(id);
+      byContent.set(content, { rule: id === rule.id ? rule : { ...rule, id }, places: [{ viewId, index }] });
+    });
+  }
+  return Array.from(byContent.values());
+}
+
+export const modelRulesOf = (diagrams: Parameters<typeof placedModelRules>[0]): ModelRule[] =>
+  placedModelRules(diagrams).map(({ rule }) => rule);
+
+/** A metamodel's type as a model refers to it: `mm:<project>:<type>`, also behind `node:`. */
+export function metamodelTypeRef(target: string): { projectId: number; typeId: string } | null {
+  const match = /^(?:node:)?mm:(\d+):(.+)$/.exec(target);
+  return match ? { projectId: Number(match[1]), typeId: match[2] } : null;
+}
+
 /**
  * Whether an element of the diagram is of the type a rule looks at: that
  * type, or (with `parents`, from the metamodels) a type that specializes it.
