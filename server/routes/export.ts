@@ -3,7 +3,7 @@ import { api } from "@shared/routes";
 import { projectRole } from "../auth";
 import { sendError } from "../http-guards";
 import { buildProjectExport, readEcoreImport } from "../services/project-export";
-import { importProjectFile } from "../services/project-import";
+import { compareFileMetamodels, importProjectFile } from "../services/project-import";
 import { buildWorkspaceBackup } from "../services/workspace-backup";
 import { readBalanceSpaces } from "@shared/balance-spaces";
 import { graphFromFlows, withCalculatedValues } from "@shared/related-formula";
@@ -95,16 +95,36 @@ export function registerExportRoutes(app: Express) {
     }
   });
 
+  app.post(api.projects.checkImport.path, async (req, res) => {
+    try {
+      const compared = await compareFileMetamodels(req.body, req.workspaceUser!.id);
+      res.json({
+        metamodels: compared.map(({ name, match, difference }) => ({
+          name,
+          ...(match ? { existing: { id: match.project.id, name: match.project.name } } : {}),
+          ...(difference ? { difference } : {}),
+        })),
+      });
+    } catch (err) {
+      sendError(res, err, "The file could not be read.");
+    }
+  });
+
   app.post(api.projects.import.path, async (req, res) => {
     try {
       // A project imported next to one of the same name (a file exported from
       // this workspace, or imported twice) would be impossible to tell apart
       // on the project list: it is marked as imported.
-      const result = await importProjectFile(req.body, { userId: req.workspaceUser!.id, markTakenNames: true });
+      const result = await importProjectFile(req.body, {
+        userId: req.workspaceUser!.id,
+        markTakenNames: true,
+        useOwnMetamodels: req.query.useOwnMetamodels === "true",
+      });
       res.status(201).json({
         project: result.project,
         firstViewId: result.firstViewId,
         createdProjects: result.projects.size,
+        usedMetamodels: result.usedMetamodels.map((project) => project.name),
       });
     } catch (err) {
       sendError(res, err, "The file could not be imported. Nothing was saved.");

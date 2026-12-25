@@ -80,6 +80,12 @@ test("a project of nearly the largest size is imported and read again", async ()
   assert.equal((await call("GET", `/api/projects/${json.project.id}/graph`)).json.elements.length, 11);
 });
 
+test("a large file is also compared with the workspace's metamodels before its import (#58)", async () => {
+  const { status, json } = await call("POST", "/api/projects/import/check", file(megabytes(11)));
+  assert.equal(status, 200, json.message);
+  assert.deepEqual(json.metamodels, []);
+});
+
 test("what is too large is refused with the limit, and the workspace goes on working", async () => {
   const total = await call("POST", "/api/projects/import", { text: megabytes(101) });
   assert.equal(total.status, 413);

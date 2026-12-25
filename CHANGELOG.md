@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Import can use a metamodel you have** (#58): when a file brings a metamodel that is in the workspace
+  already, Symlit asks whether to use yours or add a copy, so that models imported one by one share types,
+  patterns and rules. If yours differs, the message says in what. API: `POST /api/projects/import/check`,
+  `?useOwnMetamodels=true` on the import.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it
@@ -390,6 +394,10 @@
 - **Update from pattern** compares each value on its own (#527): a copy adapted in one value takes over
   the pattern's changes to others and keeps its own. Only a value changed in both is a conflict, listed
   by itself with both values. Copies inserted before this are compared as a whole until their next update.
+- **The elements a pattern is saved from follow it** (#536): the Save pattern dialog has a tick, on at first,
+  that makes them the pattern's first copy, so **Update from pattern** offers them its changes too. Before,
+  the unit drawn first stayed behind without a word. Patterns saved before this are not linked. API:
+  `POST /api/projects/:id/patterns` answers with `origins`.
 - Derived Formulas are calculated in the editor by the same calculator as
   everywhere else (the panel, the table and new elements from a type had
   their own). A loop of Derived Formulas that settles now shows its value in
@@ -514,6 +522,10 @@
 - **What is typed in an editor is not lost by closing it** (#492): Escape, the X and a click beside the element
   or relationship editor ask whether to apply, discard or keep editing when something was changed. Cancel
   still discards at once. Enter in the name field applies.
+- **Sheets, balance spaces, lists and model rules ask too** (#535): Esc, the X or a click beside them threw away what
+  was typed without a word, and unsaved rules went with the diagram. Each now asks whether to save, discard or keep
+  editing, and Symlit's own question comes before a sheet, a balance space or a list in use is deleted, not the
+  browser's. Sheets and balance spaces are edited in one and the same frame, where Save and Cancel stay in view.
 - **Copies no longer land on each other** (#506, #516): each further paste goes one step beside the one before.
   A pattern, or an element of another diagram, placed by a click goes to the nearest free place beside the
   middle of the screen, and a pattern is brought into view. An element that *Update from pattern* adds does

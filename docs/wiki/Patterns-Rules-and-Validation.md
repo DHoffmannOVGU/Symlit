@@ -18,6 +18,10 @@ A pattern is a reusable snippet of elements and relationships.
   values are filled from the slot. With one element selected, **Complete with pattern** in the
   toolbar lists the patterns it fits. When a pattern has other slots, you choose for each an
   element of the diagram or a new copy.
+- **The first copy:** when you save a pattern, the tick **These elements are the first copy** makes
+  the elements you drew follow the pattern like the copies you insert, so that **Update from pattern**
+  offers them its changes too. Untick it for a drawing that should stay as it is. Elements that already
+  follow another pattern keep following that one. Save the diagram to keep the link.
 - **Update from pattern:** copies remember the pattern they came from. After the pattern changed,
   select a copy (or nothing, for all copies in the diagram) and click **Update from pattern** in
   the toolbar. The review lists what changed in the pattern: renamed elements, new values, new or

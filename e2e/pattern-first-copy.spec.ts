@@ -1,0 +1,96 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Saving a pattern makes the elements it is saved from its first copy
+// (docs/decisions/patterns.md, F1 to F3; #536): one station drawn, one
+// inserted, and a change of the pattern reaches both.
+
+const element = (page: Page, label: string) => page.locator(".react-flow__node", { hasText: label });
+
+async function drawnStation(page: Page) {
+  const suffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+  const project = await (await page.request.post("/api/projects", { data: { name: `Pumps ${suffix}`, projectType: "instance" } })).json();
+  const view = await (await page.request.post(`/api/projects/${project.id}/views`, { data: { name: "Pumps" } })).json();
+  const node = (id: string, label: string, x: number) => ({ id: `${id}-${suffix}`, type: "part", position: { x, y: 0 }, data: { label, type: "Object" } });
+  const nodes = [node("pump", "Pump", 0), node("motor", "Motor", 350)];
+  await page.request.post(`/api/views/${view.id}/sync`, {
+    data: { nodes, edges: [{ id: `drives-${suffix}`, source: nodes[1].id, target: nodes[0].id, edgeType: "association", data: { label: "drives" } }] },
+  });
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  await expect(element(page, "Pump")).toBeVisible();
+  return { project };
+}
+
+async function openSaveDialog(page: Page) {
+  await element(page, "Pump").click({ position: { x: 12, y: 12 } });
+  await element(page, "Motor").click({ modifiers: ["ControlOrMeta"], position: { x: 12, y: 12 } });
+  await page.getByTestId("button-toolbar-save-pattern").click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Station");
+}
+
+async function savePattern(page: Page) {
+  await page.getByRole("dialog").getByRole("button", { name: "Save Pattern" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+}
+
+test("a change of the pattern reaches the station it was saved from and the one inserted", async ({ page }) => {
+  const { project } = await drawnStation(page);
+  await openSaveDialog(page);
+  await expect(page.getByTestId("checkbox-pattern-first-copy")).toBeChecked();
+  await savePattern(page);
+  const updateButton = page.getByTestId("button-toolbar-update-from-pattern");
+  await expect(updateButton).toBeVisible();
+
+  // The link is one undo step.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(updateButton).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(updateButton).toBeVisible();
+
+  await page.getByRole("tab", { name: "Diagrams" }).click();
+  const entry = page.locator('[data-sidebar="sidebar"] li', { hasText: "Station" });
+  await entry.hover();
+  await entry.locator('[data-testid^="button-insert-pattern-"]').click();
+  await expect(element(page, "Pump")).toHaveCount(2);
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+
+  const [pattern] = await (await page.request.get(`/api/projects/${project.id}/patterns`)).json();
+  const flow = await (await page.request.get(`/api/views/${pattern.id}/flow`)).json();
+  const pump = flow.nodes.find((node: { data: { label: string } }) => node.data.label === "Pump");
+  const meter = `meter-${pattern.id}-${Date.now()}`;
+  const changed = await page.request.post(`/api/views/${pattern.id}/sync`, {
+    data: {
+      nodes: [...flow.nodes, { id: meter, type: "part", position: { x: 0, y: 300 }, data: { label: "Flow meter", type: "Object" } }],
+      edges: [...flow.edges, { id: `has-${meter}`, source: pump.id, target: meter, edgeType: "association", data: { label: "has" } }],
+    },
+  });
+  expect(changed.ok()).toBe(true);
+
+  await page.reload();
+  await expect(element(page, "Pump")).toHaveCount(2);
+  await updateButton.click();
+  const dialog = page.getByTestId("pattern-update-dialog");
+  await expect(dialog.locator('[data-testid^="pattern-update-insertion-"]')).toHaveCount(2);
+  await page.getByTestId("button-apply-pattern-update").click();
+  await expect(element(page, "Flow meter")).toHaveCount(2);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(4);
+});
+
+test("unticked, the drawing stays on its own", async ({ page }) => {
+  await drawnStation(page);
+  await openSaveDialog(page);
+  await page.getByTestId("checkbox-pattern-first-copy").click();
+  await savePattern(page);
+  await expect(page.getByTestId("button-toolbar-update-from-pattern")).toBeHidden();
+  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+});
+
+test("elements that follow a pattern already are not asked about again", async ({ page }) => {
+  await drawnStation(page);
+  await openSaveDialog(page);
+  await savePattern(page);
+  await expect(page.getByTestId("button-toolbar-update-from-pattern")).toBeVisible();
+  await page.getByTestId("button-toolbar-save-pattern").click();
+  await expect(page.getByTestId("text-pattern-already-following")).toHaveText("2 elements already follow another pattern and will keep doing so.");
+  await expect(page.getByTestId("checkbox-pattern-first-copy")).toHaveCount(0);
+});

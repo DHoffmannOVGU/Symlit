@@ -1,11 +1,13 @@
 import { normalizeRelationship } from "@shared/relationships";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDiagramModel } from "../state/DiagramModelProvider";
-import { useDiagramStore } from "../state/DiagramStoreProvider";
+import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { DiagramNode as Node } from "../types";
+import { asFirstCopy, originOf, type FirstCopyOrigins } from "@shared/pattern-updates";
 import { api, buildUrl } from "@shared/routes";
+import { apiCall } from "@/lib/api-client";
 import { apiRequest } from "@/lib/queryClient";
 
 export interface UsePatternCreationParams {
@@ -20,7 +22,8 @@ export function usePatternCreation({
   selectedNodeIds,
 }: UsePatternCreationParams) {
   const edges = useDiagramStore((state) => state.edges);
-  const { projectId } = useDiagramModel();
+  const { projectId, projectType, isPatternView } = useDiagramModel();
+  const diagramStore = useDiagramStoreApi();
   const queryClient = useQueryClient();
   const [patternDialogOpen, setPatternDialogOpen] = useState(false);
   const [patternName, setPatternName] = useState("");
@@ -29,6 +32,33 @@ export function usePatternCreation({
     nodes: typeof selectedNodes;
     edges: typeof edges;
   } | null>(null);
+  /** The saved elements become the pattern's first copy, unless the modeller says no (F1, #536). */
+  const [asCopy, setAsCopy] = useState(true);
+
+  const { data: patterns } = useQuery({
+    queryKey: [api.patterns.list.path, projectId],
+    queryFn: async () => (await apiCall(api.patterns.list, { params: { projectId }, allowNotFound: true })) ?? [],
+    staleTime: 30_000,
+  });
+  /** Whether an element or relationship is a copy of a pattern that still exists. */
+  const follows = useCallback(
+    (data: unknown) => {
+      const origin = originOf(data);
+      return !!origin && (!patterns || patterns.some((pattern) => pattern.id === origin.patternId));
+    },
+    [patterns],
+  );
+  const firstCopy = useMemo(() => {
+    const total = patternSnapshot?.nodes.length ?? 0;
+    const following = patternSnapshot?.nodes.filter((node) => follows(node.data)).length ?? 0;
+    return {
+      // Copies are updated in a model's diagrams, not in patterns.
+      offered: projectType === "instance" && !isPatternView && following < total,
+      following,
+      checked: asCopy,
+      setChecked: setAsCopy,
+    };
+  }, [asCopy, follows, isPatternView, patternSnapshot, projectType]);
 
   const openPatternDialog = useCallback(() => {
     if (!canSavePattern) return;
@@ -39,6 +69,7 @@ export function usePatternCreation({
     setPatternSnapshot({ nodes: selectedNodes, edges: snapshotEdges });
     setPatternName("");
     setPatternDescription("");
+    setAsCopy(true);
     setPatternDialogOpen(true);
   }, [canSavePattern, edges, selectedNodeIds, selectedNodes]);
 
@@ -75,16 +106,25 @@ export function usePatternCreation({
         targetHandle: edge.targetHandle,
         data: edge.data,
       });
-      return { ...relationship, source: edge.source, target: edge.target };
+      return { ...relationship, id: edge.id, source: edge.source, target: edge.target };
     });
 
     const url = buildUrl(api.patterns.create.path, { projectId });
-    await apiRequest(api.patterns.create.method, url, {
+    const res = await apiRequest(api.patterns.create.method, url, {
       name: patternName.trim(),
       description: patternDescription.trim() || undefined,
       nodes: patternNodesPayload,
       edges: patternEdgesPayload,
     });
+    const { origins } = api.patterns.create.responses[201].parse(await res.json());
+    if (firstCopy.offered && firstCopy.checked) {
+      // A change of the diagram like any other: one undo step, stored when the diagram is saved.
+      const { nodes, edges: currentEdges, takeSnapshot, setNodes, setEdges } = diagramStore.getState();
+      const linked = asFirstCopy({ nodes, edges: currentEdges }, origins as FirstCopyOrigins, follows);
+      takeSnapshot();
+      setNodes(linked.nodes);
+      setEdges(linked.edges);
+    }
     await queryClient.invalidateQueries({
       queryKey: [api.patterns.list.path, projectId],
     });
@@ -92,6 +132,9 @@ export function usePatternCreation({
     setPatternSnapshot(null);
     emitTutorialSignal("pattern-saved");
   }, [
+    diagramStore,
+    firstCopy,
+    follows,
     patternDescription,
     patternName,
     patternSnapshot,
@@ -109,6 +152,7 @@ export function usePatternCreation({
     setPatternDescription,
     patternSnapshot,
     setPatternSnapshot,
+    firstCopy,
     handleCreatePattern,
   };
 }

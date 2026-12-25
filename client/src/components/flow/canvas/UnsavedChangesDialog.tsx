@@ -8,6 +8,7 @@ import {
 import { Button } from "@/components/ui/button";
 
 export interface UnsavedChangesDialogProps {
+  unsavedIn: string;
   leaveDialogOpen: boolean;
   isLeaving: boolean;
   handleCancelLeave: () => void;
@@ -17,6 +18,7 @@ export interface UnsavedChangesDialogProps {
 }
 
 export function UnsavedChangesDialog({
+  unsavedIn,
   leaveDialogOpen,
   isLeaving,
   handleCancelLeave,
@@ -37,8 +39,7 @@ export function UnsavedChangesDialog({
                 <DialogTitle>Unsaved changes</DialogTitle>
               </DialogHeader>
               <div className="text-sm text-muted-foreground">
-                You have unsaved changes in this diagram. Save now or leave without
-                saving?
+                You have unsaved changes in {unsavedIn}. Save now or leave without saving?
               </div>
               <DialogFooter>
                 <Button

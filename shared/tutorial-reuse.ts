@@ -345,7 +345,7 @@ const LESSONS: TutorialLesson[] = [
         id: "import",
         title: "Open the file as the integrator would",
         instruction:
-          "First guess: will the import change your own Tutorial · Sensor node types, or add projects? Then go to All projects, press Import and choose the file you just downloaded. The imported model opens; come back to All projects afterwards.",
+          "First guess: will the import change your own Tutorial · Sensor node types, or add projects? Then go to All projects, press Import and choose the file you just downloaded. Symlit notices that you have its metamodels already: choose Add a copy, to see what the integrator gets. The imported model opens; come back to All projects afterwards.",
         hint: "If the import reports a metamodel that is not in the file, export again with Referenced metamodels ticked.",
         done: "The file arrived complete: the model and, as new projects, the two metamodels it needs. Their names are taken by yours, so Symlit marks all three (imported). On the integrator's computer they would keep their names.",
         scope: "projects",
