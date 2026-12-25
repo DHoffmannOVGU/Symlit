@@ -448,6 +448,8 @@
   a different message on some).
 - **A sheet says what it leaves out** (#515): a requirement that no stakeholder need leads to, or that no
   system element satisfies, has no row. It is now named above the table, and under it in the Excel file.
+- **Share links**: a copy is made when *Open a copy* was pressed in that tab. Shared pages ask search engines
+  not to list them, and the server's log leaves out the token of a link.
 - **Eight things that misled people** (found by playing people's goals through the interface, see
   `scenarios/`):
   - A number field takes `3,2` as 3.2 instead of 32 (#483). What can mean two numbers (`1,200`) is asked

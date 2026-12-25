@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { createApp } from "./app";
+import { createApp, loggedPath } from "./app";
 import { createBrowserAuth, START_PATH } from "./browser-auth";
 import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
@@ -100,6 +100,18 @@ test("an owner shares a project; anyone with the link sees it and can copy it; t
   assert.equal((await alice("DELETE", `/api/projects/${project.id}/share`)).status, 204);
   assert.equal((await anonymous("GET", `/api/shares/${shareToken}`)).status, 404);
   assert.equal((await anonymous("GET", `/api/shares/${shareToken}/file`)).status, 404);
+});
+
+test("a link's page and answers stay out of search engines, and its token out of the log", async () => {
+  const alice = as(await newBrowser());
+  const project = (await alice("POST", "/api/projects", { name: "Quiet", type: "metamodel" })).json;
+  const { shareToken, path } = (await alice("PUT", `/api/projects/${project.id}/share`)).json;
+  for (const address of [path, `/api/shares/${shareToken}`]) {
+    assert.equal((await fetch(`${baseUrl}${address}`)).headers.get("x-robots-tag"), "noindex", address);
+  }
+  assert.equal(loggedPath(`/api/shares/${shareToken}/views/3/flow`), "/api/shares/…/views/3/flow");
+  assert.equal(loggedPath(`/api/shares/${shareToken}`), "/api/shares/…");
+  assert.equal(loggedPath("/api/projects/3"), "/api/projects/3");
 });
 
 test("an unknown or malformed link answers 404", async () => {
