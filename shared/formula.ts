@@ -19,6 +19,21 @@ import { interpolateInTable, isTableFunction, keysAndColumn, lookupInTable, pars
  */
 export class FormulaPendingError extends Error {
   readonly pending = true;
+  /** The input with no value it waits for, when that is why (#214): Validate names it. */
+  constructor(
+    message: string,
+    readonly emptyInput?: EmptyInput,
+  ) {
+    super(message);
+  }
+}
+
+/** An attribute with no value that a calculation waits for: where it is, and as text ("mass" of Instrument unit). */
+export interface EmptyInput {
+  elementId: string;
+  attributeId: string;
+  attributeName: string;
+  label: string;
 }
 
 export const isFormulaPending = (error: unknown): error is FormulaPendingError =>

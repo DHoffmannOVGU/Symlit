@@ -58,6 +58,13 @@
   formula that compares a list with a value that is not one of its options (#421),
   a text added to a number (#390), and an `ifempty` around `sum` or `count`,
   whose default is never used (#415).
+- A calculated value that stays empty because an input has no value says
+  why: the element panel shows "Not calculated yet: "mass" of Instrument unit
+  has no value yet." under the value, the table shows it on hovering the cell,
+  and Validate lists a **hint** per empty input that empties other elements'
+  values (a roll-up), naming what waits for it. Empty is still not taken as 0;
+  the hint suggests entering 0 or `where [mass] is set`. Hints are counted
+  apart from issues, and the API's issues carry `severity: "hint"`. (#214)
 - **The table sorts by a column** (part of #332): a click on a heading sorts the
   elements or relationships by it, a second click the other way round, a third
   as before. Empty cells come last, and rows stay where they are while a value

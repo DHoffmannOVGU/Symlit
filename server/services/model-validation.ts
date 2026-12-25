@@ -575,7 +575,7 @@ export async function diagramIssueCounts(projectId: number): Promise<Array<{ vie
   const context = projectValidationContext(project);
   const counts = [];
   for (const { id, name, viewType } of await storage.getViews(projectId)) {
-    if (viewType !== "pattern") counts.push({ viewId: id, name, issues: (await validateView(id, { context }))?.length ?? 0 });
+    if (viewType !== "pattern") counts.push({ viewId: id, name, issues: (await validateView(id, { context }))?.filter((issue) => issue.severity !== "hint").length ?? 0 });
   }
   return counts;
 }

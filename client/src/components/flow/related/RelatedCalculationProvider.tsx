@@ -68,6 +68,8 @@ interface RelatedCalculation {
   preview: (nodeId: string, attributes: NodeAttribute[], attributeId: string) => RelatedPreview | null;
   /** The same for an attribute of a relationship, which can read its two ends (#98). */
   previewRelationship: (edgeId: string, attributes: NodeAttribute[], attributeId: string) => RelatedPreview | null;
+  /** Why a calculated attribute of a saved element is empty (an input with no value, #214), or null. */
+  pendingReason: (nodeId: string, attributeId: string) => string | null;
   /** The named relationships an element takes part in. */
   relationshipsOf: (nodeId: string) => RelationshipSummary[];
   /**
@@ -89,6 +91,7 @@ interface RelatedCalculation {
 
 const RelatedCalculationContext = createContext<RelatedCalculation>({
   preview: () => null,
+  pendingReason: () => null,
   previewRelationship: () => null,
   relationshipsOf: () => [],
   formulaContext: (nodeId, attributes, attributeId) => relatedFormulaContext(null, nodeId, attributes, attributeId),
@@ -341,10 +344,15 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     [calculates, graph, knownAttributes, lists, nodes, parentMap, relationEdges, wanted],
   );
 
+  const pendingReason = useCallback(
+    (nodeId: string, attributeId: string) => (calculator && calculates ? calculator.pendingReason(nodeId, attributeId) : null),
+    [calculates, calculator],
+  );
+
   const requestGraph = useCallback(() => setWanted(true), []);
   const value = useMemo(
-    () => ({ preview, previewRelationship, relationshipsOf, formulaContext, ruleGraph, requestGraph }),
-    [formulaContext, preview, previewRelationship, relationshipsOf, requestGraph, ruleGraph],
+    () => ({ preview, previewRelationship, pendingReason, relationshipsOf, formulaContext, ruleGraph, requestGraph }),
+    [formulaContext, pendingReason, preview, previewRelationship, relationshipsOf, requestGraph, ruleGraph],
   );
   return <RelatedCalculationContext.Provider value={value}>{children}</RelatedCalculationContext.Provider>;
 }

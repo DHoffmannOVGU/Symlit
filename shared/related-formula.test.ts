@@ -604,12 +604,81 @@ test("a loop that an empty value keeps from being calculated is reported, with w
   );
   assert.deepEqual([...(issues[0].relatedNodeIds ?? [])].sort(), ["A", "A-seg", "B", "B-seg", "C", "C-seg"]);
 
-  // A value waiting for an input outside any loop is still not reported.
+  // A value waiting for an input outside any loop is not a loop problem: it names the input (#214).
   const chain: RelatedGraph = {
     elements: [element("X", "Step", [number("time", ""), derived("double", "[time] * 2")])],
     relationships: [],
   };
-  assert.deepEqual(new RelatedCalculator(chain).formulaLoopProblems(["X"]), []);
+  const waits = new RelatedCalculator(chain).formulaLoopProblems(["X"]);
+  assert.equal(waits.length, 1);
+  assert.equal(waits[0].waitingLoop, undefined);
+  assert.deepEqual(waits[0].waitsForInput, { elementId: "X", attributeId: "time", attributeName: "time", label: '"time" of X' });
+});
+
+test("a roll-up left empty by a part without a value says which, and Validate lists it as a hint (#214)", () => {
+  const totalMass = related("total mass", '[mass] + sum([total mass] of "consists of")');
+  const part = (id: string, mass: string) => element(id, "Component", [number("mass", mass), totalMass]);
+  const graph: RelatedGraph = {
+    elements: [part("Stack", "0"), part("Stage", "10"), part("Engine", "5"), part("Instrument unit", "")],
+    relationships: [link("Stack", "Stage"), link("Stage", "Engine"), link("Stack", "Instrument unit")],
+  };
+  const calculator = new RelatedCalculator(graph);
+  // Empty is not 0: the stack has no total mass, and says what it waits for.
+  const stack = calculator.explain("Stack", "total mass");
+  assert.equal(stack.value, null);
+  const reason = '"total mass" of Instrument unit cannot be calculated: "mass" of Instrument unit has no value yet.';
+  assert.deepEqual(stack.problem, { message: reason, pending: true, inputs: false });
+  assert.equal(calculator.pendingReason("Stack", "total mass"), reason);
+  assert.equal(calculator.pendingReason("Stage", "total mass"), null, "the stage has its value");
+  assert.equal(calculator.value("Stage", "total mass"), 15);
+
+  const issues = formulaLoopIssues(calculator, graph.elements.map((candidate) => candidate.id));
+  assert.equal(issues.length, 1, "one hint for the one empty input");
+  assert.equal(issues[0].severity, "hint");
+  assert.equal(issues[0].id, "Instrument unit");
+  assert.match(issues[0].message, /^2 values are not calculated yet: they wait for "mass" of Instrument unit, which has no value\./);
+  assert.match(issues[0].message, /They are "total mass" of Stack, "total mass" of Instrument unit\./);
+  assert.match(issues[0].message, /not taken as 0/);
+  assert.deepEqual([...(issues[0].relatedNodeIds ?? [])].sort(), ["Instrument unit", "Stack"]);
+
+  // Given a value (0 too), nothing waits.
+  const filled: RelatedGraph = { ...graph, elements: [...graph.elements.slice(0, 3), part("Instrument unit", "0")] };
+  const complete = new RelatedCalculator(filled);
+  assert.equal(complete.value("Stack", "total mass"), 15);
+  assert.deepEqual(formulaLoopIssues(complete, filled.elements.map((candidate) => candidate.id)), []);
+
+  // Left out with "where … is set", the roll-up is calculated and no hint is given.
+  const skipping = related("total mass", '[mass] + sum([total mass] of "consists of" where [mass] is set)');
+  const lenient: RelatedGraph = {
+    ...graph,
+    elements: [
+      element("Stack", "Component", [number("mass", "0"), skipping]),
+      element("Instrument unit", "Component", [number("mass", "")]),
+    ],
+    relationships: [link("Stack", "Instrument unit")],
+  };
+  assert.equal(new RelatedCalculator(lenient).value("Stack", "total mass"), 0);
+});
+
+test("one hint per empty input that empties values of other elements; an element's own formulas are left to its panel (#214)", () => {
+  const graph: RelatedGraph = {
+    elements: [
+      element("A", "Step", [number("time", ""), number("cost", ""), derived("double", "[time] * 2"), derived("price", "[cost] + 1")]),
+      element("Total", "Step", [related("time", 'sum([time] of "consists of")'), related("cost", 'sum([cost] of "consists of")')]),
+      element("Lone", "Step", [number("time", ""), derived("double", "[time] * 2")]),
+    ],
+    relationships: [link("Total", "A")],
+  };
+  const issues = formulaLoopIssues(new RelatedCalculator(graph), ["A", "Total", "Lone"]);
+  assert.deepEqual(
+    issues.map((issue) => [issue.severity, issue.id, issue.message.split(":")[0]]),
+    [
+      ["hint", "A", '2 values are not calculated yet'],
+      ["hint", "A", '2 values are not calculated yet'],
+    ],
+  );
+  assert.match(issues[0].message, /wait for "time" of A/);
+  assert.match(issues[1].message, /wait for "cost" of A/);
 });
 
 test("if(…) picks a value by a condition on the element, and count([…]) counts chosen options (#148)", async () => {
