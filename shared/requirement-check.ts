@@ -53,7 +53,7 @@ export function givenRelationship(attribute: { checks?: unknown } | Record<strin
 
 /** The relationship a requirement's check follows. */
 export function followedBy(calculator: RelatedCalculator, requirementId: string, attribute: { checks?: unknown }): CheckRelationship {
-  return givenRelationship(attribute) ?? USUAL.find((usual) => calculator.related(requirementId, usual).length > 0) ?? USUAL[0];
+  return givenRelationship(attribute) ?? USUAL.find((usual) => calculator.linked(requirementId, usual).length > 0) ?? USUAL[0];
 }
 
 /** A followed relationship in words: "satisfied by", incoming "satisfies". */
@@ -156,7 +156,8 @@ const unitsOf = new WeakMap<RelatedCalculator, FormulaUnits>();
 /** Plays one requirement's check. Throws only when the check is in a loop of formulas with itself. */
 export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphElement, attribute: GraphAttribute): CheckResult {
   const follows = followedBy(calculator, requirement.id, attribute);
-  const related = calculator.related(requirement.id, follows);
+  // Which elements satisfy a requirement is how the model is written, whichever way decisions go (#219).
+  const related = calculator.linked(requirement.id, follows);
   const elements = Array.from(new Map(related.map((element) => [element.id, element])).values());
   const result: CheckResult = { state: "passed", follows, elements, failing: [], undecided: [], leftOut: [], together: [], togetherUndecided: [], problems: [] };
 
@@ -173,9 +174,9 @@ export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphE
   const followed = (path: PathExpr) => isFollowed(path.path[0].selector);
   /** What a reference names, seen from an element that satisfies the requirement; null when the element (or its relationship) has none. */
   const named = (reference: ReferenceExpr, focus: RelatedElement) => calculator.named(reference, focus, requirement);
-  /** The elements a path reaches: the requirement's own, when it names the relationship the check follows. */
+  /** The elements a path names: the requirement's own, when it names the relationship the check follows. */
   const reached = (path: PathExpr, focus: GraphElement) =>
-    followed(path) ? related : focus === requirement ? [] : calculator.related(focus.id, path.path[0].selector);
+    followed(path) ? related : focus === requirement ? [] : calculator.linked(focus.id, path.path[0].selector);
   /** An error that leaves a part undecided, in words. A loop through the check itself is the calculator's to report. */
   const reasonOf = (error: unknown): string => {
     if (error instanceof CircularFormulaError && error.loop.some((place) => place.elementId === requirement.id && place.attributeId === attribute.id)) throw error;
@@ -291,7 +292,13 @@ export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphE
   /** any of "consists of" has …: as the language has it, but over the related elements it is about. */
   function phrase(node: QuantifiedExpr, focus: RelatedElement): Answer {
     const own = !followed(node);
-    const candidates = reached(node, focus);
+    let candidates = reached(node, focus);
+    try {
+      // Of those, the ones decisions lead to.
+      if (own && focus !== requirement) candidates = calculator.related(focus.id, node.path[0].selector);
+    } catch (error) {
+      return answer(undefined, { concerned: own, reasons: [reasonOf(error)] });
+    }
     if (candidates.length === 0 && node.quantifier === "all") return NOT_CONCERNED;
     const looked = candidates.flatMap((candidate) => {
       const kept = node.path[0].where ? answerOf(node.path[0].where, candidate) : answer(true);

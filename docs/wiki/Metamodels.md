@@ -239,6 +239,9 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
+- Where a model has decisions (see [Models](Models)), aggregates follow only the relationships whose
+  outcome holds, also `along` several steps, and `reached()` gives 1 or 0 for whether an element is
+  reached at all.
 - `share` keeps routes apart: it follows a relationship from this element to where it ends, route by
   route, and gives the percentage of routes whose total
   meets a comparison:

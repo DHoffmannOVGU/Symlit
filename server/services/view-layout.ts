@@ -79,7 +79,9 @@ const labelOf = (data: Record<string, unknown>) => {
   const label = typeof data.label === "string" ? data.label.trim() : "";
   const multiplicity = typeof data.multiplicity === "string" && data.multiplicity.trim() ? `[${data.multiplicity.trim()}]` : "";
   const quantity = relationshipQuantity(data);
-  return [label, multiplicity, quantity === undefined ? "" : quantityLabel(quantity)].filter(Boolean).join(" · ") || undefined;
+  // A decision's outcome is written on the line too (#219).
+  const outcome = typeof data.outcome === "string" ? data.outcome.trim() : "";
+  return [label, multiplicity, quantity === undefined ? "" : quantityLabel(quantity), outcome].filter(Boolean).join(" · ") || undefined;
 };
 
 type DiagramNode = { id: string; data?: unknown; position?: { x: number; y: number }; parentId?: string | null; type?: string };

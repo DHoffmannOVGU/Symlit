@@ -120,7 +120,7 @@ export function uncountedElementIssues(
         if (nested || aggregate.kind !== "aggregate" || aggregate.fn !== "sum" || readsQuantity(aggregate)) continue;
         const own = factorsOf(id);
         const { selector } = aggregate.path[0];
-        for (const related of calculator.related(id, selector)) {
+        for (const related of calculator.linked(id, selector)) {
           if (relationshipQuantity(related.via) !== undefined) continue;
           // Reached as a part or as the whole: the quantity on that relationship is the formula's to read.
           if (!selector.along && (wholes.get(related.id) ?? []).some((entry) => entry.whole === id)) continue;

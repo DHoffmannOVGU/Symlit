@@ -82,6 +82,11 @@ export const relationshipDataSchema = z
     route: edgeRouteSchema.optional(),
     /** In a model: the id of the metamodel relationship it was made from. */
     relationId: z.string().min(1).optional(),
+    /**
+     * From a decision (#219): when this relationship is followed. A condition
+     * on the decision's values (`[remaining] >= 3970`) or `otherwise`.
+     */
+    outcome: z.string().optional(),
     /** Shown in another diagram too: the relationship this is a linked copy of (#130). */
     copyOf: z.string().min(1).optional(),
     /** On a Same as relationship: which attributes of the two concepts correspond. */

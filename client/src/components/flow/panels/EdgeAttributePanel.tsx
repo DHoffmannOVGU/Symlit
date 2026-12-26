@@ -53,6 +53,7 @@ import {
 import { RelationCorrespondenceEditor } from "./equivalence/RelationCorrespondenceEditor";
 import { CorrespondenceEditor } from "./equivalence/CorrespondenceEditor";
 import { missingRelationAttributes, type RelationWithAttributes } from "@/lib/type-attributes";
+import { parseOutcome } from "@shared/related-formula";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
@@ -128,6 +129,8 @@ export function EdgeAttributePanel({
   const [targetRole, setTargetRole] = useState("");
   const [variability, setVariability] = useState<"mandatory" | "optional" | "">("");
   const [description, setDescription] = useState("");
+  /** From a decision: when this relationship is followed (#219). */
+  const [outcome, setOutcome] = useState("");
   const [strokeWidth, setStrokeWidth] = useState(2);
   const [strokeColor, setStrokeColor] = useState("#94a3b8");
   const [lineStyle, setLineStyle] = useState<"solid" | "dashed" | "dotted">("solid");
@@ -158,6 +161,7 @@ export function EdgeAttributePanel({
       setTargetRole(typeof data?.targetRole === "string" ? data.targetRole : "");
       setVariability((data?.variability as "mandatory" | "optional" | undefined) || "");
       setDescription(data?.description || "");
+      setOutcome(typeof data?.outcome === "string" ? data.outcome : "");
       setStrokeWidth(data?.strokeWidth || 2);
       setStrokeColor(data?.strokeColor || "#94a3b8");
       const semanticDefaults = getEdgeSemanticDefaults(resolvedEdgeType);
@@ -181,6 +185,19 @@ export function EdgeAttributePanel({
     [attributes, isModel, relation],
   );
 
+  /** The element the relationship leaves, when it is a decision: its relationships carry outcomes. */
+  const decision = useMemo(() => {
+    const source = edge ? nodes.find((node) => node.id === edge.source) : undefined;
+    return (source?.data as { decision?: boolean; label?: string } | undefined)?.decision === true
+      ? ((source?.data as { label?: string }).label?.trim() || "the decision")
+      : null;
+  }, [edge, nodes]);
+  const outcomeProblem = useMemo(() => {
+    if (!outcome.trim()) return null;
+    const read = parseOutcome(outcome);
+    return read instanceof Error ? read.message : null;
+  }, [outcome]);
+
   const handleSave = () => {
     if (!edge) return;
     const savedAttributes = attributeList.getAttributesForSave();
@@ -196,6 +213,7 @@ export function EdgeAttributePanel({
           ? variability || undefined
           : undefined,
       description: description.trim() || undefined,
+      outcome: outcome.trim() || undefined,
       strokeWidth,
       strokeColor,
       lineStyle,
@@ -296,6 +314,32 @@ export function EdgeAttributePanel({
                 <PresenceInput value={presence} onChange={setPresence} />
               </div>
             )}
+
+            {isModel && (decision || outcome.trim()) ? (
+              <div className="space-y-2" data-testid="edge-outcome">
+                <Label htmlFor="edge-outcome">Outcome</Label>
+                <Input
+                  id="edge-outcome"
+                  value={outcome}
+                  onChange={(e) => setOutcome(e.target.value)}
+                  placeholder="[remaining] >= 3970, or otherwise"
+                  className="font-mono text-sm"
+                  data-testid="input-edge-outcome"
+                />
+                <p className="text-xs text-muted-foreground" data-testid="text-edge-outcome-help">
+                  {outcomeProblem ? (
+                    <span className="text-destructive">{outcomeProblem}</span>
+                  ) : decision ? (
+                    <>
+                      When {decision} goes this way: a condition on its values, or <code>otherwise</code> for when no other
+                      outcome holds. What an outcome does not lead to is not reached and stays out of sums.
+                    </>
+                  ) : (
+                    <>The element this relationship leaves is not a decision, so the outcome is not read.</>
+                  )}
+                </p>
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <Label htmlFor="edge-description">Description</Label>

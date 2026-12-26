@@ -15,6 +15,7 @@ import {
   relationshipFormulaIssues,
   readAttributeKeys,
   unevenShareIssues,
+  decisionIssues,
   unmatchedAggregateIssues,
   validateInstanceModel,
   wholeModelOf,
@@ -488,6 +489,7 @@ export async function validateView(
     issues.push(...uncountedElementIssues(graph, calculator, model.nodes.map((node) => node.id)));
   }
   issues.push(...unevenShareIssues(calculator, model.nodes.map((node) => node.id)));
+  issues.push(...decisionIssues(calculator, model.nodes.map((node) => node.id)));
   if (wholeModelChecks) issues.push(...formulaLoopIssues(calculator, model.nodes.map((node) => node.id)));
   // A value for each entry of a list read as if it were one (#473).
   if (wholeModelChecks) issues.push(...listEntryIssues(calculator, model.nodes.map((node) => node.id)));
