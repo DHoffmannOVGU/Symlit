@@ -64,7 +64,7 @@ export interface ModelRulesHandle {
 
 const NO_RULES: ModelRule[] = [];
 
-type TargetOptions = ReturnType<typeof getModelRuleTargetOptions> & { labelOf: (target: string) => string };
+type TargetOptions = ReturnType<typeof getModelRuleTargetOptions> & { labelOf: (target: string) => string; /** A model's diagram shows elements, a metamodel's shows types. */ inModel: boolean };
 type Draft = { text: string; error?: string };
 
 const createComparison = (): RuleBuilderComparison => ({
@@ -74,11 +74,11 @@ const createComparison = (): RuleBuilderComparison => ({
 
 const createRule = (): ModelRule => ({
   id: `rule_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-  name: "New descriptor rule",
+  name: "New rule",
   enabled: true,
   targetType: "all",
   expression: printRuleCondition(ruleFromBuilder({ kind: "group", combinator: "all", conditions: [createComparison()] })),
-  outcome: { kind: "tag", label: "Descriptor", color: "#6366f1" },
+  outcome: { kind: "tag", label: "New tag", color: "#6366f1" },
 });
 
 const needsValue = (operator: ConditionOperator) =>
@@ -88,7 +88,7 @@ const needsValue = (operator: ConditionOperator) =>
 const storedExpression = (rule: ModelRule) =>
   rule.expression ?? (rule.condition ? printRuleCondition(ruleFromModelCondition(rule.condition)) : "");
 
-function TargetSelect({ value, onChange, options, allLabel = "All object types" }: {
+function TargetSelect({ value, onChange, options, allLabel = "All elements" }: {
   value: string; onChange: (value: string) => void; options: TargetOptions; allLabel?: string;
 }) {
   const known = value === "all" || [...options.builtInTypes, ...options.viewTypes].some((option) => option.value === value);
@@ -100,13 +100,13 @@ function TargetSelect({ value, onChange, options, allLabel = "All object types" 
         {!known ? <SelectItem value={value}>{options.labelOf(value)}</SelectItem> : null}
         {options.builtInTypes.length > 0 && <>
           <SelectSeparator />
-          <SelectGroup><SelectLabel>Built-in types</SelectLabel>
+          <SelectGroup><SelectLabel>{options.inModel ? "Types" : "Built-in types"}</SelectLabel>
             {options.builtInTypes.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
           </SelectGroup>
         </>}
         {options.viewTypes.length > 0 && <>
           <SelectSeparator />
-          <SelectGroup><SelectLabel>Types in this diagram</SelectLabel>
+          <SelectGroup><SelectLabel>{options.inModel ? "Elements in this diagram" : "Types in this diagram"}</SelectLabel>
             {options.viewTypes.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
           </SelectGroup>
         </>}
@@ -203,7 +203,7 @@ function ConditionEditor({ condition, onChange, onDelete, targetOptions, attribu
       <Select value={sourceValue} onValueChange={changeSource}>
         <SelectTrigger className={`h-8 ${condition.relationship ? "w-[210px]" : "w-[140px]"}`}><SelectValue /></SelectTrigger>
         <SelectContent>
-          <SelectItem value="self">This object</SelectItem><SelectItem value="connected:any">Connected to</SelectItem><SelectItem value="connected:outgoing">Outgoing to</SelectItem><SelectItem value="connected:incoming">Incoming from</SelectItem>
+          <SelectItem value="self">This element</SelectItem><SelectItem value="connected:any">Connected to</SelectItem><SelectItem value="connected:outgoing">Outgoing to</SelectItem><SelectItem value="connected:incoming">Incoming from</SelectItem>
           {viaOptions.length > 0 && <><SelectSeparator /><SelectGroup><SelectLabel>By relationship</SelectLabel>
             {viaOptions.map((relationship) => {
               const value = `via:${relationship.direction}:${relationship.name}`;
@@ -217,7 +217,7 @@ function ConditionEditor({ condition, onChange, onDelete, targetOptions, attribu
           <SelectTrigger className="h-8 w-[125px]"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="any">at least one</SelectItem><SelectItem value="all">every</SelectItem><SelectItem value="none">none</SelectItem></SelectContent>
         </Select>
-        <div className="w-[170px]"><TargetSelect value={condition.targetType ?? "all"} onChange={(targetType) => onChange({ ...condition, targetType })} options={targetOptions} allLabel="connected object" /></div>
+        <div className="w-[170px]"><TargetSelect value={condition.targetType ?? "all"} onChange={(targetType) => onChange({ ...condition, targetType })} options={targetOptions} allLabel="connected element" /></div>
       </>}
       <Select value={fieldValue} onValueChange={(field) => {
         if (field === "exists") onChange({ ...condition, field: "exists", attribute: undefined, operator: "exists", value: undefined });
@@ -319,7 +319,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
     [isInstanceEditor, nodes, ruleGraph],
   );
   const getTargetLabel = (target: string) => {
-    if (target === "all") return "all objects";
+    if (target === "all") return "all elements";
     const options = [...targetOptions.builtInTypes, ...targetOptions.viewTypes];
     // A rule from a metamodel names one of its types as "node:<type id>".
     const typeId = target.startsWith("node:") ? target.slice("node:".length) : target;
@@ -332,7 +332,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       target
     );
   };
-  const selectOptions: TargetOptions = { ...targetOptions, labelOf: getTargetLabel };
+  const selectOptions: TargetOptions = { ...targetOptions, labelOf: getTargetLabel, inModel: isInstanceEditor };
   const allRules = useMemo(() => [...inheritedRules, ...rules], [inheritedRules, rules]);
   const inheritedRuleIds = useMemo(() => new Set(inheritedRules.map((rule) => rule.id)), [inheritedRules]);
   const results = useMemo(() => evaluateModelRuleResults(allRules, nodes, edges, ruleGraph), [allRules, nodes, edges, ruleGraph]);
@@ -433,7 +433,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       toast({ title: "Model rules saved", description: rulesOfWholeModel ? `${count} for all diagrams of this model.` : `${count} stored for this ${isInstanceEditor ? "pattern" : "diagram"}.` });
       return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : "The view could not be updated.";
+      const message = error instanceof Error ? error.message : "The diagram could not be updated.";
       toast({
         title: "Could not save model rules",
         description: message === "Required" || /, received undefined$/.test(message)
@@ -520,9 +520,9 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
         <div className="overflow-y-auto p-4">
           {isInstanceEditor && inheritedRules.length > 0 ? <section className="mb-5 space-y-2" data-testid="inherited-model-rules">
             <div className="flex items-center gap-2"><h3 className="text-sm font-semibold">Rules from metamodels</h3><Badge variant="secondary">{inheritedRules.length} inherited</Badge></div>
-            <p className="text-xs text-muted-foreground">Defined by referenced metamodels and applied automatically to this instance.</p>
+            <p className="text-xs text-muted-foreground">Defined by referenced metamodels and applied automatically to this model.</p>
             {inheritedRules.map((rule) => <div key={rule.id} className="rounded-lg border bg-muted/30 p-3 text-xs">
-              <div className="flex items-center gap-2"><Lock className="h-3.5 w-3.5 text-muted-foreground" /><span className="font-semibold">{rule.name}</span><Badge variant="outline">Meta rule</Badge>{!rule.enabled ? <Badge variant="secondary">Disabled</Badge> : null}</div>
+              <div className="flex items-center gap-2"><Lock className="h-3.5 w-3.5 text-muted-foreground" /><span className="font-semibold">{rule.name}</span><Badge variant="outline">Metamodel rule</Badge>{!rule.enabled ? <Badge variant="secondary">Disabled</Badge> : null}</div>
               <p className="mt-2 font-mono text-muted-foreground" data-testid="inherited-rule-text">{rule.check ? `${MODEL_RULE_CHECK_LABELS[rule.check]} (for ${getTargetLabel(rule.targetType)})` : ruleText(rule)}</p>
               {rule.outcome ? <p className="mt-1">Then {rule.outcome.kind === "tag" ? `add “${rule.outcome.label}”` : `report a ${rule.outcome.severity}`}.</p> : null}
             </div>)}
@@ -591,11 +591,11 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
                 {builder ? <ConditionEditor condition={builder} onChange={(next) => changeBuilder(rule, next as RuleBuilderGroup)} onDelete={() => undefined} targetOptions={selectOptions} attributesFor={attributesFor} ruleTarget={rule.targetType} relationships={relationshipsFor(rule.targetType)} /> : null}
                 <div className="grid grid-cols-[70px_150px_minmax(140px,1fr)_130px] items-center gap-2 text-xs">
                   <span className="font-medium">Then</span>
-                  <Select value={rule.outcome.kind} onValueChange={(kind) => updateRule(rule.id, { outcome: kind === "tag" ? { kind: "tag", label: "Descriptor", color: "#6366f1" } : { kind: "issue", severity: "warning" } })}>
-                    <SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="tag">add descriptor tag</SelectItem><SelectItem value="issue">report an issue</SelectItem></SelectContent>
+                  <Select value={rule.outcome.kind} onValueChange={(kind) => updateRule(rule.id, { outcome: kind === "tag" ? { kind: "tag", label: "New tag", color: "#6366f1" } : { kind: "issue", severity: "warning" } })}>
+                    <SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="tag">add a tag</SelectItem><SelectItem value="issue">report an issue</SelectItem></SelectContent>
                   </Select>
                   {rule.outcome.kind === "tag" ? <Input className="h-8" value={rule.outcome.label} placeholder="e.g. Heavy" onChange={(event) => updateRule(rule.id, { outcome: { kind: "tag", label: event.target.value, color: rule.outcome?.kind === "tag" ? rule.outcome.color : undefined } })} /> : <Input className="h-8" value={rule.outcome.message ?? ""} placeholder="Issue message (optional)" onChange={(event) => updateRule(rule.id, { outcome: { kind: "issue", severity: rule.outcome?.kind === "issue" ? rule.outcome.severity : "warning", message: event.target.value } })} />}
-                  {rule.outcome.kind === "tag" ? <div className="flex items-center gap-2"><input type="color" value={rule.outcome.color ?? "#6366f1"} onChange={(event) => updateRule(rule.id, { outcome: { kind: "tag", label: rule.outcome?.kind === "tag" ? rule.outcome.label : "Descriptor", color: event.target.value } })} className="h-8 w-10 rounded border bg-transparent" /><span>Tag color</span></div> : <Select value={rule.outcome.severity} onValueChange={(severity) => updateRule(rule.id, { outcome: { kind: "issue", message: rule.outcome?.kind === "issue" ? rule.outcome.message : undefined, severity: severity as "warning" | "error" } })}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="warning">Warning</SelectItem><SelectItem value="error">Error</SelectItem></SelectContent></Select>}
+                  {rule.outcome.kind === "tag" ? <div className="flex items-center gap-2"><input type="color" value={rule.outcome.color ?? "#6366f1"} onChange={(event) => updateRule(rule.id, { outcome: { kind: "tag", label: rule.outcome?.kind === "tag" ? rule.outcome.label : "New tag", color: event.target.value } })} className="h-8 w-10 rounded border bg-transparent" /><span>Tag color</span></div> : <Select value={rule.outcome.severity} onValueChange={(severity) => updateRule(rule.id, { outcome: { kind: "issue", message: rule.outcome?.kind === "issue" ? rule.outcome.message : undefined, severity: severity as "warning" | "error" } })}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="warning">Warning</SelectItem><SelectItem value="error">Error</SelectItem></SelectContent></Select>}
                 </div>
               </> : <div className="grid grid-cols-[1fr_180px_130px] items-center gap-2 rounded-md border bg-background p-2 text-xs"><span><Badge variant="outline" className="mr-2">Legacy check</Badge>{rule.check ? MODEL_RULE_CHECK_LABELS[rule.check] : "Incomplete rule"}</span><Select value={rule.check} onValueChange={(check) => updateRule(rule.id, { check: check as ModelRule["check"] })}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(MODEL_RULE_CHECK_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select><Select value={rule.severity ?? "warning"} onValueChange={(severity) => updateRule(rule.id, { severity: severity as "warning" | "error" })}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="warning">Warning</SelectItem><SelectItem value="error">Error</SelectItem></SelectContent></Select></div>}
             </div>;

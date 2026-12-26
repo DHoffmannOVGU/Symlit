@@ -400,6 +400,12 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
+  and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
+  In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a
+  *Model rule* or a *Metamodel rule*. The attribute kinds *List* and *Table* are called **Choice** and **Lookup table**.
+  Screen readers hear a relationship by its label and the names of its ends. Only words change: models, files,
+  formulas and the API's paths and fields stay as they are.
 - **Update from pattern** compares each value on its own (#527): a copy adapted in one value takes over
   the pattern's changes to others and keeps its own. Only a value changed in both is a conflict, listed
   by itself with both values. Copies inserted before this are compared as a whole until their next update.

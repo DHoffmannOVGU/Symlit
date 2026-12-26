@@ -1,3 +1,4 @@
+import { CANVAS_ARIA_LABELS } from "./relationship-name";
 import { BalanceSpaceFrames } from "@/components/balance/BalanceSpaceFrames";
 import { DiagramLoadError } from "./DiagramLoadError";
 import { RelatedCalculationProvider } from "../related/RelatedCalculationProvider";
@@ -435,6 +436,7 @@ function FlowInner({
           value={edgeRelationConfirmationValue}
         >
         <ReactFlow
+          ariaLabelConfig={CANVAS_ARIA_LABELS}
           nodes={displayNodes}
           edges={canvasEdges}
           onNodesChange={onNodesChange}
@@ -535,7 +537,7 @@ function FlowInner({
         </EdgeRelationConfirmationProvider>
       ) : (
         <div className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">
-          Loading view…
+          Loading diagram…
         </div>
       )}
       </div>

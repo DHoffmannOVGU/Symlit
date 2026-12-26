@@ -45,7 +45,7 @@ export function EdgeCreateMenu({
         style={{ left: position.x, top: position.y }}
       >
         <div className="px-2 py-1 text-xs font-semibold text-muted-foreground">
-          Create node
+          {projectType === "metamodel" ? "Create type" : "Create element"}
         </div>
         <button
           type="button"

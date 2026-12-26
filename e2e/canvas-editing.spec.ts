@@ -41,7 +41,7 @@ test("drag a relationship onto empty canvas, create the element, undo, and edit 
   await page.waitForTimeout(400);
   await page.mouse.up();
 
-  await expect(page.getByText("Create node", { exact: true })).toBeVisible();
+  await expect(page.getByText("Create type", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /\(default\)/ }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);

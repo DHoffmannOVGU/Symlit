@@ -122,7 +122,7 @@ test("Classify and review: rules that tag, combined, for every model, reviewed i
   });
   await expectNotDone(page, "tag-second-source");
   // The rule's second list is "all"/"any". Count within the rule: a value field with suggestions
-  // (a List attribute's options) is a combobox too.
+  // (a Choice attribute's options) is a combobox too.
   await rulesPanel(page).getByTestId("model-rule").last().getByRole("combobox").nth(1).click();
   await page.getByRole("option", { name: "all", exact: true }).click();
   await page.getByTestId("button-save-rules").click();
@@ -160,7 +160,7 @@ test("Classify and review: rules that tag, combined, for every model, reviewed i
   await expectDone(page, "see-inherited");
   // The inherited rule is listed with the name of its type, and cannot be edited.
   const inherited = page.getByTestId("inherited-model-rules");
-  await expect(inherited).toContainText("Meta rule");
+  await expect(inherited).toContainText("Metamodel rule");
   await expect(inherited.getByTestId("inherited-rule-text")).toHaveText('for Component where [single source] is true and [criticality] = "high"');
   // Opening the panel is not removing the copy.
   await expectNotDone(page, "remove-local");
@@ -184,7 +184,7 @@ test("Classify and review: rules that tag, combined, for every model, reviewed i
   // The relationships are not the parts list the step asks for.
   await page.getByTestId("button-export-project").click();
   await page.getByTestId("select-export-format").click();
-  await page.getByRole("option", { name: "Instance relationships (CSV)" }).click();
+  await page.getByRole("option", { name: "Model relationships (CSV)" }).click();
   const relationships = page.waitForEvent("download");
   await page.getByRole("dialog").getByRole("button", { name: "Download" }).click();
   await relationships;

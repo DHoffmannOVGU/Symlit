@@ -43,7 +43,7 @@ test("Reverse gives a line the name it has the other way round, and Validate say
     return { x: (left + right) / 2, y: (top + bottom) / 2 };
   });
   await page.mouse.click(box.x, box.y);
-  await page.locator('[title="Reverse edge direction"]').click();
+  await page.locator('[title="Reverse direction"]').click();
   await expect(page.getByText("feeds", { exact: true })).toBeVisible();
   await saveDiagram(page);
   expect(await water.issues()).toEqual([]);

@@ -256,7 +256,7 @@ test("a formula can give a text or a date, stored as it is shown (#165, #168)", 
   assert.throws(() => calc('max(1, "two")'), /cannot be calculated with/);
 });
 
-test("a Derived Formula looks a value up in the element's Table attribute (#222)", () => {
+test("a Derived Formula looks a value up in the element's Lookup table attribute (#222)", () => {
   const curve: NodeAttribute = { id: "curve", name: "heating curve", value: "outdoor ; supply\n-12 ; 125\n15 ; 80", unit: "", type: "table" };
   const outdoor = number("outdoor", "outdoor temperature", "1.5");
   // The formula as the editor stores it, with references by id.

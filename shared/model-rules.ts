@@ -171,7 +171,7 @@ const evaluateLegacyRule = (
   }
   return targets.flatMap((node) => {
     const data = node.data as RuleNodeData | undefined;
-    const nodeLabel = data?.label?.trim() || "Unnamed node";
+    const nodeLabel = data?.label?.trim() || "Unnamed element";
     const failed = rule.check === "missing-name"
       ? !data?.label?.trim()
       : rule.check === "missing-description"
@@ -253,9 +253,9 @@ export function evaluateModelRuleResults(
       if (held.length === 0) return [];
       const entries = entriesText(held);
       const data = node.data as RuleNodeData | undefined;
-      const nodeLabel = data?.label?.trim() || "Unnamed node";
+      const nodeLabel = data?.label?.trim() || "Unnamed element";
       if (rule.outcome!.kind === "tag") {
-        const message = `${nodeLabel} is classified as ${rule.outcome!.label}${entries}.`;
+        const message = `${nodeLabel} gets the tag “${rule.outcome!.label}”${entries}.`;
         return [{ ruleId: rule.id, ruleName: rule.name, nodeId: node.id, nodeLabel, outcome: rule.outcome!, message }];
       }
       const custom = rule.outcome!.message?.trim();
@@ -344,7 +344,7 @@ function rulesOverTime(rules: ModelRule[], nodes: RuleNode[], edges: RuleEdge[],
 /**
  * The issues Validate lists for the rules: one per element a rule with an
  * issue outcome reports. In a model, a rule from a metamodel (`inherited`) is
- * a "Meta rule", the model's own an "Instance rule".
+ * a "Metamodel rule", the model's own a "Model rule".
  */
 export function modelRuleIssues(
   rules: ModelRule[],
@@ -356,7 +356,7 @@ export function modelRuleIssues(
   const prefix = (rule: { id: string; name: string }) =>
     options.projectType === "metamodel"
       ? `${rule.name}: `
-      : `${options.inheritedRuleIds?.has(rule.id) ? "Meta rule" : "Instance rule"} · ${rule.name}: `;
+      : `${options.inheritedRuleIds?.has(rule.id) ? "Metamodel rule" : "Model rule"} · ${rule.name}: `;
   const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = rulesOverTime(rules, nodes, edges, graph).map(
     (violation) => ({
       type: "node",
@@ -533,7 +533,7 @@ export function uncheckedRuleElements(
             ruleHolds(each.condition, element, calculate()) ? [] : ruleBlockers(each.condition, element, calculate()),
           );
           if (blockers.length === 0) return [];
-          const nodeLabel = (node.data as RuleNodeData | undefined)?.label?.trim() || "Unnamed node";
+          const nodeLabel = (node.data as RuleNodeData | undefined)?.label?.trim() || "Unnamed element";
           return [{ rule, nodeId: node.id, nodeLabel, blockers }];
         });
     });
