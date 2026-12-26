@@ -8,7 +8,7 @@ const MARGIN = 48;
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /**
- * How far the routes Magic layout drew (and their labels) reach beyond the
+ * How far the routes Auto layout drew (and their labels) reach beyond the
  * elements on each side, in screen pixels at the zoom the fit will end at.
  */
 export function routesBeyondElements(nodes: Node[], edges: Edge[], canvas: { width: number; height: number }) {

@@ -18,8 +18,9 @@ export interface CanvasToolbarProps {
   onCompleteWithPattern?: () => void;
   /** Offered when the diagram holds copies of patterns. */
   onUpdateFromPattern?: () => void;
-  onAutoLayout: () => void;
-  onMagicLayout: () => void;
+  /** Gives whether the diagram was laid out. */
+  onAutoLayout: () => Promise<boolean>;
+  isLayingOut: boolean;
   onLayoutSelected: (direction: "TB" | "LR", nodeIds: string[]) => void;
   onCenterSelected: (axis: "x" | "y", nodeIds: string[]) => void;
   onScreenshot: () => void;
@@ -37,7 +38,7 @@ export function CanvasToolbar({
   onCompleteWithPattern,
   onUpdateFromPattern,
   onAutoLayout,
-  onMagicLayout,
+  isLayingOut,
   onLayoutSelected,
   onCenterSelected,
   onScreenshot,
@@ -102,10 +103,11 @@ export function CanvasToolbar({
       showBackgroundDots={showBackgroundDots}
       showNodeDescriptions={showNodeDescriptions}
       onAutoLayout={() => {
-        onAutoLayout();
-        emitTutorialSignal("auto-layout");
+        void onAutoLayout().then((done) => {
+          if (done) emitTutorialSignal("auto-layout");
+        });
       }}
-      onMagicLayout={onMagicLayout}
+      isLayingOut={isLayingOut}
       onLayoutSelectedVertical={() => onLayoutSelected("TB", selectedNodeIds)}
       onLayoutSelectedHorizontal={() => onLayoutSelected("LR", selectedNodeIds)}
       onCenterSelectedVertical={() => onCenterSelected("x", selectedNodeIds)}

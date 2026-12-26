@@ -202,8 +202,9 @@ const SHEET = {
         { header: "O", value: "[occurrence]" },
         { header: "Controls", value: 'list([name] of "detected by")' },
         { header: "D", value: "[detection]" },
-        { header: "RPN", value: "[RPN]" },
-        { header: "AP", value: "[AP]" },
+        // With the severity of this row's failure mode: a cause of several has its own RPN under each (#342).
+        { header: "RPN", value: "above [severity] * [occurrence] * [detection]" },
+        { header: "AP", value: "lookup([AP table], above [severity], [occurrence], [detection])" },
       ],
     },
     {

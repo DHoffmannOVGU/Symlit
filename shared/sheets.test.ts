@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import processFmea from "../server/templates/process-fmea.json";
 import requirementsFulfilment from "../server/templates/requirements-fulfilment.json";
+import { printExpression, readCondition, readFormula } from "./expression";
 import { projectFileSchema } from "./project-file";
 import { graphFromFlows, withCalculatedValues, type GraphElement, type RelatedGraph } from "./related-formula";
 import { buildSheetTable, leftOutText, readProjectSheets, sheetSchema, sheetTableRows, type Sheet } from "./sheets";
@@ -297,7 +298,7 @@ test("a formula of the type that gives nothing is said, not left as an empty cel
 test("the Requirements fulfilment template's sheets say where every requirement stands", () => {
   const file = projectFileSchema.parse(requirementsFulfilment);
   const sheets = readProjectSheets((file.referencedMetamodels![0].project as { sheets?: unknown }).sheets);
-  assert.deepEqual(sheets.map((entry) => entry.name), ["Requirements fulfilment", "Allocation by element"]);
+  assert.deepEqual(sheets.map((entry) => entry.name), ["Requirements fulfilment", "Allocation by element", "Requirements"]);
   const graph = graphFromFlows(withCalculatedValues(file.views));
   const fulfilment = buildSheetTable(sheets[0], graph);
   assert.deepEqual(fulfilment.problems, []);
@@ -326,4 +327,96 @@ test("the Requirements fulfilment template's sheets say where every requirement 
     ["SR-03", "Consumption of about 12 Wh/km loaded", "failed"],
     ["SR-06", "250 W continuous rated power", "verified"],
   ]);
+
+  // The requirements alone, in one row each, also when no need leads to them (#553).
+  const graphWithoutNeeds = graphFromFlows(withCalculatedValues(file.views.map((view) => ({ ...view, edges: view.edges.filter((edge) => (edge.data as { label?: string }).label !== "refined by") }))));
+  const requirements = buildSheetTable(sheets[2], graphWithoutNeeds);
+  assert.deepEqual([requirements.problems, requirements.leftOut], [[], []]);
+  assert.deepEqual(sheetTableRows(requirements).map((row) => row[0]), ["SR-01", "SR-02", "SR-03", "SR-04", "SR-05", "SR-06", "SR-07", "SR-08"]);
+  assert.deepEqual(sheetTableRows(requirements).find((row) => row[0] === "SR-07")!.slice(3), ["", "not allocated"]);
+});
+
+/** A hazard log in which one cause leads to two hazards (#342). */
+const hazards: RelatedGraph = {
+  elements: [
+    element("a", "Area", "Tunnel", { severity: 1, factor: 2 }),
+    element("fire", "Hazard", "Fire", { severity: 10 }),
+    element("smoke", "Hazard", "Smoke", { severity: 9 }),
+    element("leak", "Cause", "Leak", { likelihood: 2 }),
+    element("spark", "Cause", "Spark", { likelihood: 3 }),
+  ],
+  relationships: [
+    link("a", "has", "fire"),
+    link("a", "has", "smoke"),
+    link("leak", "can lead to", "fire"),
+    { ...link("leak", "can lead to", "smoke"), attributes: element("l", "", "", { exposure: 5 }).attributes },
+    link("spark", "can lead to", "smoke"),
+  ],
+};
+const hazardLog = (value: string, more: Partial<Sheet["levels"][number]> = {}) =>
+  sheet([
+    { type: "Area", columns: [{ header: "Area", value: "name" }] },
+    { type: "Hazard", relationship: "has", columns: [{ header: "Hazard", value: "name" }] },
+    { type: "Cause", relationship: "can lead to", direction: "incoming", columns: [{ header: "Cause", value: "name" }, { header: "Risk", value }], ...more },
+  ]);
+const risks = (log: Sheet, of = hazards) => sheetTableRows(buildSheetTable(log, of)).map((row) => row.slice(1));
+
+test("above [x] reads the level above in the same row: a shared cause has a risk with each hazard (#342)", () => {
+  // The nearest level that has it: the hazard's severity, not the area's.
+  assert.deepEqual(risks(hazardLog("above [severity] * [likelihood]")), [["Fire", "Leak", "20"], ["Smoke", "Leak", "18"], ["Smoke", "Spark", "27"]]);
+  // Further up when the hazard has none, and inside an aggregate and a condition.
+  assert.deepEqual(risks(hazardLog("above [factor] * [likelihood]")).map((row) => row[2]), ["4", "4", "6"]);
+  assert.deepEqual(risks(hazardLog('count(of "can lead to" where [severity] < above [severity])')).map((row) => row[2]), ["1", "0", "0"]);
+  assert.deepEqual(risks(hazardLog('if(above [severity] >= 10, "stop", "go")')).map((row) => row[2]), ["stop", "go", "go"]);
+  assert.equal(buildSheetTable(hazardLog("above [severity] * [likelihood]"), hazards).rows[1][3]?.number, 18);
+});
+
+test("above [x] orders a level within its row, too", () => {
+  // Under a severity of 10 the likelier cause comes first, otherwise the less likely one.
+  const both: RelatedGraph = { ...hazards, relationships: [...hazards.relationships, link("spark", "can lead to", "fire")] };
+  const ordered = hazardLog("[likelihood]", { sortBy: "if(above [severity] = 10, -[likelihood], [likelihood])" });
+  assert.deepEqual(risks(ordered, both).map((row) => row[1]), ["Spark", "Leak", "Leak", "Spark"]);
+});
+
+test("above [x] stays empty while the nearest value is missing, and says when there is nothing to read", () => {
+  const open: RelatedGraph = {
+    ...hazards,
+    elements: hazards.elements.map((entry) => (entry.id === "smoke" ? { ...entry, attributes: entry.attributes.map((attribute) => ({ ...attribute, value: "" })) } : entry)),
+  };
+  const table = buildSheetTable(hazardLog("above [severity] * [likelihood]"), open);
+  assert.deepEqual(sheetTableRows(table).map((row) => row[3]), ["20", "", ""]);
+  assert.deepEqual(table.problems, []);
+
+  assert.deepEqual(buildSheetTable(hazardLog("above [weight]"), hazards).problems, ['Column "Risk" for Leak (and 2 more): No level above has an attribute "weight".']);
+  assert.match(buildSheetTable(sheet([{ type: "Hazard", columns: [{ header: "Risk", value: "above [severity]" }] }]), hazards).problems[0], /there is no level above it/);
+  assert.match(buildSheetTable(hazardLog("above 3"), hazards).problems[0], /After above comes an attribute in square brackets/);
+});
+
+test("only a sheet's column can read a level above", () => {
+  assert.throws(() => readFormula("above [severity] * 2", { related: true }), /only a sheet's column can use it/);
+  assert.throws(() => readCondition("above [severity] > 2"), /only a sheet's column can use it/);
+  assert.equal(printExpression(readFormula("above  [severity]*[likelihood]", { related: true, above: true })), "above [severity] * [likelihood]");
+});
+
+test("the Process FMEA form gives a cause of two failure modes the RPN and action priority of each row (#342)", () => {
+  const file = projectFileSchema.parse(processFmea);
+  const [form] = readProjectSheets((file.referencedMetamodels![0].project as { sheets?: unknown }).sheets);
+  const rowsOf = (views: typeof file.views) => {
+    const table = buildSheetTable(form, graphFromFlows(withCalculatedValues(views)));
+    assert.deepEqual(table.problems, []);
+    const at = (name: string) => table.columns.findIndex((column) => column.header === name);
+    return sheetTableRows(table).map((row) => ["Failure mode", "S", "Cause", "O", "D", "RPN", "AP"].map((name) => row[at(name)]));
+  };
+  const before = rowsOf(file.views);
+  const [mode, , , occurrence, detection] = before.find((row) => row[2] === "Worn bit")!;
+  const other = before.find((row) => row[1] !== "" && row[1] !== "9" && row[0] !== mode)!;
+  const nodes = file.views.flatMap((view) => view.nodes);
+  const idOf = (label: string) => nodes.find((node) => (node.data as { label?: string }).label === label)!.id;
+  const [first, ...rest] = file.views;
+  const example = file.views.flatMap((view) => view.edges).find((edge) => (edge.data as { label?: string }).label === "caused by")!;
+  const shared = [{ ...first, edges: [...first.edges, { ...example, id: "edge_shared", source: idOf(other[0]), target: idOf("Worn bit") }] }, ...rest];
+  const worn = rowsOf(shared).filter((row) => row[2] === "Worn bit");
+  assert.equal(worn.length, 2);
+  for (const row of worn) assert.equal(Number(row[5]), Number(row[1]) * Number(occurrence) * Number(detection), row.join(" | "));
+  assert.notEqual(worn[0][5], worn[1][5]);
 });

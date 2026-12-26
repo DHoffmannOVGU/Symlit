@@ -18,6 +18,13 @@ export const sharePath = (token: string) => `/s/${token}`;
 export function registerShareRoutes(app: Express, config: AppConfig) {
   const hosted = isHosted(config);
 
+  // A link may be passed on, but its page should not end up in search engines. The page itself
+  // is served like every other one.
+  app.get(sharePath(":token"), (_req, res, next) => {
+    res.setHeader("X-Robots-Tag", "noindex");
+    next();
+  });
+
   app.put(api.shares.enable.path, async (req, res) => {
     if (!hosted) {
       return res.status(403).json({ message: "Share links are part of the hosted edition." });
@@ -43,7 +50,6 @@ export function registerShareRoutes(app: Express, config: AppConfig) {
       res.status(404).json({ message: "This link is not shared (anymore)." });
       return null;
     }
-    // A link may be passed on, but its pages should not end up in search engines.
     res.setHeader("X-Robots-Tag", "noindex");
     return share;
   };

@@ -90,7 +90,7 @@ export function useCanvasInsertion() {
         const insertedNode = api.nodes.get.responses[200].parse(
           await nodeRes.json(),
         );
-        if (!insertedNode) throw new Error("Inserted node not found");
+        if (!insertedNode) throw new Error("Inserted element not found");
 
         // The placed element is selected alone. Only elements whose selection changes are
         // copied, so the other cards keep their displayed object and do not re-render.
@@ -122,7 +122,7 @@ export function useCanvasInsertion() {
         toast({
           variant: "destructive",
           title: "Error",
-          description: "Failed to insert node. Please try again.",
+          description: "Failed to insert the element. Please try again.",
         });
       }
     },

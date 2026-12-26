@@ -176,7 +176,7 @@ guide(
       await g.click(page.getByTestId("button-add-rule"));
     });
     const rules = page.getByTestId("model-rules-panel");
-    await g.step("Replace **New descriptor rule** with `Overloaded`.", () => g.type(rules.getByLabel("Rule name").last(), "Overloaded"));
+    await g.step("Replace **New rule** with `Overloaded`.", () => g.type(rules.getByLabel("Rule name").last(), "Overloaded"));
     await g.step("In the line below the name, type `for Trailer where [load] > [max load]`.", () =>
       g.type(rules.getByTestId("rule-text").last(), "for Trailer where [load] > [max load]"),
     );

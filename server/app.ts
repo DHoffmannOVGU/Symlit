@@ -8,6 +8,9 @@ import { log } from "./log";
 import { IMPORT_LIMIT_MB, REQUEST_LIMIT_MB } from "@shared/import-limits";
 import { api } from "@shared/routes";
 
+/** A share link opens its project for whoever knows it, so the log leaves its token out. */
+export const loggedPath = (path: string) => path.replace(/^(\/api\/shares\/)[^/]+/i, "$1…");
+
 export interface CreatedApp {
   app: express.Express;
   httpServer: Server;
@@ -62,7 +65,7 @@ export async function createApp(
       if (!req.path.startsWith("/api")) return next();
       const start = Date.now();
       res.on("finish", () => {
-        log(`${req.method} ${req.path} ${res.statusCode} in ${Date.now() - start}ms`);
+        log(`${req.method} ${loggedPath(req.path)} ${res.statusCode} in ${Date.now() - start}ms`);
       });
       next();
     });

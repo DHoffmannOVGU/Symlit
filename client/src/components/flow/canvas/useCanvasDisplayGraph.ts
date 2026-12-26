@@ -1,7 +1,8 @@
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useMemo, useRef } from "react";
-import type { DiagramNode as Node } from "../types";
+import type { DiagramEdge as Edge, DiagramNode as Node } from "../types";
+import { relationshipName } from "./relationship-name";
 import { type CustomEdgeData } from "../edges/CustomEdges";
 import { evaluateModelRuleResults, supportsModelRules } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
@@ -189,9 +190,21 @@ export function useCanvasDisplayGraph({
     ],
   );
 
+  // What a screen reader says for a relationship; React Flow's own text gives the ids of its ends.
+  const relationshipNames = useMemo(() => {
+    const names = new Map(ruleNodes.map((node) => [node.id, (node.data as { label?: string } | undefined)?.label?.trim()]));
+    return new Map(edges.map((edge) => [edge.id, relationshipName(edge, names)]));
+  }, [edges, ruleNodes]);
+  const namedCache = useRef(new WeakMap<Edge, { name: string; notFollowed: boolean; edge: Edge }>());
+
   const displayEdges = useMemo(
     () =>
       edges.map((edge) => {
+        const name = relationshipNames.get(edge.id) ?? "Relationship";
+        // Its decision took another outcome, or no sequence gets to where it starts (#219).
+        const notFollowed = reach?.notFollowed.has(edge.id) ?? false;
+        const known = namedCache.current.get(edge);
+        if (known?.name === name && known.notFollowed === notFollowed) return known.edge;
         const edgeData = (edge.data as CustomEdgeData | undefined) ?? {
           edgeType:
             (edge.type as CustomEdgeData["edgeType"] | undefined) ||
@@ -201,12 +214,15 @@ export function useCanvasDisplayGraph({
           edgeData.edgeType === "aggregation"
             ? { ...edge, zIndex: Math.max(edge.zIndex ?? 0, 10) }
             : edge;
-        // Its decision took another outcome, or no sequence gets to where it starts (#219).
-        return reach?.notFollowed.has(edge.id)
-          ? { ...baseEdge, data: { ...edgeData, ...baseEdge.data, notFollowed: true } }
-          : baseEdge;
+        const named: Edge = {
+          ...baseEdge,
+          ariaLabel: name,
+          ...(notFollowed ? { data: { ...edgeData, notFollowed } } : {}),
+        };
+        namedCache.current.set(edge, { name, notFollowed, edge: named });
+        return named;
       }),
-    [edges, reach],
+    [edges, relationshipNames, reach],
   );
 
   return {

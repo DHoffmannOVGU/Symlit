@@ -88,6 +88,15 @@
   elements or relationships by it, a second click the other way round, a third
   as before. Empty cells come last, and rows stay where they are while a value
   is being typed.
+- **A sheet's column reads the levels above in its row** (#342): `above [severity] * [likelihood]` takes the severity
+  of the row's own hazard, so a cause under two hazards has a risk with each. The Process FMEA template's RPN and
+  AP columns do so; sheets that exist keep their columns until they are changed.
+- **A click on a sheet's cell opens its element** (part of #493), in the diagram that shows it. The
+  sheet's answer names the diagrams (`shownIn`).
+- **Rows can be added in the table** (part of #489): **Add element** under the rows, with the type chosen beside it.
+  `Enter` goes to the same column of the next row, `Shift + Enter` to the one before.
+- The Requirements fulfilment template has a third sheet, **Requirements** (#553): one row per system requirement, with
+  what satisfies it, also when no stakeholder need leads to it.
 - **More units** (#324, #325, #365, #404, #437): money with prefixes and words
   (k€, Mio. €, bn $), mol, Wp, cal, and the units of building physics
   (W/m²K, kKh). K, °C and °F convert with their zero points in unit checks:
@@ -247,7 +256,7 @@
   (radians), `rad(degrees)` and `deg(radians)`, `pi`, and `today()`. A date
   in quotes calculates as a date: `("2026-12-13" - [launch date]) / 365.25`.
   (#175)
-- Magic layout: one click (the wand next to Auto layout) arranges a diagram
+- Auto layout (named Magic layout in earlier builds): one click arranges a diagram
   so that it reads well. Relationships run in horizontal and vertical lines
   only, around the elements, and attach to the side that faces where they go;
   several on one side are spread out, and labels get a place of their own.
@@ -258,7 +267,7 @@
   picture. Also without the editor: `POST /api/views/:id/layout` lays out a
   stored diagram and saves it. Moving an element afterwards redraws its
   relationships the ordinary way.
-  In a model with Behaviors or Events, Magic layout follows the flow: steps
+  In a model with Behaviors or Events, Auto layout follows the flow: steps
   and the objects they hand on run left to right in flow order, the other
   relationships run the same way, and parts of the diagram the flow does not
   reach are placed below it.
@@ -407,6 +416,12 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
+  and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
+  In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a
+  *Model rule* or a *Metamodel rule*. The attribute kinds *List* and *Table* are called **Choice** and **Lookup table**.
+  Screen readers hear a relationship by its label and the names of its ends. Only words change: models, files,
+  formulas and the API's paths and fields stay as they are.
 - **Update from pattern** compares each value on its own (#527): a copy adapted in one value takes over
   the pattern's changes to others and keeps its own. Only a value changed in both is a conflict, listed
   by itself with both values. Copies inserted before this are compared as a whole until their next update.
@@ -420,6 +435,10 @@
   the panel, as Validate and exports already calculated it, and messages are
   the same in both places: `"capacity" of this element holds "78 Ah", which
   is not a number.` (#269)
+- **One layout button** (#513): **Auto layout** now does what the wand (Magic layout) did, and the wand is
+  gone. Lines run around elements and a diagram drawn from left to right no longer becomes one long row.
+  Rows arranged by hand are not kept. The button shows while it is working, and the timeline records a
+  layout as one step, with the lines it redrew.
 - **Empty values in formulas** (#279, #372): when there are related elements
   and one of them has no value to take, or a `where` cannot be decided for it,
   the result stays empty and names the element and attribute, instead of
@@ -500,8 +519,12 @@
   that cannot have a value is refused with the reason, worked out once and
   given to every attribute of the loop (before: retried per attribute, with
   a different message on some).
+- **Restoring a metamodel reaches its models**, as saving it does: elements take back the type's formula, unit
+  or range, and relationships their name. They kept the later ones, and later changes of the type passed them by.
 - **A sheet says what it leaves out** (#515): a requirement that no stakeholder need leads to, or that no
   system element satisfies, has no row. It is now named above the table, and under it in the Excel file.
+- **Share links**: a copy is made when *Open a copy* was pressed in that tab. Shared pages ask search engines
+  not to list them, and the server's log leaves out the token of a link.
 - **Eight things that misled people** (found by playing people's goals through the interface, see
   `scenarios/`):
   - A number field takes `3,2` as 3.2 instead of 32 (#483). What can mean two numbers (`1,200`) is asked
@@ -515,6 +538,8 @@
   - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
     hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
   - Reversing a relationship turns its arrowhead with it (#499).
+- **Restoring keeps a model's rules** also when none of the present diagrams stays: they go to a diagram the
+  restore brings back. They were gone from the model.
 - **An aggregate that leaves out some related elements says so** (#447): a
   relationship to a supertype reaches subtypes of which only some have the
   attribute added up, and the others were skipped without a word, so

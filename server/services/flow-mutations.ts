@@ -24,11 +24,10 @@ import {
   flowSyncInputSchema,
 } from "@shared/routes";
 import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
-import { changedTypeAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
-import { isMagicNodeType } from "@shared/metamodel-setup";
+import { changedTypeAttributes, type TypeAttributeChange } from "@shared/type-attributes";
 import { canonical } from "./timeline-engine";
 import { chunks } from "./chunks";
-import { setNodesData } from "./node-data";
+import { followTypeChanges, relabelModelRelationships, renamedRelationships, type FollowedTypeChanges } from "./metamodel-changes";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
 /**
@@ -302,113 +301,6 @@ export async function deleteUnplacedNodes(
   return deleted.length;
 }
 
-const labelOf = (data: unknown) => {
-  const label = data && typeof data === "object" && !Array.isArray(data) ? (data as { label?: unknown }).label : undefined;
-  return typeof label === "string" ? label.trim() : "";
-};
-
-/**
- * The relationships of a metamodel diagram whose name a save changes: their
- * id and new name. A relationship that is new or removed is not renamed.
- */
-export function renamedRelationships(
-  stored: Array<{ id: string; data?: unknown }>,
-  saved: Array<{ id: string; data?: unknown }>,
-): Map<string, string> {
-  const before = new Map(stored.map((edge) => [edge.id, labelOf(edge.data)]));
-  const renamed = new Map<string, string>();
-  for (const edge of saved) {
-    const previous = before.get(edge.id);
-    if (previous !== undefined && previous !== labelOf(edge.data)) renamed.set(edge.id, labelOf(edge.data));
-  }
-  return renamed;
-}
-
-/**
- * Gives the model relationships that record a renamed metamodel relationship
- * (`data.relationId`) its new name, in the projects of the metamodel's owner.
- * Returns how many changed.
- */
-async function relabelModelRelationships(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  renamed: Map<string, string>,
-  userId: number,
-): Promise<number> {
-  let relabeled = 0;
-  for (const [relationId, label] of Array.from(renamed)) {
-    const rows = await tx
-      .select({ id: edges.id, data: edges.data })
-      .from(edges)
-      .innerJoin(views, eq(edges.viewId, views.id))
-      .innerJoin(projects, eq(views.projectId, projects.id))
-      .where(and(eq(projects.userId, userId), sql`${edges.data}->>'relationId' = ${relationId}`));
-    for (const row of rows) {
-      if (labelOf(row.data) === label) continue;
-      const { label: _previous, ...rest } = (row.data ?? {}) as Record<string, unknown>;
-      await tx
-        .update(edges)
-        .set({ data: label ? { ...rest, label } : rest })
-        .where(eq(edges.id, row.id));
-      relabeled += 1;
-    }
-  }
-  return relabeled;
-}
-
-/** Elements in models that took over a type's changed formula, unit or range, by project. */
-export type FollowedTypeChanges = Map<number, string[]>;
-
-/**
- * Gives the elements made from a type the formulas, units (#280) and ranges
- * (#308) a metamodel save changed on it, where they still have the type's
- * previous one; an element whose formula or range differs was changed on purpose and keeps its own.
- * A subtype that took over the change passes it on in turn, to its own
- * subtypes and to the elements made from it. Only projects of the metamodel's
- * owner are looked through. Only model elements are
- * reported: the subtypes are types, not elements in models.
- */
-async function followTypeChanges(
-  tx: Transaction,
-  changes: TypeAttributeChange[],
-  userId: number,
-): Promise<FollowedTypeChanges> {
-  // Each element's attributes as changed so far: a later round reads these, not the stored ones.
-  const changed = new Map<string, { projectId: number; type: string; data: Record<string, unknown> }>();
-  let pending = changes;
-  while (pending.length > 0) {
-    const passedOn: TypeAttributeChange[] = [];
-    for (const attrId of Array.from(new Set(pending.map((change) => change.attrId)))) {
-      const rows = await tx
-        .select({ id: nodes.id, projectId: nodes.projectId, type: nodes.type, data: nodes.data })
-        .from(nodes)
-        .innerJoin(projects, eq(nodes.projectId, projects.id))
-        .where(and(eq(projects.userId, userId), sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`));
-      for (const row of rows) {
-        const data = changed.get(row.id)?.data ?? ((row.data ?? {}) as Record<string, unknown>);
-        const attributes = followTypeAttributeChanges(data.attributes, pending);
-        if (!attributes) continue;
-        const next = { ...data, attributes };
-        changed.set(row.id, { projectId: row.projectId, type: row.type, data: next });
-        // A subtype passes the change on. Each round only changes formulas
-        // and ranges that still are the change's previous ones, so this ends.
-        if (isMagicNodeType(row.type)) passedOn.push(...changedTypeAttributes(row.projectId, row.id, data, next));
-      }
-    }
-    pending = passedOn;
-  }
-  const followed: FollowedTypeChanges = new Map();
-  const updates: Array<{ id: string; data: unknown }> = [];
-  for (const [id, { projectId, type, data }] of Array.from(changed)) {
-    updates.push({ id, data });
-    if (isMagicNodeType(type)) continue;
-    const ids = followed.get(projectId) ?? [];
-    ids.push(id);
-    followed.set(projectId, ids);
-  }
-  await setNodesData(tx, updates);
-  return followed;
-}
-
 export async function syncFlow(
   viewId: number,
   newNodes: SyncFlowNodeInput[],
@@ -418,7 +310,7 @@ export async function syncFlow(
   validateFlowRecords(newNodes, newEdges);
 
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
-  if (!view) throw new NotFoundError("View not found");
+  if (!view) throw new NotFoundError("Diagram not found");
 
   const [project] = await db
     .select({
@@ -464,7 +356,7 @@ export async function syncFlow(
     // and the second overwrote the first. NO KEY UPDATE still lets elements
     // be placed in the diagram meanwhile (that only needs a key-share lock).
     const [locked] = await tx.select({ id: views.id }).from(views).where(eq(views.id, viewId)).for("no key update");
-    if (!locked) throw new NotFoundError("View not found");
+    if (!locked) throw new NotFoundError("Diagram not found");
     if (options.baseRevision !== undefined) {
       const stored = await currentRevision(viewId, tx);
       if (stored !== null && stored !== options.baseRevision) throw new FlowConflictError();
@@ -626,7 +518,7 @@ export async function insertNodeIntoView(
   position: { x: number; y: number },
 ): Promise<void> {
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
-  if (!view) throw new NotFoundError("View not found");
+  if (!view) throw new NotFoundError("Diagram not found");
 
   const [project] = await db
     .select({
@@ -638,12 +530,12 @@ export async function insertNodeIntoView(
   if (!project) throw new NotFoundError("Project not found");
 
   const [node] = await db.select().from(nodes).where(eq(nodes.id, nodeId));
-  if (!node) throw new NotFoundError("Node not found");
+  if (!node) throw new NotFoundError("Element not found");
   const canReference =
     node.projectId === view.projectId ||
     (project.referencedMetamodels ?? []).includes(node.projectId);
   if (!canReference) {
-    throw new ForeignElementError("Node does not belong to this project or a referenced metamodel");
+    throw new ForeignElementError("Element does not belong to this project or a referenced metamodel");
   }
 
   await db.transaction(async (tx) => {

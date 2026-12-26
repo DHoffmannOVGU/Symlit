@@ -1147,7 +1147,13 @@ export const api = {
       method: 'POST' as const,
       path: '/api/projects/:projectId/timeline/steps/:step/restore',
       responses: {
-        200: z.object({ step: timelineStepSchema, undoneSteps: z.number().int().positive() }),
+        200: z.object({
+          step: timelineStepSchema,
+          undoneSteps: z.number().int().positive(),
+          /** As for a save (`flow.sync`): what restoring a metamodel changed in the models made from it. */
+          relabeled: z.number().optional(),
+          followedTypeChanges: z.number().optional(),
+        }),
         404: errorSchemas.notFound,
         409: errorSchemas.validation,
       },

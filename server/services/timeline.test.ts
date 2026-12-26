@@ -294,7 +294,7 @@ describe("recording steps", () => {
     await insertNodeIntoView(second.id, id("a"), { x: 50, y: 60 });
     const recorded = (await steps(project.id)).slice(base);
     assert.deepEqual(recorded.map((step) => [step.kind, step.title, step.viewId]), [["element-placed", 'Placed "Arm" in the diagram', second.id]]);
-    await assert.rejects(() => insertNodeIntoView(second.id, "no-such-element", { x: 0, y: 0 }), /Node not found/);
+    await assert.rejects(() => insertNodeIntoView(second.id, "no-such-element", { x: 0, y: 0 }), /Element not found/);
     assert.equal((await steps(project.id)).length, base + 1);
   });
 

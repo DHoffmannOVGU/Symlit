@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useWarnBeforeUnload } from "@/components/editing/useWarnBeforeUnload";
+import { openingElement } from "@/lib/open-element";
 import {
   dispatchDiagramEvent,
   subscribeDiagramEvent,
@@ -49,6 +50,8 @@ export function useDiagramLeaveConfirmation({
   const [location, setLocation] = useLocation();
   const lastLocationRef = useRef(location);
   const pendingLocationRef = useRef<string | null>(null);
+  /** The element to open where the pending address leads. */
+  const pendingElementRef = useRef<string | undefined>(undefined);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
 
@@ -70,10 +73,11 @@ export function useDiagramLeaveConfirmation({
       subscribeDiagramEvent("diagram-leave-request", (detail) => {
         if (!detail.href) return;
         if (!unsaved) {
-          setLocation(detail.href);
+          setLocation(detail.href, openingElement(detail.openNodeId));
           return;
         }
         pendingLocationRef.current = detail.href;
+        pendingElementRef.current = detail.openNodeId;
         setLeaveDialogOpen(true);
         setSuspendFlowLoad(true);
       }),
@@ -88,6 +92,7 @@ export function useDiagramLeaveConfirmation({
       return;
     }
     pendingLocationRef.current = location;
+    pendingElementRef.current = undefined;
     setSuspendFlowLoad(true);
     setLocation(lastLocationRef.current);
     setLeaveDialogOpen(true);
@@ -106,7 +111,7 @@ export function useDiagramLeaveConfirmation({
     setLeaveDialogOpen(false);
     if (pending) {
       lastLocationRef.current = pending;
-      setLocation(pending);
+      setLocation(pending, openingElement(pendingElementRef.current));
     }
   }, [setLocation, setSuspendFlowLoad]);
 
@@ -124,7 +129,7 @@ export function useDiagramLeaveConfirmation({
       setSuspendFlowLoad(false);
       setLeaveDialogOpen(false);
       lastLocationRef.current = pending;
-      setLocation(pending);
+      setLocation(pending, openingElement(pendingElementRef.current));
     } catch {
       // Save failure toast is handled in mutation; keep dialog open.
     } finally {
