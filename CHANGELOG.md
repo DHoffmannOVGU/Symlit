@@ -394,6 +394,10 @@
 - **Update from pattern** compares each value on its own (#527): a copy adapted in one value takes over
   the pattern's changes to others and keeps its own. Only a value changed in both is a conflict, listed
   by itself with both values. Copies inserted before this are compared as a whole until their next update.
+- **The elements a pattern is saved from follow it** (#536): the Save pattern dialog has a tick, on at first,
+  that makes them the pattern's first copy, so **Update from pattern** offers them its changes too. Before,
+  the unit drawn first stayed behind without a word. Patterns saved before this are not linked. API:
+  `POST /api/projects/:id/patterns` answers with `origins`.
 - Derived Formulas are calculated in the editor by the same calculator as
   everywhere else (the panel, the table and new elements from a type had
   their own). A loop of Derived Formulas that settles now shows its value in
