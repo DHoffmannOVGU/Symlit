@@ -12,7 +12,7 @@ findings are in the [changelog](../../CHANGELOG.md) and the git history.
 4. **Consistency and standards:** one name per concept, the same tab/button in the same place in both project kinds, familiar shortcuts (Ctrl+S, Delete, Ctrl+Z).
 5. **Error prevention:** block relationships the metamodel forbids before they are drawn; confirm destructive actions.
 6. **Recognition rather than recall:** labelled tools instead of bare icons, types shown on elements, hints where the action happens.
-7. **Flexibility and efficiency:** shortcuts, drag *and* click to add, multi-select, Auto Layout for experts.
+7. **Flexibility and efficiency:** shortcuts, drag *and* click to add, multi-select, Auto layout for experts.
 8. **Aesthetic and minimalist design:** every panel competes with the canvas; show the diagram, not chrome.
 9. **Help users recover from errors:** validation messages that say which element and what to do.
 10. **Help and documentation:** contextual (the coach, "Show me"), searchable, short.

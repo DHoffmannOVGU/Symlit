@@ -56,7 +56,7 @@ export function InheritAttributesDialog({
         <DialogHeader>
           <DialogTitle>Inherit Attributes</DialogTitle>
           <DialogDescription>
-            Select attributes from a parent node to copy into this node.
+            Select attributes of a parent to copy.
           </DialogDescription>
         </DialogHeader>
 

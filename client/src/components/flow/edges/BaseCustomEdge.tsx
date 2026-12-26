@@ -101,7 +101,7 @@ export const BaseCustomEdge = ({
   const anchoredSourcePosition = sideToPosition(resolvedSourceAnchor.side);
   const anchoredTargetPosition = sideToPosition(resolvedTargetAnchor.side);
 
-  // A route from Magic layout is followed while both ends are where it expects them.
+  // A route from Auto layout is followed while both ends are where it expects them.
   const routed = fitRoute(
     edgeData?.route,
     anchoredSource,
@@ -275,7 +275,7 @@ export const BaseCustomEdge = ({
             <button
               type="button"
               className="inline-flex h-5 w-5 items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-slate-100"
-              title="Switch edge type"
+              title="Switch relationship type"
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.preventDefault();
@@ -288,7 +288,7 @@ export const BaseCustomEdge = ({
             <button
               type="button"
               className="inline-flex h-5 w-5 items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-slate-100"
-              title="Reverse edge direction"
+              title="Reverse direction"
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.preventDefault();
@@ -301,7 +301,7 @@ export const BaseCustomEdge = ({
             <button
               type="button"
               className="inline-flex h-5 w-5 items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-slate-100"
-              title="Edit edge"
+              title="Edit relationship"
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.preventDefault();
@@ -314,7 +314,7 @@ export const BaseCustomEdge = ({
             <button
               type="button"
               className="inline-flex h-5 w-5 items-center justify-center rounded-md text-rose-600 transition-colors hover:bg-rose-50"
-              title="Delete edge"
+              title="Delete relationship"
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.preventDefault();

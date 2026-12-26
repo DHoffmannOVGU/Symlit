@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { autoLayout } from "./support/auto-layout";
 
 // Full-stack checks against the real local server and its throwaway
 // in-memory database: no API mocking.
@@ -190,7 +191,7 @@ test("auto layout spreads out overlapping elements and can be undone", async ({ 
   const before = await positions();
   expect(new Set(before).size).toBe(1);
 
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await expect.poll(async () => new Set(await positions()).size).toBe(3);
   await expect(page.getByTestId("button-save-diagram-header")).toBeEnabled();
 

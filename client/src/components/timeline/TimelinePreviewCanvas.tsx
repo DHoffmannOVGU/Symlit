@@ -1,3 +1,4 @@
+import { CANVAS_ARIA_LABELS } from "../flow/canvas/relationship-name";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Background, BackgroundVariant, ConnectionMode, Controls, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
@@ -183,6 +184,7 @@ export function DisplayOnlyDiagram({
         </div>
       ) : (
         <ReactFlow
+          ariaLabelConfig={CANVAS_ARIA_LABELS}
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}

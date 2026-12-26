@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { autoLayout } from "./support/auto-layout";
 
 // The modeling timeline along the bottom of a project: steps, the marker that
 // looks back and restores, and the session and domain groups over the steps.
@@ -80,7 +81,7 @@ test("a saved change appears as a new step without reloading", async ({ page, re
   const seeded = await seed(request, "Timeline: live");
   await open(page, seeded);
 
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await page.getByTestId("button-save-diagram-header").click();
   await expect(steps(page)).toHaveCount(6);
   await expect(steps(page).last()).toHaveAttribute("data-step-kind", "layout");
@@ -265,7 +266,7 @@ test("restoring makes the earlier state current, adds a step, and can itself be 
   expect(await storedLabels(request, seeded.view.id)).toEqual(["Frame", "Motor"]);
 
   // The restored diagram can be edited and saved as usual.
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await page.getByTestId("button-save-diagram-header").click();
   await expect(page.getByTestId("dialog-save-conflict")).toHaveCount(0);
   await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
@@ -285,7 +286,7 @@ test("unsaved changes have to be saved before looking back", async ({ page, requ
   const seeded = await seed(request, "Timeline: unsaved");
   await open(page, seeded);
 
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
   await steps(page).nth(1).click();
   await expect(page.getByText("Save your changes first", { exact: true })).toBeVisible();
@@ -380,7 +381,7 @@ test("domain phases: start, follow on, begin at an earlier step, rename, recolou
   // No step in it yet: the lane still shows the concept only.
   await expect(domains).toHaveText(["Conceptual"]);
 
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await page.getByTestId("button-save-diagram-header").click();
   await expect(domains).toHaveText(["Conceptual", "Mechanical integration"]);
   timeline = await timelineOf(request, seeded.project.id);
@@ -433,7 +434,7 @@ test("sessions: a new one can be started and named, and renamed from the timelin
   await expect(page.getByTestId("button-timeline-session")).toHaveText("Design review");
   await expect(sessions).toHaveText(["Session 1"]);
 
-  await page.getByTestId("button-toolbar-auto-layout").click();
+  await autoLayout(page);
   await page.getByTestId("button-save-diagram-header").click();
   await expect(sessions).toHaveCount(2);
   await expect(sessions.nth(1)).toHaveAttribute("title", "Session: Design review");

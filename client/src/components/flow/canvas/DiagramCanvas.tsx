@@ -1,3 +1,4 @@
+import { CANVAS_ARIA_LABELS } from "./relationship-name";
 import { BalanceSpaceFrames } from "@/components/balance/BalanceSpaceFrames";
 import { DiagramLoadError } from "./DiagramLoadError";
 import { RelatedCalculationProvider } from "../related/RelatedCalculationProvider";
@@ -66,6 +67,7 @@ import { useDiagramValidation } from "../hooks/useDiagramValidation";
 import { ScreenshotDialog } from "../dialogs/ScreenshotDialog";
 import { CanvasDeleteDialog } from "./CanvasDeleteDialog";
 import { subscribeDiagramEvent } from "@/lib/diagram-events";
+import { takeElementToOpen } from "@/lib/open-element";
 import { useDiagramHelpContent } from "./useDiagramHelpContent";
 import { useDiagramCanvasPreferences } from "./useDiagramCanvasPreferences";
 import { useDiagramLeaveConfirmation } from "./useDiagramLeaveConfirmation";
@@ -143,7 +145,7 @@ function FlowInner({
     isSaving,
     isDirty,
   } = useDiagramSaving();
-  const { autoLayout, magicLayout, layoutSelected, centerSelected } = useLayoutActions(viewId);
+  const { autoLayout, isLayingOut, layoutSelected, centerSelected } = useLayoutActions(viewId);
   const handleAddNode = useAddElement();
 
   const {
@@ -337,6 +339,15 @@ function FlowInner({
     return () => window.clearTimeout(timer);
   }, [diagramStore, isLoading, viewId]);
 
+  // Reached from a sheet's cell: the element it is about opens (#493).
+  useEffect(() => {
+    if (!isCanvasReady) return;
+    const nodeId = takeElementToOpen((id) => diagramStore.getState().nodes.some((node) => node.id === id));
+    if (!nodeId) return;
+    openNodePanel(nodeId);
+    void fitView({ ...canvasFitOptions(300), nodes: [{ id: nodeId }] });
+  }, [diagramStore, fitView, isCanvasReady, openNodePanel]);
+
   const onNodesChange = useDiagramStore((state) => state.onNodesChange);
   const onEdgesChange = useDiagramStore((state) => state.onEdgesChange);
 
@@ -416,6 +427,7 @@ function FlowInner({
           metamodelNodeTypeOptions={metamodelNodeTypeOptions}
           onInlineNodeFieldChange={handleInlineNodeFieldChange}
           onInlineEdgeFieldChange={handleInlineEdgeFieldChange}
+          onAddElement={handleAddNode}
           displayMode="table"
           onDisplayModeChange={(mode) => onDisplayModeChange?.(mode)}
         />
@@ -424,6 +436,7 @@ function FlowInner({
           value={edgeRelationConfirmationValue}
         >
         <ReactFlow
+          ariaLabelConfig={CANVAS_ARIA_LABELS}
           nodes={displayNodes}
           edges={canvasEdges}
           onNodesChange={onNodesChange}
@@ -514,7 +527,7 @@ function FlowInner({
               patternUpdate.hasCopies && !patternUpdate.loading ? () => void patternUpdate.start() : undefined
             }
             onAutoLayout={autoLayout}
-            onMagicLayout={() => void magicLayout()}
+            isLayingOut={isLayingOut}
             onLayoutSelected={layoutSelected}
             onCenterSelected={centerSelected}
             onScreenshot={takeScreenshot}
@@ -524,7 +537,7 @@ function FlowInner({
         </EdgeRelationConfirmationProvider>
       ) : (
         <div className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">
-          Loading view…
+          Loading diagram…
         </div>
       )}
       </div>

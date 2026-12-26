@@ -10,8 +10,9 @@ import { useCanvasTableRows } from "./useCanvasTableRows";
 import { sameTableRowProps } from "./table-row-equality";
 import { sortKeyOf, type TableSort } from "./table-sort";
 import { useSortedRows } from "./useSortedRows";
+import type { AddElementOptions } from "../hooks/useAddElement";
 import { DateInput } from "../panels/node-attribute/DateInput";
-import { memo, useCallback, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Card,
   CardContent,
@@ -38,10 +39,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ElementIcon } from "@/components/symbols/ElementIcon";
-import { ArrowDown as ArrowDownIcon, ArrowDownRight as ArrowDownRightIcon, ArrowUp as ArrowUpIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
+import { ArrowDown as ArrowDownIcon, ArrowDownRight as ArrowDownRightIcon, ArrowUp as ArrowUpIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Plus as PlusIcon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ProjectType } from "@shared/schema";
-import { magicRelationTypeCatalog } from "@shared/metamodel-setup";
+import { getConfiguredMagicNodeTypes, magicNodeTypeCatalog, magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
 import { elementInk, elementTint, withAlpha } from "@/lib/element-colors";
 import { isCalculatedAttribute } from "@shared/related-formula";
@@ -101,6 +102,10 @@ export interface CanvasTableModeProps {
   selectedEdgeId: string | null;
   instanceNodeTypeOptions: Array<{ value: string; label: string }>;
   metamodelNodeTypeOptions: Array<{ value: string; label: string }>;
+  /** The types a new row can have; none in a model without a metamodel. */
+  newRowTypes: Array<{ value: string; label: string }>;
+  /** Adds an element of that type (undefined: of none) and gives its id. */
+  onAddRow: (type: string | undefined) => string;
   onSelectNode: (id: string) => void;
   onSelectEdge: (id: string) => void;
   onOpenNodePanel: (id: string) => void;
@@ -298,6 +303,70 @@ const onRowKey = (select: () => void) => (event: React.KeyboardEvent) => {
   select();
 };
 
+/**
+ * Enter goes to the same column of the next row, as in a spreadsheet, and Shift+Enter to the one before (#489).
+ * Rows that have no field there are passed by. After the last row comes the button that adds one,
+ * so that Enter alone never makes an element.
+ */
+const onCellEnter = (event: React.KeyboardEvent<HTMLElement>) => {
+  if (event.key !== "Enter" || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (!(event.target instanceof HTMLInputElement)) return;
+  const cell = event.target.closest("td");
+  const row = cell?.closest("tr");
+  if (!cell || !row) return;
+  // Without this the key would press the button that gets the focus.
+  event.preventDefault();
+  const { rows } = row.parentElement as HTMLTableSectionElement;
+  const step = event.shiftKey ? -1 : 1;
+  for (let index = row.sectionRowIndex + step; index >= 0 && index < rows.length; index += step) {
+    const field = rows[index].cells[cell.cellIndex]?.querySelector<HTMLInputElement>("input:not(:disabled)");
+    if (!field) continue;
+    field.focus();
+    field.select();
+    return;
+  }
+  if (!event.shiftKey) event.currentTarget.querySelector<HTMLButtonElement>("[data-add-row]")?.focus();
+};
+
+/** Under the elements: the type of a new one, and the button that adds it. */
+function AddRow({
+  rows,
+  types,
+  onAdd,
+}: {
+  rows: NodeTableRow[];
+  types: Array<{ value: string; label: string }>;
+  onAdd: (type: string | undefined) => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  // Until one is picked: the type of the last row that has one of these, so that a list goes on as it began.
+  const known = (value: string | null | undefined) => types.find((type) => type.value === value)?.value;
+  const typeOf = (row: NodeTableRow) => known(row.typeId) ?? known(row.type);
+  const type = known(picked) ?? [...rows].reverse().map(typeOf).find((value) => value !== undefined) ?? types[0]?.value;
+  return (
+    <div className="flex items-center gap-2 border-t border-slate-200 px-3 py-2">
+      <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5" data-add-row data-testid="button-table-add-element" onClick={() => onAdd(type)}>
+        <PlusIcon className="h-4 w-4" /> Add element
+      </Button>
+      {types.length > 0 ? (
+        <select
+          value={type}
+          onChange={(event) => setPicked(event.target.value)}
+          aria-label="Type of the new element"
+          className="h-8 max-w-[260px] rounded-md border border-input bg-background px-2 text-sm"
+          data-testid="select-table-add-type"
+        >
+          {types.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      ) : null}
+    </div>
+  );
+}
+
 type ElementRowProps = Pick<
   CanvasTableModeProps,
   | "projectType"
@@ -344,6 +413,7 @@ const ElementRow = memo(function ElementRow({
       data-state={isSelected ? "selected" : undefined}
       data-testid="table-element-row"
       data-element-name={row.name}
+      data-element-id={row.id}
       className={cn(
         "cursor-pointer",
         isSelected && "bg-sky-50 hover:bg-sky-50",
@@ -399,7 +469,7 @@ const ElementRow = memo(function ElementRow({
           <SelectContent>
             {projectType === "instance" && (
               <SelectItem value="untyped">
-                Unmapped
+                No type
               </SelectItem>
             )}
             {nodeTypeOptions.map((option) => (
@@ -665,6 +735,8 @@ export function CanvasTableMode({
   selectedEdgeId,
   instanceNodeTypeOptions,
   metamodelNodeTypeOptions,
+  newRowTypes,
+  onAddRow,
   onSelectNode,
   onSelectEdge,
   onOpenNodePanel,
@@ -678,6 +750,23 @@ export function CanvasTableMode({
   const relationships = useSortedRows(filteredEdgeTableRows, relationshipSortKey);
   const elementHead = { sort: elements.sort, onSort: elements.toggleSort };
   const relationshipHead = { sort: relationships.sort, onSort: relationships.toggleSort };
+  // A new row's name is ready to be typed over as soon as the row is there.
+  const elementsTable = useRef<HTMLDivElement | null>(null);
+  const added = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!added.current) return;
+    const field = elementsTable.current?.querySelector<HTMLInputElement>(`[data-element-id="${CSS.escape(added.current)}"] input`);
+    if (!field) return;
+    added.current = null;
+    field.focus();
+    field.select();
+  });
+  const addRow = (type: string | undefined) => {
+    const id = onAddRow(type);
+    added.current = id;
+    // It is shown whatever the filter says, like a row that is typed in.
+    onTypeInNode(id);
+  };
   return (
     <div className="h-full w-full overflow-y-auto p-4 md:p-6" data-testid="canvas-table-mode">
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6">
@@ -722,6 +811,7 @@ export function CanvasTableMode({
               {filteredNodeTableRows.length} of {nodeTableRows.length} element
               {nodeTableRows.length === 1 ? "" : "s"}
               {attributeColumns.length > 0 ? ". Attribute values can be edited in place." : ""}
+              {nodeTableRows.length > 0 ? `${attributeColumns.length > 0 ? "" : "."} Enter goes to the next row.` : ""}
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-0">
@@ -733,7 +823,7 @@ export function CanvasTableMode({
                 data-testid="input-node-table-filter"
               />
             </div>
-            <div className="rounded-lg border border-slate-200 bg-card">
+            <div ref={elementsTable} className="rounded-lg border border-slate-200 bg-card" onKeyDownCapture={onCellEnter}>
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50">
@@ -789,6 +879,7 @@ export function CanvasTableMode({
                   )}
                 </TableBody>
               </Table>
+              <AddRow rows={elements.rows} types={newRowTypes} onAdd={addRow} />
             </div>
           </CardContent>
         </Card>
@@ -810,7 +901,7 @@ export function CanvasTableMode({
                 data-testid="input-edge-table-filter"
               />
             </div>
-            <div className="rounded-lg border border-slate-200 bg-card">
+            <div className="rounded-lg border border-slate-200 bg-card" onKeyDownCapture={onCellEnter}>
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50">
@@ -833,7 +924,7 @@ export function CanvasTableMode({
                       >
                         {edgeTableRows.length === 0
                           ? "No relationships in this diagram."
-                          : "No edges match the current filter."}
+                          : "No relationships match the current filter."}
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -870,9 +961,24 @@ export function ConnectedCanvasTableMode(
     | "metamodelNodeTypeOptions"
     | "onInlineNodeFieldChange"
     | "onInlineEdgeFieldChange"
-  >,
+  > & { onAddElement: (options?: AddElementOptions) => string },
 ) {
-  const { projectType } = useDiagramModel();
+  const { onAddElement } = props;
+  const { projectType, metamodelSetup, availablePartDefNodes } = useDiagramModel();
+  const { instanceNodeTypeOptions } = props;
+  // What can be placed: in a metamodel the kinds, in a model the types that are not abstract.
+  const newRowTypes = useMemo(() => {
+    if (projectType !== "instance") {
+      const kinds = new Set(getConfiguredMagicNodeTypes(metamodelSetup));
+      return magicNodeTypeCatalog.filter((kind) => kinds.has(kind.id)).map((kind) => ({ value: kind.label, label: kind.label }));
+    }
+    const abstract = new Set(availablePartDefNodes.filter((type) => type.data?.abstract === true).map((type) => type.id));
+    return instanceNodeTypeOptions.filter((option) => !abstract.has(option.value));
+  }, [availablePartDefNodes, instanceNodeTypeOptions, metamodelSetup, projectType]);
+  const addRow = (type: string | undefined) => {
+    if (projectType !== "instance") return onAddElement({ nodeType: magicNodeTypeCatalog.find((kind) => kind.label === type)?.id });
+    return onAddElement(type ? { typeId: type, typeLabel: newRowTypes.find((option) => option.value === type)?.label } : undefined);
+  };
   const nodeTableFilter = useDiagramStore((state) => state.nodeTableFilter);
   const edgeTableFilter = useDiagramStore((state) => state.edgeTableFilter);
   const setNodeTableFilter = useDiagramStore((state) => state.setNodeTableFilter);
@@ -939,6 +1045,8 @@ export function ConnectedCanvasTableMode(
       {...props}
       {...rows}
       projectType={projectType}
+      newRowTypes={newRowTypes}
+      onAddRow={addRow}
       nodeTableFilter={nodeTableFilter}
       onNodeTableFilterChange={setNodeTableFilter}
       edgeTableFilter={edgeTableFilter}

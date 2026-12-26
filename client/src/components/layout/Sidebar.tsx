@@ -45,6 +45,7 @@ import {
   type SidebarNodeInsertMode,
   type SidebarNodeTransfer,
 } from "./sidebar/SidebarConstants";
+import { openingElement } from "@/lib/open-element";
 import { useProjectExport } from "./sidebar/useProjectExport";
 import { getCanonicalTypeId, getNodeMeta, uniquePaletteItems } from "./sidebar/palette-items";
 import { isElementKind } from "@/components/flow/nodes/element-kinds";
@@ -235,6 +236,20 @@ export function Sidebar({
       return;
     }
     setLocation(href);
+  };
+
+  /** Opens an element's editor: in the open diagram when it shows it, else in the first one that does. */
+  const openElement = (nodeId: string, viewIds: number[]) => {
+    setSheetsDialogOpen(false);
+    if (currentViewId && currentViewNodeIds.has(nodeId)) {
+      dispatchDiagramEvent("diagram-node-action-request", { nodeId, action: "edit" });
+      return;
+    }
+    const [viewId] = viewIds;
+    if (viewId === undefined) return;
+    const href = `/project/${projectId}/view/${viewId}`;
+    if (leavingLoses) dispatchDiagramEvent("diagram-leave-request", { href, openNodeId: nodeId });
+    else setLocation(href, openingElement(nodeId));
   };
 
   const toggleExpanded = (viewId: number, nextOpen?: boolean) => {
@@ -467,6 +482,7 @@ export function Sidebar({
           projectId={projectId}
           projectType={projectType ?? "metamodel"}
           canEdit={visibleRole !== "viewer"}
+          onOpenElement={openElement}
         />
       </MountWhenOpened>
 

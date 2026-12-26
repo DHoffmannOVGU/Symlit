@@ -18,7 +18,8 @@ import type {
   SidebarNodeTransfer,
 } from "@/components/flow/canvas/diagramCanvasTypes";
 
-export type DiagramLeaveRequestDetail = { href: string };
+/** `openNodeId`: the element whose editor opens in the diagram the address leads to. */
+export type DiagramLeaveRequestDetail = { href: string; openNodeId?: string };
 export type ModelRulesToggleRequestDetail = { viewId: number };
 export type MetamodelAiAssistantToggleRequestDetail = { viewId: number };
 export type TutorialSignalDetail = { signal: TutorialSignal };

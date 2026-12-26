@@ -2257,6 +2257,39 @@
                 ]
               }
             ]
+          },
+          {
+            "id": "requirements",
+            "name": "Requirements",
+            "description": "Every system requirement with what satisfies it and where it stands, whether or not a stakeholder need leads to it.",
+            "levels": [
+              {
+                "type": "System requirement",
+                "sortBy": "[id]",
+                "columns": [
+                  {
+                    "header": "ID",
+                    "value": "[id]"
+                  },
+                  {
+                    "header": "System requirement",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Priority",
+                    "value": "[priority]"
+                  },
+                  {
+                    "header": "Satisfied by",
+                    "value": "list([name] of \"satisfied by\")"
+                  },
+                  {
+                    "header": "Status",
+                    "value": "[status]"
+                  }
+                ]
+              }
+            ]
           }
         ]
       },

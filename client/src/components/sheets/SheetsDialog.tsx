@@ -26,6 +26,8 @@ export interface SheetsDialogProps {
   projectId: number;
   projectType: "metamodel" | "instance";
   canEdit: boolean;
+  /** Opens an element's editor, given the diagrams that show it. */
+  onOpenElement: (elementId: string, viewIds: number[]) => void;
 }
 
 const keyOf = (sheet: Pick<AvailableSheet, "id" | "projectId">) => `${sheet.projectId}:${sheet.id}`;
@@ -40,7 +42,7 @@ const definitionOf = ({ id, name, description, levels }: AvailableSheet): Sheet 
   levels,
 });
 
-export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEdit }: SheetsDialogProps) {
+export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEdit, onOpenElement }: SheetsDialogProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -133,7 +135,7 @@ export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEd
       onOpenChange={onOpenChange}
       title="Sheets"
       description={`Tables such as an FMEA form, filled in from the model as saved, over all its diagrams.${
-        projectType === "metamodel" ? " A sheet defined here is offered in every model that uses this metamodel." : ""
+        projectType === "metamodel" ? " A sheet defined here is offered in every model that uses this metamodel." : " Values are changed in the element: click a cell to open it."
       }`}
       className="h-[90vh] w-[96vw] max-w-[96vw] p-4"
       testIdPrefix="sheet"
@@ -184,7 +186,11 @@ export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEd
     >
       <div className="min-w-0 flex-1 overflow-auto rounded-md border bg-background">
         {table ? (
-          <SheetTableView table={table} />
+          <SheetTableView
+            table={table}
+            // While the definition is edited a click would leave it.
+            onOpenElement={draft ? undefined : (elementId) => onOpenElement(elementId, table.shownIn?.[elementId] ?? [])}
+          />
         ) : (
           <p className="p-4 text-sm text-muted-foreground">
             {loading
@@ -203,7 +209,38 @@ export function SheetsDialog({ open, onOpenChange, projectId, projectType, canEd
 
 const LEVEL_HEADER = ["bg-slate-200", "bg-slate-100"];
 
-export function SheetTableView({ table }: { table: SheetTable }) {
+/** Text that Enter or a click opens, and that can still be selected and copied as a button's cannot. */
+function OpensElement({ name, onOpen, children }: { name: string; onOpen: () => void; children: React.ReactNode }) {
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      title={`Open ${name}`}
+      className="cursor-pointer rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!isSelectingText()) onOpen();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        onOpen();
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** A click that ends a drag over text selects it, to copy it. */
+const isSelectingText = () => window.getSelection()?.isCollapsed === false;
+
+export function SheetTableView({ table, onOpenElement }: { table: SheetTable; onOpenElement?: (elementId: string) => void }) {
+  /** What a click on something about this element does; nothing when no diagram shows it. */
+  const opening = (elementId: string | undefined) =>
+    onOpenElement && elementId && (table.shownIn?.[elementId]?.length ?? 0) > 0 ? () => onOpenElement(elementId) : undefined;
+  /** The first column of each level leads to its element by keyboard, too. */
+  const leads = table.columns.map((column, index) => index === 0 || table.columns[index - 1].level !== column.level);
   return (
     <div>
       {table.problems.length > 0 ? (
@@ -221,9 +258,11 @@ export function SheetTableView({ table }: { table: SheetTable }) {
         >
           <p>{leftOutText(table, entry)}</p>
           <ul className="list-disc pl-4">
-            {entry.elements.map((element) => (
-              <li key={element.id}>{element.name || "an unnamed element"}</li>
-            ))}
+            {entry.elements.map((element) => {
+              const name = element.name || "an unnamed element";
+              const open = opening(element.id);
+              return <li key={element.id}>{open ? <OpensElement name={name} onOpen={open}>{name}</OpensElement> : name}</li>;
+            })}
           </ul>
         </div>
       ))}
@@ -244,22 +283,26 @@ export function SheetTableView({ table }: { table: SheetTable }) {
         <tbody>
           {table.rows.map((row, rowIndex) => (
             <tr key={rowIndex}>
-              {row.map((cell, columnIndex) =>
-                cell ? (
+              {row.map((cell, columnIndex) => {
+                if (!cell) return null;
+                const open = opening(cell.elementId);
+                return (
                   <td
                     key={columnIndex}
+                    onClick={open && (() => !isSelectingText() && open())}
                     rowSpan={cell.rowSpan}
                     // A date or a status stays on one line; a sentence wraps.
                     className={cn(
                       "border border-slate-300 px-2 py-1 align-top",
                       cell.number !== undefined && "text-right tabular-nums",
                       cell.text.length <= 14 && "whitespace-nowrap",
+                      open && "cursor-pointer hover:bg-muted/60",
                     )}
                   >
-                    {cell.text}
+                    {open && leads[columnIndex] && cell.text ? <OpensElement name={cell.text} onOpen={open}>{cell.text}</OpensElement> : cell.text}
                   </td>
-                ) : null,
-              )}
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -303,7 +346,8 @@ function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) 
       </div>
       <p className="text-xs text-muted-foreground">
         The levels are the spine: one row per element of the last level, with the levels above merged. A column shows <code>name</code>, an
-        attribute such as <code>[severity]</code>, or a formula over related elements such as <code>list([name] of "leads to")</code>.
+        attribute such as <code>[severity]</code>, or a formula over related elements such as <code>list([name] of "leads to")</code>.{" "}
+        <code>above [severity]</code> reads the nearest level above in the same row that has the attribute.
       </p>
       {sheet.levels.map((level, index) => (
         <div key={index} className="grid gap-2 rounded-md border bg-background p-2" data-testid={`sheet-level-${index}`}>

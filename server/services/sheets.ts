@@ -63,10 +63,20 @@ export async function fillSheet(projectId: number, sheet: Sheet): Promise<SheetT
   const spaces = readBalanceSpaces(data.project.balanceSpaces);
   const views = data.project.projectType === "instance" ? withCalculatedValues(data.views, knowledge, spaces) : data.views;
   const graph = linkRelationships({ ...graphFromFlows(views), spaces }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
-  return buildSheetTable(sheet, graph, {
+  const table = buildSheetTable(sheet, graph, {
     relationNames: knowledge.relations.map((relation) => relation.label),
     attributeNames: knowledge.attributeNames,
   });
+  return { ...table, shownIn: diagramsOf(table, data.views) };
+}
+
+/** The diagrams that show each element a sheet names, in the project's order. */
+function diagramsOf(table: SheetTable, views: Array<{ id: number; nodes: Array<{ id: string }> }>): Record<string, number[]> {
+  const shownIn: Record<string, number[]> = Object.create(null);
+  for (const row of table.rows) for (const cell of row) if (cell?.elementId) shownIn[cell.elementId] = [];
+  for (const { elements } of table.leftOut) for (const { id } of elements) shownIn[id] = [];
+  for (const view of views) for (const { id } of view.nodes) shownIn[id]?.push(view.id);
+  return shownIn;
 }
 
 const LEVEL_FILLS = ["E2E8F0", "F1F5F9"];

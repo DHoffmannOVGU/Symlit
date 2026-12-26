@@ -207,7 +207,7 @@ test("repairs a rejected diagram without dropping valid records", async ({
   });
   await expect(saveButton).toBeDisabled();
 
-  await dialog.getByRole("button", { name: "Remove node remove-node" }).click();
+  await dialog.getByRole("button", { name: "Remove element remove-node" }).click();
   await expect(
     dialog.getByRole("button", { name: "Remove relationship remove-edge" }),
   ).toHaveCount(0);

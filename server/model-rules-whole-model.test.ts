@@ -77,7 +77,7 @@ describe("rules of a whole model", () => {
   test("a rule written in one diagram is checked in all, also one saved before", async () => {
     await storage.updateView(north, { modelRules: [rule("short", typeRef("Drone"), "[range] < 15")] });
     assert.equal((await messages(north, "short")).length, 1);
-    assert.match((await messages(south, "short"))[0], /Instance rule · short: D2/);
+    assert.match((await messages(south, "short"))[0], /Model rule · short: D2/);
     const whole = (await validateProject(projectId))!.filter((issue) => issue.message.includes("short"));
     assert.equal(whole.length, 2);
   });
@@ -131,6 +131,22 @@ describe("rules of a whole model", () => {
     assert.deepEqual(await rulesOf(projectId), [["late"], []]);
   });
 
+  test("a restore that replaces every diagram keeps the model's rules, and so does undoing it", async () => {
+    await storage.updateView(north, { modelRules: [rule("short", typeRef("Drone"), "[range] < 15")] });
+    const later = await storage.createView({ projectId, name: "Later" });
+    await storage.deleteView(north);
+    await storage.deleteView(south);
+    assert.deepEqual(await rulesOf(projectId), [["short"]]);
+    const end = (await getTimeline(projectId)).steps.at(-1)!.id;
+
+    await restoreTimeline(projectId, 0);
+    assert.equal(await storage.getView(later.id), undefined);
+    assert.deepEqual((await rulesOf(projectId)).flat(), ["short"]);
+    await restoreTimeline(projectId, end);
+    assert.deepEqual((await storage.getViews(projectId)).map((view) => view.id), [later.id]);
+    assert.deepEqual(await rulesOf(projectId), [["short"]]);
+  });
+
   test("a moved rule goes with its type's diagram and is checked in the other models", async () => {
     const other = await storage.createProject({ userId, name: "Second fleet", projectType: "instance", referencedMetamodels: [metamodelId] } as never);
     const otherView = await storage.createView({ projectId: other.id, name: "All" });
@@ -154,9 +170,9 @@ describe("rules of a whole model", () => {
     assert.equal(stored.targetType, local("Drone"));
     assert.equal(stored.expression, `[attr:range] < 15 and none of "rel:${relationId}" where type = "type:${local("Battery")}"`);
     // The same finding as before, now from the metamodel; D1 has a battery.
-    assert.deepEqual(await messages(south, "lonely"), before.map((message) => message.replace("Instance rule", "Meta rule")));
+    assert.deepEqual(await messages(south, "lonely"), before.map((message) => message.replace("Model rule", "Metamodel rule")));
     assert.deepEqual(await messages(north, "lonely"), []);
-    assert.match((await messages(otherView.id, "lonely"))[0], /Meta rule · lonely: D9/);
+    assert.match((await messages(otherView.id, "lonely"))[0], /Metamodel rule · lonely: D9/);
   });
 
   test("a rule that reads what only this model has cannot be moved, and says why", async () => {

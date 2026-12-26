@@ -92,7 +92,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Look at what is known about a component",
         instruction:
           "You are in the metamodel Component types. Double-click the type Component and read its attributes: a lead time in days, single source (Yes/No), a criticality (low, medium or high) and the supplier.",
-        done: "Three of these can be used to sort parts: a number, a Yes/No fact and a choice from a list. Press Cancel to close the editor.",
+        done: "Three of these can be used to sort parts: a number, a Yes/No fact and a choice between options. Press Cancel to close the editor.",
         scope: "metamodel",
         check: (state) => editing(state, "Component"),
         highlight: [{ selector: ELEMENT_CARD, text: "Component" }],
@@ -109,8 +109,8 @@ const LESSONS: TutorialLesson[] = [
         id: "tag-long-lead",
         title: "Tag the parts that take long to arrive",
         instruction:
-          "Open Model rules and press Add rule. Name it Long lead time. Elements: Component. Condition: lead time · is greater than · 60. Then: add descriptor tag, with the label Long lead. Save the rules.",
-        hint: "A new rule already says add descriptor tag: only the label has to be changed. In the condition row, the second list picks the attribute and the third the comparison. The tutorial looks for the label Long lead.",
+          "Open Model rules and press Add rule. Name it Long lead time. Elements: Component. Condition: lead time · is greater than · 60. Then: add a tag, with the label Long lead. Save the rules.",
+        hint: "A new rule already says add a tag: only the label has to be changed. In the condition row, the second list picks the attribute and the third the comparison. The tutorial looks for the label Long lead.",
         done: "Close the rules panel and look at the diagram: PLC and HMI panel now carry the tag Long lead. Nothing was reported, and Validate would still pass.",
         scope: "instance",
         check: (state) => hasRule(state, longLead),
@@ -147,9 +147,9 @@ const LESSONS: TutorialLesson[] = [
   {
     id: "facts-and-choices",
     title: "Conditions on facts and choices",
-    goal: "write conditions on a Yes/No attribute and on a list attribute",
+    goal: "write conditions on a Yes/No attribute and on a Choice attribute",
     why:
-      "A number is compared with a number. The other two kinds of attribute have comparisons of their own: a Yes/No attribute is true or false, and a list attribute equals one of its options. Two more tags make the two properties visible that the question is about: who has only one supplier, and what the cabinet cannot do without.",
+      "A number is compared with a number. The other two kinds of attribute have comparisons of their own: a Yes/No attribute is true or false, and a Choice attribute equals one of its options. Two more tags make the two properties visible that the question is about: who has only one supplier, and what the cabinet cannot do without.",
     steps: [
       {
         id: "tag-single-source",
@@ -167,7 +167,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Tag the critical parts",
         instruction:
           "Add a rule named Critical part. Elements: Component. Condition: criticality · equals · high. Tag: Critical. Save the rules.",
-        hint: "The value is typed as it is written in the list: high. Because criticality is a list, there are only three spellings a part can have.",
+        hint: "The value is typed as it is written in the options: high. Because criticality is a Choice, there are only three spellings a part can have.",
         done: "Four parts are Critical. Two of them, PLC and Safety relay, carry Single source as well.",
         scope: "instance",
         check: (state) => hasRule(state, critical),
@@ -188,13 +188,13 @@ const LESSONS: TutorialLesson[] = [
       },
     ],
     question: {
-      prompt: "Why is criticality a list (low, medium, high) and not a text?",
+      prompt: "Why is criticality a Choice (low, medium, high) and not a text?",
       options: [
-        { text: "A list takes less space on the card", feedback: "Attribute values are not shown on cards at all." },
+        { text: "A Choice takes less space on the card", feedback: "Attribute values are not shown on cards at all." },
         {
           text: "So that the rule criticality equals high finds every critical part",
           correct: true,
-          feedback: "Right. In a text, hi, very high or crit would all slip past the rule (capitals do not matter, spellings do). A list has exactly the spellings its rules expect.",
+          feedback: "Right. In a text, hi, very high or crit would all slip past the rule (capitals do not matter, spellings do). A Choice has exactly the spellings its rules expect.",
         },
         { text: "Rules cannot read text attributes", feedback: "They can (equals, contains). The problem with text is that it can be spelled in many ways." },
       ],
@@ -276,7 +276,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Find it in the model",
         instruction:
           "Open Control cabinet K1 and open Model rules. The rule appears at the top, under Rules from metamodels, with a lock.",
-        done: "It is listed as a Meta rule and cannot be edited here: a model follows the rules of its metamodel, it does not rewrite them.",
+        done: "It is listed as a Metamodel rule and cannot be edited here: a model follows the rules of its metamodel, it does not rewrite them.",
         signal: "rules-opened",
         scope: "instance",
         // Opening K1's rules to copy them before writing the metamodel's rule is not it.
@@ -424,7 +424,7 @@ export const CLASSIFY_TUTORIAL: TutorialDefinition = {
     "At first the PLC and the Safety relay: one supplier each, and the cabinet does not run without them. Once purchasing found a second supplier for the Safety relay, the model left only the PLC. Your rule found them by combining two conditions, and it now belongs to the metamodel, so the next cabinet is checked the same way.",
   answerStep: "read-answer",
   summary:
-    "A control cabinet has eight purchased parts, and nothing is wrong with any of them. You write rules that tag instead of report: by a number, a Yes/No fact and a choice from a list, then two combined. You move the rule into the metamodel for every cabinet, and review and correct the result in the table.",
+    "A control cabinet has eight purchased parts, and nothing is wrong with any of them. You write rules that tag instead of report: by a number, a Yes/No fact and a choice between options, then two combined. You move the rule into the metamodel for every cabinet, and review and correct the result in the table.",
   prerequisite: "Builds on Symlit basics.",
   minutes: 25,
   projects: { metamodel: "Component types", instance: "Control cabinet K1" },

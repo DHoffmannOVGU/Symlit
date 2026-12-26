@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
 
-// In the rules panel, a row on a List attribute offers the comparisons a choice has and the list's
+// In the rules panel, a row on a Choice attribute offers the comparisons a choice has and the list's
 // options as values, as it does for a Multiselect.
 
-test("a rule row on a List attribute offers its options and choice comparisons", async ({ page, request }) => {
+test("a rule row on a Choice attribute offers its options and choice comparisons", async ({ page, request }) => {
   const status = { id: "status", name: "status", type: "list", value: "draft", unit: "", options: ["draft", "released"] };
   const created = await createProjectWithViews(request, {
     name: "Release rules",

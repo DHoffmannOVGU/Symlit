@@ -58,19 +58,13 @@ export function ExportProjectDialog({
   const isInstance = projectType === "instance";
   const modelLabel = isMetamodel
     ? "Metamodel"
-    : isInstance
-      ? "Instance Model"
-      : "Method Model";
+    : "Model";
   const elementLabel = isMetamodel
-    ? "Class catalog"
-    : isInstance
-      ? "Model elements"
-      : "Method steps";
+    ? "Types"
+    : "Model elements";
   const relationshipLabel = isMetamodel
     ? "Metamodel relationships"
-    : isInstance
-      ? "Instance relationships"
-      : "Method transitions";
+    : "Model relationships";
   const isCsv = format === "elements-csv" || format === "relationships-csv";
   /** Ecore and XMI always cover the whole project: types and elements can sit in any diagram. */
   const isEmf = format === "ecore" || format === "xmi";
@@ -151,7 +145,7 @@ export function ExportProjectDialog({
                   ? "An Ecore model (EMOF) for Eclipse EMF and other MOF tools. Kinds, styles, formulas and rules are kept as annotations."
                   : format === "xmi"
                     ? "The model's elements as instances of the Ecore export of its metamodel. Export that too to open it in EMF."
-                    : "A flat spreadsheet-friendly export across the selected views."}
+                    : "A flat spreadsheet-friendly export across the selected diagrams."}
             </p>
           </div>
 
@@ -213,7 +207,7 @@ export function ExportProjectDialog({
                 <ExportOption
                   checked={includeElements}
                   onChange={setIncludeElements}
-                  label={isMetamodel ? "Classes and definitions" : elementLabel}
+                  label={elementLabel}
                 />
                 <ExportOption
                   checked={includeRelationships}
