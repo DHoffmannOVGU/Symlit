@@ -3,6 +3,7 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supportsModelRules } from "../rules/model-rules";
+import type { ModelRulesHandle } from "../panels/ModelRulesPanel";
 import { getViewportForBottomPanel } from "../utils/rules-panel-viewport";
 
 export interface UseCanvasSidePanelsParams {
@@ -59,18 +60,30 @@ export function useCanvasSidePanels({
     }
   }, [setViewport]);
 
+  // Rules that are not saved are asked about first, as by the panel's X.
+  const [rulesUnsaved, setRulesUnsaved] = useState(false);
+  const rulesHandleRef = useRef<ModelRulesHandle | null>(null);
+  const leaveModelRules = useCallback(() => {
+    if (rulesHandleRef.current) rulesHandleRef.current.requestClose();
+    else closeModelRules();
+  }, [closeModelRules]);
+  const saveModelRules = useCallback(async () => (await rulesHandleRef.current?.save()) ?? true, []);
+
   const toggleModelRules = useCallback(() => {
-    if (modelRulesOpen) closeModelRules();
+    if (modelRulesOpen) leaveModelRules();
     else {
       setAiAssistantOpen(false);
       openModelRules();
     }
-  }, [closeModelRules, modelRulesOpen, openModelRules]);
+  }, [leaveModelRules, modelRulesOpen, openModelRules]);
 
   const toggleAiAssistant = useCallback(() => {
-    if (!aiAssistantOpen && modelRulesOpen) closeModelRules();
+    if (!aiAssistantOpen && modelRulesOpen) {
+      leaveModelRules();
+      if (rulesUnsaved) return;
+    }
     setAiAssistantOpen((open) => !open);
-  }, [aiAssistantOpen, closeModelRules, modelRulesOpen]);
+  }, [aiAssistantOpen, leaveModelRules, modelRulesOpen, rulesUnsaved]);
 
   useEffect(() => {
     if (!modelRulesPanelVisible) return;
@@ -96,6 +109,10 @@ export function useCanvasSidePanels({
     aiAssistantOpen,
     setAiAssistantOpen,
     closeModelRules,
+    rulesUnsaved,
+    setRulesUnsaved,
+    rulesHandleRef,
+    saveModelRules,
     setModelRulesPanelHeight,
   };
 }

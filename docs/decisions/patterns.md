@@ -94,7 +94,9 @@ rules in `shared/patterns.ts`)
 Update from pattern (tested in `server/patterns.test.ts`, `e2e/pattern-updates.spec.ts`;
 rules in `shared/pattern-updates.ts`)
 - **U1** Every copy records in `data.pattern`, besides where it came from, the
-  `{name}` it got, a fingerprint of its content as the pattern had it, the
+  `{name}` it got, a fingerprint of its content as the pattern had it (of the
+  whole, and in `parts` of each part: name, description, type and each
+  attribute, `shared/pattern-parts.ts`), the
   ids of the pattern's elements and relationships at the time (`members`) and
   the slots bound on insert (`bound`). An unchanged pattern offers nothing.
 - **U2** Content is an element's name, description, type and attribute
@@ -102,10 +104,15 @@ rules in `shared/pattern-updates.ts`)
   and attribute values. Layout and look (position, size, colours, line style)
   stay the modeller's and are never compared or changed. A change made only
   in the pattern is offered and ticked.
-- **U3** Three-way: a change made only in the copy offers nothing; a change
-  made in both is a conflict, offered but not ticked (ticking it replaces the
-  copy's content). Copies inserted before fingerprints existed count as
-  changed where they differ.
+- **U3** Three-way, part by part (#527): a change made only in the copy offers
+  nothing. What only the pattern changed is one ticked change per copy that
+  leaves the copy's own changes alone: a cylinder adapted to 80 mm takes over
+  a new required force and keeps its 80 mm. A part changed in both is a
+  conflict, offered by itself but not ticked (ticking it replaces that part
+  of the copy). An attribute is the same one by its id, or else by its name.
+  Calculated values are not compared, formulas are. Copies made before the
+  parts were recorded are compared as a whole until their next update; those
+  from before fingerprints existed count as changed where they differ.
 - **U4** Elements and relationships new in the pattern are added, placed
   relative to the copy (nested ones in their parent's copy), and ticked.
   Ones the modeller deleted from the copy (they are in `members`) are offered

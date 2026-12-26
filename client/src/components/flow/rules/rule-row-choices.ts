@@ -20,6 +20,7 @@ export function operatorsFor(field: RuleBuilderComparison["field"], type: string
     case "boolean":
       return ["is-true", "is-false", ...SET_OPERATORS];
     case "list":
+    case "check":
       return ["equals", "not-equals", ...SET_OPERATORS];
     case "multiselect":
       return ["equals", "not-equals", "contains", ...SET_OPERATORS];
@@ -32,5 +33,6 @@ export function operatorsFor(field: RuleBuilderComparison["field"], type: string
 export function valueSuggestionsFor(attribute: AttributeChoice | undefined): string[] {
   if (attribute?.type === "list" || attribute?.type === "multiselect") return attribute.options;
   if (attribute?.type === "boolean") return ["yes", "no"];
+  if (attribute?.type === "check") return ["passed", "failed", "undecided"];
   return [];
 }

@@ -213,6 +213,10 @@ function FlowInner({
     aiAssistantOpen,
     setAiAssistantOpen,
     closeModelRules,
+    rulesUnsaved,
+    setRulesUnsaved,
+    rulesHandleRef,
+    saveModelRules,
     setModelRulesPanelHeight,
   } = useCanvasSidePanels({
     canvasShellRef,
@@ -317,6 +321,8 @@ function FlowInner({
   const leaveConfirmation = useDiagramLeaveConfirmation({
     viewId,
     isDirty,
+    unsavedRules: rulesUnsaved,
+    saveRules: saveModelRules,
     isSaving,
     setSuspendFlowLoad,
     handleSaveAsync,
@@ -561,6 +567,8 @@ function FlowInner({
         onClose={closeModelRules}
         height={modelRulesPanelHeight}
         onHeightChange={setModelRulesPanelHeight}
+        onUnsavedChange={setRulesUnsaved}
+        handleRef={rulesHandleRef}
       />
       </MountWhenOpened>
 

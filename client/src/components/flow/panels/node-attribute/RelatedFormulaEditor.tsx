@@ -127,7 +127,8 @@ export function RelatedFormulaEditor({
           <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`related-formula-syntax-${index}`}>
             count, sum, avg, min, max, list or only of the elements a relationship leads to:{" "}
             <code>sum([mass] of "consists of")</code>, <code>count(of incoming "feeds")</code>,{" "}
-            <code>count(of all)</code>. Add <code>where</code> to keep some:{" "}
+            <code>count(of all)</code>. <code>along</code> instead of <code>of</code> goes on from element to element, however
+            many steps, and takes each once: <code>max([nitrate] along incoming "feeds")</code>. Add <code>where</code> to keep some:{" "}
             <code>where [status] = "released" and [mass] &gt; 1</code>. Inside, attributes are those of the related
             element; outside, those of this one. References follow renames, as in a Derived Formula. Each relationship
             counts once, from all diagrams of the project. <code>share</code> follows a relationship to its end and gives the
@@ -164,7 +165,7 @@ export function RelatedFormulaEditor({
         <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`related-formula-by-name-${index}`}>
           Matched by name, so a rename is not followed: {unlinked.join(", ")}. An attribute is linked when the related
           elements share it (they got it from one type); a relationship when its name stands for one relationship of
-          the metamodel.
+          the metamodel. After <code>along</code> names always stay names, as they stand for the elements of every step.
         </p>
       ) : null}
       <div className="rounded-md border bg-muted/20 px-3 py-2 text-sm" data-testid={`related-formula-result-${index}`}>

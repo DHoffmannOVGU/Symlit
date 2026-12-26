@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { isNumericKind } from "@shared/attribute-kinds";
 import { api } from "@shared/routes";
 import {
@@ -12,13 +12,14 @@ import {
   type QuantityBalance,
   type SpaceBalance,
 } from "@shared/balance-spaces";
+import { DefinitionDialog } from "@/components/editing/DefinitionDialog";
+import { useDebounced } from "@/components/editing/useDebounced";
+import { useDefinitionDraft } from "@/components/editing/useDefinitionDraft";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { Label } from "@/components/ui/label";
 import { useProject } from "@/hooks/use-projects";
-import { useToast } from "@/hooks/use-toast";
 import { apiCall } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { TIME_UNITS, TIME_UNIT_KEYS, type TimeUnit } from "@shared/time-units";
@@ -43,33 +44,32 @@ export interface BalanceSpacesDialogProps {
   initialSpaceId?: string;
 }
 
-type Draft = { space: BalanceSpace; isNew: boolean };
-
-function useDebounced<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delay);
-    return () => window.clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-}
-
 export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, onSaveDiagram, initialSpaceId }: BalanceSpacesDialogProps) {
-  const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data: project } = useProject(projectId);
   const spaces = useMemo(() => readBalanceSpaces(project?.balanceSpaces), [project?.balanceSpaces]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSpaceId ?? null);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open && initialSpaceId) setSelectedId(initialSpaceId);
   }, [initialSpaceId, open]);
 
   const selected = spaces.find((space) => space.id === selectedId) ?? spaces[0] ?? null;
-  const shown = draft?.space ?? selected;
-  const parsed = useMemo(() => (draft ? balanceSpaceSchema.safeParse(draft.space) : null), [draft]);
+  const saveSpaces = async (next: BalanceSpace[]) => {
+    await apiCall(api.projects.update, { params: { id: projectId }, body: { balanceSpaces: next } });
+    await queryClient.invalidateQueries({ queryKey: [api.projects.get.path, projectId] });
+    await queryClient.invalidateQueries({ queryKey: [api.projects.balances.path] });
+  };
+
+  const editing = useDefinitionDraft<BalanceSpace>({
+    noun: "balance space",
+    schema: balanceSpaceSchema,
+    store: async (space, { isNew }) => {
+      await saveSpaces(isNew ? [...spaces, space] : spaces.map((entry) => (entry.id === space.id ? space : entry)));
+      setSelectedId(space.id);
+    },
+  });
+  const { draft } = editing;
 
   // The model's elements, to choose the members from.
   const graphQuery = useQuery({
@@ -85,7 +85,7 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, on
     [graphQuery.data],
   );
 
-  const toAddUp = useDebounced(parsed?.success ? parsed.data : draft ? null : shown, 300);
+  const toAddUp = useDebounced(draft ? editing.complete : selected, 300);
   const balanceQuery = useQuery({
     queryKey: [api.projects.balancesPreview.path, projectId, toAddUp],
     queryFn: async () =>
@@ -97,58 +97,30 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, on
   });
   const balance = toAddUp ? balanceQuery.data?.[0] : undefined;
 
-  const saveSpaces = async (next: BalanceSpace[]) => {
-    await apiCall(api.projects.update, { params: { id: projectId }, body: { balanceSpaces: next } });
-    await queryClient.invalidateQueries({ queryKey: [api.projects.get.path, projectId] });
-    await queryClient.invalidateQueries({ queryKey: [api.projects.balances.path] });
-  };
-
-  const save = async () => {
-    if (!draft || !parsed?.success) return;
-    setSaving(true);
-    try {
-      const space = parsed.data;
-      await saveSpaces(draft.isNew ? [...spaces, space] : spaces.map((entry) => (entry.id === space.id ? space : entry)));
-      setSelectedId(space.id);
-      setDraft(null);
-    } catch (error) {
-      toast({ variant: "destructive", title: "The balance space was not saved", description: error instanceof Error ? error.message : undefined });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const remove = async (space: BalanceSpace) => {
-    if (!window.confirm(`Delete the balance space "${space.name}"? Its elements stay as they are.`)) return;
-    try {
-      await saveSpaces(spaces.filter((entry) => entry.id !== space.id));
-      setSelectedId(null);
-    } catch (error) {
-      toast({ variant: "destructive", title: "The balance space was not deleted", description: error instanceof Error ? error.message : undefined });
-    }
-  };
-
-  const startNew = () => {
-    const marked = diagramSelection();
-    setDraft({
-      isNew: true,
-      space: { id: newBalanceSpaceId(), name: "", members: marked, quantities: [] },
-    });
-  };
-
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : (setDraft(null), onOpenChange(false)))}>
-      <DialogContent className="flex h-[85vh] max-w-6xl flex-col" data-testid="dialog-balance-spaces">
-        <DialogHeader>
-          <DialogTitle>Balance spaces</DialogTitle>
-          <DialogDescription>
-            A balance space draws a boundary around elements of the model and adds up what crosses it. A quantity that is
-            conserved, such as mass, must come out as it goes in, and Validate says so when it does not. With a time span,
-            the Stocks inside are followed over it.
-          </DialogDescription>
-        </DialogHeader>
-
-        {onSaveDiagram ? (
+    <DefinitionDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Balance spaces"
+      description="A balance space draws a boundary around elements of the model and adds up what crosses it. A quantity that is conserved, such as mass, must come out as it goes in, and Validate says so when it does not. With a time span, the Stocks inside are followed over it."
+      className="h-[85vh] max-w-6xl"
+      testIdPrefix="balance-space"
+      canEdit={canEdit}
+      editing={editing}
+      items={spaces.map((space) => ({ key: space.id, id: space.id, name: space.name, hint: space.description }))}
+      selectedKey={selected?.id ?? null}
+      onSelect={setSelectedId}
+      onNew={() => editing.start({ id: newBalanceSpaceId(), name: "", members: diagramSelection(), quantities: [] }, projectId, true)}
+      onEdit={() => selected && editing.start(selected, projectId, false)}
+      onDelete={async () => {
+        if (!selected) return;
+        await saveSpaces(spaces.filter((entry) => entry.id !== selected.id));
+        setSelectedId(null);
+      }}
+      deleteNote="Its elements stay as they are."
+      empty="No balance spaces yet. Mark elements in the diagram first and they are put inside the new space."
+      notice={
+        onSaveDiagram ? (
           <div
             className="flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
             role="status"
@@ -161,77 +133,26 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, on
               </Button>
             ) : null}
           </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center gap-2">
-          {spaces.map((space) => (
-            <Button
-              key={space.id}
-              size="sm"
-              variant={selected?.id === space.id && !draft?.isNew ? "default" : "outline"}
-              disabled={draft !== null}
-              onClick={() => setSelectedId(space.id)}
-              title={space.description}
-              data-testid={`button-balance-space-${space.id}`}
-            >
-              {space.name}
-            </Button>
-          ))}
-          {spaces.length === 0 && !draft ? (
-            <span className="text-sm text-muted-foreground" data-testid="text-no-balance-spaces">
-              No balance spaces yet. Mark elements in the diagram first and they are put inside the new space.
-            </span>
-          ) : null}
-          <div className="ml-auto flex items-center gap-2">
-            {canEdit && !draft ? (
-              <Button size="sm" variant="outline" onClick={startNew} data-testid="button-balance-space-new">
-                <Plus className="mr-1 h-4 w-4" /> New balance space
-              </Button>
-            ) : null}
-            {canEdit && selected && !draft ? (
-              <>
-                <Button size="sm" variant="outline" onClick={() => setDraft({ space: selected, isNew: false })} data-testid="button-balance-space-edit">
-                  <Pencil className="mr-1 h-4 w-4" /> Edit
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => remove(selected)} data-testid="button-balance-space-delete">
-                  <Trash2 className="mr-1 h-4 w-4" /> Delete
-                </Button>
-              </>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex min-h-0 flex-1 gap-3">
-          {draft ? (
-            <SpaceEditor
-              draft={draft}
-              onChange={(space) => setDraft({ ...draft, space })}
-              elements={elements}
-              candidates={balance?.candidates ?? []}
-              error={parsed && !parsed.success ? parsed.error.issues[0].message : null}
-              saving={saving}
-              onSave={save}
-              onCancel={() => setDraft(null)}
-            />
-          ) : null}
-          <div className="min-w-0 flex-1 overflow-auto rounded-md border bg-background p-3">
-            {balance ? (
-              <BalanceView balance={balance} narrow={!!draft} unsaved={!!onSaveDiagram} />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {balanceQuery.isLoading
-                  ? "Adding up…"
-                  : draft
-                    ? "Name the space and put elements inside: what crosses its edge shows here."
-                    : balanceQuery.isError
-                      ? "The balance could not be added up."
-                      : "Choose a balance space."}
-              </p>
-            )}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+        ) : null
+      }
+      form={draft ? <SpaceForm space={draft.value} onChange={editing.change} elements={elements} candidates={balance?.candidates ?? []} /> : null}
+    >
+      <div className="min-w-0 flex-1 overflow-auto rounded-md border bg-background p-3">
+        {balance ? (
+          <BalanceView balance={balance} narrow={!!draft} unsaved={!!onSaveDiagram} />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {balanceQuery.isLoading
+              ? "Adding up…"
+              : draft
+                ? "Name the space and put elements inside: what crosses its edge shows here."
+                : balanceQuery.isError
+                  ? "The balance could not be added up."
+                  : "Choose a balance space."}
+          </p>
+        )}
+      </div>
+    </DefinitionDialog>
   );
 }
 
@@ -350,26 +271,17 @@ function TimeEditor({ space, onChange, elements }: { space: BalanceSpace; onChan
   );
 }
 
-function SpaceEditor({
-  draft,
+function SpaceForm({
+  space,
   onChange,
   elements,
   candidates,
-  error,
-  saving,
-  onSave,
-  onCancel,
 }: {
-  draft: Draft;
+  space: BalanceSpace;
   onChange: (space: BalanceSpace) => void;
   elements: ElementChoice[];
   candidates: string[];
-  error: string | null;
-  saving: boolean;
-  onSave: () => void;
-  onCancel: () => void;
 }) {
-  const { space } = draft;
   const [filter, setFilter] = useState("");
   const inside = useMemo(() => new Set(space.members), [space.members]);
   const wanted = filter.trim().toLowerCase();
@@ -393,7 +305,7 @@ function SpaceEditor({
   );
 
   return (
-    <div className="flex w-[400px] shrink-0 flex-col gap-3 overflow-auto rounded-md border bg-background p-3" data-testid="balance-space-editor">
+    <>
       <div className="space-y-1">
         <Label htmlFor="balance-space-name">Name</Label>
         <Input
@@ -498,7 +410,7 @@ function SpaceEditor({
 
       <TimeEditor space={space} onChange={onChange} elements={elements} />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1">
+      <div className="flex shrink-0 flex-col gap-1">
         <div className="flex items-center justify-between">
           <Label>Inside ({space.members.length})</Label>
           {marked.length > 0 ? (
@@ -513,7 +425,7 @@ function SpaceEditor({
           ) : null}
         </div>
         <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Find an element or a type" />
-        <div className="min-h-[160px] flex-1 overflow-auto rounded-md border">
+        <div className="max-h-72 min-h-[160px] overflow-auto rounded-md border">
           {listed.map((element) => (
             <label key={element.id} className="flex cursor-pointer items-center gap-2 px-2 py-1 text-sm hover:bg-muted/60">
               <input
@@ -530,16 +442,7 @@ function SpaceEditor({
         </div>
       </div>
 
-      {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button size="sm" onClick={onSave} disabled={saving || !!error} data-testid="button-balance-space-save">
-          {draft.isNew ? "Add balance space" : "Save"}
-        </Button>
-      </div>
-    </div>
+    </>
   );
 }
 

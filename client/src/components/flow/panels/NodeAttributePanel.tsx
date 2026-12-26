@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
+import { unreadableCheck } from "@shared/requirement-check";
 import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
 
 import type {
@@ -134,7 +135,9 @@ export function NodeAttributePanel({
         return error ? { references: [], error } : { references: [], note: definedNote(attr, lists, "Each element of this type calculates it over its own related elements.") };
       }
       // Calculated over the related elements, with the attributes as edited here.
+      const unreadable = attr.type === "check" ? unreadableCheck(attr.formula) : null;
       const result = node ? previewRelated(node.id, attributes, attr.id) : null;
+      if (unreadable) return { references: [], check: result?.check, error: unreadable };
       return result ? previewState(result) : undefined;
     },
     [lists, node, previewRelated],

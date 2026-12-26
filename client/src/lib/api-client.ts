@@ -33,6 +33,7 @@ type RouteInput<R extends RouteDefinition> = R extends { input: infer I }
 export interface ApiCallOptions<R extends RouteDefinition> {
   params?: Record<string, string | number>;
   body?: RouteInput<R>;
+  query?: Record<string, string>;
   /** When true, a 404 response resolves to `null` instead of throwing. */
   allowNotFound?: boolean;
 }
@@ -66,7 +67,8 @@ export async function apiCall<R extends RouteDefinition>(
   route: R,
   options: ApiCallOptions<R> = {},
 ): Promise<RouteResponse<R> | null> {
-  const url = buildUrl(route.path, options.params);
+  const query = options.query ? `?${new URLSearchParams(options.query)}` : "";
+  const url = `${buildUrl(route.path, options.params)}${query}`;
   const hasBody = options.body !== undefined && options.body !== null;
   const validatedBody =
     route.input && hasBody ? route.input.parse(options.body) : options.body;

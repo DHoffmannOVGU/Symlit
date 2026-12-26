@@ -5,6 +5,7 @@ import { storage } from "../storage";
 import { isMagicNodeType, isTypeLevelRelationType, magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
 import { typeParentMap } from "@shared/metamodel-inheritance";
+import { invalidCheckIssues, requirementCheckIssues } from "@shared/requirement-check-issues";
 import {
   formulaLoopIssues,
   balanceSpaceIssues,
@@ -23,7 +24,7 @@ import {
   type ValidationTypeNode,
   type ValidationRelationEdge,
 } from "@shared/model-validation";
-import { calculatorFor, canonicalizeReferencedModelRule, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { calculatorFor, canonicalizeReferencedModelRule, modelRuleIssues, modelRulesOf, unknownRuleTargetIssues } from "@shared/model-rules";
 import {
   graphElementOf,
   graphFromFlows,
@@ -61,12 +62,18 @@ const rangeCheckRelationshipOf = (lists: ValueList[]) => (edge: FlowEdge) => ({
 /** The relationships of a diagram as the attribute kind check reads them. */
 const relationshipKindsOf = (edges: FlowEdge[]) => edges.map((edge) => ({ ...graphRelationshipOf(edge), id: edge.id }));
 
-/** A diagram's own rules, those that can be read. */
-const rulesOf = (view: { modelRules?: unknown }): ModelRule[] =>
-  (Array.isArray(view.modelRules) ? view.modelRules : []).flatMap((candidate) => {
+/** The rules that can be read. */
+const readableRules = (rules: unknown): ModelRule[] =>
+  (Array.isArray(rules) ? rules : []).flatMap((candidate) => {
     const parsed = modelRuleSchema.safeParse(candidate);
     return parsed.success ? [parsed.data] : [];
   });
+
+/** A diagram's own rules. */
+const rulesOf = (view: { modelRules?: unknown }) => readableRules(view.modelRules);
+
+/** The rules written in a model, which apply to all its diagrams (#530). */
+const rulesOfModel = async (projectId: number) => readableRules(modelRulesOf(await storage.getViews(projectId)));
 
 /** The custom symbols a project's elements can show: its own and its metamodels' (#57). */
 async function symbolIdsOf(project: Pick<Project, "symbols" | "referencedMetamodels">): Promise<Set<string>> {
@@ -306,6 +313,8 @@ export interface ProjectValidationContext {
   metamodel: () => ReturnType<typeof resolveMetamodel>;
   graph: () => Promise<RelatedGraph>;
   symbolIds: () => Promise<Set<string>>;
+  /** A model's own rules, of all its diagrams. */
+  modelRules: () => Promise<ModelRule[]>;
   /** The lists its attributes can have values for (#473). */
   lists: () => Promise<ValueList[]>;
 }
@@ -321,6 +330,7 @@ export function projectValidationContext(project: Project): ProjectValidationCon
     metamodel: once(() => resolveMetamodel(project)),
     graph: once(() => projectRuleGraph(project)),
     symbolIds: once(() => symbolIdsOf(project)),
+    modelRules: once(() => rulesOfModel(project.id)),
     lists: once(() => valueListsOf(project)),
   };
 }
@@ -360,7 +370,8 @@ export async function validateView(
   if (!project) return [];
   const context = options.context?.projectId === project.id ? options.context : projectValidationContext(project);
   const model = await storage.getFlow(viewId);
-  const ownRules = rulesOf(view);
+  // A model's rules apply to all its diagrams; a metamodel's rules, and a pattern's, are the diagram's own.
+  const ownRules = project.projectType === "instance" && view.viewType !== "pattern" ? await context.modelRules() : rulesOf(view);
 
   const wholeModelChecks = options.wholeModelChecks !== false;
   const lists = await context.lists();
@@ -368,7 +379,7 @@ export async function validateView(
     const { typeNodes, relationEdges, typeParents } = await context.metamodel();
     // A type's formula that cannot give a value leaves it empty on every element (#162).
     const formulaIssues = [
-      ...(wholeModelChecks ? invalidFormulaIssues(await formulaHoldersOf(model.nodes, context), lists) : []),
+      ...(wholeModelChecks ? [...invalidFormulaIssues(await formulaHoldersOf(model.nodes, context), lists), ...invalidCheckIssues(await formulaHoldersOf(model.nodes, context))] : []),
       ...unknownIconIssues(model.nodes, await context.symbolIds()),
       // A type's default outside the range given for it.
       ...outOfRangeIssues(model.nodes.map(rangeCheckElementOf(lists))),
@@ -419,22 +430,14 @@ export async function validateView(
           );
         })();
   const rules = project.projectType === "instance" ? [...modelRules, ...ownRules] : modelRules;
-  if (rules.length > 0) {
-    issues.push(
-      ...modelRuleIssues(rules, model.nodes, model.edges, graph, {
-        projectType: "instance",
-        inheritedRuleIds: new Set(modelRules.map((rule) => rule.id)),
-      }),
-    );
-  }
-
+  // First what is wrong with elements and relationships: a rule may only fail because of it (#500).
   issues.push(
     ...validateInstanceModel(
       {
         nodes: model.nodes.map((n) => ({
           id: n.id,
           type: n.type,
-          data: (n.data ?? {}) as { label?: string; typeId?: string; attributes?: ValidationAttribute[] },
+          data: (n.data ?? {}) as { label?: string; typeId?: string; type?: string; attributes?: ValidationAttribute[] },
         })),
         edges: model.edges.map((e) => ({
           id: e.id,
@@ -449,6 +452,14 @@ export async function validateView(
       project.projectType === "instance" ? wholeModelOf(graph) : undefined,
     ),
   );
+  if (rules.length > 0) {
+    issues.push(
+      ...modelRuleIssues(rules, model.nodes, model.edges, graph, {
+        projectType: "instance",
+        inheritedRuleIds: new Set(modelRules.map((rule) => rule.id)),
+      }),
+    );
+  }
   if (wholeModelChecks) issues.push(...invalidFormulaIssues(model.nodes.map(graphElementOf)));
   // An attribute of a kind there is not (#196).
   if (wholeModelChecks) issues.push(...unknownKindIssues(model.nodes.map(graphElementOf)));
@@ -471,6 +482,8 @@ export async function validateView(
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   if (wholeModelChecks) {
     issues.push(...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), knownNamesOf(relationEdges, typeNodes)));
+    // Requirements whose check is broken, or cannot be decided (#299).
+    issues.push(...requirementCheckIssues(graph, calculator, model.nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)));
     // An element that stands for many, added up as one (#316).
     issues.push(...uncountedElementIssues(graph, calculator, model.nodes.map((node) => node.id)));
   }
@@ -528,8 +541,9 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   const lists = await context.lists();
   // A type's formula that cannot give a value leaves it empty on every element (#162).
   issues.push(...(project.projectType === "metamodel" ? invalidFormulaIssues(await formulaHoldersOf(nodes, context), lists) : invalidFormulaIssues(nodes.map(graphElementOf))));
+  if (project.projectType === "metamodel") issues.push(...invalidCheckIssues(await formulaHoldersOf(nodes, context)));
   issues.push(...unknownKindIssues(nodes.map(graphElementOf)));
-  const ownRules = diagrams.flatMap(rulesOf);
+  const ownRules = project.projectType === "instance" ? await context.modelRules() : diagrams.flatMap(rulesOf);
   if (project.projectType === "metamodel" && ownRules.length > 0) {
     issues.push(...unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: ids[0] }));
   }
@@ -546,6 +560,8 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     );
     // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
     issues.push(...unmatchedAggregateIssues(graph, calculator, ids, knownNamesOf(relationEdges, typeNodes)));
+    // Requirements whose check is broken, or cannot be decided (#299).
+    issues.push(...requirementCheckIssues(graph, calculator, ids, relationEdges.map((edge) => edge.label)));
     // An element that stands for many, added up as one (#316).
     issues.push(...uncountedElementIssues(graph, calculator, ids));
     issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));

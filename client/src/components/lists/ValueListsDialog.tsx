@@ -3,6 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { api } from "@shared/routes";
 import { newListEntry, newValueList, projectValueListsSchema, readValueLists, type ListEntry, type ValueList } from "@shared/value-lists";
+import { UnsavedQuestion } from "@/components/editing/UnsavedQuestion";
+import { useWarnBeforeUnload } from "@/components/editing/useWarnBeforeUnload";
+import { DeleteConfirmDialog } from "@/components/flow/dialogs/DeleteConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -23,6 +26,9 @@ export interface ValueListsDialogProps {
   canEdit: boolean;
 }
 
+/** What is about to be taken away, and what that does. */
+type Removal = { title: string; description: string; action: string; run: () => void };
+
 type Holder = { attributes?: Array<{ name?: string; per?: unknown }> };
 
 export function ValueListsDialog({ open, onOpenChange, projectId, canEdit }: ValueListsDialogProps) {
@@ -33,6 +39,8 @@ export function ValueListsDialog({ open, onOpenChange, projectId, canEdit }: Val
   const stored = useMemo(() => readValueLists(project?.valueLists), [project?.valueLists]);
   const [lists, setLists] = useState<ValueList[]>([]);
   const [entryDrafts, setEntryDrafts] = useState<Record<string, string>>({});
+  const [asking, setAsking] = useState(false);
+  const [removal, setRemoval] = useState<Removal | null>(null);
   useEffect(() => {
     if (!open) return;
     setLists(stored);
@@ -64,7 +72,9 @@ export function ValueListsDialog({ open, onOpenChange, projectId, canEdit }: Val
   const complete = withTyped((name, index) => ({ id: `typed${index}`, name }));
   const checked = projectValueListsSchema.safeParse(complete);
   const problem = checked.success ? null : checked.error.issues[0].message;
-  const changed = JSON.stringify(complete) !== JSON.stringify(stored);
+  const changed = canEdit && JSON.stringify(complete) !== JSON.stringify(stored);
+  useWarnBeforeUnload(open && changed);
+  const requestClose = () => (changed ? setAsking(true) : onOpenChange(false));
 
   const addEntry = (list: ValueList) => {
     const names = typedNames(list);
@@ -74,13 +84,25 @@ export function ValueListsDialog({ open, onOpenChange, projectId, canEdit }: Val
   };
   const removeEntry = (list: ValueList, entry: ListEntry) => {
     const used = usersText(list.id);
-    if (used && !window.confirm(`Take "${entry.name}" out of ${list.name}? ${used} then ${usersOf(list.id).length === 1 ? "has" : "have"} no value for it, here and in every model: what was entered for ${entry.name} is no longer shown or calculated with.`)) return;
-    change(list.id, (current) => ({ ...current, entries: current.entries.filter((candidate) => candidate.id !== entry.id) }));
+    const run = () => change(list.id, (current) => ({ ...current, entries: current.entries.filter((candidate) => candidate.id !== entry.id) }));
+    if (!used) return run();
+    setRemoval({
+      title: `Take “${entry.name}” out of ${list.name}?`,
+      description: `${used} then ${usersOf(list.id).length === 1 ? "has" : "have"} no value for it, here and in every model: once the lists are saved, what was entered for ${entry.name} is no longer shown or calculated with.`,
+      action: "Take out",
+      run,
+    });
   };
   const removeList = (list: ValueList) => {
     const used = usersText(list.id);
-    if (used && !window.confirm(`Delete the list ${list.name}? ${used} ${usersOf(list.id).length === 1 ? "has" : "have"} a value for each of its entries, which would then no longer be shown or calculated with, here and in every model.`)) return;
-    setLists((current) => current.filter((candidate) => candidate.id !== list.id));
+    const run = () => setLists((current) => current.filter((candidate) => candidate.id !== list.id));
+    if (!used) return run();
+    setRemoval({
+      title: `Delete the list “${list.name}”?`,
+      description: `${used} ${usersOf(list.id).length === 1 ? "has" : "have"} a value for each of its entries. Once the lists are saved, they are no longer shown or calculated with, here and in every model.`,
+      action: "Delete",
+      run,
+    });
   };
   const move = (list: ValueList, index: number, by: number) =>
     change(list.id, (current) => {
@@ -101,7 +123,8 @@ export function ValueListsDialog({ open, onOpenChange, projectId, canEdit }: Val
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
       <DialogContent className="flex max-h-[85vh] max-w-xl flex-col" data-testid="dialog-value-lists">
         <DialogHeader>
           <DialogTitle>Lists</DialogTitle>
@@ -211,5 +234,26 @@ export function ValueListsDialog({ open, onOpenChange, projectId, canEdit }: Val
         ) : null}
       </DialogContent>
     </Dialog>
+    <UnsavedQuestion
+      open={asking}
+      onOpenChange={setAsking}
+      what="these lists"
+      action="Save"
+      canKeep={!problem && !updateProject.isPending}
+      onKeep={() => void save()}
+      onDiscard={() => onOpenChange(false)}
+    />
+    <DeleteConfirmDialog
+      open={removal !== null}
+      onOpenChange={(next) => !next && setRemoval(null)}
+      title={removal?.title}
+      description={removal?.description}
+      action={removal?.action}
+      onConfirm={() => {
+        removal?.run();
+        setRemoval(null);
+      }}
+    />
+    </>
   );
 }

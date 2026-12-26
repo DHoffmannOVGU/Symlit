@@ -174,6 +174,8 @@ test("Reuse and variants: styles, a copy, a pattern library, a second metamodel,
   await expectDone(page, "export");
   await page.getByTestId("button-tutorial-open-project").click();
   await page.getByTestId("input-import-project").setInputFiles(file);
+  // The learner has the file's metamodels; the integrator it is meant for has not.
+  await page.getByTestId("button-import-metamodel-copy").click();
   // The imported model opens, outside the tutorial: no coach there.
   await expect(card(page, "S2")).toBeVisible();
   await expect(page.getByTestId("tutorial-coach")).toHaveCount(0);
