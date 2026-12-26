@@ -29,6 +29,7 @@ import {
   type TimelineStepKind,
   type TimelineView,
 } from "@shared/timeline";
+import { modelRulesOf } from "@shared/model-rules";
 import { db } from "../db";
 import { keepModelRulesOf } from "./model-rule-store";
 import { chunks } from "./chunks";
@@ -479,7 +480,7 @@ async function undoOpsTo(tx: Transaction, projectId: number, target: number) {
 
 async function requireProject(tx: Transaction, projectId: number) {
   const [project] = await tx
-    .select({ id: projects.id, referencedMetamodels: projects.referencedMetamodels, balanceSpaces: projects.balanceSpaces })
+    .select()
     .from(projects)
     .where(eq(projects.id, projectId));
   if (!project) throw new TimelineError("Project not found", 404);
@@ -715,7 +716,14 @@ export async function restoreTimeline(projectId: number, target: number): Promis
     if (applied.length === 0) throw new TimelineError("The model already is as it was at this step.", 409);
     // A model's rules apply to all its diagrams: they stay when the one they were written in goes (#530).
     const leaving = applied.flatMap((op) => (op.op === "view-delete" ? [op.view] : []));
-    if (await keepModelRulesOf(tx, projectId, leaving.map((view) => view.id))) for (const view of leaving) view.modelRules = [];
+    const home = applied.flatMap((op) => (op.op === "view-create" && isTimelineView(op.view) ? [op.view] : [])).at(0);
+    if (await keepModelRulesOf(tx, projectId, leaving.map((view) => view.id))) {
+      for (const view of leaving) view.modelRules = [];
+    } else if (project.projectType === "instance" && home) {
+      // No present diagram stays: the first one that comes back takes the rules of all that go.
+      home.modelRules = modelRulesOf([home, ...leaving] as View[]);
+      for (const view of leaving) view.modelRules = [];
+    }
     await writeOps(tx, projectId, applied);
     await tx.update(projects).set({ updatedAt: timelineClock.now() }).where(eq(projects.id, projectId));
 

@@ -499,6 +499,8 @@
   - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
     hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
   - Reversing a relationship turns its arrowhead with it (#499).
+- **Restoring keeps a model's rules** also when none of the present diagrams stays: they go to a diagram the
+  restore brings back. They were gone from the model.
 - **An aggregate that leaves out some related elements says so** (#447): a
   relationship to a supertype reaches subtypes of which only some have the
   attribute added up, and the others were skipped without a word, so
