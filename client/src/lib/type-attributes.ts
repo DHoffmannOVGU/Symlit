@@ -155,6 +155,8 @@ export function formulasOwnToElement(
   return withTypeAttributes(elementAttributes, typeId, types, parentMap).filter(
     ({ attribute, typeAttribute }) =>
       isCalculatedKind(attribute.type) &&
+      // A type usually leaves its check open: each requirement then has its own.
+      (attribute.type !== "check" || !!typeAttribute.formula?.trim()) &&
       (attribute.formula ?? "").trim() !== (typeAttribute.formula ?? "").trim(),
   );
 }

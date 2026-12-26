@@ -136,3 +136,12 @@ test("what is missing is said with how it is written", () => {
   }
   assert.throws(() => readFormula('divisor([votes] of "contests", 630, "dhondt")'), /Related Formula/);
 });
+
+test("very large totals and values get an answer", () => {
+  assert.throws(() => findDivisor(items([3, 5, 8.37]), 1e17 + 64, "sainte-lague"), NoDivisorError);
+  assert.throws(() => findDivisor(items([3, 5]), Infinity, "dhondt"), NoDivisorError);
+  assert.equal(sum(sainteLague([1e308, 1.1e308], 21)), 21);
+  assert.deepEqual(dhondt([1e308, 1.1e308], 21), [10, 11]);
+  const large = findDivisor(items([3, 5, 8.37]), 1e9, "sainte-lague");
+  assert.ok(Math.abs(16.37 / large - 1e9) < 2);
+});

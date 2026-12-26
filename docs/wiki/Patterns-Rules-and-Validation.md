@@ -21,8 +21,9 @@ A pattern is a reusable snippet of elements and relationships.
 - **Update from pattern:** copies remember the pattern they came from. After the pattern changed,
   select a copy (or nothing, for all copies in the diagram) and click **Update from pattern** in
   the toolbar. The review lists what changed in the pattern: renamed elements, new values, new or
-  removed elements and relationships. Changes you also made in the copy are not ticked, so your
-  edits stay unless you choose otherwise. Layout is never changed. What you leave unticked is not
+  removed elements and relationships. Each value is compared on its own: a copy you adapted, such as
+  a cylinder with a larger bore, takes over a new force from the pattern and keeps its bore. A value
+  changed in both is listed separately and not ticked, so yours stays unless you choose otherwise. Layout is never changed. What you leave unticked is not
   offered again. **Detach** turns an insert's copies into ordinary elements.
 - **What a type brings along:** in a metamodel, write a pattern whose slot is the type (for
   example a PLC with its IEC 62443 requirements), then open the type's panel and add it under
@@ -85,6 +86,9 @@ for Machine where count(of "consists of") < 2
   calculate (`has [capacity] * [count] < own [range] / 2`); several go
   in parentheses: `has ([capacity] < 100 and [mass] > 1)`. An `and` after them is about the element itself
   again. `all of` needs at least one related element.
+- `any along`, `all along` and `none along` look at the elements any number of steps away, each once:
+  `for Supply zone where any along incoming "feeds" has [nitrate] > 50` finds the zones that water over the
+  limit gets to, through whatever reservoirs and mains (see *Calculated over related elements*).
 - In `where` and `has`, `own [attribute]` is the element's own value, to compare a related element's with:
   `any of "includes" where type = "HV component" has [voltage rating] < own [max voltage]`. When the element
   has no such value, the comparison does not hold.
@@ -106,8 +110,18 @@ them is the value, *contains* when one of them contains it, *is set* when at lea
 An element without the attribute only meets *is not set*.
 
 A rule in a **metamodel** applies to every model built from it; in the model it is listed under
-*Rules from metamodels* (as its text) and cannot be changed there. A rule in a model's diagram applies to
-that diagram.
+*Rules from metamodels* (as its text) and cannot be changed there. In the metamodel itself it is listed with
+the diagram it was written in.
+
+A rule in a **model** applies to all diagrams of that model, whichever diagram it was written in; the rules
+panel lists the same *Rules of this model* in each. A rule that was written into several diagrams counts once.
+Deleting a diagram keeps the model's rules, as long as another diagram is left. A rule in a pattern applies to
+that pattern only.
+
+**Move to metamodel** on a model's rule makes it a rule of a metamodel the model uses: it then applies to every
+model that uses the metamodel, also in other projects. Before it moves, Symlit names the other models it will be
+checked in. A rule that reads something the metamodel does not have (an attribute added to one element, a
+relationship or a type of another metamodel) cannot be moved there, and the dialog says what is missing.
 
 ## Validation
 
@@ -118,6 +132,8 @@ that diagram.
 - that every element has the attributes its type (and the types it specializes) defines and that a
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),
+- the [checks](Metamodels#checks-what-a-requirement-demands) of requirements: a broken one is reported with the
+  requirement, its limit and the value of each element that breaks it; one that cannot be decided with what it waits for,
 - your model rules, and that each is for a type there is: a rule for a relationship, or for a
   misspelt or deleted type, checks nothing and is named,
 - that every attribute is of a kind Symlit knows (a file can hold any),
@@ -166,6 +182,9 @@ lists for that diagram (rules of the metamodels and the model, structure, attrib
 formulas), so a script or CI can check a model. `POST /api/projects/:id/validate` does it for all of
 a model's diagrams at once and lists each issue once, and `GET /api/projects/:id/diagram-issues` counts them per diagram. `GET /api/projects/:id/graph` returns a model's
 elements with their calculated values.
+
+`PATCH /api/projects/:id/model-rules` changes a model's rules: `rules` are added or, by their id, replaced,
+`removed` lists ids to take out, and the others stay.
 
 The server applies the same checks when saving: elements and relationships that do not fit
 the stored format are refused with a message rather than stored.

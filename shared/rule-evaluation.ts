@@ -20,6 +20,7 @@ import {
   RelatedCalculator,
   type RelatedGraph,
 } from "./related-formula";
+import { closestName } from "./closest-name";
 import type { WantedEntry } from "./value-lists";
 import { parseRuleCondition, ruleFromModelCondition } from "./rule-text";
 
@@ -284,37 +285,13 @@ export function ruleWitnesses(condition: Expr | null, element: GraphElement, cal
   return Array.from(found.values());
 }
 
+export { closestName };
+
 /** An attribute a rule reads that nothing it looks at has (#215), and the closest name there is. */
 export type UnknownRuleAttribute = { name: string; related: boolean; suggestion: string | null };
 
 const FIELD_NAMES = new Set(["name", "type", "description"]);
 const attributeKey = (name: string) => name.trim().toLowerCase();
-
-/** The number of single-letter edits between two names (for "did you mean"). */
-function editDistance(a: string, b: string): number {
-  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i += 1) {
-    let previous = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j += 1) {
-      const kept = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
-      previous = kept;
-    }
-  }
-  return row[b.length];
-}
-
-/** The known name closest to a misspelt one, when it is close enough to be a typo. */
-export function closestName(name: string, known: Iterable<string>): string | null {
-  const key = attributeKey(name);
-  let best: { name: string; distance: number } | null = null;
-  for (const candidate of Array.from(known)) {
-    const distance = editDistance(key, attributeKey(candidate));
-    if (distance <= Math.max(1, Math.floor(key.length / 4)) && (!best || distance < best.distance)) best = { name: candidate, distance };
-  }
-  return best?.name ?? null;
-}
 
 /**
  * The attributes a rule's condition reads that no element it looks at has

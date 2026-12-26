@@ -108,6 +108,17 @@ test("the heading stays in view and filters; columns have their widths", () => {
   assert.match(parts.get("docProps/core.xml")!.children[0].text, /Parts: Bike/);
 });
 
+test("notes stand under the table, after an empty row and outside its filter", () => {
+  const { cells, parts } = readXlsx(writeXlsx(table({ notes: ["Not in this sheet:", "=Bell & horn"] })));
+  assert.equal(cells.get("A5"), undefined);
+  assert.equal(cells.get("A6"), "Not in this sheet:");
+  assert.equal(cells.get("A7"), "=Bell & horn");
+  const sheet = parts.get("xl/worksheets/sheet1.xml")!;
+  const find = (name: string) => sheet.children.find((entry) => entry.name === name)!;
+  assert.equal(find("dimension").attributes.ref, "A1:C7");
+  assert.equal(find("autoFilter").attributes.ref, "A1:C1");
+});
+
 test("a table without rows or columns is still a workbook", () => {
   assert.equal(readXlsx(writeXlsx(table({ rows: [], merges: [] }))).rowCount, 1);
   const empty = readXlsx(writeXlsx(table({ headings: [], rows: [], merges: [] })));

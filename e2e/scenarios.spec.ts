@@ -370,9 +370,8 @@ test("S08 changing my mind: what was deleted comes back", async ({ page, request
   await page.keyboard.press("Delete");
   const question = page.getByRole("alertdialog");
   await expect(question).toBeVisible();
-  await notYet(491, "the question does not claim that deleting is final", async () => {
-    await expect(question).not.toContainText("cannot be undone", SOON);
-  });
+  // The question does not claim that deleting is final (#491).
+  await expect(question).toContainText("brings it back");
   await question.getByRole("button", { name: "Delete" }).click();
   await expect(card(page, "Tank")).toHaveCount(0);
   await page.keyboard.press("Control+z");

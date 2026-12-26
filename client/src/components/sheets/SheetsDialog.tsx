@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Pencil, Plus, Trash2, X } from "lucide-react";
 import { api, buildUrl } from "@shared/routes";
-import { newSheetId, sheetSchema, type AvailableSheet, type Sheet, type SheetLevel, type SheetTable } from "@shared/sheets";
+import { leftOutText, newSheetId, sheetSchema, type AvailableSheet, type Sheet, type SheetLevel, type SheetTable } from "@shared/sheets";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -277,6 +277,20 @@ export function SheetTableView({ table }: { table: SheetTable }) {
           ))}
         </ul>
       ) : null}
+      {table.leftOut.map((entry) => (
+        <div
+          key={entry.level}
+          className="m-2 max-h-32 overflow-y-auto rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          data-testid={`sheet-left-out-${entry.level}`}
+        >
+          <p>{leftOutText(table, entry)}</p>
+          <ul className="list-disc pl-4">
+            {entry.elements.map((element) => (
+              <li key={element.id}>{element.name || "an unnamed element"}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
       <table className="w-full border-collapse text-sm" data-testid="sheet-table">
         <thead className="sticky top-0 z-10">
           <tr>

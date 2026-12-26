@@ -1,5 +1,6 @@
 import { relationshipKey } from "@shared/relationship-copies";
-import type { Project } from "@shared/schema";
+import { placedModelRules } from "@shared/model-rules";
+import type { ModelRule, Project } from "@shared/schema";
 import { unfoldAttributes, isPerEntry, type ValueList } from "@shared/value-lists";
 import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import type { ProjectExportOptions } from "@shared/routes";
@@ -111,8 +112,17 @@ function withoutShareToken(project: Project): Omit<Project, "shareToken"> {
 /**
  * A project without the ones it is linked to: the elements it shows of them
  * are its own, with the symbols they show, so that the file is a whole model.
+ * The rules written in the others apply here too (#530): the first diagram has
+ * them. `modelViews` are the diagrams of all linked projects.
  */
-function byItself<View extends { nodes: Array<{ projectId: number; data?: unknown }> }>(project: Project, views: View[], linked: Project[]) {
+function byItself<View extends { id: number; projectId: number; modelRules?: ModelRule[] | null; nodes: Array<{ projectId: number; data?: unknown }> }>(
+  project: Project,
+  modelViews: View[],
+  linked: Project[],
+) {
+  const views = modelViews.filter((view) => view.projectId === project.id);
+  const ownViewIds = new Set(views.map((view) => view.id));
+  const fromOthers = placedModelRules(modelViews).filter(({ places }) => places.every(({ viewId }) => !ownViewIds.has(viewId))).map(({ rule }) => rule);
   const linkedIds = new Set(linked.map((entry) => entry.id));
   const shown = JSON.stringify(views.flatMap((view) => view.nodes.filter((node) => linkedIds.has(node.projectId)).map((node) => node.data)));
   const symbols = readProjectSymbols(project.symbols);
@@ -121,7 +131,11 @@ function byItself<View extends { nodes: Array<{ projectId: number; data?: unknow
   }
   return {
     project: { ...project, symbols, linkGroup: null },
-    views: views.map((view) => ({ ...view, nodes: view.nodes.map((node) => (linkedIds.has(node.projectId) ? { ...node, projectId: project.id } : node)) })),
+    views: views.map((view, index) => ({
+      ...view,
+      ...(index === 0 && fromOthers.length > 0 ? { modelRules: [...(view.modelRules ?? []), ...fromOthers] } : {}),
+      nodes: view.nodes.map((node) => (linkedIds.has(node.projectId) ? { ...node, projectId: project.id } : node)),
+    })),
   };
 }
 
@@ -172,7 +186,7 @@ export async function buildProjectExport(
   const exportData =
     linked.length === 0 || linksStay
       ? { project: stored.project, views: viewsOf(projectId) }
-      : byItself(stored.project, viewsOf(projectId), linked);
+      : byItself(stored.project, calculatedViews, linked);
   const safeName = exportData.project.name.replace(/[^a-z0-9-_]+/gi, "_");
   const selectedViewIds = options.viewIds
     ? new Set(options.viewIds)

@@ -2,10 +2,10 @@
   "template": {
     "id": "library-requirements",
     "name": "Requirements",
-    "description": "Stakeholder needs refined into system requirements, allocated to system elements and verified. Works out where every requirement stands and how far each need is fulfilled.",
+    "description": "Stakeholder needs refined into system requirements, allocated to system elements and verified. A requirement can hold a check, such as [mass] <= 25, that is read on the elements that satisfy it. Works out where every requirement stands and how far each need is fulfilled.",
     "listed": false,
     "library": {
-      "version": 1
+      "version": 2
     }
   },
   "export": {
@@ -131,6 +131,15 @@
                 ]
               },
               {
+                "id": "attr-check",
+                "name": "check",
+                "type": "check",
+                "unit": "",
+                "value": "",
+                "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                "formula": ""
+              },
+              {
                 "id": "attr-allocations",
                 "name": "allocations",
                 "type": "related",
@@ -182,7 +191,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Where the requirement stands",
-                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
               }
             ]
           },
@@ -319,6 +328,15 @@
                 ]
               },
               {
+                "id": "attr-check",
+                "name": "check",
+                "type": "check",
+                "unit": "",
+                "value": "",
+                "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                "formula": ""
+              },
+              {
                 "id": "attr-allocations",
                 "name": "allocations",
                 "type": "related",
@@ -370,7 +388,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Where the requirement stands",
-                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
               }
             ]
           },
@@ -590,6 +608,15 @@
                 ]
               },
               {
+                "id": "attr-check",
+                "name": "check",
+                "type": "check",
+                "unit": "",
+                "value": "",
+                "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                "formula": ""
+              },
+              {
                 "id": "attr-allocations",
                 "name": "allocations",
                 "type": "related",
@@ -641,7 +668,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Where the requirement stands",
-                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
               }
             ]
           },
@@ -681,7 +708,16 @@
             "label": "Mid-drive motor",
             "typeId": "mm:1:node_2905badd-5250-760f-150b-c1ff4833a748",
             "inheritStyle": true,
-            "attributes": []
+            "attributes": [
+              {
+                "id": "attr-rated-power",
+                "name": "rated power",
+                "type": "number",
+                "unit": "W",
+                "value": "250",
+                "description": "Continuous rated power"
+              }
+            ]
           },
           "position": {
             "x": 1160,
@@ -778,6 +814,15 @@
                 ]
               },
               {
+                "id": "attr-check",
+                "name": "check",
+                "type": "check",
+                "unit": "",
+                "value": "",
+                "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                "formula": ""
+              },
+              {
                 "id": "attr-allocations",
                 "name": "allocations",
                 "type": "related",
@@ -829,7 +874,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Where the requirement stands",
-                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
               }
             ]
           },
@@ -1238,6 +1283,15 @@
                 ]
               },
               {
+                "id": "attr-check",
+                "name": "check",
+                "type": "check",
+                "unit": "",
+                "value": "",
+                "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                "formula": ""
+              },
+              {
                 "id": "attr-allocations",
                 "name": "allocations",
                 "type": "related",
@@ -1289,7 +1343,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Where the requirement stands",
-                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
               }
             ]
           },
@@ -1407,6 +1461,15 @@
                 ]
               },
               {
+                "id": "attr-check",
+                "name": "check",
+                "type": "check",
+                "unit": "",
+                "value": "",
+                "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                "formula": "[rated power] <= 250 W"
+              },
+              {
                 "id": "attr-allocations",
                 "name": "allocations",
                 "type": "related",
@@ -1458,7 +1521,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Where the requirement stands",
-                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
               }
             ]
           },
@@ -1479,7 +1542,16 @@
             "label": "Mid-drive motor",
             "typeId": "mm:1:node_2905badd-5250-760f-150b-c1ff4833a748",
             "inheritStyle": true,
-            "attributes": []
+            "attributes": [
+              {
+                "id": "attr-rated-power",
+                "name": "rated power",
+                "type": "number",
+                "unit": "W",
+                "value": "250",
+                "description": "Continuous rated power"
+              }
+            ]
           },
           "position": {
             "x": 1160,
@@ -1576,6 +1648,15 @@
                 ]
               },
               {
+                "id": "attr-check",
+                "name": "check",
+                "type": "check",
+                "unit": "",
+                "value": "",
+                "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                "formula": ""
+              },
+              {
                 "id": "attr-allocations",
                 "name": "allocations",
                 "type": "related",
@@ -1627,7 +1708,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Where the requirement stands",
-                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
               }
             ]
           },
@@ -1873,6 +1954,15 @@
                 ]
               },
               {
+                "id": "attr-check",
+                "name": "check",
+                "type": "check",
+                "unit": "",
+                "value": "",
+                "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                "formula": ""
+              },
+              {
                 "id": "attr-allocations",
                 "name": "allocations",
                 "type": "related",
@@ -1924,7 +2014,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Where the requirement stands",
-                "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
               }
             ]
           },
@@ -2156,7 +2246,7 @@
           "modelRules": [
             {
               "id": "rule_req_failed",
-              "name": "A verification failed",
+              "name": "A verification or the check failed",
               "enabled": true,
               "targetType": "node:node_ce57a9bc-72f7-ddd8-a97c-4875506be39b",
               "expression": "[status] = \"failed\"",
@@ -2192,14 +2282,14 @@
             },
             {
               "id": "rule_req_must_verified",
-              "name": "A must requirement has a verification",
+              "name": "A must requirement has a verification or a check",
               "enabled": true,
               "targetType": "node:node_ce57a9bc-72f7-ddd8-a97c-4875506be39b",
-              "expression": "[priority] = \"must\" and none of \"verified by\"",
+              "expression": "[priority] = \"must\" and none of \"verified by\" and [check] is not set",
               "outcome": {
                 "kind": "issue",
                 "severity": "warning",
-                "message": "A must requirement without a verification."
+                "message": "A must requirement without a verification or a check."
               }
             },
             {
@@ -2312,6 +2402,15 @@
                     ]
                   },
                   {
+                    "id": "attr-check",
+                    "name": "check",
+                    "type": "check",
+                    "unit": "",
+                    "value": "",
+                    "description": "What each system element that satisfies it must keep, such as [mass] <= 25; it can stay empty",
+                    "formula": ""
+                  },
+                  {
                     "id": "attr-allocations",
                     "name": "allocations",
                     "type": "related",
@@ -2363,7 +2462,7 @@
                     "unit": "",
                     "value": "",
                     "description": "Where the requirement stands",
-                    "formula": "if([failed] > 0, \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0, \"not verified\", if([outstanding] = 0, \"verified\", \"in verification\"))))"
+                    "formula": "if([failed] > 0 or ifempty([check], \"none\") = \"failed\", \"failed\", if([allocations] = 0, \"not allocated\", if([verifications] = 0 and [check] is not set, \"not verified\", if([outstanding] = 0 and ifempty([check], \"none\") != \"undecided\", \"verified\", \"in verification\"))))"
                   }
                 ]
               },

@@ -17,6 +17,9 @@ apart; two unrelated projects could not calculate together.
 - **They calculate as one model.** Formulas, rules, multiplicities, sheets, balance spaces and
   exports read the diagrams of all of them, in the order they were made (`modelDataOf`), so that no
   value changes when a model is split. Validate reports only on the project's own diagrams.
+- **A rule applies to the whole model** (#530), so in all linked projects, whichever diagram it is
+  stored with, and can be changed from any of them. It stays with the model when that project is
+  deleted, and a duplicate of one project takes the rules of the others along.
 - **The metamodels are the same** in all of them: changing them in one changes them in the others.
   Different ones would give an element different values depending on where it is looked at.
 - **Splitting moves diagrams** (`moveDiagrams`), to a new project or one that is linked already. The

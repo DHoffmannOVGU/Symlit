@@ -510,3 +510,23 @@ test("resizing an element by hand is an unsaved change, and the new size is save
   assert.equal(diagramSignature(reloaded.nodes, reloaded.edges, "instance"), edited);
   assert.deepEqual(reloaded.nodes[1].style, { width: 250, height: 150 });
 });
+
+test("a Derived Formula with an outdated or missing stored value is calculated on loading, which is no edit (#525)", () => {
+  const attributes = (stored: string) => [
+    { id: "b", name: "bore", type: "number", value: "63" },
+    { id: "d", name: "double", type: "derived", formula: "[bore] * 2", value: stored },
+    // Calculated over related elements elsewhere: the stored value is what is known here.
+    { id: "r", name: "total", type: "related", formula: 'sum([bore] of "has")', value: "7" },
+    { id: "s", name: "more", type: "derived", formula: "[total] + 1", value: stored },
+  ];
+  for (const stored of ["9999", ""]) {
+    const flow = {
+      nodes: [node({ data: { label: "Unit", attributes: attributes(stored) } })],
+      edges: [edge("association", { data: { edgeType: "association", attributes: attributes(stored).slice(0, 2) } })],
+    };
+    const canvas = toCanvasGraph(flow as unknown as Parameters<typeof toCanvasGraph>[0]);
+    assert.deepEqual((canvas.nodes[0].data.attributes ?? []).map(({ value }) => value), ["63", "126", "7", "8"]);
+    assert.deepEqual((canvas.edges[0].data as { attributes: Array<{ value: string }> }).attributes.map(({ value }) => value), ["63", "126"]);
+    assert.equal(diagramSignature(canvas.nodes, [], "instance"), diagramSignature(flow.nodes, [], "instance"));
+  }
+});

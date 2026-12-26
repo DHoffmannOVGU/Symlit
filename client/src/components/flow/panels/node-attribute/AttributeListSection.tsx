@@ -141,6 +141,7 @@ export function AttributeListSection({
               onAttributeTypeChange={list.handleAttributeTypeChange}
               lists={lists}
               onPerChange={list.handlePerChange}
+              onChecksChange={list.handleChecksChange}
               onEntryValuesChange={list.handleEntryValuesChange}
               onListOptionDraftChange={list.handleListOptionDraftChange}
               onAddListOption={list.handleAddListOption}

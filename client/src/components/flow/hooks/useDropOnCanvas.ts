@@ -12,8 +12,8 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { OPPOSITE_SIDE } from "../utils/edge-utils";
 import { EDGE_CREATE_MARKER_DELAY_MS, EDGE_CREATE_MARKER_MOVE_THRESHOLD_PX } from "../utils/edge-create";
 import { NODE_HEIGHT, NODE_WIDTH } from "../utils/node-size";
-import { allowedRelations, defaultRelation, newRelationshipEdge, typeIdOf } from "../utils/relationship-defaults";
-import { useAddRelationship } from "./useConnectElements";
+import { defaultRelation, newRelationshipEdge, relationsToDraw, typeIdOf } from "../utils/relationship-defaults";
+import { useAddRelationship, useDrawnNotice } from "./useConnectElements";
 
 type ConnectionSource = { nodeId: string; handleId?: string | null };
 type NewElementOptions = { typeId?: string; typeLabel?: string; icon?: string; color?: string };
@@ -34,6 +34,7 @@ export function useDropOnCanvas() {
   const { viewId, projectType, relationEdges, typeMetaById, parentMap, fitMap, partDefStyleById, availablePartDefNodes } = useDiagramModel();
   const { screenToFlowPosition } = useReactFlow();
   const addRelationship = useAddRelationship();
+  const sayHowDrawn = useDrawnNotice();
 
   /** The element a relationship is being dragged from (drives canvas highlighting). */
   const [connectingFromNodeId, setConnectingFromNodeId] = useState<string | null>(null);
@@ -149,11 +150,11 @@ export function useDropOnCanvas() {
       const { nodes, edges } = diagramStore.getState();
       const typeLabel = options?.typeLabel || "Object";
       const sourceNode = nodes.find((node) => node.id === source.nodeId);
-      const matches =
+      const drawn =
         projectType === "instance"
-          ? allowedRelations(typeIdOf(sourceNode, typeMetaById), options?.typeId, fitMap, relationEdges)
-          : [];
-      const suggested = defaultRelation(matches);
+          ? relationsToDraw(typeIdOf(sourceNode, typeMetaById), options?.typeId, fitMap, relationEdges)
+          : { matches: [], turned: false, refused: false };
+      const suggested = defaultRelation(drawn.matches);
 
       // Undo returns to the diagram before the drag, without the placeholder element.
       takeSnapshot(nodes.filter((node) => node.id !== ghostId), edges);
@@ -192,21 +193,23 @@ export function useDropOnCanvas() {
       addRelationship(
         newRelationshipEdge({
           id: newEdgeId(),
-          source: source.nodeId,
-          target: ghostId,
-          sourceHandle: sourceSide,
-          targetHandle: OPPOSITE_SIDE[sourceSide],
+          source: drawn.turned ? ghostId : source.nodeId,
+          target: drawn.turned ? source.nodeId : ghostId,
+          sourceHandle: drawn.turned ? OPPOSITE_SIDE[sourceSide] : sourceSide,
+          targetHandle: drawn.turned ? sourceSide : OPPOSITE_SIDE[sourceSide],
           edgeType: suggested?.edgeType ?? "association",
           label: suggested?.label,
           relationId: suggested?.id,
           attributes: attributesFromRelation(suggested),
         }),
       );
+      const { nodes: created } = diagramStore.getState();
+      sayHowDrawn(drawn, sourceNode, created.find((node) => node.id === ghostId), suggested?.label);
       dispatchDiagramEvent("diagram-model-node-created", { viewId, nodeId: ghostId });
       setMenu(null);
       setSource(null);
     },
-    [addRelationship, availablePartDefNodes, diagramStore, menu, parentMap, fitMap, partDefStyleById, projectType, relationEdges, setNodes, takeSnapshot, typeMetaById, viewId],
+    [addRelationship, availablePartDefNodes, diagramStore, menu, parentMap, fitMap, partDefStyleById, projectType, relationEdges, sayHowDrawn, setNodes, takeSnapshot, typeMetaById, viewId],
   );
 
   return {

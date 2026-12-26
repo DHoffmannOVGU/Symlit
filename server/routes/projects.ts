@@ -5,6 +5,7 @@ import { storage } from "../storage";
 import { sendError } from "../http-guards";
 import { moveDiagrams } from "../services/linked-projects";
 import { projectRole } from "../auth";
+import { typeUsage } from "../services/type-usage";
 import type { User } from "@shared/schema";
 
 class InvalidReferenceError extends Error {
@@ -94,6 +95,11 @@ export function registerProjectRoutes(app: Express) {
     const role = await projectRole(project, req.workspaceUser!);
     if (!role) return res.status(403).json({ message: "You do not have access to this project" });
     res.json({ role, capabilities: roleCapabilities(role) });
+  });
+
+  app.get(api.projects.typeUsage.path, async (req, res) => {
+    // Its own models only: the names of somebody else's are not told to who may read the metamodel.
+    res.json(await typeUsage(Number(req.params.id), req.workspaceUser!.id));
   });
 
   app.patch(api.projects.update.path, async (req, res) => {

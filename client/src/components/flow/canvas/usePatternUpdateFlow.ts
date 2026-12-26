@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { api } from "@shared/routes";
-import { originOf, syncedOrigin, type PatternChange, type PatternInsertionReview } from "@shared/pattern-updates";
+import { originOf, syncedOrigin, withUpdates, type PatternChange, type PatternInsertionReview } from "@shared/pattern-updates";
 import type { FlowData } from "@/components/layout/sidebar-parts/types";
 import { apiCall } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -8,11 +8,25 @@ import { toCanvasGraph } from "../hooks/diagram-serialization";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import type { DiagramEdge, DiagramNode } from "../types";
+import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { covers, movedToFreeSpot, occupiedBy } from "../utils/free-spot";
 
 export interface PatternUpdateReview extends PatternInsertionReview {
   patternName: string;
 }
+
+/** Changes by the copy they are for: one copy can have several, one per part changed on both sides. */
+const byCopy = (changes: PatternChange[]) => {
+  const result = new Map<string, PatternChange[]>();
+  for (const change of changes) result.set(change.copyId!, [...(result.get(change.copyId!) ?? []), change]);
+  return result;
+};
+
+/** A copy's data with its ticked changes, and its formulas calculated with the values it now has. */
+const updated = (data: unknown, changes: PatternChange[]) => {
+  const next = withUpdates(data, changes);
+  return Array.isArray(next.attributes) ? { ...next, attributes: recalculateDerivedAttributes(next.attributes) } : next;
+};
 
 /**
  * "Update from pattern": asks the server what changed in the patterns the
@@ -130,7 +144,7 @@ export function usePatternUpdateFlow() {
       chosen.filter((change) => change.action === action && change.target === target);
 
     const removedNodes = new Set(pick("remove", "element").map((change) => change.copyId!));
-    const nodeUpdates = new Map(pick("update", "element").map((change) => [change.copyId!, change.data as Record<string, unknown>]));
+    const nodeUpdates = byCopy(pick("update", "element"));
     const added = toCanvasGraph({
       nodes: pick("add", "element").map((change) => ({ ...change.node!, projectId: 0, createdAt: null })),
       edges: [],
@@ -156,29 +170,29 @@ export function usePatternUpdateFlow() {
     });
     const nextNodes: DiagramNode[] = [
       ...kept
-        .map((node) => ({ ...node, selected: false, ...(nodeUpdates.has(node.id) ? { data: nodeUpdates.get(node.id)! } : {}) })),
+        .map((node) => ({ ...node, selected: false, ...(nodeUpdates.has(node.id) ? { data: updated(node.data, nodeUpdates.get(node.id)!) } : {}) })),
       ...placed.map((node) => ({ ...node, selected: true })),
     ].map(sync);
     const present = new Set(nextNodes.map((node) => node.id));
 
     const removedEdges = new Set(pick("remove", "relationship").map((change) => change.copyId!));
-    const edgeUpdates = new Map(pick("update", "relationship").map((change) => [change.copyId!, change]));
+    const edgeUpdates = byCopy(pick("update", "relationship"));
     const asCanvasEdge = (edge: { id: string; source: string; target: string; edgeType?: string | null; sourceHandle?: string | null; targetHandle?: string | null; data?: unknown }) =>
       toCanvasGraph({ nodes: [], edges: [edge] } as unknown as FlowData).edges[0];
     const nextEdges: DiagramEdge[] = [
       ...currentEdges
         .filter((edge) => !removedEdges.has(edge.id))
         .map((edge) => {
-          const update = edgeUpdates.get(edge.id);
-          if (!update) return edge;
+          const updates = edgeUpdates.get(edge.id);
+          if (!updates) return edge;
           const rebuilt = asCanvasEdge({
             id: edge.id,
             source: edge.source,
             target: edge.target,
-            edgeType: update.edgeType ?? edge.type,
+            edgeType: updates.find((change) => change.edgeType)?.edgeType ?? edge.type,
             sourceHandle: edge.sourceHandle,
             targetHandle: edge.targetHandle,
-            data: update.data,
+            data: updated(edge.data, updates),
           });
           return { ...edge, ...rebuilt, selected: edge.selected };
         }),

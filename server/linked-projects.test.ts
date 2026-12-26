@@ -104,6 +104,16 @@ async function machine() {
   return { project, mechanics, controls, id };
 }
 
+/** Reports the elements of a type that meet the condition; named after the type. */
+const heavyRule = (targetType: string, expression: string) => ({
+  id: `heavy-${targetType}`,
+  name: targetType,
+  enabled: true,
+  targetType,
+  expression,
+  outcome: { kind: "issue", severity: "error", message: "Too heavy" },
+});
+
 const flowOf = (viewId: number) => ok("GET", `/api/views/${viewId}/flow`);
 const totalIn = (graph: Json, id: string) =>
   graph.elements.find((element: Json) => element.id === id).attributes.find((attribute: Json) => attribute.name === "total").value;
@@ -137,21 +147,37 @@ describe("splitting a model", () => {
     }
   });
 
-  test("Validate checks only the project's own diagrams, against the whole model", async () => {
-    const { project, mechanics, controls, part: controlSystem, id } = await split();
-    const rule = {
-      id: "light",
-      name: "Light enough",
-      enabled: true,
-      targetType: "Machine",
-      expression: "[total] >= 10",
-      outcome: { kind: "issue", severity: "error", message: "Too heavy" },
-    };
-    await ok("PATCH", `/api/views/${mechanics.id}`, { modelRules: [rule] });
-    const issues = async (projectId: number) => (await ok("POST", `/api/projects/${projectId}/validate`)).issues.filter((issue: Json) => issue.message.includes("Too heavy"));
-    assert.deepEqual((await issues(project.id)).map((issue: Json) => issue.id), [id("machine")]);
-    assert.deepEqual(await issues(controlSystem.id), []);
-    assert.ok(controls.id);
+  test("a rule applies in every part, whichever it was written in, and Validate reports on the project's own diagrams", async () => {
+    const { project, mechanics, part: controlSystem, id } = await split();
+    await ok("PATCH", `/api/projects/${project.id}/model-rules`, { viewId: mechanics.id, rules: [heavyRule("Machine", "[total] >= 10"), heavyRule("Part", "[mass] >= 5")], removed: [] });
+    const issues = async (projectId: number) =>
+      (await ok("POST", `/api/projects/${projectId}/validate`)).issues.filter((issue: Json) => issue.message.includes("Too heavy")).map((issue: Json) => issue.id).sort();
+    assert.deepEqual(await issues(project.id), [id("machine")]);
+    assert.deepEqual(await issues(controlSystem.id), [id("cabinet"), id("machine")]);
+  });
+
+  test("a rule is changed and taken out from any part, where it is stored", async () => {
+    const { project, mechanics, controls, part: controlSystem } = await split();
+    const rule = heavyRule("Machine", "[total] >= 10");
+    const storedIn = async (viewId: number) => (await ok("GET", `/api/views/${viewId}`)).modelRules ?? [];
+    await ok("PATCH", `/api/projects/${project.id}/model-rules`, { viewId: mechanics.id, rules: [rule], removed: [] });
+    const own = heavyRule("Part", "[mass] >= 5");
+    const all = await ok("PATCH", `/api/projects/${controlSystem.id}/model-rules`, { viewId: controls.id, rules: [{ ...rule, name: "Renamed" }, own], removed: [] });
+    assert.deepEqual(all.map((entry: Json) => entry.name).sort(), ["Part", "Renamed"]);
+    assert.deepEqual((await storedIn(mechanics.id)).map((entry: Json) => entry.name), ["Renamed"]);
+    assert.deepEqual((await storedIn(controls.id)).map((entry: Json) => entry.name), ["Part"]);
+    await ok("PATCH", `/api/projects/${controlSystem.id}/model-rules`, { viewId: controls.id, rules: [], removed: [rule.id] });
+    assert.deepEqual(await storedIn(mechanics.id), []);
+  });
+
+  test("a rule stays with the model when its part is deleted, and goes along with a copy of another part", async () => {
+    const { project, mechanics, controls, part: controlSystem } = await split();
+    await ok("PATCH", `/api/projects/${project.id}/model-rules`, { viewId: mechanics.id, rules: [heavyRule("Part", "[mass] >= 5")], removed: [] });
+    const duplicate = await ok("POST", `/api/projects/${controlSystem.id}/duplicate`, {});
+    const [copied] = await ok("GET", `/api/projects/${duplicate.project.id}/views`);
+    assert.deepEqual(copied.modelRules.map((rule: Json) => rule.name), ["Part"]);
+    await ok("DELETE", `/api/projects/${project.id}`);
+    assert.deepEqual((await ok("GET", `/api/views/${controls.id}`)).modelRules.map((rule: Json) => rule.name), ["Part"]);
   });
 
   test("a sheet is offered in every part and lists the elements of all", async () => {

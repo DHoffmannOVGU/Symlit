@@ -7,6 +7,7 @@ import { db } from "../db";
 import { NotFoundError } from "../errors";
 import { storage } from "../storage";
 import { linkedProjectIds, rehomeElements } from "./link-group";
+import { keepModelRulesOf } from "./model-rule-store";
 import { recordSteps } from "./timeline";
 
 /*
@@ -144,13 +145,16 @@ export async function moveDiagrams(
 
 /**
  * Deletes a project. Its elements that linked projects show stay, in one of
- * those, with the symbols they show: their diagrams lose nothing.
+ * those, with the symbols they show, and so do its rules, which apply to the
+ * whole model: the diagrams of the others lose nothing.
  */
 export async function deleteProjectKeepingShared(projectId: number): Promise<void> {
   await db.transaction(async (tx) => {
     const [project] = await tx.select().from(projects).where(eq(projects.id, projectId)).for("update");
     if (!project) return;
     if (project.linkGroup) {
+      const diagrams = await tx.select({ id: views.id }).from(views).where(and(eq(views.projectId, projectId), eq(views.viewType, "view")));
+      await keepModelRulesOf(tx, projectId, diagrams.map((view) => view.id));
       const own = await tx.select({ id: nodes.id }).from(nodes).where(eq(nodes.projectId, projectId));
       const kept = await rehomeElements(tx, own.map((row) => row.id), { leaving: projectId });
       const symbols = readProjectSymbols(project.symbols);
