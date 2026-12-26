@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
+import { unreadableCheck } from "@shared/requirement-check";
 import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
 
 import type {
@@ -24,6 +25,7 @@ import { normalizeAttribute } from "./node-attribute/formula-utils";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useAttributeList } from "./node-attribute/useAttributeList";
+import { isCalculatedKind } from "@shared/attribute-kinds";
 import { rangeText } from "@shared/attribute-range";
 import { formulasOwnToElement, missingTypeAttributes, rangesOwnToElement } from "@/lib/type-attributes";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
@@ -72,6 +74,7 @@ import { ElementCompanionsSection, TypeCompanionsEditor } from "./node-attribute
 import { companionsOf, type Companion } from "@shared/patterns";
 import { FEATURE_LINKS, featureOf, parsePresence, parseRepeat, parseValuesByOption, type FeatureLink } from "@shared/variability";
 import { useDiagramModel } from "../state/DiagramModelProvider";
+import { useUnappliedChanges } from "./useUnappliedChanges";
 
 export function NodeAttributePanel({ 
   node, 
@@ -132,7 +135,9 @@ export function NodeAttributePanel({
         return error ? { references: [], error } : { references: [], note: definedNote(attr, lists, "Each element of this type calculates it over its own related elements.") };
       }
       // Calculated over the related elements, with the attributes as edited here.
+      const unreadable = attr.type === "check" ? unreadableCheck(attr.formula) : null;
       const result = node ? previewRelated(node.id, attributes, attr.id) : null;
+      if (unreadable) return { references: [], check: result?.check, error: unreadable };
       return result ? previewState(result) : undefined;
     },
     [lists, node, previewRelated],
@@ -152,9 +157,12 @@ export function NodeAttributePanel({
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
   const getAttributeKey = (attr: NodeAttribute) => attr.id;
 
+  // The element as it was when the panel opened (each one opened gets its own panel). When the diagram
+  // behind the panel changes, such as a calculated value that arrives, what is being typed stays.
+  const [opened] = useState(node);
   useEffect(() => {
-    if (node) {
-      const data = node.data;
+    if (opened) {
+      const data = opened.data;
       setLabel(String(data?.label || ""));
       setDescription(String(data?.description || ""));
       setIsAbstract(data?.abstract === true);
@@ -170,14 +178,14 @@ export function NodeAttributePanel({
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
-      if (node.type === "part" && data?.typeId) {
+      if (opened.type === "part" && data?.typeId) {
         setInheritStyle(data?.inheritStyle !== false);
       } else {
         setInheritStyle(false);
       }
     }
-    resetAttributes(node?.data?.attributes ?? []);
-  }, [node, resetAttributes]);
+    resetAttributes(opened?.data?.attributes ?? []);
+  }, [opened, resetAttributes]);
 
   useEffect(() => {
     if (nodeTypeId || kindNamed(nodeTypeLabel)) return;
@@ -362,7 +370,7 @@ export function NodeAttributePanel({
       );
       updateAttributes((prev) => {
         const remappedInherited = inheritedDrafts.map(({ source, next }) => {
-          if ((source.type !== "related" && source.type !== "derived" && source.type !== "stock") || !source.formula?.trim()) {
+          if (!isCalculatedKind(source.type) || !source.formula?.trim()) {
             return next;
           }
           // Its own references get the new ids; those inside a Related Formula's aggregates name the related elements' attributes.
@@ -418,12 +426,23 @@ export function NodeAttributePanel({
   const hasDerivedFormulaErrors = attributeList.hasFormulaErrors;
   const hasDuplicateAttributeNames = attributeList.hasDuplicateNames;
 
+  const { requestClose, watch, applyOnEnter, question } = useUnappliedChanges({
+    edited: [
+      label, description, isAbstract, isSlot, slotLabel, isShared, companions, optionLink, presence, repeat, valuesByOption,
+      nodeTypeLabel, nodeTypeId, inheritStyle || ownStyle, attributes,
+    ],
+    noun: node?.type === "part" ? "element" : "type",
+    canApply: !hasDerivedFormulaErrors && !hasDuplicateAttributeNames,
+    onApply: handleSave,
+    onClose,
+  });
+
   if (!node) return null;
 
   return (
     <>
-      <Sheet open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <SheetContent className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="node-attribute-panel">
+      <Sheet open={open} onOpenChange={(isOpen) => !isOpen && requestClose()}>
+      <SheetContent {...watch} className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="node-attribute-panel">
         <SheetHeader className="relative">
           <div className="flex items-center justify-between pr-8">
             <div>
@@ -457,6 +476,7 @@ export function NodeAttributePanel({
                   id="node-label"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
+                  onKeyDown={applyOnEnter}
                   placeholder="Name"
                   data-testid="input-node-label"
                 />
@@ -758,8 +778,8 @@ export function NodeAttributePanel({
         ) : null}
 
         {hasDerivedFormulaErrors ? (
-          <p className="mt-4 text-sm text-destructive">
-            Fix invalid derived formulas before saving this node.
+          <p className="mt-4 text-sm text-destructive" data-testid="text-formula-problem">
+            {attributeList.formulaProblem} Fix it to apply your changes.
           </p>
         ) : null}
 
@@ -798,6 +818,7 @@ export function NodeAttributePanel({
         onSelectNone={handleSelectNoneInherited}
         onConfirm={handleConfirmInheritance}
       />
+      {question}
     </>
   );
 }

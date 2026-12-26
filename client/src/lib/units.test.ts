@@ -22,3 +22,11 @@ test("search matches symbol, name and quantity", () => {
   assert.equal(searchUnits("").length, UNIT_CATALOG.length);
   assert.deepEqual(searchUnits("zzz"), []);
 });
+
+test("the exact symbol comes first, for every unit in the catalog (#484)", () => {
+  for (const { units } of UNIT_CATALOG) {
+    for (const { symbol } of units) assert.equal(searchUnits(symbol)[0].units[0].symbol, symbol);
+  }
+  assert.equal(searchUnits("kw")[0].units[0].symbol, "kW");
+  assert.equal(searchUnits("metre")[0].units[0].symbol, "m");
+});

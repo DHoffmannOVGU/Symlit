@@ -56,6 +56,15 @@ Importing a project file (`server/services/project-import.ts`)
   refused as a whole: nothing is saved.
 - **F8** Exporting a project with its metamodels and patterns and importing
   the file gives the same model.
+- **F9** A metamodel the user has already can take the place of the file's
+  (#58, `server/services/metamodel-match.ts`, tested in
+  `server/import-own-metamodels.test.ts`). Asked for, never assumed: a model
+  on a shared metamodel follows its changes. Ids are new on each import, so
+  it is compared by name and definition: the user's must have every type,
+  relationship, attribute (by id), rule, pattern, sheet, list and symbol of
+  the file's, defined the same. More of them, other descriptions and another
+  look are fine. Anything ambiguous (two types of one name) counts as
+  different. A workspace backup always restores its own metamodels.
 
 Creating and duplicating (`e2e/project-templates.spec.ts`, `server/project-templates.test.ts`)
 - **C1** Creating is one small step: what it is (a metamodel, a model, or a

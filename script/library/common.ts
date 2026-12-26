@@ -118,6 +118,17 @@ export class ExampleDiagram {
     return libraryIds(this.library.id);
   }
 
+  /** Gives an element a formula of its own, in place of its type's. */
+  setFormula(node: FileNode, name: string, formula: string) {
+    const attributes = node.data.attributes as Attribute[];
+    node.data.attributes = attributes.map((definition) => (definition.name === name ? { ...definition, formula } : definition));
+  }
+
+  /** Gives an element attributes its type does not have. */
+  addAttributes(node: FileNode, more: Attribute[]) {
+    node.data.attributes = [...(node.data.attributes as Attribute[]), ...more];
+  }
+
   /** An element of the same type and name is the same element. */
   element(typeName: string, name: string, values: Record<string, string>, position: { x: number; y: number }, description = "") {
     const type = this.library.metamodel.types.find((candidate) => candidate.name === typeName);

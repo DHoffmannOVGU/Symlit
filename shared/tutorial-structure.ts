@@ -219,7 +219,7 @@ const LESSONS: TutorialLesson[] = [
         id: "compose-grinder",
         title: "Make it a part of E1",
         instruction: "Draw a relationship from E1 to the grinder and confirm what Symlit suggests.",
-        hint: "Start at E1: the machine consists of the grinder. The suggestion is consists of, as a Composition. If no suggestion appears, the line runs against the metamodel: select it, press Delete and draw it again from E1.",
+        hint: "The machine consists of the grinder, so the line runs from E1 to it; if you start at the grinder, Symlit turns it round and says so. The suggestion is consists of, as a Composition. If no suggestion appears, the line leads to another element: select it, press Delete and draw it again.",
         done: "Symlit suggested consists of, because a Grinder is a Component and a Machine consists of Components.",
         scope: "instance",
         view: "Structure",

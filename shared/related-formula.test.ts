@@ -265,6 +265,31 @@ test("references are stored by id where they name one attribute, and shown by th
   );
 });
 
+test("a Stock's formula is kept by id and follows a rename, what it holds itself included (#490)", async () => {
+  const { displayRelatedFormula, relatedFormulaContext, remapOwnReferences, storeRelatedFormula } = await import("./related-formula");
+  const number = (id: string, name: string): GraphAttribute => ({ id, name, type: "number", value: "1" });
+  const attributes: GraphAttribute[] = [number("a-in", "inflow"), number("a-out", "outflow"), { id: "a-level", name: "level", type: "stock", formula: "" }];
+  const context = relatedFormulaContext(null, "Tank", attributes, "a-level");
+  const written = "starts at 5 changes by [inflow] - [outflow] * [level] per h";
+  const stored = storeRelatedFormula(written, context);
+  assert.equal(stored, "starts at 5 changes by [attr:a-in] - [attr:a-out] * [attr:a-level] per h");
+  assert.equal(storeRelatedFormula(stored, context), stored);
+  assert.equal(displayRelatedFormula(stored, context), written);
+
+  const renamed = attributes.map((attribute) => ({ ...attribute, name: { inflow: "supply", level: "content" }[attribute.name] ?? attribute.name }));
+  assert.equal(
+    displayRelatedFormula(stored, relatedFormulaContext(null, "Tank", renamed, "a-level")),
+    "starts at 5 changes by [supply] - [outflow] * [content] per h",
+  );
+  assert.equal(
+    remapOwnReferences(stored, new Map([["a-in", "b-in"]])),
+    "starts at 5 changes by [attr:b-in] - [attr:a-out] * [attr:a-level] per h",
+  );
+
+  const onOff = "starts off turns on when [level] < 20 turns off when [level] > 80";
+  assert.equal(storeRelatedFormula(onOff, relatedFormulaContext(null, "Tank", attributes)), onOff.replaceAll("[level]", "[attr:a-level]"));
+});
+
 test("in a metamodel, a type related to itself links a roll-up's reference to its own attribute", async () => {
   const { relatedFormulaContext, storeRelatedFormula } = await import("./related-formula");
   const part: GraphElement = {
@@ -846,4 +871,80 @@ test("an aggregate reaching one element without the attribute says so in the sin
     unmatchedAggregateIssues(model, new RelatedCalculator(model), ["Tank"])[0].message,
     /^"fed mass" of Tank adds up nothing: the element related by "feeds" has no attribute "weight"\./,
   );
+});
+
+test("Validate reports an aggregate that leaves out related elements lacking the attribute (#447)", () => {
+  // A cuvée blends wine lots of two subtypes; only the vins clairs have a grape cost.
+  const graph: RelatedGraph = {
+    elements: [
+      element("Cuvee", "Cuvée", [related("cost", 'sum([grape cost] of "blends")')]),
+      element("A", "Vin clair", [number("grape cost", "100"), number("volume", "10")]),
+      element("B", "Vin clair", [number("grape cost", "50"), number("volume", "10")]),
+      element("R1", "Reserve wine", [number("volume", "5")]),
+      element("R2", "Reserve wine", [number("volume", "5")]),
+    ],
+    relationships: ["A", "B", "R1", "R2"].map((target) => link("Cuvee", target, "blends")),
+  };
+  const issuesFor = (formula: string) => {
+    const model: RelatedGraph = {
+      ...graph,
+      elements: graph.elements.map((e) => (e.id === "Cuvee" ? { ...e, attributes: [related("cost", formula)] } : e)),
+    };
+    return unmatchedAggregateIssues(model, new RelatedCalculator(model), ["Cuvee"]).map((issue) => issue.message);
+  };
+  assert.deepEqual(issuesFor('sum([grape cost] of "blends")'), [
+    '"cost" of Cuvee leaves elements out: 2 of the 4 elements related by "blends" have no attribute "grape cost" (R1, R2), so they do not take part. ' +
+      'Give them the attribute, or leave them out on purpose with a where (where type = "…" or where [x] is set). Formula: sum([grape cost] of "blends")',
+  ]);
+  // Left out on purpose: nothing to report.
+  assert.deepEqual(issuesFor('sum([grape cost] of "blends" where type = "Vin clair")'), []);
+  assert.deepEqual(issuesFor('sum([grape cost] of "blends" where [grape cost] is set)'), []);
+  // All have it, or a count: nothing to report.
+  assert.deepEqual(issuesFor('sum([volume] of "blends")'), []);
+  assert.deepEqual(issuesFor('count(of "blends")'), []);
+  // None has it: the misspelling message, not this one.
+  assert.match(issuesFor('sum([grape kost] of "blends")')[0], /adds up nothing/);
+});
+
+test("one formula of several elements is one line, whichever related elements each leaves out (#447)", () => {
+  const points = () => related("points", 'sum([home points] of incoming "home team")');
+  const graph: RelatedGraph = {
+    elements: [
+      element("Austria", "Team", [points()]),
+      element("Spain", "Team", [points()]),
+      element("G1", "Group match", [number("home points", "3")]),
+      element("G2", "Group match", [number("home points", "1")]),
+      element("K1", "Knockout match"),
+      element("K2", "Knockout match"),
+    ],
+    relationships: [link("G1", "Austria", "home team"), link("K1", "Austria", "home team"), link("G2", "Spain", "home team"), link("K2", "Spain", "home team")],
+  };
+  const issues = unmatchedAggregateIssues(graph, new RelatedCalculator(graph), ["Austria", "Spain"]);
+  assert.equal(issues.length, 1);
+  assert.match(issues[0].message, /^"points" of 2 elements \(Austria, Spain\) leaves elements out: some of the elements related by "home team" have no attribute "home points" \(K1, K2\)/);
+  assert.deepEqual(issues[0].relatedNodeIds, ["Austria", "Spain"]);
+});
+
+test("a related element lacks only what is read of it: not own, a relationship's or an element's fields (#447)", () => {
+  const issuesFor = (formula: string, onSecond: GraphAttribute[] = [number("share", "2")]) => {
+    const graph: RelatedGraph = {
+      elements: [
+        element("Mix", "Mix", [number("scale", "3"), related("total", formula)]),
+        element("A", "Part", [number("mass", "1"), number("scale", "1")]),
+        element("B", "Part", [number("mass", "2")]),
+      ],
+      relationships: [
+        { ...link("Mix", "A", "takes"), id: "ra", attributes: [number("share", "1")] },
+        { ...link("Mix", "B", "takes"), id: "rb", attributes: onSecond },
+      ],
+    };
+    return unmatchedAggregateIssues(graph, new RelatedCalculator(graph), ["Mix"]).map((issue) => issue.message);
+  };
+  // B has no scale, but own [scale] is the mix's.
+  assert.deepEqual(issuesFor('sum([mass] * own [scale] of "takes")'), []);
+  assert.deepEqual(issuesFor('sum([mass] * [share] of "takes")'), []);
+  assert.deepEqual(issuesFor('sum([mass] * link [share] of "takes")'), []);
+  assert.deepEqual(issuesFor('list([name] of "takes")'), []);
+  assert.match(issuesFor('sum([mass] * [scale] of "takes")')[0], /1 of the 2 elements related by "takes" has no attribute "scale" \(B\)/);
+  assert.match(issuesFor('sum([mass] * link [share] of "takes")', [])[0], /1 of the 2 elements related by "takes" has no attribute "share" \(B\)/);
 });

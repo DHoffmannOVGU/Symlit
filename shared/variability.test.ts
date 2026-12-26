@@ -7,6 +7,7 @@ import {
   parseValuesByOption,
   defaultConfiguration,
   evaluatePresence,
+  featureModelOf,
   parsePresence,
   PresenceSyntaxError,
   presenceFeatures,
@@ -139,4 +140,14 @@ describe("what options set: values and counts (#134)", () => {
     assert.throws(() => parseRepeat('3 if ("x"'), PresenceSyntaxError);
     assert.deepEqual(parseValuesByOption('[note] = "a; b" if X'), [{ attribute: "note", value: "a; b", when: "X" }]);
   });
+});
+
+test("the starting option is the one drawn first, in whatever order the elements are read (#424)", () => {
+  const option = (id: string, label: string, x: number, y = 0) => ({ id, position: { x, y }, data: { label, feature: { link: "alternative" } } });
+  const start = (nodes: ReturnType<typeof option>[]) => defaultConfiguration(featureModelOf({ nodes, edges: [] })!);
+  const [screwing, welding, gluing] = [option("s", "Screwing", 0), option("w", "Welding", 200), option("a", "Gluing", 0, 100)];
+  assert.deepEqual(start([screwing, welding]), ["Screwing"]);
+  assert.deepEqual(start([welding, screwing]), ["Screwing"]);
+  // Below each other: the topmost.
+  assert.deepEqual(start([gluing, screwing]), ["Screwing"]);
 });

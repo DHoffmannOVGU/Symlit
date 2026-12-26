@@ -6,6 +6,7 @@
  * when that value lies outside its range. Bounds are stored as entered, like
  * values: strings.
  */
+import { isNumericKind } from "./attribute-kinds";
 import type { ValidationIssue } from "./model-validation";
 import { type RangeBound } from "./formula";
 import { unfoldAttributes, type ValueList } from "./value-lists";
@@ -17,7 +18,7 @@ export interface AttributeRange {
 }
 
 /** Numbers have a range: entered ones, and calculated ones, where it is a limit on the result (#309). */
-export const canHaveRange = (type: string | undefined) => type === "number" || type === "derived" || type === "related" || type === "stock";
+export const canHaveRange = isNumericKind;
 
 const numberText = (raw: unknown): string | undefined => {
   if (typeof raw === "number") return Number.isFinite(raw) ? String(raw) : undefined;

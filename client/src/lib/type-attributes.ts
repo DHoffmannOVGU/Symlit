@@ -1,3 +1,4 @@
+import { isCalculatedKind } from "@shared/attribute-kinds";
 import { cleanRange, sameRange } from "@shared/attribute-range";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
 import type { NodeAttribute } from "@/components/flow/types";
@@ -153,7 +154,9 @@ export function formulasOwnToElement(
 ): Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> {
   return withTypeAttributes(elementAttributes, typeId, types, parentMap).filter(
     ({ attribute, typeAttribute }) =>
-      (attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock") &&
+      isCalculatedKind(attribute.type) &&
+      // A type usually leaves its check open: each requirement then has its own.
+      (attribute.type !== "check" || !!typeAttribute.formula?.trim()) &&
       (attribute.formula ?? "").trim() !== (typeAttribute.formula ?? "").trim(),
   );
 }

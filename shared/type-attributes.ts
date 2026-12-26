@@ -1,7 +1,9 @@
+import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
 import { cleanRange, sameRange, type AttributeRange } from "./attribute-range";
 import { formulaReferenceNames, readFormula, readOptionsOf } from "./expression";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { resolveAttributeReference, type GraphAttribute } from "./related-formula";
+import { givenRelationship, readCheck, type CheckRelationship } from "./requirement-check";
 
 /** An attribute as stored on a type or an element. */
 export type StoredAttribute = Record<string, unknown> & { id?: unknown; name?: unknown; inheritedFrom?: unknown };
@@ -77,7 +79,6 @@ export function inheritedAttributes(
   };
 }
 
-const isCalculated = (attribute: StoredAttribute) => attribute.type === "derived" || attribute.type === "related" || attribute.type === "stock";
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const storedAttributes = (data: unknown): StoredAttribute[] => {
   const attributes = data && typeof data === "object" ? (data as { attributes?: unknown }).attributes : undefined;
@@ -117,7 +118,8 @@ export function linkedToTypeAttributes(
     changed = true;
     const range = "range" in attribute ? undefined : cleanRange(definition.attribute.range);
     const per = "per" in attribute ? undefined : definition.attribute.per;
-    return { ...attribute, ...(range ? { range } : {}), ...(per ? { per } : {}), inheritedFrom: { nodeId: definition.nodeId, attrId: definition.attribute.id } };
+    const checks = isCheckKind(attribute.type) && !("checks" in attribute) ? givenRelationship(definition.attribute) : null;
+    return { ...attribute, ...(range ? { range } : {}), ...(per ? { per } : {}), ...(checks ? { checks } : {}), inheritedFrom: { nodeId: definition.nodeId, attrId: definition.attribute.id } };
   });
   return changed ? next : own;
 }
@@ -132,7 +134,12 @@ export interface TypeAttributeChange {
   range?: { before: AttributeRange | undefined; after: AttributeRange | undefined };
   /** The list it has a value for each entry of, by id; "" for none. */
   per?: { before: string; after: string };
+  /** The relationship a check follows (#299); null for the usual ones. */
+  checks?: { before: CheckRelationship | null; after: CheckRelationship | null };
 }
+
+const sameRelationship = (a: CheckRelationship | null, b: CheckRelationship | null) =>
+  a?.direction === b?.direction && a?.relationship.toLowerCase() === b?.relationship.toLowerCase();
 
 /**
  * The attributes of a type (matched by id) whose range or list, or for calculated
@@ -151,18 +158,22 @@ export function changedTypeAttributes(
   for (const attribute of storedAttributes(saved)) {
     if (typeof attribute.id !== "string") continue;
     const previous = before.get(attribute.id);
-    if (!previous || isCalculated(previous) !== isCalculated(attribute)) continue;
+    if (!previous || isCalculatedKind(previous.type) !== isCalculatedKind(attribute.type)) continue;
     const change: TypeAttributeChange = { typeIds: [typeId, `mm:${metamodelId}:${typeId}`], attrId: attribute.id };
     if (!sameRange(previous.range, attribute.range)) {
       change.range = { before: cleanRange(previous.range), after: cleanRange(attribute.range) };
     }
     const [formerFormula, formula] = [textOf(previous.formula), textOf(attribute.formula)];
     const [formerUnit, unit] = [textOf(previous.unit), textOf(attribute.unit)];
-    if (isCalculated(attribute) && formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
-    if (isCalculated(attribute) && formerUnit !== unit) change.unit = { before: formerUnit, after: unit };
+    if (isCalculatedKind(attribute.type) && formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
+    if (isCalculatedKind(attribute.type) && formerUnit !== unit) change.unit = { before: formerUnit, after: unit };
     const [formerList, list] = [textOf(previous.per), textOf(attribute.per)];
     if (formerList !== list) change.per = { before: formerList, after: list };
-    if (change.formula || change.unit || change.range || change.per) changes.push(change);
+    if (isCheckKind(attribute.type)) {
+      const [former, follows] = [givenRelationship(previous), givenRelationship(attribute)];
+      if (!sameRelationship(former, follows)) change.checks = { before: former, after: follows };
+    }
+    if (change.formula || change.unit || change.range || change.per || change.checks) changes.push(change);
   }
   return changes;
 }
@@ -170,6 +181,8 @@ export function changedTypeAttributes(
 /** Whether a formula can be calculated with these attributes: every attribute it reads is there. */
 function readsExistingAttributes(formula: string, type: unknown, attributes: StoredAttribute[], ownId: unknown): boolean {
   try {
+    // A check reads other elements, and one of its own names that is not there is reported by Validate.
+    if (isCheckKind(type)) return formula === "" || readCheck(formula) !== null;
     const node = readFormula(formula, readOptionsOf(type as string));
     const candidates = attributes.filter((attribute) => typeof attribute.id === "string") as unknown as GraphAttribute[];
     for (const name of formulaReferenceNames(node)) resolveAttributeReference(name, candidates, String(ownId));
@@ -201,7 +214,7 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
     let updated = attribute;
     if (
       change.formula &&
-      isCalculated(attribute) &&
+      isCalculatedKind(attribute.type) &&
       textOf(attribute.formula) === change.formula.before &&
       readsExistingAttributes(change.formula.after, attribute.type, all, attribute.id)
     ) {
@@ -216,7 +229,11 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
       const { per: _former, ...rest } = updated;
       updated = change.per.after ? { ...rest, per: change.per.after } : rest;
     }
-    if (change.unit && isCalculated(attribute) && textOf(attribute.unit) === change.unit.before) {
+    if (change.checks && isCheckKind(attribute.type) && sameRelationship(givenRelationship(attribute), change.checks.before)) {
+      const { checks: _former, ...rest } = updated;
+      updated = change.checks.after ? { ...rest, checks: change.checks.after } : rest;
+    }
+    if (change.unit && isCalculatedKind(attribute.type) && textOf(attribute.unit) === change.unit.before) {
       updated = { ...updated, unit: change.unit.after };
     }
     if (updated !== attribute) changed = true;

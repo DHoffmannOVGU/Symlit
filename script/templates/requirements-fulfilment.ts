@@ -404,7 +404,8 @@ function diagramOf(needs: NeedDef[]) {
   return { nodes: Array.from(nodes.values()), edges };
 }
 
-const targetOf = (name: string) => `mm:${MM}:${typeId(name)}`;
+// A rule in a metamodel names its type as node:<element>, and holds in every diagram made from it (#498).
+const targetOf = (name: string) => `node:${typeId(name)}`;
 const RULES = [
   {
     id: "rule_req_failed",
@@ -473,7 +474,7 @@ const file = {
     name: stakeholder,
     description: `What the ${stakeholder.toLowerCase()} needs, and how the bike meets it.`,
     viewType: "view",
-    modelRules: RULES,
+    modelRules: [],
     ...diagramOf(NEEDS.filter((need) => need.stakeholder === stakeholder)),
   })),
   patterns: [],
@@ -496,7 +497,7 @@ const file = {
           name: "Types",
           description: "Requirements, what satisfies them and what verifies them.",
           viewType: "view",
-          modelRules: [],
+          modelRules: RULES,
           nodes: TYPES.map((type) => ({
             id: typeId(type.name),
             projectId: MM,

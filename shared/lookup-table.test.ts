@@ -196,3 +196,18 @@ test("a table held by a related element is read through only(…), also two step
   graph.elements[2].attributes[1].formula = 'interpolate(count(of "operated with"), [landing fuel])';
   assert.throws(() => new RelatedCalculator(graph).value("flight", "fuel index"), /is not a table.*only\(\[table\] of "relationship"\)/);
 });
+
+test("a calculated value is looked up as it is shown, as a comparison takes it (#497)", () => {
+  const levels = "level ; class\n< 0.3 ; low\n0.3 ; limit\n0.333333 ; third\n>= 0.8 ; high\n* ; middle";
+  const steps = "from ; class\n0 ; low\n0.8 ; high";
+  assert.equal(0.7 + 0.1 < 0.8, true, "the noise of the calculation this is about");
+  assert.equal(calc("lookup([levels], 0.7 + 0.1)", { levels }), "high");
+  assert.equal(calc('if(0.7 + 0.1 >= 0.8, "high", "middle")', {}), "high");
+  assert.equal(calc("lookup([levels], 0.1 + 0.2)", { levels }), "limit");
+  assert.equal(calc("lookup([levels], 1 / 3)", { levels }), "third");
+  assert.equal(calc("step([steps], 0.7 + 0.1)", { steps }), "high");
+  assert.equal(calc("step([steps], 0.7 + 0.09)", { steps }), "low");
+  // An entered number counts as entered.
+  assert.equal(calc("lookup([levels], [x])", { levels, x: 0.7999999999 }), "middle");
+  assert.equal(calc("lookup([levels], [x])", { levels, x: 0.8 }), "high");
+});

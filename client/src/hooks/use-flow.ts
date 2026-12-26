@@ -69,6 +69,8 @@ export function useSyncFlow() {
       void queryClient.invalidateQueries({ queryKey: [api.flow.get.path] });
       // Related Formulas calculate over the whole project's saved relationships.
       void queryClient.invalidateQueries({ queryKey: [api.projects.graph.path] });
+      // So do the balance spaces.
+      void queryClient.invalidateQueries({ queryKey: [api.projects.balancesPreview.path] });
       // The project list shows and sorts by when a project was last edited.
       void queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
       // What a concept is Same as, and its relationships, are read from the saved diagrams.

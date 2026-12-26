@@ -46,6 +46,7 @@ test("accepts relationships inherited from a parent type", () => {
 });
 
 test("reports missing instance types and unknown type references", () => {
+  const gone = "It was deleted, or its metamodel is no longer used: choose another type in the element's editor.";
   const issues = validateInstanceModel(
     {
       nodes: [
@@ -54,6 +55,11 @@ test("reports missing instance types and unknown type references", () => {
           id: "stale",
           type: "part",
           data: { label: "Stale", typeId: "removed-type" },
+        },
+        {
+          id: "named",
+          type: "part",
+          data: { label: "New Tank 1", typeId: "mm:3:node_cc3e6128", type: "Tank" },
         },
       ],
       edges: [],
@@ -67,8 +73,10 @@ test("reports missing instance types and unknown type references", () => {
       { id: "untyped", message: 'Node "Untyped" has no type selected.' },
       {
         id: "stale",
-        message: 'Node "Stale" references missing type "removed-type".',
+        message: `Node "Stale" references missing type "removed-type". ${gone}`,
       },
+      // By the name it had, not its id (#491).
+      { id: "named", message: `Node "New Tank 1" references missing type "Tank". ${gone}` },
     ],
   );
 });
@@ -338,4 +346,36 @@ test("reports list, multiselect and date values the attribute cannot hold (#150)
   ]);
   // February has no 30th.
   assert.equal(messages([zones(""), opened("2022-02-30")]).length, 1);
+});
+
+test("a relationship drawn the wrong way round is told the direction there is (#500)", () => {
+  const line = (source: string, target: string) => ({
+    nodes: [
+      { id: "a", type: "part", data: { label: "A", typeId: source } },
+      { id: "b", type: "part", data: { label: "B", typeId: target } },
+    ],
+    edges: [{ id: "e", source: "a", target: "b", edgeType: "association", data: {} }],
+  });
+  assert.equal(
+    validateInstanceModel(line("sensor", "component"), metamodel)[0].message,
+    'Edge "unnamed" is not allowed for Sensor → Component. The metamodel has "observes" the other way round, Component → Sensor: reverse it.',
+  );
+});
+
+test("without a metamodel, any relationship between built-in types is fine (#487)", () => {
+  const model = (source: string, target: string) => ({
+    nodes: [
+      { id: "a", type: "part", data: { label: "Bike", typeId: source } },
+      { id: "b", type: "part", data: { label: "Frame", typeId: target } },
+    ],
+    edges: [{ id: "e", source: "a", target: "b", edgeType: "composition", data: { label: "consists of" } }],
+  });
+  const builtIn = {
+    typeNodes: [{ id: "__default_part__", label: "Object" }, { id: "__default_action__", label: "Process" }],
+    relationEdges: [],
+    parentMap: new Map<string, Set<string>>(),
+  };
+  assert.deepEqual(validateInstanceModel(model("__default_part__", "__default_action__"), builtIn), []);
+  // A metamodel's own types still take only the relationships it has.
+  assert.match(validateInstanceModel(model("component", "device"), metamodel)[0].message, /is not allowed for Component → Device/);
 });

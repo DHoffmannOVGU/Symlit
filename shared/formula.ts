@@ -191,9 +191,10 @@ export type RangeBound = "lowest" | "highest";
  * The functions that also aggregate over related elements. `list` gives the
  * related elements' different values as one text, `only` their one value
  * when they all agree (#182): for texts such as a supplier's country, which
- * the others cannot take.
+ * the others cannot take. `divisor` is what to divide their values by so that
+ * the rounded quotients add up to a total (shared/divisor.ts).
  */
-export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max", "list", "only", "share"] as const;
+export const AGGREGATE_FUNCTIONS = ["count", "sum", "avg", "min", "max", "list", "only", "divisor", "share"] as const;
 export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
 
 /**
@@ -205,6 +206,8 @@ export interface RelatedSelector {
   direction: "outgoing" | "incoming" | "both";
   /** The relationship's name; null for any relationship. */
   relationship: string | null;
+  /** `along "feeds"` instead of `of "feeds"`: the elements any number of steps away, not only the next ones (#147). */
+  along?: true;
   /** Where the relationship's name, quotes included, stands in the formula's text. */
   start?: number;
   end?: number;
@@ -835,7 +838,7 @@ function applyFunction(name: string, given: FormulaValue[]): FormulaValue {
  * numbers (a date as its days); min, max and avg of dates are a date.
  * `values` is not empty for min, max and avg.
  */
-export function aggregateValues(fn: Exclude<AggregateFunction, "count" | "share">, values: FormulaValue[]): FormulaValue {
+export function aggregateValues(fn: Exclude<AggregateFunction, "count" | "divisor" | "share">, values: FormulaValue[]): FormulaValue {
   if (fn === "list" || fn === "only") return listOrOnly(fn, values);
   const numbers = values.map(numberOf);
   if (fn === "sum") return numbers.reduce((total, value) => total + value, 0);
@@ -921,6 +924,9 @@ export function printConditionValue(value: string): string {
   if (["yes", "no", "true", "false"].includes(trimmed.toLowerCase())) return trimmed.toLowerCase();
   return quoteText(value);
 }
+
+/** Which elements an aggregate or a phrase looks at, as it is written: `of "feeds"`, `along incoming "feeds"`. */
+export const printReach = (selector: RelatedSelector) => `${selector.along ? "along" : "of"} ${printSelector(selector)}`;
 
 /** Which related elements, as written after "of". */
 export function printSelector(selector: RelatedSelector): string {

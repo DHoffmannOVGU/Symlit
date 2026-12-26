@@ -20,6 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -87,10 +88,13 @@ export interface CanvasTableModeProps {
   onBeginEdit: () => void;
   onAttributeValueChange: (nodeId: string, attributeId: string, value: string) => void;
   filteredNodeTableRows: NodeTableRow[];
+  /** Called with the row's id when something is typed in one of its fields (not chosen from a list). */
+  onTypeInNode: (id: string) => void;
   nodeTableFilter: string;
   onNodeTableFilterChange: (value: string) => void;
   edgeTableRows: EdgeTableRow[];
   filteredEdgeTableRows: EdgeTableRow[];
+  onTypeInEdge: (id: string) => void;
   edgeTableFilter: string;
   onEdgeTableFilterChange: (value: string) => void;
   selectedNodeId: string | null;
@@ -112,6 +116,11 @@ export interface CanvasTableModeProps {
     value: string,
   ) => void;
 }
+
+/** Typing in any text field of a row; choosing from a list is one complete change, not typing. */
+const onRowTyping = (typed: () => void) => (event: React.FormEvent) => {
+  if (event.target instanceof HTMLInputElement) typed();
+};
 
 /** The row's attribute in the column of that name. */
 const attributeInColumn = (row: NodeTableRow, name: string) =>
@@ -149,7 +158,7 @@ function AttributeCell({
     field = (
       <span
         className="px-2 text-sm"
-        title={attribute.type === "stock" ? "A stock, calculated in its balance space" : attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
+        title={attribute.type === "check" ? "Whether the elements that satisfy it keep its check" : attribute.type === "stock" ? "A stock, calculated in its balance space" : attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
       >
         {attribute.value || "–"}
       </span>
@@ -210,17 +219,30 @@ function AttributeCell({
         aria-label={attribute.name}
       />
     );
+  } else if (attribute.type === "number") {
+    field = (
+      <NumberInput
+        value={attribute.value}
+        disabled={disabled}
+        onFocus={onBegin}
+        onClick={stop}
+        onKeyDown={stop}
+        onValueChange={(value) => onChange(attribute.id, value)}
+        className={cn(fieldClass, "w-24")}
+        aria-label={attribute.name}
+      />
+    );
   } else {
     field = (
       <Input
-        type={attribute.type === "number" ? "number" : "text"}
+        type="text"
         value={attribute.value}
         disabled={disabled}
         onFocus={onBegin}
         onClick={stop}
         onKeyDown={stop}
         onChange={(event) => onChange(attribute.id, event.target.value)}
-        className={cn(fieldClass, attribute.type === "number" ? "w-24" : "min-w-[120px]")}
+        className={cn(fieldClass, "min-w-[120px]")}
         aria-label={attribute.name}
       />
     );
@@ -266,12 +288,23 @@ function AttributeCell({
   );
 }
 
+/**
+ * Enter and Space on a row select it. Only on the row itself: a key pressed on a button in it
+ * comes by here too, and preventing its default would stop the button from being pressed.
+ */
+const onRowKey = (select: () => void) => (event: React.KeyboardEvent) => {
+  if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+  event.preventDefault();
+  select();
+};
+
 type ElementRowProps = Pick<
   CanvasTableModeProps,
   | "projectType"
   | "attributeColumns"
   | "onBeginEdit"
   | "onAttributeValueChange"
+  | "onTypeInNode"
   | "onSelectNode"
   | "onOpenNodePanel"
   | "onInlineNodeFieldChange"
@@ -296,6 +329,7 @@ const ElementRow = memo(function ElementRow({
   attributeColumns,
   onBeginEdit,
   onAttributeValueChange,
+  onTypeInNode,
   onSelectNode,
   onOpenNodePanel,
   onInlineNodeFieldChange,
@@ -315,13 +349,9 @@ const ElementRow = memo(function ElementRow({
         isSelected && "bg-sky-50 hover:bg-sky-50",
       )}
       onClick={() => onSelectNode(row.id)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelectNode(row.id);
-        }
-      }}
+      onKeyDown={onRowKey(() => onSelectNode(row.id))}
       tabIndex={0}
+      onInput={onRowTyping(() => onTypeInNode(row.id))}
     >
       <TableCell className="font-medium">
         <div className="flex items-center gap-3">
@@ -445,7 +475,7 @@ const ElementRow = memo(function ElementRow({
 
 type RelationshipRowProps = Pick<
   CanvasTableModeProps,
-  "onBeginEdit" | "onSelectEdge" | "onOpenEdgePanel" | "onInlineEdgeFieldChange"
+  "onBeginEdit" | "onTypeInEdge" | "onSelectEdge" | "onOpenEdgePanel" | "onInlineEdgeFieldChange"
 > & {
   row: EdgeTableRow;
   isSelected: boolean;
@@ -456,6 +486,7 @@ const RelationshipRow = memo(function RelationshipRow({
   row,
   isSelected,
   onBeginEdit,
+  onTypeInEdge,
   onSelectEdge,
   onOpenEdgePanel,
   onInlineEdgeFieldChange,
@@ -481,13 +512,9 @@ const RelationshipRow = memo(function RelationshipRow({
         isSelected && "bg-sky-50 hover:bg-sky-50",
       )}
       onClick={() => onSelectEdge(row.id)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelectEdge(row.id);
-        }
-      }}
+      onKeyDown={onRowKey(() => onSelectEdge(row.id))}
       tabIndex={0}
+      onInput={onRowTyping(() => onTypeInEdge(row.id))}
     >
       <TableCell className="font-medium">
         <div className="flex items-center gap-3">
@@ -626,10 +653,12 @@ export function CanvasTableMode({
   onBeginEdit,
   onAttributeValueChange,
   filteredNodeTableRows,
+  onTypeInNode,
   nodeTableFilter,
   onNodeTableFilterChange,
   edgeTableRows,
   filteredEdgeTableRows,
+  onTypeInEdge,
   edgeTableFilter,
   onEdgeTableFilterChange,
   selectedNodeId,
@@ -751,6 +780,7 @@ export function CanvasTableMode({
                         attributeColumns={attributeColumns}
                         onBeginEdit={onBeginEdit}
                         onAttributeValueChange={onAttributeValueChange}
+                        onTypeInNode={onTypeInNode}
                         onSelectNode={onSelectNode}
                         onOpenNodePanel={onOpenNodePanel}
                         onInlineNodeFieldChange={onInlineNodeFieldChange}
@@ -813,6 +843,7 @@ export function CanvasTableMode({
                         row={row}
                         isSelected={selectedEdgeId === row.id}
                         onBeginEdit={onBeginEdit}
+                        onTypeInEdge={onTypeInEdge}
                         onSelectEdge={onSelectEdge}
                         onOpenEdgePanel={onOpenEdgePanel}
                         onInlineEdgeFieldChange={onInlineEdgeFieldChange}

@@ -20,11 +20,11 @@ const charger = (id: string, connector: string): GraphElement => ({
   ] as GraphElement["attributes"],
 });
 
-function advice(rules: ModelRule[], formula?: string) {
+function advice(rules: ModelRule[], formula?: string, type = "related") {
   const depot: GraphElement = {
     id: "depot", name: "Depot", type: "Depot", attributes: [
       { id: "limit", name: "limit", type: "number", unit: "MW", value: "20" } as GraphElement["attributes"][number],
-      ...(formula ? [{ id: "f", name: "result", type: "related", value: "", formula }] : []),
+      ...(formula ? [{ id: "f", name: "result", type, value: "", formula }] : []),
     ],
   };
   const graph: RelatedGraph = {
@@ -41,6 +41,10 @@ test("a value that is none of a list's options is named, in rules and in formula
   assert.match(advice([rule('[zones] != "North"')])[0], /its options are A, B/);
   assert.match(advice([rule('any of "has" where [connector] = "CCS2" has [power] > 5', "Depot")])[0], /did you mean "CCS 2"/);
   assert.match(advice([], 'count(of "has" where [connector] = "CCS2")')[0], /^"result" of Depot may not be what is meant: it compares \[connector\]/);
+  assert.match(
+    advice([], 'starts at 0 changes by count(of "has" where [connector] = "CCS2") per h', "stock")[0],
+    /^"result" of Depot may not be what is meant: it compares \[connector\]/,
+  );
   // Case aside, as rules compare; contains looks for a part; an entered number has no options.
   assert.deepEqual(advice([rule('[connector] = "ccs 2"'), rule('[connector] contains "CCS"'), rule("[power] = 7"), rule('[attr:c] = "Pantograph"')]), []);
 });

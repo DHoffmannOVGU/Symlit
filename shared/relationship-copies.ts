@@ -114,7 +114,7 @@ export function hiddenRelationships<T extends RelationshipLike>(
   return Array.from(found.values());
 }
 
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (typeof value === "object" && value !== null) {
     const record = value as Record<string, unknown>;

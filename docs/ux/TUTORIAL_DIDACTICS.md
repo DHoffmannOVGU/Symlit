@@ -62,8 +62,9 @@ element*, so that one relationship, drawn by the learner, lets any of them satis
 - The rules are about relationships, not values, which the basics tutorial did not cover. The
   learner's rule is written before the resource is assigned, so that it visibly reports Bending and
   then visibly stops doing so.
-- Checks ask for the PPR direction: a trace from the requirement to the product, or a process
-  pointing at the product that should go into it, does not complete a step.
+- Checks ask for the PPR direction: a process pointing at the product that should go into it does not
+  complete a step. A trace drawn from the requirement to the product does: the metamodel has only the
+  other direction, so Symlit turns the line round and says so (#500).
 - In lesson 6 either the coated product or the coating process may satisfy the requirement. Both
   are defensible, and the check accepts both.
 
@@ -124,7 +125,7 @@ Ordered by how much they limit learning.
 ### B. The key concepts are told, not shown
 
 5. **Validation never finds anything.** The starting model is valid and the learner is steered
-   towards a valid addition, so "Run validation and read the result" shows "No issues found". The
+   towards a valid addition, so "Run validation and read the result" shows "No issues in this diagram". The
    learner does not see what an issue looks like, how it leads to an element, or how to fix it.
 6. **Model rules are opened, not used.** The template has no rules (`"modelRules": []`). The lesson
    text mentions "every Battery needing a capacity" as an example, but no such rule exists, none is

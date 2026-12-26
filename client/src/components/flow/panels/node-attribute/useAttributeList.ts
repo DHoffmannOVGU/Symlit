@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
 import { displayEntryNames, isCalculatedAttribute, readsModel, storeEntryNames, RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
+import type { CheckRelationship } from "@shared/requirement-check";
 import { NotComparableError } from "@shared/value-comparison";
 import { canBePerEntry, isPerEntry } from "@shared/value-lists";
 import { useValueLists } from "@/components/lists/ValueLists";
@@ -9,6 +11,7 @@ import type { NodeAttribute } from "../../types";
 import {
   evaluateDerivedAttribute,
   formatDerivedValue,
+  formatStoredAttributeReference,
   getDisplayFormula,
   getStoredFormulaFromDisplay,
   isFormulaPending,
@@ -191,8 +194,26 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     setFormulaAutocomplete((previous) => (previous?.attrId === id ? null : previous));
   };
 
+  /**
+   * The attributes with the formulas that read this one by its name (from an import, or from before a
+   * Stock kept ids, #490) reading it by id, so that they follow the new name. Others stay as they are:
+   * a formula that still is the type's keeps following the type.
+   */
+  const followingRenameOf = (id: string) =>
+    attributes.map((attr) => {
+      // A check names other elements' attributes, and the requirement's own by name.
+      if (!attr.formula || !isCalculatedAttribute(attr) || attr.type === "check") return attr;
+      const linked =
+        attr.type === "derived"
+          ? getStoredFormulaFromDisplay(attr.formula, readable, attr.id)
+          : (storeRelated?.(attr.formula, readable, attr.id) ?? attr.formula);
+      const reference = formatStoredAttributeReference(id);
+      return linked.includes(reference) && !attr.formula.includes(reference) ? { ...attr, formula: linked } : attr;
+    });
+
   const handleAttributeChange = (id: string, field: keyof NodeAttribute, value: string) => {
-    const next = attributes.map((attr) => (attr.id === id ? normalizeAttribute({ ...attr, [field]: value }) : attr));
+    const before = field === "name" ? followingRenameOf(id) : attributes;
+    const next = before.map((attr) => (attr.id === id ? normalizeAttribute({ ...attr, [field]: value }) : attr));
     setAttributes(next);
     if (field !== "formula") setFormulaDrafts((previous) => syncFormulaDrafts(previous, readableOf(next)));
   };
@@ -204,6 +225,15 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
         if (attr.id !== id || attr.per === listId) return attr;
         const { per: _per, values: _values, unique, ...rest } = attr;
         return listId ? { ...rest, value: "", per: listId, values: {} } : unique ? { ...rest, unique } : rest;
+      }),
+    );
+
+  const handleChecksChange = (id: string, checks: CheckRelationship | undefined) =>
+    update((previous) =>
+      previous.map((attr) => {
+        if (attr.id !== id) return attr;
+        const { checks: _former, ...rest } = attr;
+        return checks ? { ...rest, checks } : rest;
       }),
     );
 
@@ -266,23 +296,24 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
               ? options?.includes(chosen[0] ?? "")
                 ? chosen[0]
                 : defaultValueForType(type, options)
-              : type === "derived" || type === "related" || type === "stock"
+              : isCalculatedKind(type)
                 ? ""
                 : type === "table"
                   ? attr.type === "string" ? attr.value : ""
                 : attr.type === "multiselect"
                   ? chosen.join(", ") || defaultValueForType(type)
                   : attr.value || defaultValueForType(type);
-        const { per, values, ...rest } = attr;
+        const { per, values, checks, ...rest } = attr;
         return normalizeAttribute({
           ...rest,
+          ...(checks && type === "check" ? { checks } : {}),
           // Only numbers have a value for each entry of a list; those entered go when a formula gives them.
           ...(per && canBePerEntry(type) ? { per, values: type === "number" ? values : {} } : {}),
           type,
           value: nextValue,
-          unit: type === "number" || type === "derived" || type === "related" || type === "stock" ? attr.unit : "",
+          unit: isNumericKind(type) ? attr.unit : "",
           // Both formulas store references by id: between them, the formula carries over.
-          formula: type === "related" || type === "derived" || type === "stock" ? (attr.formula ?? "") : undefined,
+          formula: isCalculatedKind(type) ? (attr.formula ?? "") : undefined,
           options,
         });
       }),
@@ -353,6 +384,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
             draft !== undefined && storeRelated ? storeRelated(draft, readable, attr.id) : (attr.formula ?? "");
           return normalizeAttribute({ ...attr, formula: storeEntryNames(formula, lists), ...calculatedOf(attr) });
         }
+        if (attr.type === "check") return normalizeAttribute({ ...attr, ...calculatedOf(attr) });
         if (attr.type !== "derived") return normalizeAttribute(attr);
         return normalizeAttribute({
           ...attr,
@@ -379,8 +411,13 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
   };
 
   const hasFormulaErrors = attributes.some(
-    (attr) => (attr.type === "derived" || attr.type === "related" || attr.type === "stock") && !!derivedAttributeState.get(attr.id)?.error,
+    (attr) => isCalculatedKind(attr.type) && !!derivedAttributeState.get(attr.id)?.error,
   );
+  /** The first formula that cannot be read or calculated, and why, to say beside Apply. */
+  const formulaProblem = attributes.flatMap((attr) => {
+    const error = derivedAttributeState.get(attr.id)?.error;
+    return error ? [`"${attr.name.trim() || "Unnamed attribute"}" has an invalid formula: ${error}`] : [];
+  })[0];
 
   return {
     attributes,
@@ -401,6 +438,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     handleRemoveAttribute,
     handleAttributeChange,
     handlePerChange,
+    handleChecksChange,
     handleEntryValuesChange,
     handleListOptionDraftChange,
     handleAddListOption,
@@ -413,6 +451,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     openAttributeEditor,
     closeAttributeEditor,
     hasFormulaErrors,
+    formulaProblem,
     hasDuplicateNames: duplicateAttributeNameSet.size > 0,
   };
 }

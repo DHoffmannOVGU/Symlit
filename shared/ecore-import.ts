@@ -1,3 +1,4 @@
+import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
 import { formatMultiselectValue } from "./attribute-values";
 import { ROOT_CLASS, STYLE_KEYS, SYMLIT_SOURCE } from "./ecore-export";
 import { readProjectSymbols } from "./symbols";
@@ -234,7 +235,9 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo): Att
     value,
   };
   if (details.formula) raw.formula = details.formula;
-  else if (type === "derived" || type === "related" || type === "stock") raw.formula = "";
+  else if (isCalculatedKind(type)) raw.formula = "";
+  if (isCheckKind(type)) raw.value = "";
+  if (details.checkRelationship) raw.checks = { relationship: details.checkRelationship, direction: details.checkDirection === "incoming" ? "incoming" : "outgoing" };
   if (enumInfo) raw.options = enumInfo.literals.map((literal) => literal.original);
   const description = documentationOf(feature);
   if (description) raw.description = description;
@@ -705,13 +708,14 @@ export function xmiToProjectFile(
       const raw = attribute.raw;
       const options = (raw.options as string[] | undefined) ?? [];
       const literal = (name: string) => attribute.literals?.find((entry) => entry.name === name || entry.original === name)?.original ?? name;
+      const written = element.attributes[attribute.ecoreName] ?? childrenNamed(element, attribute.ecoreName)[0]?.text;
+      if (isCheckKind(raw.type)) return { raw: { ...raw, formula: written ?? raw.formula }, value: "" };
       let value = "";
       if (raw.type === "multiselect") {
         const chosen = childrenNamed(element, attribute.ecoreName).map((child) => literal(child.text.trim()));
         if (element.attributes[attribute.ecoreName]) chosen.push(...element.attributes[attribute.ecoreName].split(/\s+/).filter(Boolean).map(literal));
         value = chosen.length > 0 ? formatMultiselectValue(chosen, options) : "";
-      } else if (raw.type !== "derived" && raw.type !== "related" && raw.type !== "stock") {
-        const written = element.attributes[attribute.ecoreName] ?? childrenNamed(element, attribute.ecoreName)[0]?.text;
+      } else if (!isCalculatedKind(raw.type)) {
         // Not written: the default, as in EMF (which leaves out values equal to it).
         if (written === undefined) value = typeof raw.value === "string" ? raw.value : "";
         else if (raw.type === "list") value = literal(written);

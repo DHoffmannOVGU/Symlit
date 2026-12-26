@@ -1,7 +1,9 @@
+import { isCheckKind } from "./attribute-kinds";
 import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { metaRelationIdOf } from "./relationships";
+import { magicNodeTypeCatalog } from "./metamodel-setup";
 import { formulaReferenceNames, frameReferences, pathExpressions, readFormula, readOptionsOf, scopedReferences, type Expr } from "./expression";
 import { ELEMENT_FIELDS, ENDS_OUTSIDE, LINK_OUTSIDE, isCalculatedAttribute, listFormulaError, resolveAttributeReference, type RelatedCalculator, type RelatedGraph, nameAsWritten, type GraphAttribute } from "./related-formula";
 import { ListEntryError, type ValueList } from "./value-lists";
@@ -13,6 +15,9 @@ import {
   parseRelationshipMultiplicity,
   type MultiplicityRange,
 } from "./multiplicity";
+
+/** The kinds of element a model without a metamodel is made of. */
+export const BUILT_IN_TYPE_IDS: ReadonlySet<string> = new Set(magicNodeTypeCatalog.map((kind) => kind.builtInTypeId));
 
 export interface ValidationIssue {
   type: "node" | "edge";
@@ -36,7 +41,8 @@ export interface ValidationAttribute {
 export interface ValidationModelNode {
   id: string;
   type?: string | null;
-  data?: { label?: string; typeId?: string; attributes?: ValidationAttribute[] } | null;
+  /** `type`: the name its type had when it was chosen. */
+  data?: { label?: string; typeId?: string; type?: string; attributes?: ValidationAttribute[] } | null;
 }
 
 export interface ValidationModelEdge {
@@ -140,7 +146,7 @@ export function validateInstanceModel(
       issues.push({
         type: "node",
         id: node.id,
-        message: `Node "${nodeLabel}" references missing type "${typeLabelById.get(data.typeId) || data.typeId}".`,
+        message: `Node "${nodeLabel}" references missing type "${data.type?.trim() || data.typeId}". It was deleted, or its metamodel is no longer used: choose another type in the element's editor.`,
       });
     }
 
@@ -229,20 +235,28 @@ function realizeEdges(
 
     const sourceAncestors = getTypeAncestors(sourceTypeId, metamodel.fitMap ?? metamodel.parentMap);
     const targetAncestors = getTypeAncestors(targetTypeId, metamodel.fitMap ?? metamodel.parentMap);
-    const matchingMetaEdges = metamodel.relationEdges.filter(
-      (meta) =>
-        !!meta.sourceTypeId &&
-        !!meta.targetTypeId &&
-        sourceAncestors.has(meta.sourceTypeId) &&
-        targetAncestors.has(meta.targetTypeId),
-    );
+    const definedBetween = (from: Set<string>, to: Set<string>) =>
+      metamodel.relationEdges.filter((meta) => !!meta.sourceTypeId && !!meta.targetTypeId && from.has(meta.sourceTypeId) && to.has(meta.targetTypeId));
+    const matchingMetaEdges = definedBetween(sourceAncestors, targetAncestors);
+
+    // No metamodel says how the built-in kinds relate, so any relationship is fine between them (#487).
+    if (matchingMetaEdges.length === 0 && BUILT_IN_TYPE_IDS.has(sourceTypeId) && BUILT_IN_TYPE_IDS.has(targetTypeId)) return;
 
     const allowed = matchingMetaEdges.some((meta) => meta.edgeType === edgeType);
     if (!allowed) {
+      const from = typeLabelById.get(sourceTypeId) || sourceTypeId;
+      const to = typeLabelById.get(targetTypeId) || targetTypeId;
+      // Drawn the wrong way round (#500).
+      const otherWay = matchingMetaEdges.length === 0 ? definedBetween(targetAncestors, sourceAncestors) : [];
+      const names = Array.from(new Set(otherWay.map((meta) => (meta.label ?? "").trim()).filter(Boolean)));
+      const advice =
+        otherWay.length > 0
+          ? ` The metamodel has ${names.length > 0 ? names.map((name) => `"${name}"`).join(", ") : "a relationship"} the other way round, ${to} → ${from}: reverse it.`
+          : "";
       issues.push({
         type: "edge",
         id: edge.id,
-        message: `Edge "${edgeLabel || "unnamed"}" is not allowed for ${typeLabelById.get(sourceTypeId) || sourceTypeId} → ${typeLabelById.get(targetTypeId) || targetTypeId}.`,
+        message: `Edge "${edgeLabel || "unnamed"}" is not allowed for ${from} → ${to}.${advice}`,
       });
       return;
     }
@@ -514,7 +528,8 @@ export function invalidFormulaIssues(holders: Iterable<FormulaHolder>, lists: Va
     );
     const readable = [...attributes, ...((holder.inherited ?? []) as typeof attributes)];
     for (const attribute of attributes) {
-      if (!isCalculatedAttribute(attribute)) continue;
+      // A requirement's check is a condition: see invalidCheckIssues and requirementCheckIssues.
+      if (!isCalculatedAttribute(attribute) || isCheckKind(attribute.type)) continue;
       const formula = typeof attribute.formula === "string" ? attribute.formula.trim() : "";
       if (!formula) continue;
       let error: string | null = null;
@@ -627,10 +642,13 @@ export interface KnownNames {
  * has, or an attribute that none of the related elements has (or, when the
  * aggregate reaches no element yet, that nothing in the model or its
  * metamodels has). Such a formula gives 0 or stays empty without a message,
- * which is almost always a misspelt name. A related element that lacks the
- * attribute still just does not take part, as long as one of them has it.
- * Grouped like invalidFormulaIssues: one issue per attribute, formula and
- * problem, naming the elements.
+ * which is almost always a misspelt name. Also aggregates that leave out
+ * some of the elements they take from because those lack the attribute
+ * (#447): a relationship to a supertype reaches subtypes of which only some
+ * have it, and the sum then looks complete. Elements a `where` leaves out
+ * (`where type = "…"`, `where [x] is set`) are left out on purpose and not
+ * reported. Grouped like invalidFormulaIssues: one issue per attribute,
+ * formula and problem, naming the elements.
  */
 export function unmatchedAggregateIssues(
   graph: RelatedGraph,
@@ -650,6 +668,8 @@ export function unmatchedAggregateIssues(
     (attributes ?? []).some((attribute) => lower(nameAsWritten(attribute)) === name || lower(attribute.name) === name);
 
   const found: FormulaProblem[] = [];
+  /** Per formula, relationship and attribute: the elements whose aggregate leaves some out, and which. */
+  const partly = new Map<string, { attribute: string; formula: string; over: string; name: string; of: Array<{ id: string; name?: string; lacking: string[]; total: number }> }>();
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     if (!element) continue;
@@ -695,16 +715,43 @@ export function unmatchedAggregateIssues(
               : `no element has an attribute "${reference.name.trim()}"`,
           );
         }
+        if (nested || path.kind !== "aggregate") continue;
+        // Some of the elements it takes from lack the attribute and are left out without a word (#447).
+        for (const { name, lacking, total } of calculator.partlyMissing(id, path)) {
+          if (name.startsWith("attr:")) continue;
+          const key = [attribute.name, formula, over, name].join("\u0000").toLowerCase();
+          const group = partly.get(key) ?? { attribute: nameAsWritten(attribute), formula, over, name, of: [] };
+          partly.set(key, group);
+          group.of.push({ id, name: element.name, lacking: lacking.map((candidate) => candidate.name?.trim() || "an element"), total });
+        }
       }
       for (const problem of Array.from(new Set(problems))) {
         found.push({ attribute: nameAsWritten(attribute), formula, problem, elementId: id, elementName: element.name });
       }
     }
   }
-  return groupedFormulaIssues(
-    found,
-    (group) => `"${group.attribute}" ${group.where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
-  );
+  // One line for a formula, however many elements have it and whichever each of them leaves out.
+  const leftOut = Array.from(partly.values()).flatMap(({ attribute, formula, over, name, of }) => {
+    const LISTED = 3;
+    const names = Array.from(new Set(of.flatMap(({ lacking }) => lacking)));
+    const listed = names.slice(0, LISTED).join(", ") + (names.length > LISTED ? ` and ${names.length - LISTED} more` : "");
+    const [{ lacking, total }] = of;
+    const some = of.length === 1 ? `${lacking.length} of the ${total}` : "some of the";
+    const have = of.length === 1 && lacking.length === 1 ? "has" : "have";
+    const problem = `${some} elements related by ${over} ${have} no attribute "${name}" (${listed})`;
+    return of.map((element) => ({ attribute, formula, problem, elementId: element.id, elementName: element.name }));
+  });
+  return [
+    ...groupedFormulaIssues(
+      found,
+      (group) => `"${group.attribute}" ${group.where} adds up nothing: ${group.problem}. Is a name misspelt? Formula: ${group.formula}`,
+    ),
+    ...groupedFormulaIssues(
+      leftOut,
+      (group) =>
+        `"${group.attribute}" ${group.where} leaves elements out: ${group.problem}, so they do not take part. Give them the attribute, or leave them out on purpose with a where (where type = "…" or where [x] is set). Formula: ${group.formula}`,
+    ),
+  ];
 }
 
 /**
@@ -881,7 +928,7 @@ export function readAttributeKeys(
   };
   for (const element of elements) {
     for (const attribute of element.attributes ?? []) {
-      if (readOptionsOf(attribute?.type).related) addReferences(attribute.formula);
+      if (readOptionsOf(attribute?.type).related || isCheckKind(attribute?.type)) addReferences(attribute.formula);
     }
   }
   const addConditionAttributes = (value: unknown) => {

@@ -59,6 +59,7 @@ export function CanvasInspectorPanels({
       <MountWhenOpened open={nodePanelOpen && !!node}>
       {nodePanelOpen && node ? (
         <NodeAttributePanel
+          key={node.id}
           node={node}
           open={nodePanelOpen}
           onClose={closeNodePanel}
@@ -78,6 +79,7 @@ export function CanvasInspectorPanels({
       <MountWhenOpened open={edgePanelOpen && !!edge}>
       {edgePanelOpen && edge ? (
         <EdgeAttributePanel
+          key={edge.id}
           edge={edge}
           nodes={nodes}
           isOpen={edgePanelOpen}

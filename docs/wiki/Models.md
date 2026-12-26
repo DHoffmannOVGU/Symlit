@@ -14,6 +14,9 @@ Double-click an element to set its attribute values.
 
 Drag from a side handle to another element, or onto empty canvas to create a new element
 there. Symlit offers the relationships the metamodel allows between the two types.
+When the metamodel has them only the other way round, the line is turned to that direction and a
+message says so. When it has none, the line stays, and Validate reports it. **Reverse** on the line's
+bar turns it later and gives it the name it has in that direction.
 
 ## Several diagrams
 
@@ -76,6 +79,9 @@ balances: attributes by name, such as `mass flow`.
   (`water` beside `flow`), and the balance counts what comes in, goes out and stays.
 
 ### Over time
+
+The balance is added up from the model as saved. While the diagram has changes that are not saved, the
+dialog says so and offers to save them.
 
 Time passes only in a balance space, and only when it has a time span. **Edit** a space, choose **Over
 a time span**, and give the span, its unit and how often a value is shown. The

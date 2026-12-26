@@ -26,56 +26,7 @@
       "name": "10 Place gasket",
       "description": "The gasket is placed into the groove of the housing by hand.",
       "viewType": "view",
-      "modelRules": [
-        {
-          "id": "rule_fmea_high_rpn",
-          "name": "High RPN",
-          "enabled": true,
-          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
-          "expression": "[RPN] >= 100",
-          "outcome": {
-            "kind": "tag",
-            "label": "High RPN",
-            "color": "#dc2626"
-          }
-        },
-        {
-          "id": "rule_fmea_action_needed",
-          "name": "A high RPN needs an action",
-          "enabled": true,
-          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
-          "expression": "[RPN] >= 100 and none of \"mitigated by\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "The RPN is 100 or more and no action is planned."
-          }
-        },
-        {
-          "id": "rule_fmea_cause_missing",
-          "name": "Every failure mode has a cause",
-          "enabled": true,
-          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
-          "expression": "none of \"caused by\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "No cause has been analysed yet."
-          }
-        },
-        {
-          "id": "rule_fmea_effect_missing",
-          "name": "Every failure mode has an effect",
-          "enabled": true,
-          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
-          "expression": "none of \"leads to\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "No effect is named, so there is no severity."
-          }
-        }
-      ],
+      "modelRules": [],
       "nodes": [
         {
           "id": "node_b77dc99b-bba9-6adc-3ac6-5f4ef0a6f5eb",
@@ -753,56 +704,7 @@
       "name": "20 Screw cover",
       "description": "Four screws fasten the cover, tightened by a controlled spindle.",
       "viewType": "view",
-      "modelRules": [
-        {
-          "id": "rule_fmea_high_rpn",
-          "name": "High RPN",
-          "enabled": true,
-          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
-          "expression": "[RPN] >= 100",
-          "outcome": {
-            "kind": "tag",
-            "label": "High RPN",
-            "color": "#dc2626"
-          }
-        },
-        {
-          "id": "rule_fmea_action_needed",
-          "name": "A high RPN needs an action",
-          "enabled": true,
-          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
-          "expression": "[RPN] >= 100 and none of \"mitigated by\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "The RPN is 100 or more and no action is planned."
-          }
-        },
-        {
-          "id": "rule_fmea_cause_missing",
-          "name": "Every failure mode has a cause",
-          "enabled": true,
-          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
-          "expression": "none of \"caused by\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "No cause has been analysed yet."
-          }
-        },
-        {
-          "id": "rule_fmea_effect_missing",
-          "name": "Every failure mode has an effect",
-          "enabled": true,
-          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
-          "expression": "none of \"leads to\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "No effect is named, so there is no severity."
-          }
-        }
-      ],
+      "modelRules": [],
       "nodes": [
         {
           "id": "node_3381acc1-9657-b969-3b56-3d23659e3252",
@@ -1719,56 +1621,7 @@
       "name": "30 Leak test",
       "description": "Every unit is pressurised and the pressure drop is measured.",
       "viewType": "view",
-      "modelRules": [
-        {
-          "id": "rule_fmea_high_rpn",
-          "name": "High RPN",
-          "enabled": true,
-          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
-          "expression": "[RPN] >= 100",
-          "outcome": {
-            "kind": "tag",
-            "label": "High RPN",
-            "color": "#dc2626"
-          }
-        },
-        {
-          "id": "rule_fmea_action_needed",
-          "name": "A high RPN needs an action",
-          "enabled": true,
-          "targetType": "mm:1:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
-          "expression": "[RPN] >= 100 and none of \"mitigated by\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "The RPN is 100 or more and no action is planned."
-          }
-        },
-        {
-          "id": "rule_fmea_cause_missing",
-          "name": "Every failure mode has a cause",
-          "enabled": true,
-          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
-          "expression": "none of \"caused by\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "No cause has been analysed yet."
-          }
-        },
-        {
-          "id": "rule_fmea_effect_missing",
-          "name": "Every failure mode has an effect",
-          "enabled": true,
-          "targetType": "mm:1:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
-          "expression": "none of \"leads to\"",
-          "outcome": {
-            "kind": "issue",
-            "severity": "warning",
-            "message": "No effect is named, so there is no severity."
-          }
-        }
-      ],
+      "modelRules": [],
       "nodes": [
         {
           "id": "node_5c2ab6e4-4660-4014-6000-ef3100585cde",
@@ -2374,7 +2227,56 @@
           "name": "Types",
           "description": "The types of a Process FMEA and how they relate.",
           "viewType": "view",
-          "modelRules": [],
+          "modelRules": [
+            {
+              "id": "rule_fmea_high_rpn",
+              "name": "High RPN",
+              "enabled": true,
+              "targetType": "node:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+              "expression": "[RPN] >= 100",
+              "outcome": {
+                "kind": "tag",
+                "label": "High RPN",
+                "color": "#dc2626"
+              }
+            },
+            {
+              "id": "rule_fmea_action_needed",
+              "name": "A high RPN needs an action",
+              "enabled": true,
+              "targetType": "node:node_bdc99d4c-d796-c78b-f372-97055231cb5f",
+              "expression": "[RPN] >= 100 and none of \"mitigated by\"",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "The RPN is 100 or more and no action is planned."
+              }
+            },
+            {
+              "id": "rule_fmea_cause_missing",
+              "name": "Every failure mode has a cause",
+              "enabled": true,
+              "targetType": "node:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+              "expression": "none of \"caused by\"",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "No cause has been analysed yet."
+              }
+            },
+            {
+              "id": "rule_fmea_effect_missing",
+              "name": "Every failure mode has an effect",
+              "enabled": true,
+              "targetType": "node:node_f0f06a3d-5576-5983-eb95-84af8778c3f0",
+              "expression": "none of \"leads to\"",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "No effect is named, so there is no severity."
+              }
+            }
+          ],
           "nodes": [
             {
               "id": "node_b6d55558-3e55-43ab-d584-1007fb9345e5",

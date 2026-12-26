@@ -47,6 +47,7 @@ export function useRestoreTimeline(projectId: number) {
           api.views.get.path,
           api.flow.get.path,
           api.projects.graph.path,
+          api.projects.balancesPreview.path,
           api.projects.list.path,
           api.patterns.list.path,
         ].map((path) => queryClient.invalidateQueries({ queryKey: [path] })),

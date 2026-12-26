@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isNumericKind } from "./attribute-kinds";
 import type { GraphAttribute, GraphElement, GraphRelationship } from "./related-formula";
 
 /*
@@ -256,7 +257,7 @@ export function listsOfProject(project: ProjectWithLists, others: ProjectWithLis
 }
 
 /** Numbers, entered or calculated, can have a value for each entry of a list. */
-export const canBePerEntry = (type: string | undefined) => type === "number" || type === "derived" || type === "related" || type === "stock";
+export const canBePerEntry = isNumericKind;
 
 /** An attribute's values with their entries' names, in the list's order: "H2 3, N2 1"; "" when it has none. */
 export function entriesText(attribute: { per?: unknown; values?: unknown }, lists: ValueList[]): string {

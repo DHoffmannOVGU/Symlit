@@ -180,7 +180,7 @@ describe("library metamodels are verified on their examples", () => {
     const copy = await copyWithExample("library-requirements");
     assert.deepEqual(await issuesOf(copy.project.id), []);
     assert.deepEqual(await issuesOf(copy.example.id), [
-      "Meta rule · A must requirement has a verification: Front and rear lights are approved for road use: A must requirement without a verification.",
+      "Meta rule · A must requirement has a verification or a check: Front and rear lights are approved for road use: A must requirement without a verification or a check.",
       "Meta rule · Every need is refined: Park in a standard bike rack: No system requirement refines this need yet.",
       "Meta rule · Every requirement is allocated: Front and rear lights are approved for road use: No system element satisfies this requirement yet.",
     ]);
@@ -190,6 +190,7 @@ describe("library metamodels are verified on their examples", () => {
     assert.equal(status("The loaded bike stops from 25 km/h within 5 m"), "in verification");
     assert.equal(status("The range with full payload is at least 60 km"), "failed");
     assert.equal(status("The battery charges from empty in 5 h or less"), "not verified");
+    assert.equal(values.get("The continuous rated power is 250 W or less")?.check, "passed");
     assert.equal(status("Front and rear lights are approved for road use"), "not allocated");
     assert.equal(values.get("Carry two children safely")?.fulfilment, "50");
     assert.equal(values.get("Legal on public roads as a pedelec")?.fulfilment, "67");

@@ -46,7 +46,9 @@ export function useMetamodelLibrary(enabled = true) {
 export function useImportProject() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (file: unknown) => apiCall(api.projects.import, { body: file }),
+    /** `useOwnMetamodels`: use the workspace's metamodels that are the file's, instead of adding copies (#58). */
+    mutationFn: async ({ file, useOwnMetamodels }: { file: unknown; useOwnMetamodels?: boolean }) =>
+      apiCall(api.projects.import, { body: file, ...(useOwnMetamodels ? { query: { useOwnMetamodels: "true" } } : {}) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.projects.list.path] });
     },

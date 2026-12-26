@@ -84,6 +84,22 @@ test("choose a pattern's options on insert; only the chosen branch is copied", a
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
 });
 
+test("ticking an option below an alternative that is not chosen switches to that alternative", async ({ page, request }) => {
+  const { project, view, pattern } = await setup(request);
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  await page.getByRole("tab", { name: "Diagrams" }).click();
+  await page.getByTestId(`button-insert-pattern-${pattern.id}`).click();
+  await page.getByTestId("checkbox-option-Welding").click();
+  await expect(page.getByTestId("checkbox-option-Screwing")).not.toBeChecked();
+
+  // Manual refines Screwing, so Screwing takes Welding's place.
+  await page.getByTestId("checkbox-option-Manual").click();
+  await expect(page.getByTestId("checkbox-option-Screwing")).toBeChecked();
+  await expect(page.getByTestId("checkbox-option-Welding")).not.toBeChecked();
+  await expect(page.getByTestId("pattern-option-problems")).toHaveCount(0);
+  await expect(page.getByTestId("button-insert-named-pattern")).toBeEnabled();
+});
+
 test("in a pattern, mark an element as an option and give another a condition", async ({ page, request }) => {
   const { project, pattern } = await setup(request);
   await page.goto(`/project/${project.id}/view/${pattern.id}`);

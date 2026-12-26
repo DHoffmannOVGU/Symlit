@@ -431,7 +431,8 @@ function diagramOf(step: StepDef) {
   return { nodes: Array.from(nodes.values()), edges };
 }
 
-const targetOf = (name: string) => `mm:${MM}:${typeId(name)}`;
+// A rule in a metamodel names its type as node:<element>, and holds in every diagram made from it (#498).
+const targetOf = (name: string) => `node:${typeId(name)}`;
 const RULES = [
   {
     id: "rule_fmea_high_rpn",
@@ -490,7 +491,7 @@ const file = {
     name: step.name,
     description: step.description,
     viewType: "view",
-    modelRules: RULES,
+    modelRules: [],
     ...diagramOf(step),
   })),
   patterns: [],
@@ -513,7 +514,7 @@ const file = {
           name: "Types",
           description: "The types of a Process FMEA and how they relate.",
           viewType: "view",
-          modelRules: [],
+          modelRules: RULES,
           nodes: TYPES.map((type) => ({
             id: typeId(type.name),
             projectId: MM,

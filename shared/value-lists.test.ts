@@ -3,7 +3,7 @@ import test from "node:test";
 import { printExpression, readCondition, readFormula } from "./expression";
 import { formulaUnitsOf } from "./formula-units";
 import { evaluateModelRuleResults, modelRuleIssues } from "./model-rules";
-import { listEntryIssues } from "./model-validation";
+import { listEntryIssues, unmatchedAggregateIssues } from "./model-validation";
 import {
   displayEntryNames,
   graphElementOf,
@@ -251,4 +251,20 @@ test("lists are checked when saved and read leniently from files", () => {
   assert.equal(projectValueListsSchema.safeParse([{ ...GASES, entries: [{ id: "quote", name: 'say "x"' }] }]).success, false);
   assert.deepEqual(readValueLists([GASES, { id: "x" }, GASES, null]), [GASES]);
   assert.equal(unfoldAttributes([number("a", "1")], LISTS).length, 1);
+});
+
+test("an attribute with a value for each entry is not taken for one that is missing (#447)", () => {
+  const issuesFor = (...parts: GraphElement[]) => {
+    const graph = graphOf(
+      [element("Mixer", each("in", 'sum([flow] of "takes")'), calculated("wrong", 'sum([flow] of "takes")')), ...parts],
+      parts.map(({ id }) => ({ source: "Mixer", target: id, name: "takes" })),
+    );
+    return unmatchedAggregateIssues(graph, new RelatedCalculator(graph), ["Mixer"]).map((issue) => issue.message);
+  };
+  const feed = (id: string) => element(id, perGas("flow", { h2: "1", n2: "2", nh3: "3" }));
+  assert.deepEqual(issuesFor(feed("A"), feed("B")), []);
+  assert.deepEqual(issuesFor(feed("A"), element("B", number("flow", "1"))), []);
+  // Once for the attribute, not once for each gas.
+  const lacking = issuesFor(feed("A"), element("B"));
+  assert.equal(lacking.filter((message) => message.startsWith('"in" of Mixer leaves elements out: 1 of the 2')).length, 1);
 });

@@ -5,7 +5,7 @@
  * whose default is never used (#415). Values and tags stay as they are.
  */
 import type { ModelRule } from "./contracts";
-import { callsOf, literalValue, readFormula, scopedComparisons, type Expr, type ReferenceExpr } from "./expression";
+import { callsOf, literalValue, readFormula, readOptionsOf, scopedComparisons, type Expr, type ReferenceExpr } from "./expression";
 import { quoteText } from "./formula";
 import { FormulaUnits } from "./formula-units";
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
@@ -99,7 +99,7 @@ export function comparisonAdviceIssues(
       if (!formula) continue;
       let node: Expr;
       try {
-        node = readFormula(formula, { related: attribute.type === "related" });
+        node = readFormula(formula, readOptionsOf(attribute.type));
       } catch {
         continue; // invalidFormulaIssues reports it.
       }

@@ -28,16 +28,19 @@ Double-click a type to edit it:
 
 - **Attribute metadata:** the tag button beside an attribute records where its value comes from
   and who entered it (Source, Author, Domain, or fields of your own). It is kept with the attribute.
+- **Numbers:** a number field takes `3.2` and `3,2`, `1.200,50` and `1 200`, and keeps it with a point. A
+  text that can mean two numbers (`1,200`) is not guessed: the field asks for one of them. In formulas and
+  rules, write a point.
 - **Range:** the arrows button beside a Number or calculated attribute records the lowest and highest
   value it may take (a battery of 400 to 750 Wh, a tolerance, a design limit on a result), on a type,
   an element or a relationship. A range changed on a type reaches its elements that still have the
   type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
-- **Attributes:** named values of ten kinds: Text, Number (with a unit from the unit catalog),
+- **Attributes:** named values of eleven kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, List (one choice from options), Multiselect (any number of choices from options),
   Table (rows of values for a formula to look up, see below), Derived Formula, Related Formula and Stock
-  (all calculated, see below). The value given on a type is the default each new
+  (all calculated, see below), and Check (what a requirement demands, see below). The value given on a type is the default each new
   element starts with; a Multiselect starts with nothing chosen unless the type ticks some.
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
@@ -132,6 +135,7 @@ element:
   and a value in K added to or taken from one in °C counts as a difference. Money converts between
   €, k€, M€ and bn€ (also "Mio. €", "Mrd. €"), not between currencies. Units can be written as standards
   write them (`W/m²K`, `kWh/m²a`, `kKh/a`); `mK` on its own is a millikelvin, within a unit metre kelvin.
+  `T` is the tesla (a tonne is `t`), `C` the coulomb, `S` the siemens and `H` the henry.
   A unit word Symlit does not know ("doses", "vials") counts as a quantity of its own. Warnings
   only: values are calculated as before.
 - A formula sees only its own element. `sum` adds up values of that element; there is no sum
@@ -154,7 +158,8 @@ starts with, and an element can change its own copy (one heating curve per netwo
   matches a number equal to it, a number in a range (`9..10`, `7-8`, `-30..-10`), a comparison
   (`>= 7`, `< 3`), a text equal to it (case aside), and `*` or an empty cell matches anything.
   A last row of `*` catches every case the rows above leave out; without one, a value no row
-  matches is reported as a mistake that names the values. For example
+  matches is reported as a mistake that names the values. A calculated value counts as it is
+  shown, so 0.7 + 0.1 is in a row for `>= 0.8`. For example
   `lookup([AP table], [severity], [occurrence], [detection])` gives `H`, `M` or `L`, and a rule
   can test `[action priority] = "H"`.
 - `interpolate([table], x)` reads the first column as points and the second as their values,
@@ -211,6 +216,19 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - One relationship per aggregate. For a second step, write one aggregate inside the other; the inner
   one is taken on each related element: `sum(count(of "contains") of "consists of")`. For a total
   over several levels, the related elements read their own Related Formula, as in the last example.
+- `along` instead of `of` goes on from element to element, over any number of steps, and takes every
+  element it reaches **once**, also when several ways lead to it:
+  `count(along "feeds" where [nitrate] > 50)`, `max([nitrate] along incoming "feeds")`,
+  `list(name along "depends on")`.
+  - It ends on a ring by itself. An element on the ring is then reached too, coming round, so it counts
+    itself; `where name != own name` leaves it out.
+  - It goes one way: with the relationship, against it (`along incoming "feeds"`), or over every
+    relationship (`along all outgoing`, `along all incoming`).
+  - It adds up elements, not quantities on the way: for the mass of 4 wheels, let each level add up the
+    one below, as in the last example. Validate points it out. For the same reason it cannot read a
+    relationship's attributes (`link [x]`).
+  - Names after `along` stay names, since they stand for elements and relationships of several types: a
+    rename is not followed.
 - A loop (a rework path back to an earlier step, a recycle in a process) has a value when less comes
   back each round than went in, for example `[time] + sum([share] * [total] of "next")` with a 5 % share
   back. Symlit solves the loop's values together, as equations, so a recycle with a small purge or a
@@ -221,8 +239,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - The relationships of **all diagrams** of the project count, each once, with the open diagram as
   it is now (unsaved changes included). That is unlike model rules' conditions on connected
   elements, which look at the open diagram.
-- `share` is the one aggregate that goes further than one step: it follows a relationship from this
-  element to where it ends, keeps every route apart, and gives the percentage of routes whose total
+- `share` keeps routes apart: it follows a relationship from this element to where it ends, route by
+  route, and gives the percentage of routes whose total
   meets a comparison:
   `share(sum([duration]) <= 240 along "followed by" by [share])` is the share of patients who are
   through within 240 minutes. A mean cannot say that: where routes come together in one element, one
@@ -241,6 +259,16 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   - A loop (5 % come back) is followed round until a route counts for less than a ten-millionth; with
     `by` that settles. Without `by`, or when nothing leaves the loop, the formula says so and has no
     value. Routes are followed one by one, up to 200,000 steps in all.
+- `divisor` finds the number to divide the related elements' values by so that their rounded quotients
+  add up to a total, as seats are allocated to parties or a budget to projects in whole units:
+  `divisor([votes] of "contests" where [qualifies] = 1, 630, "sainte-lague")` on the election, and
+  `round([votes] / [divisor])` on each party.
+  - `"sainte-lague"` goes with `round`, `"dhondt"` with `floor`. The total is a number, an attribute of
+    this element (`[seats]`) or a calculation, and must be a whole number.
+  - Any number within a small range is a divisor; the value is a short one near its middle, so a
+    published divisor may differ from it and still give the same seats.
+  - When two elements tie for the last one, no divisor gives the total: the attribute stays empty and
+    Validate names them.
 - `list` and `only` take any value, also a text: `list([country] of "made by")` gives the
   different values in alphabetical order, comma-separated (`China, Taiwan`);
   `only([country] of "made by")` gives the value when all related elements have the same one,
@@ -250,7 +278,10 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
   `only([name] of "at berth")` shows a call's berth, `list([name] of "crewed by")` its crew. It
   follows a rename. An attribute called `name` on the related element comes first.
 - Over no related elements, `count` and `sum` give 0 and `avg`, `min` and `max` are *not
-  calculated yet*. Related elements without the attribute do not take part; one whose value is
+  calculated yet*. Related elements without the attribute do not take part, and Validate says
+  so when only some lack it (`4 of the 10 elements related by "blends" have no attribute "grape
+  cost"`): leave them out on purpose with `where type = "Vin clair"` or `where [grape cost] is set`
+  and the warning goes. One whose value is
   still empty makes the result not calculated yet. `ifempty(x, default)` gives a default instead:
   the first step of a chain starts at 0 with
   `ifempty(max([end] of incoming "followed by"), 0)`. When a step before it cannot be
@@ -335,6 +366,39 @@ Any formula and rule of such a model can read the time:
   to MWh;
 - `[level] at 6 h`, `[level] at start`, `[level] at end`;
 - `time when [level] > 3`: the first moment at which it holds.
+
+### Checks: what a requirement demands
+
+An attribute of the kind **Check** holds what the elements that satisfy a requirement must keep, as a
+condition: `[spacing] <= 500`. It is read on **each** element the requirement is "satisfied by", and its value
+is `passed`, `failed` or `undecided`. Give the requirement's type the attribute and leave it empty; each
+requirement then gets its own. A check written on the type is what its requirements start with.
+
+- `[mass] <= own [limit]`: `own` reads the requirement, so its limit can be an attribute;
+- `[spacing] <= 500 m`: a number can have a unit, which must be that of the attribute;
+- `[length] <= link [limit]`: `link` reads the relationship between the two;
+- `[runtime] >= 6 and [weight] <= 120`: each part concerns the elements that have the attribute;
+- `sum([mass] of "satisfied by") <= 120`: all of them **together**. `[mass] <= 120` lets every one weigh 120;
+- `any of "satisfied by" has [deceleration] >= 5`: one is enough; `count(of "satisfied by") >= 2`: there are two.
+
+What is not known is neither kept nor broken:
+
+- An element without the attribute is left out, and the editor lists it. When no element has it, the check is a
+  mistake, and Validate offers the name that was probably meant.
+- While a value is empty or cannot be calculated, the check is undecided. One element that breaks it is enough
+  for failed all the same.
+- Units that do not fit (a limit in g, a mass in kg; or a plain 120 for elements in g and in kg) are reported, and
+  the check stays undecided. Nothing is converted.
+- With a time span, it must hold at every moment, not only at the end.
+
+If the relationship is called something else, choose it in the attribute's editor under **Read on the elements
+of**, best on the type. Without a choice it is "satisfied by", or "satisfies" drawn from the element.
+
+A status follows a check when its formula reads it:
+`if(ifempty([check], "none") = "failed", "failed", …)`. The Requirements metamodel of the
+[library](Projects#metamodel-library) does so. A copy made before it had checks keeps its formula: add the
+attribute and the condition to it yourself. A check names attributes by their names; when one is renamed,
+Validate says that the check no longer finds it.
 
 ## Relationships between types
 
