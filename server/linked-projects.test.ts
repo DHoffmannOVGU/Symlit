@@ -338,6 +338,19 @@ describe("linked projects in files", () => {
     assert.equal(new Set(Object.values(homesIn(await flowOf(view.id)))).size, 2);
   });
 
+  test("linked projects of a file use the metamodel the workspace has already, all of them", async () => {
+    const metamodel = await ok("POST", "/api/projects", { name: "Machine types", projectType: "metamodel" });
+    const { project, part: controlSystem, id } = await split();
+    await ok("PATCH", `/api/projects/${project.id}`, { referencedMetamodels: [metamodel.id] });
+    const file = await exported(controlSystem.id);
+    const imported = await ok("POST", "/api/projects/import?useOwnMetamodels=true", file);
+    const group = (await ok("GET", "/api/projects")).filter((entry: Json) => entry.linkGroup && entry.linkGroup === imported.project.linkGroup);
+    assert.deepEqual(group.map((entry: Json) => entry.referencedMetamodels), [[metamodel.id], [metamodel.id]]);
+    const machine = (await ok("GET", `/api/projects/${imported.project.id}/graph`)).elements.find((element: Json) => element.name === "Machine");
+    assert.equal(machine.attributes[0].value, "10");
+    assert.notEqual(machine.id, id("machine"));
+  });
+
   test("a file without them, and a duplicate, are a model by themselves", async () => {
     const { part: controlSystem } = await split();
     const file = await exported(controlSystem.id, { includeLinkedProjects: false });

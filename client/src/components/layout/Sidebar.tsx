@@ -209,17 +209,19 @@ export function Sidebar({
 
 
   const [isDiagramDirty, setIsDiagramDirty] = useState(false);
+  const [leavingLoses, setLeavingLoses] = useState(false);
 
   useEffect(
     () =>
       subscribeDiagramEvent("diagram-dirty-state", (detail) => {
-        setIsDiagramDirty(!!detail.isDirty);
+        setIsDiagramDirty(detail.isDirty);
+        setLeavingLoses(detail.isDirty || detail.unsavedRules);
       }),
     [],
   );
 
   const handleLinkClick = (event?: MouseEvent, href?: string) => {
-    if (event && href && isDiagramDirty) {
+    if (event && href && leavingLoses) {
       event.preventDefault();
       dispatchDiagramEvent("diagram-leave-request", { href });
       return;
@@ -238,7 +240,7 @@ export function Sidebar({
     await queryClient.invalidateQueries({ queryKey: [api.patterns.list.path, projectId] });
     if (!created) return;
     const href = `/project/${projectId}/view/${created.id}`;
-    if (isDiagramDirty) {
+    if (leavingLoses) {
       dispatchDiagramEvent("diagram-leave-request", { href });
       return;
     }

@@ -13,6 +13,11 @@ import {
 type DeleteConfirmDialogProps = {
   open: boolean;
   label?: string;
+  /** The question and what deleting does, for what the general words do not fit. */
+  title?: string;
+  description?: string;
+  /** The button that does it. */
+  action?: string;
   /** What deleting it does elsewhere, if anything. */
   consequence?: string | null;
   onOpenChange: (open: boolean) => void;
@@ -22,6 +27,9 @@ type DeleteConfirmDialogProps = {
 export function DeleteConfirmDialog({
   open,
   label,
+  title = "Delete item?",
+  description = `This deletes ${label || "this item"}. Undo (Ctrl+Z) brings it back until you leave the diagram.`,
+  action = "Delete",
   consequence,
   onOpenChange,
   onConfirm,
@@ -38,12 +46,10 @@ export function DeleteConfirmDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent data-testid="delete-confirm">
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete item?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This deletes {label || "this item"}. Undo (Ctrl+Z) brings it back until you leave the diagram.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
           {consequence ? (
             <p className="text-sm font-medium text-amber-700 dark:text-amber-500" role="status" data-testid="delete-consequence">
               {consequence}
@@ -53,7 +59,7 @@ export function DeleteConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction ref={deleteRef} onClick={onConfirm}>
-            Delete
+            {action}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
