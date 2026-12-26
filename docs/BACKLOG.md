@@ -22,8 +22,6 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
 - **Auto-save and save conflicts.** Auto-save is optional (canvas settings). When an automatic save meets a
   conflict, the conflict dialog opens and auto-save waits for the next edit; "Decide later" followed by an
   edit asks again. Nobody has yet used the two together for long.
-- **Import matches nothing that exists.** Importing a file always creates new copies of the metamodels it brings,
-  even when the same metamodel is already in the workspace. Offer "use the existing one" when names/content match.
 - **Save conflicts are all-or-nothing.** The dialog offers "my version" or "the other version" for the whole
   diagram; there is no merge or per-element view of what differs.
 
