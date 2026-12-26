@@ -27,7 +27,9 @@ import {
 import { cn } from "@/lib/utils";
 import { canBePerEntry, isPerEntry, type ValueList } from "@shared/value-lists";
 import { EntryValues, type EntryResult } from "./EntryValues";
+import type { CheckRelationship, CheckResult } from "@shared/requirement-check";
 import type { NodeAttribute } from "../../types";
+import { CheckEditor } from "./CheckEditor";
 import {
   attributeTypes,
   sanitizeAttributeOptions,
@@ -53,6 +55,8 @@ export type DerivedAttributeStateMap = globalThis.Map<
     pending?: string;
     /** A Related Formula: what its aggregates looked at. */
     explanations?: AggregateExplanation[];
+    /** A Check: what it gives, and for which elements. */
+    check?: CheckResult;
     /** A Related Formula on a type: what happens instead of a value. */
     note?: string;
     /** The unit the formula works out from what it reads ("kW·h"), when it can tell (#56). */
@@ -92,6 +96,8 @@ export interface AttributeRowEditorProps {
   /** The lists an attribute can have a value for each entry of (#473). */
   lists: ValueList[];
   onPerChange: (id: string, listId: string | undefined) => void;
+  /** Which relationship leads to the elements a check is read on. */
+  onChecksChange: (id: string, checks: CheckRelationship | undefined) => void;
   onEntryValuesChange: (id: string, values: Record<string, string>) => void;
   onListOptionDraftChange: (id: string, value: string) => void;
   onAddListOption: (id: string) => void;
@@ -131,6 +137,7 @@ export function AttributeRowEditor({
   onAttributeTypeChange,
   lists,
   onPerChange,
+  onChecksChange,
   onEntryValuesChange,
   onListOptionDraftChange,
   onAddListOption,
@@ -177,7 +184,7 @@ export function AttributeRowEditor({
   const example = listsRead.flatMap(({ entries }) => entries)[0];
   // How formulas read attributes with a value for each entry, once there are any.
   const listSyntax =
-    isCalculatedAttribute(attr) && example ? (
+    isCalculatedAttribute(attr) && attr.type !== "check" && example ? (
       <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`list-syntax-${index}`}>
         An attribute with a value for each of {listsRead.map(({ name }) => name).join(", ")} is read for the entry being calculated;{" "}
         <code>[flow] for &quot;{example.name}&quot;</code> reads one entry, <code>sum([flow])</code> goes over all of them.
@@ -405,6 +412,16 @@ export function AttributeRowEditor({
               label={attributeValueLabel}
               index={index}
               onChange={(value) => onAttributeChange(attr.id, "value", value)}
+            />
+          ) : attr.type === "check" ? (
+            <CheckEditor
+              nodeId={nodeId}
+              index={index}
+              attr={attr}
+              state={state}
+              onFormulaChange={(formula) => onAttributeChange(attr.id, "formula", formula)}
+              onChecksChange={(checks) => onChecksChange(attr.id, checks)}
+              onAutoResize={onAutoResize}
             />
           ) : attr.type === "related" || attr.type === "stock" ? (
             <>

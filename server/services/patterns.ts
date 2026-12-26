@@ -29,10 +29,10 @@ import {
   type PatternSlotSummary,
 } from "@shared/patterns";
 import {
-  elementFingerprint,
+  elementBase,
   fillName,
   planPatternUpdate,
-  relationshipFingerprint,
+  relationshipBase,
   type PatternOrigin,
   type PlanEdge,
   type PlanNode,
@@ -414,13 +414,13 @@ export async function instantiatePattern(
   const insertionId = randomUUID();
   const copyName = name?.trim() || undefined;
   const members = [...flow.nodes.map((node) => node.id), ...flow.edges.map((edge) => edge.id)];
-  const origin = (elementId: string, fingerprint: string): PatternOrigin => ({
+  const origin = (elementId: string, base: Pick<PatternOrigin, "fingerprint" | "parts">): PatternOrigin => ({
     patternId: pattern.id,
     projectId: pattern.projectId,
     elementId,
     insertionId,
     ...(copyName ? { name: copyName } : {}),
-    fingerprint,
+    ...base,
     members,
     ...(boundTo.size > 0 ? { bound: Object.fromEntries(boundTo) } : {}),
     ...(configuration ? { configuration } : {}),
@@ -466,7 +466,7 @@ export async function instantiatePattern(
         ? reused.data
         : {
             ...data,
-            pattern: { ...origin(node.id, elementFingerprint(node.type, data)), ...(shared ? { shared: true } : {}) },
+            pattern: { ...origin(node.id, elementBase(node.type, data)), ...(shared ? { shared: true } : {}) },
           },
     };
   });
@@ -478,7 +478,7 @@ export async function instantiatePattern(
     target: idMap.get(edge.target)!,
     data: {
       ...withoutPresence(edge.data),
-      pattern: origin(edge.id, relationshipFingerprint(edge.edgeType, edge.data)),
+      pattern: origin(edge.id, relationshipBase(edge.edgeType, edge.data)),
     },
   }));
   const bound = [...boundTo].map(([slotId, nodeId]) => ({ slotId, nodeId }));

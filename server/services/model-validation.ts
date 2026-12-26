@@ -5,6 +5,7 @@ import { storage } from "../storage";
 import { isMagicNodeType, isTypeLevelRelationType, magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
 import { typeParentMap } from "@shared/metamodel-inheritance";
+import { invalidCheckIssues, requirementCheckIssues } from "@shared/requirement-check-issues";
 import {
   formulaLoopIssues,
   balanceSpaceIssues,
@@ -378,7 +379,7 @@ export async function validateView(
     const { typeNodes, relationEdges, typeParents } = await context.metamodel();
     // A type's formula that cannot give a value leaves it empty on every element (#162).
     const formulaIssues = [
-      ...(wholeModelChecks ? invalidFormulaIssues(await formulaHoldersOf(model.nodes, context), lists) : []),
+      ...(wholeModelChecks ? [...invalidFormulaIssues(await formulaHoldersOf(model.nodes, context), lists), ...invalidCheckIssues(await formulaHoldersOf(model.nodes, context))] : []),
       ...unknownIconIssues(model.nodes, await context.symbolIds()),
       // A type's default outside the range given for it.
       ...outOfRangeIssues(model.nodes.map(rangeCheckElementOf(lists))),
@@ -481,6 +482,8 @@ export async function validateView(
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   if (wholeModelChecks) {
     issues.push(...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), knownNamesOf(relationEdges, typeNodes)));
+    // Requirements whose check is broken, or cannot be decided (#299).
+    issues.push(...requirementCheckIssues(graph, calculator, model.nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)));
     // An element that stands for many, added up as one (#316).
     issues.push(...uncountedElementIssues(graph, calculator, model.nodes.map((node) => node.id)));
   }
@@ -538,6 +541,7 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   const lists = await context.lists();
   // A type's formula that cannot give a value leaves it empty on every element (#162).
   issues.push(...(project.projectType === "metamodel" ? invalidFormulaIssues(await formulaHoldersOf(nodes, context), lists) : invalidFormulaIssues(nodes.map(graphElementOf))));
+  if (project.projectType === "metamodel") issues.push(...invalidCheckIssues(await formulaHoldersOf(nodes, context)));
   issues.push(...unknownKindIssues(nodes.map(graphElementOf)));
   const ownRules = project.projectType === "instance" ? await context.modelRules() : diagrams.flatMap(rulesOf);
   if (project.projectType === "metamodel" && ownRules.length > 0) {
@@ -556,6 +560,8 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     );
     // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
     issues.push(...unmatchedAggregateIssues(graph, calculator, ids, knownNamesOf(relationEdges, typeNodes)));
+    // Requirements whose check is broken, or cannot be decided (#299).
+    issues.push(...requirementCheckIssues(graph, calculator, ids, relationEdges.map((edge) => edge.label)));
     // An element that stands for many, added up as one (#316).
     issues.push(...uncountedElementIssues(graph, calculator, ids));
     issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));

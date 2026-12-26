@@ -21,8 +21,9 @@ A pattern is a reusable snippet of elements and relationships.
 - **Update from pattern:** copies remember the pattern they came from. After the pattern changed,
   select a copy (or nothing, for all copies in the diagram) and click **Update from pattern** in
   the toolbar. The review lists what changed in the pattern: renamed elements, new values, new or
-  removed elements and relationships. Changes you also made in the copy are not ticked, so your
-  edits stay unless you choose otherwise. Layout is never changed. What you leave unticked is not
+  removed elements and relationships. Each value is compared on its own: a copy you adapted, such as
+  a cylinder with a larger bore, takes over a new force from the pattern and keeps its bore. A value
+  changed in both is listed separately and not ticked, so yours stays unless you choose otherwise. Layout is never changed. What you leave unticked is not
   offered again. **Detach** turns an insert's copies into ordinary elements.
 - **What a type brings along:** in a metamodel, write a pattern whose slot is the type (for
   example a PLC with its IEC 62443 requirements), then open the type's panel and add it under
@@ -131,6 +132,8 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
 - that every element has the attributes its type (and the types it specializes) defines and that a
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),
+- the [checks](Metamodels#checks-what-a-requirement-demands) of requirements: a broken one is reported with the
+  requirement, its limit and the value of each element that breaks it; one that cannot be decided with what it waits for,
 - your model rules, and that each is for a type there is: a rule for a relationship, or for a
   misspelt or deleted type, checks nothing and is named,
 - that every attribute is of a kind Symlit knows (a file can hold any),

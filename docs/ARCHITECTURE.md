@@ -124,6 +124,12 @@ way. One difference is kept on purpose: an empty value compared by size leaves a
 yet*, while in a rule the comparison does not hold. Rules saved with the older
 `condition` structure are converted on reading.
 
+A requirement's **check** (an attribute of the kind `check`, `shared/requirement-check.ts`) is a condition too, read
+on each element that satisfies the requirement. Rules answer yes, no or undecided; a check has a fourth answer, that a
+part is not about an element, because it lacks the attribute. `evaluateCheck` gives the whole result for the editor and
+Validate (`shared/requirement-check-issues.ts`), and the calculator stores its state as the attribute's value. The cases it
+has to get right are in `shared/requirement-check.cases.ts`.
+
 Same as (`equivalence`, `shared/equivalence.ts`) links two metamodel concepts that mean the same thing,
 typically from independent metamodels: one metamodel places the other's concept as a reference and draws it.
 It has no direction; `data.correspondences` pairs their attributes by id (`same` / `similar`, with a note).

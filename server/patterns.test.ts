@@ -733,8 +733,11 @@ describe("update from pattern", () => {
     assert.equal(change.action, "update");
     assert.equal(change.recommended, true);
     assert.equal(change.label, "Welding robot A");
-    assert.equal(change.data.attributes[0].value, "16");
-    assert.deepEqual(change.data._nodeStyle, { width: 300 });
+    const { withUpdates } = await import("@shared/pattern-updates");
+    const updated = withUpdates(robotOf(copy).data, [change]) as Json;
+    assert.equal(updated.label, "Welding robot A");
+    assert.equal(updated.attributes[0].value, "16");
+    assert.deepEqual(updated._nodeStyle, { width: 300 });
   });
 
   test("U3: a copy changed in the model wins: alone it offers nothing, with a pattern change it is a conflict", async () => {
@@ -749,6 +752,54 @@ describe("update from pattern", () => {
     assert.equal(change.action, "update");
     assert.equal(change.recommended, false);
     assert.match(change.note, /in this copy/);
+  });
+
+  test("U3: a copy adapted in one value takes over the pattern's change to another, also after export and import (#527)", async () => {
+    const { withUpdates, syncedOrigin } = await import("@shared/pattern-updates");
+    const { project, view, pattern, copy } = await inserted();
+    robotOf(copy).data.attributes[0].value = "12";
+    await ok("POST", `/api/views/${view.id}/sync`, copy);
+
+    const file = (await request("POST", `/api/projects/${project.id}/export`, { format: "json", includePatterns: true })).json;
+    const imported = (await request("POST", "/api/projects/import", file)).json.project;
+    const importedView = ((await ok("GET", `/api/projects/${imported.id}/views`)) as Json[])[0];
+    const importedPattern = (await patternsOf(imported.id))[0];
+
+    for (const [viewId, patternId] of [[view.id, pattern.id], [importedView.id, importedPattern.id]]) {
+      const flow = (await ok("GET", `/api/views/${viewId}/flow`)) as { nodes: Json[]; edges: Json[] };
+      assert.deepEqual((await review(viewId, patternId, flow)).insertions[0].changes, []);
+      await editPattern(patternId, (edited) => {
+        const robot = edited.nodes.find((n: Json) => n.data.label === "Robot {name}");
+        robot.data.description = "Six axes";
+        robot.data.attributes.push({ id: "r2", name: "Reach", value: "900" });
+      });
+      const [insertion] = (await review(viewId, patternId, flow)).insertions;
+      assert.equal(insertion.changes.length, 1);
+      const [change] = insertion.changes;
+      assert.equal(change.recommended, true);
+      assert.equal(change.note, "Changed in the pattern: description, Reach (new)");
+      const robot = robotOf(flow);
+      const data = syncedOrigin(withUpdates(robot.data, [change]), insertion as never, robot.id) as Json;
+      assert.equal(data.description, "Six axes");
+      assert.deepEqual(data.attributes.map((a: Json) => a.value), ["12", "900"]);
+      const applied = { ...flow, nodes: flow.nodes.map((n) => (n.id === robot.id ? { ...n, data } : n)) };
+      assert.deepEqual((await review(viewId, patternId, applied)).insertions[0].changes, []);
+    }
+  });
+
+  test("U3: copies made before the parts were recorded are compared as a whole, until their next update", async () => {
+    const { syncedOrigin } = await import("@shared/pattern-updates");
+    const { view, pattern, copy } = await inserted();
+    for (const item of [...copy.nodes, ...copy.edges]) delete item.data.pattern.parts;
+    robotOf(copy).data.attributes[0].value = "12";
+    await editPattern(pattern.id, (flow) => {
+      flow.nodes.find((n: Json) => n.data.label === "Robot {name}").data.description = "Six axes";
+    });
+    const [insertion] = (await review(view.id, pattern.id, copy)).insertions;
+    assert.equal(insertion.changes[0].recommended, false);
+    assert.equal(insertion.changes[0].data.attributes[0].value, "10");
+    const robot = robotOf(copy);
+    assert.ok((syncedOrigin(robot.data, insertion as never, robot.id) as Json).pattern.parts.name);
   });
 
   test("U4: elements and relationships new in the pattern are added next to the copy; ones the modeller deleted are not ticked", async () => {

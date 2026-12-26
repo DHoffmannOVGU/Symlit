@@ -20,6 +20,7 @@ import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { invalidCheckIssues, requirementCheckIssues } from "@shared/requirement-check-issues";
 import { uncountedElementIssues } from "@shared/counted-elements";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { unknownIconIssues } from "@shared/icon-check";
@@ -211,6 +212,7 @@ export function useDiagramValidation({
           nodes.map(graphElementOf).map((type) => ({ ...type, inherited: inheritedBy(type.id, type.attributes) })),
           lists,
         ),
+        ...invalidCheckIssues(nodes.map(graphElementOf).map((type) => ({ ...type, inherited: inheritedBy(type.id, type.attributes) }))),
         ...unknownIconIssues(nodes, symbolIds()),
         // A type's default outside the range given for it.
         ...outOfRangeIssues(nodes.map(rangeChecked)),
@@ -282,6 +284,8 @@ export function useDiagramValidation({
           attributeNames: typeNodes.flatMap((type) => type.attributes.map((attribute: { name?: string }) => attribute.name)),
         }),
       );
+      // Requirements whose check is broken, or cannot be decided (#299).
+      issues.push(...requirementCheckIssues(ruleGraph, calculator, nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)));
       // An element that stands for many, added up as one (#316).
       issues.push(...uncountedElementIssues(ruleGraph, calculator, nodes.map((node) => node.id)));
       issues.push(...unevenShareIssues(calculator, nodes.map((node) => node.id)));

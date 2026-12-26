@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Import can use a metamodel you have** (#58): when a file brings a metamodel that is in the workspace
+  already, Symlit asks whether to use yours or add a copy, so that models imported one by one share types,
+  patterns and rules. If yours differs, the message says in what. API: `POST /api/projects/import/check`,
+  `?useOwnMetamodels=true` on the import.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it
@@ -63,6 +67,12 @@
   pattern slots of the types it is Same as, and a rule reads them by the
   attributes said to be the same. Where there is none, Validate says that the
   rule could not be checked instead of reporting a missing value.
+- **A check on a requirement** (#299, #343): an attribute of the kind **Check** holds what each element that
+  satisfies the requirement must keep, such as `[spacing] <= 500 m`, `[mass] <= own [limit]` or, for all of them
+  together, `sum([mass] of "satisfied by") <= 120`. Validate names the requirement, its limit and the value of
+  each element that breaks it, and says what a check that cannot be decided waits for. Its value (passed, failed,
+  undecided) can be read by other formulas: the status in the library's Requirements metamodel (version 2) turns to
+  "failed" with it, whatever a verification says. Copies made earlier keep their status formula.
 - **Paste** brings the relationships between the copied elements along, with
   their values (part of #466), and says how many lead elsewhere and were left out.
 - `lowest()` and `highest()` read the range of a calculated value too (#457), and
@@ -387,6 +397,9 @@
   *Model rule* or a *Metamodel rule*. The attribute kinds *List* and *Table* are called **Choice** and **Lookup table**.
   Screen readers hear a relationship by its label and the names of its ends. Only words change: models, files,
   formulas and the API's paths and fields stay as they are.
+- **Update from pattern** compares each value on its own (#527): a copy adapted in one value takes over
+  the pattern's changes to others and keeps its own. Only a value changed in both is a conflict, listed
+  by itself with both values. Copies inserted before this are compared as a whole until their next update.
 - Derived Formulas are calculated in the editor by the same calculator as
   everywhere else (the panel, the table and new elements from a type had
   their own). A loop of Derived Formulas that settles now shows its value in
@@ -525,6 +538,11 @@
   not cover one that is there.
 - A **Stock's formula follows a renamed attribute** (#490), as other formulas do, and the note beside a blocked
   Apply names the attribute whose formula is wrong, and why.
+- **Large backups can be restored** (#526): an import can have up to 100 MB instead of 10, and each project in it
+  up to 12 MB. What is larger is refused with a message that names the limit, and **Back up all** warns when its
+  file could not be imported. Large elements are written in several steps, which the embedded database needs.
+- **Derived Formulas are calculated after an import** (#525): in a model without a Related Formula they kept the
+  value the file held, or stayed empty, in the editor and in exports, while Validate calculated them.
 - **More units are checked** (#458): T, Wb, H, C, S, eV, lm, lx and cd with their usual prefixes, and dpt. mT on
   an attribute in T, or eV on one in keV, passed without a word before. The unit picker offers them too.
 - **A pattern always starts with the same option** (#424): without a choice, an

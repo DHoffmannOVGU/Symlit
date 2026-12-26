@@ -155,7 +155,9 @@ const describeAttributes = (stored: NodeAttribute[]): TutorialAttribute[] => {
         ? getDisplayFormula(attribute.formula ?? "", attributes, attribute.id)
         : attribute.type === "related" || attribute.type === "stock"
           ? displayRelatedFormula(attribute.formula ?? "", relatedFormulaContext(null, "", attributes, attribute.id))
-          : "",
+          : attribute.type === "check"
+            ? (attribute.formula ?? "")
+            : "",
       references,
       options: attribute.options ?? [],
     };

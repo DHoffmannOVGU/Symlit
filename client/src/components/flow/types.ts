@@ -3,6 +3,7 @@ import type { MagicRelationType } from "@shared/metamodel-setup";
 import type { EdgeRoute } from "@shared/edge-route";
 import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 import type { AttributeRange } from "@shared/attribute-range";
+import type { CheckRelationship } from "@shared/requirement-check";
 
 export type AnchorSide = "top" | "right" | "bottom" | "left";
 
@@ -20,7 +21,7 @@ export interface NodeAttribute {
   description?: string;
   value: string;
   unit: string;
-  type: "string" | "number" | "boolean" | "date" | "list" | "multiselect" | "derived" | "related" | "stock" | "table";
+  type: "string" | "number" | "boolean" | "date" | "list" | "multiselect" | "derived" | "related" | "stock" | "check" | "table";
   formula?: string;
   options?: string[];
   /** Where the value comes from, who entered it, …: key/value texts (#54, shared/attribute-metadata.ts). */
@@ -30,6 +31,8 @@ export interface NodeAttribute {
   /** The metamodel's list it has a value for each entry of, by id; `values` then holds them by the entry's id, in place of `value` (shared/value-lists.ts). */
   per?: string;
   values?: Record<string, string>;
+  /** On a Check: the relationship that leads to the elements it is read on (shared/requirement-check.ts). */
+  checks?: CheckRelationship;
   inheritedFrom?: {
     nodeId: string;
     attrId: string;
