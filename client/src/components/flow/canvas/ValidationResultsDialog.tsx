@@ -1,7 +1,8 @@
 import type { ValidationIssue } from "@shared/model-validation";
 import type { OtherDiagramIssues } from "../hooks/useDiagramValidation";
 import { useReactFlow } from "@xyflow/react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, Info, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { canvasFitOptions } from "../utils/fit-options";
@@ -43,6 +44,15 @@ export function ValidationResultsDialog({
   const nodes = useDiagramStore((state) => state.nodes);
 
   if (!validationOpen || validationIssues.length === 0) return null;
+  // Hints (a value waiting for an input, #214) are counted apart from issues.
+  const hintCount = validationIssues.filter((issue) => issue.severity === "hint").length;
+  const issueCount = validationIssues.length - hintCount;
+  const title = [
+    issueCount > 0 ? `${issueCount} ${issueCount === 1 ? "issue" : "issues"}` : null,
+    hintCount > 0 ? `${hintCount} ${hintCount === 1 ? "hint" : "hints"}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const close = () => {
     setValidationOpen(false);
@@ -74,10 +84,12 @@ export function ValidationResultsDialog({
       data-testid="validation-results"
     >
       <header className="flex items-center gap-2 border-b px-3 py-2">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
-        <h2 className="flex-1 text-sm font-semibold">
-          {validationIssues.length} {validationIssues.length === 1 ? "issue" : "issues"} in this diagram
-        </h2>
+        {issueCount > 0 ? (
+          <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
+        ) : (
+          <Info className="h-4 w-4 shrink-0 text-muted-foreground" />
+        )}
+        <h2 className="flex-1 text-sm font-semibold">{title} in this diagram</h2>
         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={close} aria-label="Close validation issues">
           <X className="h-4 w-4" />
         </Button>
@@ -88,12 +100,18 @@ export function ValidationResultsDialog({
             <button
               type="button"
               onClick={() => show(issue)}
-              className="w-full rounded-md border border-transparent px-2.5 py-2 text-left text-sm hover:border-destructive/30 hover:bg-destructive/5 focus-visible:border-destructive/40 focus-visible:outline-none"
+              className={cn(
+                "w-full rounded-md border border-transparent px-2.5 py-2 text-left text-sm focus-visible:outline-none",
+                issue.severity === "hint"
+                  ? "text-muted-foreground hover:border-border hover:bg-muted/40 focus-visible:border-border"
+                  : "hover:border-destructive/30 hover:bg-destructive/5 focus-visible:border-destructive/40",
+              )}
               title="Show on the diagram"
               data-testid={`validation-issue-${index}`}
+              data-severity={issue.severity ?? "issue"}
             >
               <span className="mr-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                {issue.type === "edge" ? "Relationship" : "Element"}
+                {issue.severity === "hint" ? "Hint" : issue.type === "edge" ? "Relationship" : "Element"}
               </span>
               {issue.message}
             </button>

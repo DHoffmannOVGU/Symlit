@@ -108,8 +108,13 @@ test("Validate names a tie; votes that are all 0 or empty are not calculated yet
   const problems = (graph: RelatedGraph) =>
     new RelatedCalculator(graph).formulaLoopProblems(["E"]).filter((problem) => problem.attributeName === "divisor").map((problem) => problem.message);
   assert.match(problems(election("1", ["5", "5", "9", "1"]))[0], /"divisor" cannot be calculated: No divisor .* A, B tie/);
-  for (const votes of [["0", "0", "0", "0"], ["5", "", "1", "1"]]) {
-    assert.deepEqual(problems(election("8", votes)), []);
+  // Votes of 0 only wait; an empty input is named as what the divisor waits for (#214).
+  const waiting: Array<[string[], string[]]> = [
+    [["0", "0", "0", "0"], []],
+    [["5", "", "1", "1"], ['"divisor" is not calculated yet: "votes" of B has no value.']],
+  ];
+  for (const [votes, expected] of waiting) {
+    assert.deepEqual(problems(election("8", votes)), expected);
     assert.throws(() => new RelatedCalculator(election("8", votes)).value("E", "divisor"), isFormulaPending);
   }
 });

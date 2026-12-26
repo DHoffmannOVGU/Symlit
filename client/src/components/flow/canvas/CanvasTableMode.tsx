@@ -13,6 +13,7 @@ import { useSortedRows } from "./useSortedRows";
 import type { AddElementOptions } from "../hooks/useAddElement";
 import { DateInput } from "../panels/node-attribute/DateInput";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import {
   Card,
   CardContent,
@@ -134,16 +135,19 @@ const attributeInColumn = (row: NodeTableRow, name: string) =>
 /** One attribute value in the elements table, editable in place where that makes sense. */
 function AttributeCell({
   attribute,
+  elementId,
   disabled,
   onBegin,
   onChange,
 }: {
   attribute: NodeAttribute | undefined;
+  elementId: string;
   disabled: boolean;
   onBegin: () => void;
   onChange: (attributeId: string, value: string) => void;
 }) {
   // The element does not have this attribute.
+  const { pendingReason } = useRelatedCalculation();
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
   const unit =
     attribute.type === "number" || isCalculatedAttribute(attribute) ? attribute.unit?.trim() : "";
@@ -160,10 +164,23 @@ function AttributeCell({
     );
   } else if (isCalculatedAttribute(attribute)) {
     // Calculated from other attributes, or from related elements: shown, not edited.
+    // Empty, it says what it waits for (#214).
+    const pending = attribute.value ? null : pendingReason(elementId, attribute.id);
     field = (
       <span
         className="px-2 text-sm"
-        title={attribute.type === "check" ? "Whether the elements that satisfy it keep its check" : attribute.type === "stock" ? "A stock, calculated in its balance space" : attribute.type === "related" ? "Calculated over related elements" : "Calculated by a formula"}
+        title={
+          pending
+            ? `Not calculated yet: ${pending}`
+            : attribute.type === "check"
+              ? "Whether the elements that satisfy it keep its check"
+              : attribute.type === "stock"
+                ? "A stock, calculated in its balance space"
+                : attribute.type === "related"
+                  ? "Calculated over related elements"
+                  : "Calculated by a formula"
+        }
+        data-pending={pending ? "true" : undefined}
       >
         {attribute.value || "–"}
       </span>
@@ -519,6 +536,7 @@ const ElementRow = memo(function ElementRow({
         <AttributeCell
           key={name}
           attribute={attributeInColumn(row, name)}
+          elementId={row.id}
           disabled={isReadOnly}
           onBegin={onBeginEdit}
           onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}

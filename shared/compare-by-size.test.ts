@@ -57,10 +57,11 @@ test("a formula that compares a text with a number by size has no value, and Val
   }
   assert.throws(() => calculator.value("S", "n"), /"tall" is a text/);
   assert.equal(calculator.value("L", "equal"), "no", "equality can always be answered");
-  const problems = new Map(calculator.formulaLoopProblems(["L", "S"]).map((problem) => [problem.attributeName, problem.message]));
+  const found = calculator.formulaLoopProblems(["L", "S"]);
+  const problems = new Map(found.map((problem) => [problem.attributeName, problem.message]));
   assert.equal(problems.get("deep"), '"deep" cannot be calculated: "infinity" is a text and cannot be compared by size with 100.');
   assert.match(problems.get("n") ?? "", /"tall" is a text and cannot be compared by size with 100/);
-  assert.equal(problems.has("open"), false, "an empty value is not calculated yet, as before");
+  assert.ok(found.find((problem) => problem.attributeName === "open")?.waitsForInput, "an empty value is not calculated yet: no mistake, it waits for its input (#214)");
 });
 
 test("a rule that compares a text with a number by size could not be checked, also with not in front", () => {
