@@ -46,7 +46,15 @@ has columns, and a column shows one of:
 - an attribute, `[severity]`, as it is (a number, a date, a chosen option, a calculated value);
 - a formula as in a [Related Formula](Metamodels#calculated-over-related-elements):
   `list([name] of "leads to")` for the effects of a failure mode,
-  `max([severity] of "leads to")` for the worst of them, `count(of "detected by")`.
+  `max([severity] of "leads to")` for the worst of them, `count(of "detected by")`;
+- a formula that reads a level above in the same row: `above [severity] * [occurrence]`.
+
+`above [severity]` takes the nearest level above that has the attribute, itself or on the
+relationship that leads to it. A cause shared by two failure modes so has a risk under each, worked
+out with the severity of that row; an attribute of the cause can only hold one value for both. When
+the nearest level that has the attribute has no value yet, the cell stays empty. Only a sheet's
+column can read `above`, and the value exists in the sheet and its Excel file only: a rule on the
+cause still reads the cause's own attributes.
 
 A column that names an attribute the element does not have reads it from the relationship that
 leads to the element along the spine: what a system element contributes to a requirement is
@@ -69,18 +77,24 @@ Sheets are part of the project: a project file, a duplicate and a workspace back
 They are not part of an Ecore export.
 
 Two templates are worked examples. **Requirements fulfilment** works out where every system
-requirement stands (not allocated, not verified, in verification, verified, failed) and has two
+requirement stands (not allocated, not verified, in verification, verified, failed) and has three
 sheets over the same model: fulfilment by stakeholder need, down to each verification and what
-it measured, and allocation by system element, read against *satisfied by*. **Process FMEA**: its metamodel calculates the severity of a
+it measured; allocation by system element, read against *satisfied by*; and the requirements alone, with
+what satisfies them, for a model without stakeholder needs. **Process FMEA**: its metamodel calculates the severity of a
 failure mode from its worst effect, the detection of a cause from its best control (10 while
 nothing detects it), the RPN and the action priority (looked up in the cause's AP table, see
-[Lookup tables](Metamodels#lookup-tables)), and its sheet is the FMEA form.
+[Lookup tables](Metamodels#lookup-tables)), and its sheet is the FMEA form,
+with the RPN and the action priority of each row.
 
 A formula of a type that gives nothing (as opposed to a value not entered yet) is listed above
 the table with its reason, instead of leaving an unexplained empty cell.
 
-Limits for now: the sheet reads the model as saved (save the diagram first); it cannot be
-edited in the table; a cause shared by two failure modes has one occurrence value for both.
+**From a sheet to its elements.** A click on a cell opens the element it is about, in the open diagram
+or in the first one that shows it; there its values are changed. The elements named above the table as left out
+open in the same way.
+
+Limits for now: the sheet reads the model as saved (save the diagram first); values are changed in the
+elements, not in the table; a cause shared by two failure modes has one occurrence value for both.
 
 ## Ecore and XMI
 

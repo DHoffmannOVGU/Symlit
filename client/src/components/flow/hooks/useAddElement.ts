@@ -23,7 +23,7 @@ export interface AddElementOptions {
   position?: { x: number; y: number };
 }
 
-/** Adds a new element to the open diagram (undoable). */
+/** Adds a new element to the open diagram (undoable) and gives its id. */
 export function useAddElement() {
   const { viewId, projectType, partDefStyleById, availablePartDefNodes, parentMap } = useDiagramModel();
   const diagramStore = useDiagramStoreApi();
@@ -100,6 +100,7 @@ export function useAddElement() {
         nodeId: id,
         ...(options?.typeId ? { typeId: options.typeId } : {}),
       });
+      return id;
     },
     [availablePartDefNodes, diagramStore, parentMap, partDefStyleById, projectType, screenToFlowPosition, setNodes, takeSnapshot, viewId],
   );

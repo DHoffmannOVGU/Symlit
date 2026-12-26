@@ -42,6 +42,9 @@ all diagrams. A diagram that was deleted since comes back; one created since is 
 Nothing is lost by restoring. The restore is added to the timeline as a step, so restoring to the
 step before it brings everything back.
 
+Restoring a **metamodel** reaches the models made from it the way saving it does: elements that still have
+the type's formula, unit or range take the restored one, and relationships take the restored name.
+
 ## Sessions
 
 The lane above the steps shows **sessions**: stretches of work. A new session starts by itself

@@ -28,6 +28,10 @@ can be edited in place; calculated values follow at once. When a model rule tags
 tags get a column too, and the filter finds elements by tag.
 Click a column's heading to sort by it, again for the other way round, and a third time for the
 usual order. Empty cells come last, and the order stays while you type in a value.
+`Enter` goes to the same column of the next row, `Shift + Enter` to the one before.
+**Add element** under the rows adds one of the type chosen beside it, with its name ready to be typed over, and
+gives it a free place in the diagram. `Enter` in the last row leads to the button, so a list of names goes in
+by keyboard alone: name, `Enter`, `Enter`, next name.
 
 ## Saving
 

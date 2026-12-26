@@ -131,6 +131,22 @@ describe("rules of a whole model", () => {
     assert.deepEqual(await rulesOf(projectId), [["late"], []]);
   });
 
+  test("a restore that replaces every diagram keeps the model's rules, and so does undoing it", async () => {
+    await storage.updateView(north, { modelRules: [rule("short", typeRef("Drone"), "[range] < 15")] });
+    const later = await storage.createView({ projectId, name: "Later" });
+    await storage.deleteView(north);
+    await storage.deleteView(south);
+    assert.deepEqual(await rulesOf(projectId), [["short"]]);
+    const end = (await getTimeline(projectId)).steps.at(-1)!.id;
+
+    await restoreTimeline(projectId, 0);
+    assert.equal(await storage.getView(later.id), undefined);
+    assert.deepEqual((await rulesOf(projectId)).flat(), ["short"]);
+    await restoreTimeline(projectId, end);
+    assert.deepEqual((await storage.getViews(projectId)).map((view) => view.id), [later.id]);
+    assert.deepEqual(await rulesOf(projectId), [["short"]]);
+  });
+
   test("a moved rule goes with its type's diagram and is checked in the other models", async () => {
     const other = await storage.createProject({ userId, name: "Second fleet", projectType: "instance", referencedMetamodels: [metamodelId] } as never);
     const otherView = await storage.createView({ projectId: other.id, name: "All" });

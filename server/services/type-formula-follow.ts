@@ -4,7 +4,7 @@ import { nodes } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { storage } from "../storage";
-import type { FollowedTypeChanges } from "./flow-mutations";
+import type { FollowedTypeChanges } from "./metamodel-changes";
 import { projectRuleGraph } from "./model-validation";
 import { setNodesData } from "./node-data";
 

@@ -15,6 +15,7 @@ import { metaRelationIdOf } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
 import { assertOrdered, compareValue, formulaNumberOf, NotComparableError, type ComparisonOperator } from "./value-comparison";
 import {
+  ABOVE_OUTSIDE,
   forEntry,
   frameReferences,
   literalValue,
@@ -379,6 +380,19 @@ function namesAnAttribute(reference: string, attributes: GraphAttribute[], curre
 export const ENDS_OUTSIDE = "source and target are the ends of a relationship, so only a relationship's formula can read them. An element reads related elements, as in sum([mass] of \"consists of\").";
 /** Why `link [x]` has no meaning outside an aggregate. */
 export const LINK_OUTSIDE = 'link [x] reads the relationship to a related element, so it belongs inside an aggregate, as in sum(link [quantity] * [mass] of "consists of").';
+
+/**
+ * What `above [x]` names in a sheet's row (#342): the attribute of the nearest
+ * level above that has it, itself or on the relationship that leads to it, as
+ * a column of that level reads it. An empty value there stays empty.
+ */
+function resolveAbove(name: string, above: readonly RelatedElement[] | undefined, wanted?: WantedEntry): { owner: GraphElement; attribute: GraphAttribute } {
+  if (!above) throw new Error(ABOVE_OUTSIDE);
+  if (above.length === 0) throw new Error(`above [${name}] stands in the first level's column: there is no level above it.`);
+  const level = above.find((element) => namesAnAttribute(name, element.attributes) || (element.via && namesAnAttribute(name, element.via.attributes)));
+  if (!level) throw new Error(`No level above has an attribute "${name}".`);
+  return resolveRelatedAttribute(name, level, wanted);
+}
 
 /** Whether a reference inside an aggregate is about the related element or the relationship to it. */
 const aboutRelated = (reference: ReferenceExpr) => reference.scope === "focus" || reference.scope === "link";
@@ -2787,6 +2801,7 @@ export class RelatedCalculator {
   private resolve(reference: ReferenceExpr, frame: Frame): { owner: GraphElement; attribute: GraphAttribute } {
     if (reference.scope === "source" || reference.scope === "target") return this.resolveEnd(reference.name, reference.scope, frame.own, wantedEntry(reference));
     const wanted = wantedEntry(reference);
+    if (reference.scope === "above") return resolveAbove(reference.name, reference.above, wanted);
     if (reference.scope === "link") {
       if (frame.top) throw new Error(LINK_OUTSIDE);
       const via = (frame.focus as RelatedElement).via;

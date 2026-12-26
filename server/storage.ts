@@ -25,8 +25,8 @@ import {
   getFlowRecovery as getFlowRecoveryService,
   insertNodeIntoView as insertNodeIntoViewService,
   syncFlow as syncFlowService,
-  type FollowedTypeChanges,
 } from "./services/flow-mutations";
+import type { FollowedTypeChanges } from "./services/metamodel-changes";
 import {
   createView as createViewService,
   deleteView as deleteViewService,
