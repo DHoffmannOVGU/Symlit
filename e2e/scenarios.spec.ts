@@ -146,7 +146,7 @@ test("S03 does the tank run dry: the level hour by hour, before and after a chan
     await dialog.getByRole("button", { name: "New balance space" }).click();
     await dialog.getByRole("textbox").first().fill("Supply");
     await dialog.getByText("Over a time span").click();
-    await dialog.getByRole("button", { name: "Add balance space" }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await dialog.getByTestId("button-balance-curves-table").click();
   });
 

@@ -514,6 +514,10 @@
 - **What is typed in an editor is not lost by closing it** (#492): Escape, the X and a click beside the element
   or relationship editor ask whether to apply, discard or keep editing when something was changed. Cancel
   still discards at once. Enter in the name field applies.
+- **Sheets, balance spaces, lists and model rules ask too** (#535): Esc, the X or a click beside them threw away what
+  was typed without a word, and unsaved rules went with the diagram. Each now asks whether to save, discard or keep
+  editing, and Symlit's own question comes before a sheet, a balance space or a list in use is deleted, not the
+  browser's. Sheets and balance spaces are edited in one and the same frame, where Save and Cancel stay in view.
 - **Copies no longer land on each other** (#506, #516): each further paste goes one step beside the one before.
   A pattern, or an element of another diagram, placed by a click goes to the nearest free place beside the
   middle of the screen, and a pattern is brought into view. An element that *Update from pattern* adds does

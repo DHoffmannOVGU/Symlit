@@ -1,6 +1,7 @@
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { stableJson } from "@shared/relationship-copies";
 import { modelRuleSchema, type ModelRule } from "@shared/contracts";
 import {
   ALL_ELEMENTS,
@@ -20,6 +21,7 @@ import {
   type RuleBuilderGroup,
 } from "@shared/rule-text";
 import type { ConditionOperator } from "@shared/formula";
+import { UnsavedQuestion } from "@/components/editing/UnsavedQuestion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -48,7 +50,17 @@ type Props = {
   onClose: () => void;
   height: number;
   onHeightChange: (height: number) => void;
+  /** Whether there are rules written here that are not saved: they are lost with the diagram. */
+  onUnsavedChange: (unsaved: boolean) => void;
+  /** What the canvas asks of the panel: to close as its X does, and to save before the diagram is left. */
+  handleRef: MutableRefObject<ModelRulesHandle | null>;
 };
+
+export interface ModelRulesHandle {
+  requestClose: () => void;
+  /** Whether the rules were saved; if not, a message says why. */
+  save: () => Promise<boolean>;
+}
 
 const NO_RULES: ModelRule[] = [];
 
@@ -247,7 +259,7 @@ const RULE_EXAMPLES = [
   'for Machine where count(of "consists of") < 2',
 ];
 
-export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightChange }: Props) {
+export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightChange, onUnsavedChange, handleRef }: Props) {
   const { viewId, projectId, projectType, localModelRules: initialRules, rulesOfWholeModel, referencedModelRules, referencedMetamodels, reloadMetamodels, typeMetaById } = useDiagramModel();
   const inheritedRules = projectType === "instance" ? referencedModelRules : NO_RULES;
   const nodes = useDiagramStore((state) => state.nodes);
@@ -267,11 +279,23 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   const saving = updateView.isPending || updateModelRules.isPending;
   const [movingRuleId, setMovingRuleId] = useState<string | null>(null);
   const { toast } = useToast();
-  useEffect(() => {
+  const [asking, setAsking] = useState(false);
+  const reset = () => {
     setRules(initialRules);
     setBuilders(new Map());
     setDrafts(new Map());
-  }, [initialRules, viewId]);
+  };
+  // By content: the same rules read again (as after the diagram was saved) leave what is being written.
+  const storedRules = stableJson(initialRules);
+  const resetRef = useRef(reset);
+  resetRef.current = reset;
+  useEffect(() => resetRef.current(), [storedRules, viewId]);
+  // A text that cannot be read is in no rule yet.
+  const unsaved = stableJson(rules) !== storedRules || Array.from(drafts.values()).some((draft) => draft.error);
+  useEffect(() => {
+    onUnsavedChange(unsaved);
+    return () => onUnsavedChange(false);
+  }, [onUnsavedChange, unsaved]);
 
   // A rule being written that looks at related elements sees those of the whole project.
   const localRulesNeedGraph = useMemo(
@@ -422,9 +446,15 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   };
   /** Moves a rule as it is saved: what is written but not saved yet is saved first. */
   const startMove = async (rule: ModelRule) => {
-    const unsaved = JSON.stringify(rules) !== JSON.stringify(initialRules);
     if (!unsaved || (await save())) setMovingRuleId(rule.id);
   };
+  const requestClose = () => (unsaved ? setAsking(true) : onClose());
+  useEffect(() => {
+    handleRef.current = { requestClose, save };
+    return () => {
+      handleRef.current = null;
+    };
+  });
   const clampPanelHeight = (height: number) =>
     Math.min(Math.max(height, 280), Math.max(280, window.innerHeight - 120));
 
@@ -483,7 +513,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setRules((current) => [...current, createRule()])} data-testid="button-add-rule"><Plus className="mr-1 h-4 w-4" />Add rule</Button>
           <Button size="sm" onClick={save} disabled={saving || !rulesValid} data-testid="button-save-rules"><Save className="mr-1 h-4 w-4" />Save</Button>
-          <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close model rules"><X className="h-4 w-4" /></Button>
+          <Button size="icon" variant="ghost" onClick={requestClose} aria-label="Close model rules"><X className="h-4 w-4" /></Button>
         </div>
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1.8fr)_minmax(280px,0.65fr)]">
@@ -576,6 +606,20 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
           {results.length === 0 ? <div className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />No element matches a rule.</div> : <div className="space-y-2">{results.map((result, index) => <div key={`${result.ruleId}:${result.nodeId}:${index}`} className="rounded-md border bg-background p-2 text-xs"><div className="flex items-center gap-1 font-medium">{result.outcome.kind === "tag" ? <Tag className="h-3.5 w-3.5" style={{ color: result.outcome.color }} /> : <AlertTriangle className={result.outcome.severity === "error" ? "h-3.5 w-3.5 text-destructive" : "h-3.5 w-3.5 text-amber-500"} />}{result.ruleName}<Badge variant="outline" className="ml-auto text-[9px]">{inheritedRuleIds.has(result.ruleId) ? "Metamodel" : rulesOfWholeModel ? "This model" : isInstanceEditor ? "This pattern" : "This diagram"}</Badge></div><p className="mt-1 text-muted-foreground">{result.message}</p></div>)}</div>}
         </aside>
       </div>
+      <UnsavedQuestion
+        open={asking}
+        onOpenChange={setAsking}
+        what="the model rules"
+        action="Save"
+        canKeep={rulesValid && !saving}
+        onKeep={async () => {
+          if (await save()) onClose();
+        }}
+        onDiscard={() => {
+          reset();
+          onClose();
+        }}
+      />
       <MoveRuleDialog projectId={projectId} rule={initialRules.find((rule) => rule.id === movingRuleId) ?? null} onClose={() => setMovingRuleId(null)} onMoved={reloadMetamodels} />
     </section>
   );

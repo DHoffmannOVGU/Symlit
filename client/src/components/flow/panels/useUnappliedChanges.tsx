@@ -1,15 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { UnsavedQuestion } from "@/components/editing/UnsavedQuestion";
 
 interface UnappliedChangesOptions {
   /** Everything that can be edited in the panel. Calculated values do not belong in it: they arrive by themselves. */
@@ -59,25 +49,15 @@ export function useUnappliedChanges({ edited, noun, canApply, onApply, onClose }
       onApply();
     },
     question: (
-      <AlertDialog open={asking} onOpenChange={setAsking}>
-        <AlertDialogContent data-testid="unapplied-changes">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Apply your changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              You changed this {noun} but did not apply it. Discarded changes cannot be brought back.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel data-testid="button-keep-editing">Keep editing</AlertDialogCancel>
-            <Button variant="outline" onClick={onClose} data-testid="button-discard-changes">
-              Discard
-            </Button>
-            <AlertDialogAction onClick={onApply} disabled={!canApply} data-testid="button-apply-changes">
-              Apply
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <UnsavedQuestion
+        open={asking}
+        onOpenChange={setAsking}
+        what={`this ${noun}`}
+        action="Apply"
+        canKeep={canApply}
+        onKeep={onApply}
+        onDiscard={onClose}
+      />
     ),
   };
 }
