@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { KnownNames } from "./model-validation";
 import { displayAttributeValue } from "./attribute-values";
-import { readFormula, type Expr } from "./expression";
+import { forRow, readFormula, type Expr } from "./expression";
 import { formatFormulaValue, isFormulaPending } from "./formula";
 import { closestName } from "./rule-evaluation";
 import { entryAttributeName, unfoldedNamed } from "./value-lists";
@@ -20,7 +20,9 @@ import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphAtt
  * list or a total, written in the formula language
  * (`list([name] of "leads to")`, `max([severity] of "leads to")`). A column
  * that names an attribute the element does not have reads it from the
- * relationship that leads to the element along the spine.
+ * relationship that leads to the element along the spine. `above [severity]`
+ * reads the nearest level above in the same row that has the attribute, so
+ * that a cause under two hazards has a risk with each (#342).
  *
  * A project keeps its sheets in `projects.sheets`. A model shows its own and
  * those of the metamodels it builds on. Types and relationships are named by
@@ -38,7 +40,7 @@ export const sheetColumnSchema = z.object({
   /**
    * What the column shows of the level's element: `name`, `type`,
    * `description`, an attribute (`[severity]`), or a formula over its
-   * attributes and related elements.
+   * attributes, related elements and the levels above in its row.
    */
   value: z.string().trim().min(1, "A column needs a value").max(400),
 });
@@ -146,6 +148,8 @@ export interface SheetTable {
   problems: string[];
   /** What the model has of the levels' types and the rows do not show, one entry per level. */
   leftOut: SheetLeftOut[];
+  /** The diagrams that show each element of the sheet, by its id: a cell leads to its element there (#493). */
+  shownIn?: Record<string, number[]>;
 }
 
 export const sheetTableSchema: z.ZodType<SheetTable> = z.object({
@@ -165,6 +169,7 @@ export const sheetTableSchema: z.ZodType<SheetTable> = z.object({
   leftOut: z.array(
     z.object({ level: z.number(), relationship: z.string(), elements: z.array(z.object({ id: z.string(), name: z.string() })) }),
   ),
+  shownIn: z.record(z.string(), z.array(z.number())).optional(),
 });
 
 /** A sheet a project can show, with the project that defines it. */
@@ -195,7 +200,7 @@ function columnReader(column: Pick<SheetColumn, "value">): ColumnReader {
   const attribute = /^\[([^[\]]+)\]$/.exec(text);
   if (attribute) return { attribute: attribute[1].trim().toLowerCase() };
   try {
-    return { formula: readFormula(text, { related: true }) };
+    return { formula: readFormula(text, { related: true, above: true }) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "The value does not read as a formula." };
   }
@@ -311,8 +316,8 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     else failed.set(columnIndex, { element, message, count: 1 });
   };
 
-  /** What a reader shows of an element; `onProblem` hears why a formula gave nothing. */
-  const read = (element: GraphElement, reader: ColumnReader, onProblem: (message: string) => void): Omit<SheetCell, "rowSpan"> => {
+  /** What a reader shows of an element under the levels `above` in its row, the nearest first; `onProblem` hears why a formula gave nothing. */
+  const read = (element: GraphElement, above: RelatedElement[], reader: ColumnReader, onProblem: (message: string) => void): Omit<SheetCell, "rowSpan"> => {
     if ("error" in reader) return { text: "", elementId: element.id };
     if ("field" in reader) {
       const text = reader.field === "name" ? element.name : reader.field === "type" ? element.type : (element.description ?? "");
@@ -336,7 +341,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
       return { text, elementId: element.id, ...(text.trim() !== "" && Number.isFinite(number) ? { number } : {}) };
     }
     try {
-      const value = calculator.evaluateFor(element, reader.formula);
+      const value = calculator.evaluateFor(element, forRow(reader.formula, above));
       const text = formatFormulaValue(value);
       return { text, elementId: element.id, ...(typeof value === "number" && Number.isFinite(value) ? { number: value } : {}) };
     } catch (error) {
@@ -357,14 +362,16 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     if (from) problem(`Level ${index + 1} is sorted by [${from.name}], which has a value for each of ${from.list.name}: say which, as in [${from.name}] for "${from.list.entries[0]?.name}".`);
     return "error" in reader ? null : reader;
   });
-  const orderOf = (level: number) => {
+  /** `path`: the levels above the elements that are ordered, which they are read under. */
+  const orderOf = (level: number, path: GraphElement[] = []) => {
+    const above = [...path].reverse();
     const reader = sorters[level];
     if (!reader) return byName;
     const keys = new Map<string, Omit<SheetCell, "rowSpan">>();
     const keyOf = (element: GraphElement) => {
       let key = keys.get(element.id);
       if (!key) {
-        key = read(element, reader, () => undefined);
+        key = read(element, above, reader, () => undefined);
         keys.set(element.id, key);
       }
       return key;
@@ -389,7 +396,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
           .related(path[path.length - 1].id, { relationship: next.relationship ?? null, direction: next.direction ?? "outgoing" })
           // An element met again further down its own path would go round for ever.
           .filter((element) => isOf(element, next.type) && !path.some((above) => above.id === element.id))
-          .sort(orderOf(path.length))
+          .sort(orderOf(path.length, path))
       : [];
     if (children.length === 0) {
       if (paths.length >= MAX_SHEET_ROWS) {
@@ -420,8 +427,11 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     });
   }
 
-  const cellOf = (element: GraphElement, columnIndex: number) =>
-    read(element, readers[columnIndex], (message) => columnProblem(columnIndex, element, message));
+  const cellOf = (element: GraphElement, above: RelatedElement[], columnIndex: number) =>
+    read(element, above, readers[columnIndex], (message) => columnProblem(columnIndex, element, message));
+
+  /** The elements above a level in a row, the nearest first. */
+  const aboveIn = (path: Array<GraphElement | null>, level: number) => path.slice(0, level).reverse().filter((element) => element !== null);
 
   const rows: SheetTable["rows"] = paths.map(() => columns.map(() => null));
   /** Whether rows `a` and `b` show the same element at a level, reached the same way. */
@@ -434,10 +444,11 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
   columns.forEach((column, columnIndex) => {
     let row = 0;
     while (row < paths.length) {
-      const element = paths[row][column.level];
+      const path = paths[row];
+      const element = path[column.level];
       let span = 1;
       while (element && row + span < paths.length && samePath(row, row + span, column.level)) span += 1;
-      rows[row][columnIndex] = element ? { ...cellOf(element, columnIndex), rowSpan: span } : { text: "", rowSpan: 1 };
+      rows[row][columnIndex] = element ? { ...cellOf(element, aboveIn(path, column.level), columnIndex), rowSpan: span } : { text: "", rowSpan: 1 };
       row += span;
     }
   });

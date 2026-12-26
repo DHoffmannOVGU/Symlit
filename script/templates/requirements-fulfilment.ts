@@ -7,7 +7,8 @@ import path from "node:path";
  * Writes server/templates/requirements-fulfilment.json: a requirements
  * metamodel (stakeholder, need, system requirement, system element,
  * verification) that works out for every requirement whether it is allocated
- * and verified, with two sheets (fulfilment by need, allocation by element),
+ * and verified, with three sheets (fulfilment by need, allocation by element,
+ * the requirements themselves),
  * and the requirements of a cargo e-bike.
  *
  *   npx tsx script/templates/requirements-fulfilment.ts
@@ -188,6 +189,25 @@ const SHEETS = [
           { header: "ID", value: "[id]" },
           { header: "System requirement", value: "name" },
           { header: "Contribution", value: "[contribution]" },
+          { header: "Status", value: "[status]" },
+        ],
+      },
+    ],
+  },
+  {
+    // Starts at the requirement, so one that no need leads to and nothing satisfies has its row too (#553).
+    id: "requirements",
+    name: "Requirements",
+    description: "Every system requirement with what satisfies it and where it stands, whether or not a stakeholder need leads to it.",
+    levels: [
+      {
+        type: "System requirement",
+        sortBy: "[id]",
+        columns: [
+          { header: "ID", value: "[id]" },
+          { header: "System requirement", value: "name" },
+          { header: "Priority", value: "[priority]" },
+          { header: "Satisfied by", value: 'list([name] of "satisfied by")' },
           { header: "Status", value: "[status]" },
         ],
       },

@@ -19,6 +19,7 @@
  *   power      := primary ["^" unary]
  *   primary    := number | "text" | yes | no | true | false
  *               | ["own"] ("[attribute]" | name | type | description)
+ *               | "above" "[attribute]"   (in a sheet's column)
  *               | function "(" [expression ("," expression)*] ")"
  *               | "if" "(" expression "," expression "," expression ")"
  *               | aggregate "(" [expression] reach ["where" expression] ")"
@@ -41,7 +42,8 @@
  * `[x]` reads the element the expression is looking at: the element a
  * formula or rule belongs to, and inside an aggregate, a `where` or a `has`
  * the related element. `own [x]` reads the element the formula or rule
- * belongs to from anywhere.
+ * belongs to from anywhere. `above [x]`, in a sheet's column, reads the
+ * nearest level above in the same row that has the attribute (#342).
  *
  * `of "feeds"` takes the elements one step away; `along "feeds"` those any
  * number of steps away, each once, so that it ends on a ring (#147). Several
@@ -74,20 +76,18 @@ import {
 import { timeUnitOf, TIME_UNIT_KEYS, type TimeUnit } from "./time-units";
 import { isTableFunction } from "./lookup-table";
 import { parseUnit } from "./unit-algebra";
+import type { RelatedElement } from "./related-formula";
 import type { WantedEntry } from "./value-lists";
 
 /**
- * Whose value a reference reads: the element the expression is looking at
- * (`focus`), or the element the formula or rule belongs to (`own`).
- */
-/**
  * Whose attribute a reference names: the element looked at, `own` (the one
  * the formula belongs to), `source` or `target` (an end of the relationship
- * the formula belongs to), or `link` (the relationship an aggregate followed
- * to the related element) (#98).
+ * the formula belongs to), `link` (the relationship an aggregate followed
+ * to the related element) (#98), or `above` (the levels above in a sheet's
+ * row) (#342).
  */
-export type ReferenceScope = "focus" | "own" | "source" | "target" | "link";
-/** `source [x]`, `target [x]` and `link [x]`: attributes of something else than the element or relationship itself. */
+export type ReferenceScope = "focus" | "own" | "source" | "target" | "link" | "above";
+/** `source [x]`, `target [x]`, `link [x]` and `above [x]`: attributes of something else than the element or relationship itself. */
 export const readsAcross = (reference: { scope: ReferenceScope }) => reference.scope !== "focus" && reference.scope !== "own";
 
 /** What can be read of an element besides its attributes. */
@@ -121,6 +121,8 @@ export interface ReferenceExpr {
   picked?: { entry: string; start?: number; end?: number };
   /** The entry its formula is being calculated for (see forEntry); never written. */
   entry?: { list: string; id: string };
+  /** The levels above in the row it is being calculated for, the nearest first (see forRow); never written. */
+  above?: readonly RelatedElement[];
 }
 
 /** Which entry of a list a reference reads. */
@@ -132,13 +134,23 @@ export const takesList = (node: CallExpr) => node.args.length === 1 && LIST_FUNC
 
 /** An expression as it is calculated for one entry of a list: each of its references reads that entry, unless it picks one itself. */
 export function forEntry<E extends Expr>(node: E, entry: { list: string; id: string }): E {
+  return withReferences(node, (reference) => ({ ...reference, entry }));
+}
+
+/** A copy of an expression with other references in it. */
+function withReferences<E extends Expr>(node: E, change: (reference: ReferenceExpr) => ReferenceExpr): E {
   const visit = (part: unknown): unknown => {
     if (Array.isArray(part)) return part.map(visit);
     if (!part || typeof part !== "object") return part;
-    if ((part as Expr).kind === "reference") return { ...part, entry };
+    if ((part as Expr).kind === "reference") return change(part as ReferenceExpr);
     return Object.fromEntries(Object.entries(part).map(([key, value]) => [key, visit(value)]));
   };
   return visit(node) as E;
+}
+
+/** An expression as a sheet's column calculates it for one row: `above [x]` reads the levels above in it, the nearest first. */
+export function forRow<E extends Expr>(node: E, above: readonly RelatedElement[]): E {
+  return withReferences(node, (reference) => (reference.scope === "above" ? { ...reference, above } : reference));
 }
 
 export type Expr =
@@ -226,7 +238,12 @@ export interface ReadOptions {
   stock?: boolean;
   /** A number may have a unit: `[spacing] <= 500 m`. It is compared with the units of the attributes, and changes no value. */
   units?: boolean;
+  /** `above [x]` may be read: a sheet's column stands in a row, below the levels before its own. */
+  above?: boolean;
 }
+
+/** Why `above [x]` has no meaning outside a sheet. */
+export const ABOVE_OUTSIDE = "above [x] reads a level above in the row of a sheet, so only a sheet's column can use it.";
 
 /** How the formula of an attribute of this kind is read. */
 export const readOptionsOf = (type: string | undefined): ReadOptions => ({ related: type === "related" || type === "stock", stock: type === "stock" });
@@ -281,7 +298,7 @@ const textInCalculation = (text: string) =>
 /** Where an expression is written, for what it must give and how its mistakes are worded. */
 type Place = "formula" | "condition";
 
-function read(text: string, tokens: FormulaToken[], place: Place, related: boolean, stock = false, units?: ReadonlyMap<number, string>): Expr {
+function read(text: string, tokens: FormulaToken[], place: Place, related: boolean, stock = false, units?: ReadonlyMap<number, string>, sheet = false): Expr {
   let position = 0;
   const peek = (offset = 0): FormulaToken | undefined => tokens[position + offset];
   const isSymbol = (token: FormulaToken | undefined, value: string) => token?.type === "symbol" && token.value === value;
@@ -486,6 +503,14 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
         return referenceOf(next, lower);
       }
       if (!isSymbol(next, "(")) throw new Error(`After ${lower} comes an attribute in square brackets: ${lower} [mass].`);
+    }
+    // above [severity]: the nearest level above in a sheet's row that has it.
+    if (lower === "above") {
+      const next = peek();
+      if (!sheet) throw new Error(ABOVE_OUTSIDE);
+      if (next?.type !== "reference") throw new Error("After above comes an attribute in square brackets: above [severity].");
+      position += 1;
+      return referenceOf(next, "above");
     }
     // any of "consists of" …: a condition over related elements.
     const quantifier = QUANTIFIER_WORDS.get(lower);
@@ -920,7 +945,7 @@ function check(node: Expr, at: Position): void {
 export function readFormula(text: string, options: ReadOptions = {}): Expr {
   const tokens = tokenizeFormula(text);
   if (tokens.length === 0) throw new Error("Formula is required.");
-  const node = read(text, tokens, "formula", options.related ?? false, options.stock);
+  const node = read(text, tokens, "formula", options.related ?? false, options.stock, undefined, options.above);
   check(node, "result");
   return node;
 }

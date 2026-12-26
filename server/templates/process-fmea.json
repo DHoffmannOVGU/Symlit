@@ -2185,11 +2185,11 @@
                   },
                   {
                     "header": "RPN",
-                    "value": "[RPN]"
+                    "value": "above [severity] * [occurrence] * [detection]"
                   },
                   {
                     "header": "AP",
-                    "value": "[AP]"
+                    "value": "lookup([AP table], above [severity], [occurrence], [detection])"
                   }
                 ]
               },
