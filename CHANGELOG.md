@@ -88,6 +88,15 @@
   elements or relationships by it, a second click the other way round, a third
   as before. Empty cells come last, and rows stay where they are while a value
   is being typed.
+- **A sheet's column reads the levels above in its row** (#342): `above [severity] * [likelihood]` takes the severity
+  of the row's own hazard, so a cause under two hazards has a risk with each. The Process FMEA template's RPN and
+  AP columns do so; sheets that exist keep their columns until they are changed.
+- **A click on a sheet's cell opens its element** (part of #493), in the diagram that shows it. The
+  sheet's answer names the diagrams (`shownIn`).
+- **Rows can be added in the table** (part of #489): **Add element** under the rows, with the type chosen beside it.
+  `Enter` goes to the same column of the next row, `Shift + Enter` to the one before.
+- The Requirements fulfilment template has a third sheet, **Requirements** (#553): one row per system requirement, with
+  what satisfies it, also when no stakeholder need leads to it.
 - **More units** (#324, #325, #365, #404, #437): money with prefixes and words
   (k€, Mio. €, bn $), mol, Wp, cal, and the units of building physics
   (W/m²K, kKh). K, °C and °F convert with their zero points in unit checks:
