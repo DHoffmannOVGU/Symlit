@@ -18,6 +18,8 @@ export class NoDivisorError extends Error {}
 
 /** Two values this close (relative) are the same but for the noise of the calculation. */
 const SAME = 1e-12;
+/** Above this, whole numbers are no longer counted one by one exactly. */
+const LARGEST_TOTAL = 1e15;
 
 /** A divisor above `low` and below `high` with as few digits as fit, near their middle. */
 function shortestBetween(low: number, high: number): number {
@@ -40,13 +42,16 @@ export function findDivisor(items: Array<{ name: string; value: number }>, total
   if (Math.abs(total - whole) > 1e-9 || whole < 0) {
     throw new NoDivisorError(`divisor shares out a whole number, and ${total} is not one.`);
   }
+  if (whole > LARGEST_TOTAL) throw new NoDivisorError(`divisor shares out at most ${LARGEST_TOTAL}, and ${total} is more.`);
   const negative = items.find((item) => item.value < 0);
   if (negative) throw new NoDivisorError(`divisor takes values from 0 up, and ${negative.name || "an element"} has ${negative.value}.`);
 
   // An item has `count` when its value is at least (count - lead) divisors.
   const lead = method === "sainte-lague" ? 0.5 : 0;
-  const sum = items.reduce((all, item) => all + item.value, 0);
-  const counts = items.map((item) => Math.floor((item.value / sum) * whole + lead));
+  // Of the largest value, so that the sum of very large ones stays a number.
+  const largest = items.reduce((most, item) => Math.max(most, item.value), 0);
+  const sum = items.reduce((all, item) => all + item.value / largest, 0);
+  const counts = items.map((item) => Math.floor((item.value / largest / sum) * whole + lead));
   /** The divisor from which an item has one more, and up to which it keeps its last one. */
   const next = (index: number) => items[index].value / (counts[index] + 1 - lead);
   const last = (index: number) => (counts[index] > 0 ? items[index].value / (counts[index] - lead) : Infinity);

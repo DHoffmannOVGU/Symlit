@@ -39,6 +39,8 @@ export type PatternNodeInput = {
 };
 
 export type PatternEdgeInput = {
+  /** The relationship it was saved from, to name it in the answer. */
+  id?: string;
   source: string;
   target: string;
   edgeType?: string;

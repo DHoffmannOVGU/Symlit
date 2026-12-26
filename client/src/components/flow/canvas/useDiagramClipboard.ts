@@ -1,7 +1,7 @@
 import { newNodeId } from "@/lib/ids";
 import { useCallback, useEffect, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
-import { PASTE_OFFSET, pastedRelationships, relationshipsBetween } from "../utils/copied-relationships";
+import { PASTE_OFFSET, pastedRelationships, pasteShift, relationshipsBetween } from "../utils/copied-relationships";
 import type { CopiedNodeSnapshot } from "./diagramCanvasTypes";
 import type {
   DiagramEdge,
@@ -94,6 +94,7 @@ export function useDiagramClipboard({
         newNodeId(),
       ]),
     );
+    const shift = pasteShift(copiedNodes, nodes);
     const nextNodes = copiedNodes.map((node) => {
       const sourceData = node.data ?? {};
       const baseLabel =
@@ -103,13 +104,14 @@ export function useDiagramClipboard({
         node.parentId && copiedIdSet.has(node.parentId)
           ? (idMap.get(node.parentId) ?? node.parentId)
           : node.parentId;
+      const offset = node.parentId && copiedIdSet.has(node.parentId) ? PASTE_OFFSET : shift;
 
       return {
         id: nextId,
         type: node.type,
         position: {
-          x: node.position.x + PASTE_OFFSET,
-          y: node.position.y + PASTE_OFFSET,
+          x: node.position.x + offset,
+          y: node.position.y + offset,
         },
         ...(nextParentId
           ? { parentId: nextParentId, extent: "parent" as const }
@@ -129,7 +131,7 @@ export function useDiagramClipboard({
       ...nextNodes,
     ]);
     const { between, leadingOut } = copiedEdgesRef.current;
-    const nextEdges = pastedRelationships(between, copiedNodes, idMap);
+    const nextEdges = pastedRelationships(between, copiedNodes, idMap, shift);
     if (nextEdges.length > 0) setEdges((current) => [...current, ...nextEdges]);
     if (leadingOut > 0) {
       toast({

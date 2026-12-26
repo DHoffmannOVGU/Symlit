@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { unfoldAttributes } from "@shared/value-lists";
 import { sameContent, sameTableRowProps } from "./table-row-equality";
 
 const onSelect = () => {};
@@ -13,6 +14,17 @@ test("a rebuilt row with the same fields, tags and attribute objects is the same
     onSelect,
   });
   assert.equal(sameTableRowProps(props([{ label: "heavy", color: "#f00" }]), props([{ label: "heavy", color: "#f00" }])), true);
+});
+
+test("a rebuilt row with a value for each entry of a list is the same, until one of them changes", () => {
+  const lists = [{ id: "gases", name: "Gases", entries: [{ id: "h2h2", name: "H2" }, { id: "n2n2", name: "N2" }] }];
+  const props = (h2: string) => ({
+    row: { id: "n1", attributes: unfoldAttributes([{ id: "a1", name: "flow", type: "number", per: "gases", values: { h2h2: h2, n2n2: "1" } }], lists) },
+    onSelect,
+  });
+  assert.equal(props("3").row.attributes.length, 2);
+  assert.equal(sameTableRowProps(props("3"), props("3")), true);
+  assert.equal(sameTableRowProps(props("3"), props("4")), false);
 });
 
 test("any change a row shows makes it different", () => {

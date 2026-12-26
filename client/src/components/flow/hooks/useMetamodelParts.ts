@@ -1,7 +1,7 @@
 import { withRelationshipAttributes } from "@/lib/type-attributes";
 import type { NodeAttribute } from "../types";
 import { typeStyle, type ElementStyle } from "@/lib/element-style";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Edge } from "@xyflow/react";
 import type { DiagramNode as Node } from "../types";
 import { apiRequest } from "@/lib/queryClient";
@@ -221,6 +221,8 @@ export function useMetamodelParts({
     status: "loading",
   });
   const [reloads, setReloads] = useState(0);
+  /** Reads the metamodels again, after a change made to one from here. */
+  const reloadMetamodels = useCallback(() => setReloads((count) => count + 1), []);
   useEffect(() => {
     if (!hasReferences) return;
     const reload = () => {
@@ -354,6 +356,7 @@ export function useMetamodelParts({
       referencedModelRules,
       referencedRelationTypes,
       metamodelStatus,
+      reloadMetamodels,
     }),
     [
       availablePartDefs,
@@ -364,6 +367,7 @@ export function useMetamodelParts({
       referencedModelRules,
       referencedRelationTypes,
       metamodelStatus,
+      reloadMetamodels,
     ],
   );
 }

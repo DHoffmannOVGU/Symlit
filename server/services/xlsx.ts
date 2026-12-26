@@ -4,7 +4,8 @@ import { crc32, deflateRawSync } from "node:zlib";
  * A small writer for Excel workbooks (.xlsx): one worksheet with a heading
  * row and a table under it. It writes what a sheet export needs and no more:
  * texts and numbers, cells merged down a column, column widths, a heading
- * row that stays in view and can filter, thin borders and wrapped text.
+ * row that stays in view and can filter, thin borders and wrapped text, and
+ * lines of text under the table.
  *
  * An .xlsx file is a zip of a handful of XML files (ECMA-376). Texts are
  * written in place (inline strings), so there is no shared string table,
@@ -35,6 +36,8 @@ export interface XlsxTable {
   /** One entry per heading in every row; null is an empty cell. */
   rows: (string | number | null)[][];
   merges: XlsxMerge[];
+  /** Lines of text under the table, after an empty row that keeps them out of its filter. */
+  notes?: string[];
   /** Colour of the cell borders as RRGGBB. */
   borderColor: string;
 }
@@ -74,7 +77,8 @@ const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PACKAGE_RELATIONSHIPS = "http://schemas.openxmlformats.org/package/2006/relationships";
 
-/** Cell styles: 1 is a cell of the table, 2 onwards the heading in each fill. */
+/** Cell styles: 0 is plain text beside the table, 1 is a cell of the table, 2 onwards the heading in each fill. */
+const PLAIN_STYLE = 0;
 const BODY_STYLE = 1;
 const FIRST_HEADING_STYLE = 2;
 
@@ -114,7 +118,9 @@ function cellXml(reference: string, style: number, value: string | number | null
 
 function worksheetXml(table: XlsxTable, fills: string[]): string {
   const columns = table.headings.length;
-  const lastCell = `${columnLetters(Math.max(0, columns - 1))}${table.rows.length + 1}`;
+  const notes = table.notes ?? [];
+  const firstNote = table.rows.length + 3;
+  const lastCell = `${columnLetters(Math.max(0, columns - 1))}${firstNote + notes.length - (notes.length > 0 ? 1 : 2)}`;
   const row = (number: number, cells: string[]) => `<row r="${number}">${cells.join("")}</row>`;
   const heading = row(
     1,
@@ -127,6 +133,7 @@ function worksheetXml(table: XlsxTable, fills: string[]): string {
       table.headings.map((_, index) => cellXml(`${columnLetters(index)}${rowIndex + 2}`, BODY_STYLE, cells[index] ?? null)),
     ),
   );
+  const under = notes.map((note, index) => row(firstNote + index, [cellXml(`A${firstNote + index}`, PLAIN_STYLE, note)]));
   const merges = table.merges
     .filter((merge) => merge.rowSpan > 1)
     .map((merge) => {
@@ -141,7 +148,7 @@ function worksheetXml(table: XlsxTable, fills: string[]): string {
     (columns > 0
       ? `<cols>${table.headings.map((entry, index) => `<col min="${index + 1}" max="${index + 1}" width="${entry.width}" customWidth="1"/>`).join("")}</cols>`
       : "") +
-    `<sheetData>${heading}${body.join("")}</sheetData>` +
+    `<sheetData>${heading}${body.join("")}${under.join("")}</sheetData>` +
     (columns > 0 ? `<autoFilter ref="A1:${columnLetters(columns - 1)}1"/>` : "") +
     (merges.length > 0 ? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>` : "") +
     "</worksheet>"

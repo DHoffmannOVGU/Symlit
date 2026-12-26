@@ -1,6 +1,7 @@
 import type { Node } from "@xyflow/react";
 import type { ModelRule, ModelRuleCondition } from "@shared/schema";
 import { getModelRuleNodeTarget } from "@shared/model-rules";
+import type { GraphElement } from "@shared/related-formula";
 import type { NodeData } from "../types";
 
 // Evaluating rules is shared with the server's validate.
@@ -17,11 +18,11 @@ export {
   type ModelRuleViolation,
 } from "@shared/model-rules";
 
-export const getModelRuleTargetOptions = (nodes: Node[]) => {
+/** What a rule can be for: the types of the diagram's elements (and of `others`, those of the model's other diagrams), and the elements themselves. */
+export const getModelRuleTargetOptions = (nodes: Node[], others: Array<Pick<GraphElement, "type" | "typeId">> = []) => {
   const builtInTypes = Array.from(
     new Map(
-      nodes.flatMap((node) => {
-        const data = node.data as NodeData | undefined;
+      [...others, ...nodes.map((node) => node.data as NodeData | undefined)].flatMap((data) => {
         if (data?.typeId?.trim()) return [[data.typeId.trim(), data.type?.trim() || data.typeId.trim()] as [string, string]];
         if (data?.type?.trim()) return [[data.type.trim(), data.type.trim()] as [string, string]];
         return [];

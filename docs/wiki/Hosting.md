@@ -67,7 +67,7 @@ that its Agent set up, so `browser` or `oidc` is the safer choice.
 | --- | --- | --- |
 | `SYMLIT_AUTH` | all | `local`, `browser`, `oidc` or `replit`. |
 | `DATABASE_URL` | all hosted | PostgreSQL. Required in production; the embedded database is for one person. |
-| `SYMLIT_SESSION_SECRET` | all hosted | Signs the cookies. At least 32 random characters, kept secret. Changing it ends every session (and, in `browser` mode, every browser's link to its workspace). |
+| `SYMLIT_SESSION_SECRET` | all hosted | Signs the cookies. At least 32 random characters, kept secret, and a different one for each database. Changing it ends every session (and, in `browser` mode, every browser's link to its workspace). |
 | `HOST` / `PORT` | all hosted | `0.0.0.0` and the port the platform gives. |
 | `SYMLIT_ALLOWED_HOSTS` | all hosted | The public host name(s). Replit's `REPLIT_DOMAINS` and `REPLIT_DEV_DOMAIN` and the host of `SYMLIT_PUBLIC_URL` are added on their own. |
 | `SYMLIT_NEW_WORKSPACES_PER_HOUR` | `browser` | Default 20 per address. |
@@ -91,7 +91,8 @@ The repository contains a `.replit` file (Node.js 20, PostgreSQL, Autoscale depl
    `openssl rand -base64 48`.
 4. **Run** starts the development server inside the workspace.
 5. **Deploy → Autoscale**. The build runs `npm ci && npm run build`, the app runs `npm start`,
-   and migrations run on startup. Give the deployment the same secret and database.
+   and migrations run on startup. If the deployment has a database of its own,
+   give it a secret of its own too.
 
 Autoscale stops the app when nobody uses it and starts it again on the next visit (a few
 seconds), like a sleeping Streamlit app. Workspaces are kept in PostgreSQL meanwhile.

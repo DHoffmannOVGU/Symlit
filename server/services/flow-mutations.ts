@@ -326,18 +326,22 @@ export function renamedRelationships(
 
 /**
  * Gives the model relationships that record a renamed metamodel relationship
- * (`data.relationId`) its new name. Returns how many changed.
+ * (`data.relationId`) its new name, in the projects of the metamodel's owner.
+ * Returns how many changed.
  */
 async function relabelModelRelationships(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   renamed: Map<string, string>,
+  userId: number,
 ): Promise<number> {
   let relabeled = 0;
   for (const [relationId, label] of Array.from(renamed)) {
     const rows = await tx
       .select({ id: edges.id, data: edges.data })
       .from(edges)
-      .where(sql`${edges.data}->>'relationId' = ${relationId}`);
+      .innerJoin(views, eq(edges.viewId, views.id))
+      .innerJoin(projects, eq(views.projectId, projects.id))
+      .where(and(eq(projects.userId, userId), sql`${edges.data}->>'relationId' = ${relationId}`));
     for (const row of rows) {
       if (labelOf(row.data) === label) continue;
       const { label: _previous, ...rest } = (row.data ?? {}) as Record<string, unknown>;
@@ -359,12 +363,14 @@ export type FollowedTypeChanges = Map<number, string[]>;
  * (#308) a metamodel save changed on it, where they still have the type's
  * previous one; an element whose formula or range differs was changed on purpose and keeps its own.
  * A subtype that took over the change passes it on in turn, to its own
- * subtypes and to the elements made from it. Only model elements are
+ * subtypes and to the elements made from it. Only projects of the metamodel's
+ * owner are looked through. Only model elements are
  * reported: the subtypes are types, not elements in models.
  */
 async function followTypeChanges(
   tx: Transaction,
   changes: TypeAttributeChange[],
+  userId: number,
 ): Promise<FollowedTypeChanges> {
   // Each element's attributes as changed so far: a later round reads these, not the stored ones.
   const changed = new Map<string, { projectId: number; type: string; data: Record<string, unknown> }>();
@@ -375,7 +381,8 @@ async function followTypeChanges(
       const rows = await tx
         .select({ id: nodes.id, projectId: nodes.projectId, type: nodes.type, data: nodes.data })
         .from(nodes)
-        .where(sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`);
+        .innerJoin(projects, eq(nodes.projectId, projects.id))
+        .where(and(eq(projects.userId, userId), sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`));
       for (const row of rows) {
         const data = changed.get(row.id)?.data ?? ((row.data ?? {}) as Record<string, unknown>);
         const attributes = followTypeAttributeChanges(data.attributes, pending);
@@ -416,6 +423,7 @@ export async function syncFlow(
   const [project] = await db
     .select({
       id: projects.id,
+      userId: projects.userId,
       projectType: projects.projectType,
       referencedMetamodels: projects.referencedMetamodels,
     })
@@ -555,8 +563,8 @@ export async function syncFlow(
         .filter((id) => !keptIds.has(id)),
     );
     await tx.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, view.projectId));
-    if (renamed.size > 0) relabeled = await relabelModelRelationships(tx, renamed);
-    if (typeChanges.length > 0) followed = await followTypeChanges(tx, typeChanges);
+    if (renamed.size > 0) relabeled = await relabelModelRelationships(tx, renamed, project.userId);
+    if (typeChanges.length > 0) followed = await followTypeChanges(tx, typeChanges, project.userId);
     if (before) {
       const touched = [...previouslyPlaced.map((row) => row.nodeId), ...nodeIds];
       await recordViewChanges(tx, view, before, await readViewSnapshot(tx, view, touched, labels), labels);

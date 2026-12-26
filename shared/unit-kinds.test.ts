@@ -7,7 +7,7 @@ import { conversionFactor, parseUnit, sameDimension, sameScale } from "./unit-al
 /*
  * Units the modelling runs wrote that were read as words of their own, and so
  * passed unchecked: money (#404), mol (#437), watt-peak and kcal (#325),
- * building physics (#365); and temperatures, whose scales have different zero
+ * building physics (#365), electromagnetism and light (#458); and temperatures, whose scales have different zero
  * points (#324).
  */
 
@@ -131,4 +131,40 @@ test("a power need not be whole: rate constants count in bar^0.5", () => {
   assert.deepEqual(problems({ k: "1/bar^1.5", back: "bar^0.5", a: "bar", b: "bar" }, "[k] * [a] ^ 1.5 - [back] * [a] / [b] ^ 1.5"), []);
   assert.equal(problems({ k: "1/bar^1.5", back: "bar", a: "bar", b: "bar" }, "[k] * [a] ^ 1.5 - [back] * [a] / [b] ^ 1.5").length, 1);
   assert.ok(sameDimension(parseUnit("kmol/m^1.5h")!, parseUnit("kmol/(m^1.5·h)")!));
+});
+
+test("tesla, electronvolt, weber, henry, coulomb, siemens and units of light are checked (#458)", () => {
+  converts("mT", "T", 0.001);
+  converts("eV", "keV", 0.001);
+  converts("MeV", "J", 1.602176634e-13);
+  converts("T·m²", "Wb", 1);
+  converts("V·s", "mWb", 1000);
+  converts("Wb/A", "H", 1);
+  converts("Ah", "C", 3600);
+  converts("1/Ω", "mS", 1000);
+  converts("MS/m", "S/m", 1e6);
+  converts("lm/m²", "klx", 0.001);
+  converts("dpt", "1/m", 1);
+
+  assert.deepEqual(problems({ field: "mT" }, "[field]", "T"), ["it gives mT, but the attribute is in T: multiply by 0.001 to convert"]);
+  assert.deepEqual(problems({ energy: "eV" }, "[energy]", "keV"), ["it gives eV, but the attribute is in keV: multiply by 0.001 to convert"]);
+  // The magnetic pressure of a field: tesla squared over the vacuum permeability is a pressure in Pa.
+  assert.match(problems({ field: "T", mu0: "N/A²" }, "[field] ^ 2 / [mu0]", "MPa")[0], /multiply by 0\.000001 to convert/);
+  assert.deepEqual(problems({ field: "T", mu0: "N/A²" }, "[field] ^ 2 / [mu0]", "Pa"), []);
+  assert.match(problems({ field: "T", area: "m²" }, "[field] * [area]", "kA")[0], /but the attribute's unit kA/);
+  assert.match(problems({ f: "mm" }, "1 / [f]", "dpt")[0], /multiply by 1000 to convert/);
+  // One quantity in two units, no longer "different things".
+  assert.doesNotMatch(problems({ field: "T", stray: "mT" }, "[field] + [stray]", "T").join(), /different things/);
+});
+
+test("short symbols that mean something else are not read as the new units (#458)", () => {
+  const same = (a: string, b: string) => sameDimension(parseUnit(a)!, parseUnit(b)!);
+  assert.ok(!same("T", "t"), "tesla and tonnes");
+  assert.ok(!same("C", "°C"), "coulomb and degrees Celsius");
+  assert.ok(!same("pH", "H"), "acidity and henry");
+  assert.ok(!same("GT", "T"), "gross tonnage and tesla");
+  assert.ok(!same("°dH", "H"), "water hardness and henry");
+  assert.ok(!same("Gy", "Sv"), "dose and dose equivalent");
+  converts("Tm", "m", 1e12);
+  converts("TWh", "MWh", 1e6);
 });

@@ -15,6 +15,7 @@ export const attributeTypes = [
   { value: "derived", label: "Derived Formula" },
   { value: "related", label: "Related Formula" },
   { value: "stock", label: "Stock" },
+  { value: "check", label: "Check" },
   { value: "boolean", label: "Yes/No" },
   { value: "date", label: "Date" },
   { value: "list", label: "List" },

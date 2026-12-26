@@ -36,6 +36,7 @@ import {
   getEdgeSemanticDefaults,
 } from "../edges/CustomEdges";
 import { PresenceInput } from "./NodeAttributePanel";
+import { useUnappliedChanges } from "./useUnappliedChanges";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   getMagicRelationTypeDefinition,
@@ -62,7 +63,7 @@ import type { NodeAttribute } from "../types";
 import { attributeTypes } from "./node-attribute/style-presets";
 
 /** Relationships calculate Derived Formulas over their own attributes and their two ends; Related Formulas belong to elements. */
-const RELATIONSHIP_ATTRIBUTE_TYPES = attributeTypes.filter((type) => type.value !== "related" && type.value !== "stock");
+const RELATIONSHIP_ATTRIBUTE_TYPES = attributeTypes.filter((type) => type.value !== "related" && type.value !== "stock" && type.value !== "check");
 
 interface EdgeAttributePanelProps {
   edge: Edge | null;
@@ -249,11 +250,23 @@ export function EdgeAttributePanel({
     ? configuredEdgeTypes
     : [...configuredEdgeTypes, edgeType as MagicRelationType];
 
+  const { requestClose, watch, applyOnEnter, question } = useUnappliedChanges({
+    edited: [
+      edgeType, label, multiplicity, sourceRole, targetRole, variability, description, strokeWidth, strokeColor, lineStyle,
+      sourceArrow, targetArrow, pathType, animated, correspondences, relationCorrespondences, presence, attributes,
+    ],
+    noun: "relationship",
+    canApply: !attributeList.hasFormulaErrors && !attributeList.hasDuplicateNames,
+    onApply: handleSave,
+    onClose,
+  });
+
   if (!edge) return null;
 
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="edge-attribute-panel">
+    <>
+    <Sheet open={isOpen} onOpenChange={(open) => !open && requestClose()}>
+      <SheetContent {...watch} className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="edge-attribute-panel">
         <SheetHeader className="relative">
           <div className="flex items-center justify-between pr-8">
             <div>
@@ -289,6 +302,7 @@ export function EdgeAttributePanel({
                 id="edge-label"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
+                onKeyDown={applyOnEnter}
                 placeholder="e.g., contains, uses, depends on"
                 data-testid="input-edge-label"
               />
@@ -716,5 +730,7 @@ export function EdgeAttributePanel({
         </p>
       </SheetContent>
     </Sheet>
+    {question}
+    </>
   );
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findFreeSpot, type Rect } from "./free-spot";
+import { covers, findFreeSpot, movedToFreeSpot, occupiedBy, type Rect } from "./free-spot";
 
 const size = { width: 200, height: 100 };
 
@@ -52,4 +52,20 @@ test("a spot that would leave less than the gap to another element is not taken"
   // Exactly the gap away is far enough.
   const gapAbove = { x: 400, y: 52, width: 200, height: 50 };
   assert.deepEqual(findFreeSpot({ x: 500, y: 300 }, size, [inTheMiddle, gapAbove]), { x: 400, y: 126 });
+});
+
+test("elements inserted together move together, off what is there (#516)", () => {
+  const node = (id: string, x: number, y: number, parentId?: string) => ({ id, position: { x, y }, width: 200, height: 100, data: {}, ...(parentId ? { parentId } : {}) });
+  const copy = [node("tank", 0, 0), node("pump", 300, 0), node("sensor", 10, 10, "tank")];
+  assert.equal(movedToFreeSpot(copy, []), copy);
+
+  const placed = [...copy];
+  for (let insert = 0; insert < 4; insert += 1) {
+    const next = movedToFreeSpot(copy, occupiedBy(placed));
+    // As they stand to each other, with the sensor where it was inside its tank.
+    assert.deepEqual([next[1].position.x - next[0].position.x, next[1].position.y - next[0].position.y], [300, 0]);
+    assert.deepEqual(next[2].position, { x: 10, y: 10 });
+    for (const a of occupiedBy(next)) for (const b of occupiedBy(placed)) assert.equal(covers(a, b), false);
+    placed.push(...next);
+  }
 });

@@ -1,4 +1,5 @@
-import { isCalculatedKind } from "./attribute-kinds";
+import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
+import { givenRelationship, type CheckRelationship } from "./requirement-check";
 import { readProjectSymbols } from "./symbols";
 import { relationshipKey } from "./relationship-copies";
 import type { ModelRule } from "./contracts";
@@ -18,6 +19,7 @@ import { parseMultiplicityRange, parseRelationshipMultiplicity, type Multiplicit
  *   text / number / yes-no / date -> EAttribute of EString / EDouble / EBoolean / EDate
  *   list / multiselect           -> EAttribute typed by a generated EEnum, upper bound 1 / *
  *   Derived / Related Formula    -> derived, volatile, transient, unchangeable EAttribute
+ *   Check                        -> EString attribute that holds the check's text
  *   relationship                 -> EReference on the source type; Composition is containment;
  *                                   multiplicity -> lower/upper bounds; role names -> reference names;
  *                                   a source role or source multiplicity adds the opposite reference
@@ -190,6 +192,8 @@ interface AttributePlan {
   defaultValue?: string;
   unit?: string;
   formula?: string;
+  /** The relationship a check is read over, when it is not one of the usual ones. */
+  checks?: CheckRelationship;
   description?: string;
 }
 
@@ -468,7 +472,9 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       type,
       ecoreType: dataTypeOf(type),
       many: type === "multiselect",
-      derived: isCalculatedKind(type),
+      // What a check holds is its text, which each requirement has its own of; whether it is met is not exported.
+      derived: isCalculatedKind(type) && !isCheckKind(type),
+      checks: isCheckKind(type) ? (givenRelationship(raw) ?? undefined) : undefined,
       unit: text(raw.unit) || undefined,
       formula: text(raw.formula) || undefined,
       description: text(raw.description) || undefined,
@@ -483,6 +489,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       plan.enumName = enumName;
       plan.literals = literals;
     }
+    if (isCheckKind(type)) plan.defaultValue = plan.formula;
     const value = text(raw.value);
     if (value && !plan.derived) {
       if (type === "number" && Number.isFinite(Number(value))) plan.defaultValue = String(Number(value));
@@ -659,6 +666,8 @@ function writeAttribute(plan: EcorePlan, owner: { packageKey: number }, attribut
     name: attribute.name !== attribute.original ? attribute.original : undefined,
     unit: attribute.unit,
     formula: attribute.formula,
+    checkRelationship: attribute.checks?.relationship,
+    checkDirection: attribute.checks?.direction,
   };
   return (
     `<eStructuralFeatures xsi:type="ecore:EAttribute"${attrs({
@@ -972,6 +981,11 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       const value = typeof raw.value === "string" ? raw.value.trim() : raw.value === undefined || raw.value === null ? "" : String(raw.value);
       if (!attribute) {
         if (value) skipped.values += 1;
+        continue;
+      }
+      if (isCheckKind(attribute.type)) {
+        const check = text(raw.formula);
+        if (check || attribute.formula) scalar[attribute.name] = check;
         continue;
       }
       if (attribute.derived || !value) continue;

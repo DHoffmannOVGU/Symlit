@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
+import { unreadableCheck } from "@shared/requirement-check";
 import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
 
 import type {
@@ -73,6 +74,7 @@ import { ElementCompanionsSection, TypeCompanionsEditor } from "./node-attribute
 import { companionsOf, type Companion } from "@shared/patterns";
 import { FEATURE_LINKS, featureOf, parsePresence, parseRepeat, parseValuesByOption, type FeatureLink } from "@shared/variability";
 import { useDiagramModel } from "../state/DiagramModelProvider";
+import { useUnappliedChanges } from "./useUnappliedChanges";
 
 export function NodeAttributePanel({ 
   node, 
@@ -135,7 +137,9 @@ export function NodeAttributePanel({
         return error ? { references: [], error } : { references: [], note: definedNote(attr, lists, "Each element of this type calculates it over its own related elements.") };
       }
       // Calculated over the related elements, with the attributes as edited here.
+      const unreadable = attr.type === "check" ? unreadableCheck(attr.formula) : null;
       const result = node ? previewRelated(node.id, attributes, attr.id) : null;
+      if (unreadable) return { references: [], check: result?.check, error: unreadable };
       return result ? previewState(result) : undefined;
     },
     [lists, node, previewRelated],
@@ -426,12 +430,23 @@ export function NodeAttributePanel({
   const hasDerivedFormulaErrors = attributeList.hasFormulaErrors;
   const hasDuplicateAttributeNames = attributeList.hasDuplicateNames;
 
+  const { requestClose, watch, applyOnEnter, question } = useUnappliedChanges({
+    edited: [
+      label, description, isAbstract, isSlot, slotLabel, isShared, companions, optionLink, presence, repeat, valuesByOption,
+      nodeTypeLabel, nodeTypeId, inheritStyle || ownStyle, attributes,
+    ],
+    noun: node?.type === "part" ? "element" : "type",
+    canApply: !hasDerivedFormulaErrors && !hasDuplicateAttributeNames,
+    onApply: handleSave,
+    onClose,
+  });
+
   if (!node) return null;
 
   return (
     <>
-      <Sheet open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <SheetContent className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="node-attribute-panel">
+      <Sheet open={open} onOpenChange={(isOpen) => !isOpen && requestClose()}>
+      <SheetContent {...watch} className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="node-attribute-panel">
         <SheetHeader className="relative">
           <div className="flex items-center justify-between pr-8">
             <div>
@@ -465,6 +480,7 @@ export function NodeAttributePanel({
                   id="node-label"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
+                  onKeyDown={applyOnEnter}
                   placeholder="Name"
                   data-testid="input-node-label"
                 />
@@ -784,8 +800,8 @@ export function NodeAttributePanel({
         ) : null}
 
         {hasDerivedFormulaErrors ? (
-          <p className="mt-4 text-sm text-destructive">
-            Fix invalid derived formulas before saving this node.
+          <p className="mt-4 text-sm text-destructive" data-testid="text-formula-problem">
+            {attributeList.formulaProblem} Fix it to apply your changes.
           </p>
         ) : null}
 
@@ -824,6 +840,7 @@ export function NodeAttributePanel({
         onSelectNone={handleSelectNoneInherited}
         onConfirm={handleConfirmInheritance}
       />
+      {question}
     </>
   );
 }

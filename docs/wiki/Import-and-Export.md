@@ -35,6 +35,10 @@ There is one row per end of the spine (per cause, or per action when a cause has
 cells of the levels above are merged over the rows below them. An element with nothing below it
 keeps its row, with the rest empty: a failure mode without a cause shows as one.
 
+Rows start at the first level. An element of a later level that nothing in the sheet leads to, such
+as a requirement that no system element satisfies, has no row. It is named above the table with the
+relationship that is missing, and under the table in the Excel file.
+
 What lies **beside** the spine is not a level but a column of the level it hangs on. Each level
 has columns, and a column shows one of:
 
@@ -133,13 +137,21 @@ export dialog is ticked by default (and `includeReferencedMetamodels` defaults t
 API): the file then brings the metamodels along, and importing creates them as new projects next
 to the model. Untick it only for a file that will not be imported again.
 
+When your workspace already has a metamodel the file brings along, Symlit asks which to use. **Use
+mine** puts the imported model on your metamodel, together with your other models: they share its
+types, patterns and rules. **Add a copy** creates the file's own. Yours is offered when it has the
+same name and defines everything the file's does, in the same way; it may define more, and look
+different. If it differs, the message after the import says in what. In the API, `POST
+/api/projects/import/check` compares and `POST /api/projects/import?useOwnMetamodels=true` uses yours.
+
 ## Backing up and moving a workspace
 
 **Back up all** on the project list downloads every project of the workspace in one file
 (`symlit-workspace-<date>.json`, also `GET /api/workspace/backup`): diagrams, patterns, rules and
 symbols, each project once, with the metamodels of others that your models build on. **Import**
 reads the file back: every project in it becomes a new project, as with a project file, and the
-references between them are kept.
+references between them are kept. An import can have up to 100 MB, and each project in it up to 12 MB;
+Symlit warns when it writes a backup that is larger.
 
 You can also copy the database: the `./data/` folder for the embedded database (with the server
 stopped), or a dump of your PostgreSQL database. That keeps the timeline too, which a backup

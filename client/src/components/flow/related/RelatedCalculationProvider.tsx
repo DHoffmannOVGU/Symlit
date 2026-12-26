@@ -23,6 +23,7 @@ import {
 } from "@shared/related-formula";
 import { sameAsOf } from "@shared/same-as";
 import { formulaUnitsOf } from "@shared/formula-units";
+import { evaluateCheck, type CheckResult } from "@shared/requirement-check";
 import { ruleConditionOf } from "@shared/rule-evaluation";
 import { ruleUsesRelationships } from "@shared/rule-text";
 import { unfoldAttributes, withCalculated } from "@shared/value-lists";
@@ -45,10 +46,22 @@ export type RelatedPreview = CalculationResult & {
   units: { unit: string; problems: string[] };
   /** Of an attribute with a value for each entry of a list: what it gives for each, by the entry's id. The rest is then the first's that has a mistake, or the first's. */
   entries?: Record<string, CalculationResult>;
+  /** Of a Check: what it gives, and for which elements. */
+  check?: CheckResult;
 };
 
 function previewOf(calculator: RelatedCalculator, elementId: string, attributeId: string): RelatedPreview {
-  const unfolded = calculator.element(elementId)?.attributes.filter((attribute) => attribute.of?.id === attributeId) ?? [];
+  const element = calculator.element(elementId);
+  const attribute = element?.attributes.find((candidate) => candidate.id === attributeId);
+  if (element && attribute?.type === "check") {
+    const calculated = { ...calculator.explain(elementId, attributeId), units: { unit: "", problems: [] } };
+    try {
+      return { ...calculated, check: evaluateCheck(calculator, element, attribute) };
+    } catch {
+      return calculated; // In a loop of formulas, as the result says.
+    }
+  }
+  const unfolded = element?.attributes.filter((candidate) => candidate.of?.id === attributeId) ?? [];
   if (unfolded.length === 0) return { ...calculator.explain(elementId, attributeId), units: formulaUnitsOf(calculator, elementId, attributeId) };
   const results = unfolded.map((attribute) => ({ id: attribute.of!.entry.id, result: calculator.explain(elementId, attribute.id) }));
   const { result } = results.find(({ result: { problem } }) => problem && !problem.pending && !problem.inputs) ?? results[0];

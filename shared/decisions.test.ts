@@ -5,6 +5,7 @@ import { modelRuleIssues } from "./model-rules";
 import { balanceOf } from "./balance-spaces";
 import { uncountedElementIssues } from "./counted-elements";
 import { decisionIssues, formulaUnitIssues, unevenShareIssues, unmatchedAggregateIssues } from "./model-validation";
+import { evaluateCheck } from "./requirement-check";
 import { buildSheetTable, type Sheet } from "./sheets";
 import type { ModelRule } from "./schema";
 import { graphElementOf, graphRelationshipOf, parseOutcome, RelatedCalculator, type GraphAttribute, type GraphElement, type GraphRelationship, type GraphSpace, type RelatedGraph } from "./related-formula";
@@ -379,4 +380,47 @@ test("a decision that cannot be decided yet leaves values open; Validate and she
     const rule = { id: "r", name: "Rule", enabled: true, targetType: "Mission step", expression, outcome: { kind: "issue", severity: "error" } } as ModelRule;
     assert.match(modelRuleIssues([rule], nodes, [], graph, { projectType: "instance" }).map((issue) => issue.message).join("\n"), /could not be checked/, expression);
   }
+});
+
+test("along a sequence, only the steps the decisions lead to are added up", () => {
+  const flown = (budget: number, moments = false) => {
+    const graph = mission(budget);
+    graph.elements.find((element) => element.id === "TLI")!.attributes.push(related("still to spend", 'sum([delta-v] along "followed by")'));
+    graph.elements.find((element) => element.id === "TEI")!.attributes.push(related("spent before", 'sum([delta-v] along incoming "followed by")'));
+    if (moments) graph.spaces = [span(graph.elements.map((element) => element.id), 4)];
+    return new RelatedCalculator(graph);
+  };
+  assert.equal(flown(9500).value("TLI", "still to spend"), 900 + 2100 + 1870 + 1000);
+  const apollo8 = flown(5500);
+  assert.equal(apollo8.value("TLI", "still to spend"), 900 + 1000);
+  assert.equal(apollo8.value("TEI", "spent before"), 3150 + 900);
+  // await go, descent, surface and ascent.
+  assert.equal(apollo8.explain("TLI", "still to spend").explanations[0].notTaken, 4);
+  assert.equal(apollo8.linked("TLI", { relationship: "followed by", direction: "outgoing", along: true }).length, 8);
+  assert.equal(at(flown(5500, true), 2, "TLI", "still to spend"), 1900);
+  // Later on the way, a decision that turns with the time.
+  const graph = mission(9500);
+  graph.relationships.find((relationship) => relationship.target === "await go")!.outcome = "time < 3";
+  graph.elements.find((element) => element.id === "TLI")!.attributes.push(related("still to spend", 'sum([delta-v] along "followed by")'));
+  graph.spaces = [span(graph.elements.map((element) => element.id), 4)];
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(at(calculator, 2, "TLI", "still to spend"), 5870);
+  assert.equal(at(calculator, 3.5, "TLI", "still to spend"), 1900);
+});
+
+test("a requirement's check follows decisions, and is undecided while one cannot be decided", () => {
+  const graph = mission(5500);
+  graph.elements.push({ id: "req", name: "Descent", type: "Requirement", attributes: [{ id: "met", name: "met", type: "check", formula: 'any of "followed by" has [delta-v] > 500' } as GraphAttribute] });
+  graph.relationships.push(then("req", "landing go", undefined, "satisfied by"));
+  const state = () => {
+    const calculator = new RelatedCalculator(graph);
+    const requirement = calculator.element("req")!;
+    return evaluateCheck(calculator, requirement, requirement.attributes[0]).state;
+  };
+  // Trans-Earth injection needs 1000 m/s, and is where the decision leads.
+  assert.equal(state(), "passed");
+  graph.elements[0].attributes[0].value = "9500";
+  assert.equal(state(), "failed");
+  graph.elements[0].attributes[0].value = "";
+  assert.equal(state(), "undecided");
 });

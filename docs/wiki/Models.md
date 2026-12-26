@@ -14,6 +14,9 @@ Double-click an element to set its attribute values.
 
 Drag from a side handle to another element, or onto empty canvas to create a new element
 there. Symlit offers the relationships the metamodel allows between the two types.
+When the metamodel has them only the other way round, the line is turned to that direction and a
+message says so. When it has none, the line stays, and Validate reports it. **Reverse** on the line's
+bar turns it later and gives it the name it has in that direction.
 
 ## Several diagrams
 

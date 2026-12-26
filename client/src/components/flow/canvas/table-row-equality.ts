@@ -17,8 +17,9 @@ export function sameContent(a: unknown, b: unknown, depth: number): boolean {
 /**
  * The props comparison for the table's memoised rows. The rows are rebuilt on every edit, so
  * comparing by identity would re-render every row; this compares props → row → its lists
- * (attributes, tags, attribute columns) → their items' fields. Callbacks must be stable.
+ * (attributes, tags, attribute columns) → their items → what an item says of the list entry it is
+ * for (`of`, made anew by unfoldAttributes). Callbacks must be stable.
  */
 export function sameTableRowProps<P extends object>(previous: P, next: P): boolean {
-  return sameContent(previous, next, 4);
+  return sameContent(previous, next, 5);
 }

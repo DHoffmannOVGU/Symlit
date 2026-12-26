@@ -29,9 +29,24 @@ Capturing
 - **C3** Types, labels, descriptions, attribute values, relationship types,
   sides, labels and the relative layout are kept.
 - **C4** A pattern is a copy: editing the source does not change it, and
-  editing the pattern does not change the source.
+  editing the pattern does not change the source by itself. A source that is
+  the first copy (F1) is offered the pattern's changes for review.
 - **C5** Nesting is kept; nested elements stay relative to their parent.
 - A pattern saved from inserted copies is a new pattern (origins dropped).
+
+First copy (decided 2026-12-25, #536; tested in `server/patterns.test.ts`,
+`e2e/pattern-first-copy.spec.ts`)
+- **F1** The Save pattern dialog asks, ticked at first, whether the saved
+  elements are the pattern's first copy. If so they and the relationships
+  between them record the pattern as their origin, exactly as an insert would
+  (I1, U1). Saving answers with these origins (`origins`); the editor sets them
+  in the open diagram as one undo step, stored when the diagram is saved.
+- **F2** An element has one origin. One that already is a copy of a pattern
+  that still exists keeps it, and the dialog says so. The new pattern treats
+  it like an element bound to a slot (`bound`): never changed or offered
+  again, but relationships new in the pattern reach it.
+- **F3** Not asked in a pattern's own diagram, where copies are not updated,
+  or when every element follows a pattern already.
 
 Where patterns live
 - **L1** A project's own patterns are usable in all its diagrams.
@@ -94,7 +109,9 @@ rules in `shared/patterns.ts`)
 Update from pattern (tested in `server/patterns.test.ts`, `e2e/pattern-updates.spec.ts`;
 rules in `shared/pattern-updates.ts`)
 - **U1** Every copy records in `data.pattern`, besides where it came from, the
-  `{name}` it got, a fingerprint of its content as the pattern had it, the
+  `{name}` it got, a fingerprint of its content as the pattern had it (of the
+  whole, and in `parts` of each part: name, description, type and each
+  attribute, `shared/pattern-parts.ts`), the
   ids of the pattern's elements and relationships at the time (`members`) and
   the slots bound on insert (`bound`). An unchanged pattern offers nothing.
 - **U2** Content is an element's name, description, type and attribute
@@ -102,10 +119,15 @@ rules in `shared/pattern-updates.ts`)
   and attribute values. Layout and look (position, size, colours, line style)
   stay the modeller's and are never compared or changed. A change made only
   in the pattern is offered and ticked.
-- **U3** Three-way: a change made only in the copy offers nothing; a change
-  made in both is a conflict, offered but not ticked (ticking it replaces the
-  copy's content). Copies inserted before fingerprints existed count as
-  changed where they differ.
+- **U3** Three-way, part by part (#527): a change made only in the copy offers
+  nothing. What only the pattern changed is one ticked change per copy that
+  leaves the copy's own changes alone: a cylinder adapted to 80 mm takes over
+  a new required force and keeps its 80 mm. A part changed in both is a
+  conflict, offered by itself but not ticked (ticking it replaces that part
+  of the copy). An attribute is the same one by its id, or else by its name.
+  Calculated values are not compared, formulas are. Copies made before the
+  parts were recorded are compared as a whole until their next update; those
+  from before fingerprints existed count as changed where they differ.
 - **U4** Elements and relationships new in the pattern are added, placed
   relative to the copy (nested ones in their parent's copy), and ticked.
   Ones the modeller deleted from the copy (they are in `members`) are offered
