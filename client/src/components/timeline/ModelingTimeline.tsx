@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useRestoreTimeline, useTimeline } from "@/hooks/use-timeline";
+import { modelChangeNotes } from "@/lib/model-change-notes";
 import { cn } from "@/lib/utils";
 import { DomainPhaseMenu, GroupEditor, MoveStepsMenu, SessionMenu } from "./TimelineGroupForms";
 
@@ -226,7 +227,7 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
       onMarkerChange(null);
       toast({
         title: "Restored",
-        description: `${result.undoneSteps} ${result.undoneSteps === 1 ? "step was" : "steps were"} undone. The restore is the newest step, so you can go back.`,
+        description: `${result.undoneSteps} ${result.undoneSteps === 1 ? "step was" : "steps were"} undone. The restore is the newest step, so you can go back. ${modelChangeNotes(result)}`.trim(),
       });
     } catch (error) {
       setConfirmingRestore(false);

@@ -31,6 +31,7 @@ import {
 } from "@shared/timeline";
 import { db } from "../db";
 import { keepModelRulesOf } from "./model-rule-store";
+import { carryRestoreToModels, type FollowedTypeChanges } from "./metamodel-changes";
 import { chunks } from "./chunks";
 import { readBalanceSpaces, type BalanceSpace } from "@shared/balance-spaces";
 import { type FlowLike, graphFromFlows, isCalculatedAttribute, linkRelationships, RelatedCalculator } from "@shared/related-formula";
@@ -479,7 +480,7 @@ async function undoOpsTo(tx: Transaction, projectId: number, target: number) {
 
 async function requireProject(tx: Transaction, projectId: number) {
   const [project] = await tx
-    .select({ id: projects.id, referencedMetamodels: projects.referencedMetamodels, balanceSpaces: projects.balanceSpaces })
+    .select()
     .from(projects)
     .where(eq(projects.id, projectId));
   if (!project) throw new TimelineError("Project not found", 404);
@@ -699,9 +700,14 @@ async function writeChange(tx: Transaction, projectId: number, op: OpOf<"node-up
 /**
  * Makes the project what it was after step `target` (`0`: before the first
  * step) by undoing the later steps. The restore is a step itself, so it can
- * be undone the same way.
+ * be undone the same way. What it changes in a metamodel reaches the models
+ * made from it, as a save does: `relabeled` relationships, and the elements
+ * that `followed` a type, whose values the caller refreshes.
  */
-export async function restoreTimeline(projectId: number, target: number): Promise<{ step: TimelineStep; undoneSteps: number }> {
+export async function restoreTimeline(
+  projectId: number,
+  target: number,
+): Promise<{ step: TimelineStep; undoneSteps: number; relabeled: number; followed: FollowedTypeChanges }> {
   return db.transaction(async (tx) => {
     const project = await requireProject(tx, projectId);
     const { ops, undoneSteps } = await undoOpsTo(tx, projectId, target);
@@ -718,6 +724,8 @@ export async function restoreTimeline(projectId: number, target: number): Promis
     if (await keepModelRulesOf(tx, projectId, leaving.map((view) => view.id))) for (const view of leaving) view.modelRules = [];
     await writeOps(tx, projectId, applied);
     await tx.update(projects).set({ updatedAt: timelineClock.now() }).where(eq(projects.id, projectId));
+    const carried =
+      project.projectType === "metamodel" ? await carryRestoreToModels(tx, project, applied) : { relabeled: 0, followed: new Map() };
 
     let title = "Restored the state before the first step";
     if (target !== 0) {
@@ -732,7 +740,7 @@ export async function restoreTimeline(projectId: number, target: number): Promis
       () => undefined,
       { title },
     );
-    return { step: toStep(step, new Map()), undoneSteps };
+    return { step: toStep(step, new Map()), undoneSteps, ...carried };
   });
 }
 

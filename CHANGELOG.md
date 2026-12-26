@@ -493,6 +493,8 @@
   that cannot have a value is refused with the reason, worked out once and
   given to every attribute of the loop (before: retried per attribute, with
   a different message on some).
+- **Restoring a metamodel reaches its models**, as saving it does: elements take back the type's formula, unit
+  or range, and relationships their name. They kept the later ones, and later changes of the type passed them by.
 - **A sheet says what it leaves out** (#515): a requirement that no stakeholder need leads to, or that no
   system element satisfies, has no row. It is now named above the table, and under it in the Excel file.
 - **Eight things that misled people** (found by playing people's goals through the interface, see

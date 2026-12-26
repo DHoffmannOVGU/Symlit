@@ -1,6 +1,9 @@
 import type { Express, Request } from "express";
 import { api } from "@shared/routes";
 import { isDatabaseId, sendError } from "../http-guards";
+import { recordRelationshipLinks } from "../services/relationship-links";
+import { refreshFollowedProjects } from "../services/type-formula-follow";
+import { storage } from "../storage";
 import {
   createSessionGroup,
   deleteGroup,
@@ -39,7 +42,12 @@ export function registerTimelineRoutes(app: Express) {
     const step = stepOf(req);
     if (step === null) return res.status(404).json({ message: "Step not found" });
     try {
-      res.json(await restoreTimeline(Number(req.params.projectId), step));
+      const projectId = Number(req.params.projectId);
+      // As before a save that renames a metamodel relationship: the ones made from it are found by the link they record.
+      if ((await storage.getProject(projectId))?.projectType === "metamodel") await recordRelationshipLinks();
+      const { followed, ...restored } = await restoreTimeline(projectId, step);
+      const followedTypeChanges = followed.size > 0 ? await refreshFollowedProjects(followed) : 0;
+      res.json({ ...restored, followedTypeChanges });
     } catch (err) {
       sendError(res, err);
     }
