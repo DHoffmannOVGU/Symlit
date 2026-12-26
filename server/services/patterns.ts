@@ -33,6 +33,7 @@ import {
   fillName,
   planPatternUpdate,
   relationshipBase,
+  type FirstCopyOrigins,
   type PatternOrigin,
   type PlanEdge,
   type PlanNode,
@@ -208,7 +209,11 @@ function assertTypesKnown(
   }
 }
 
-export async function createPattern(projectId: number, pattern: CreatePatternInput): Promise<void> {
+/**
+ * Saves elements as a pattern. Answers with the origin each of them would
+ * have as a copy of it, so that the editor can make them its first copy (F1).
+ */
+export async function createPattern(projectId: number, pattern: CreatePatternInput): Promise<FirstCopyOrigins> {
   const project = await storage.getProject(projectId);
   if (!project) throw new PatternError("Project not found", 404);
   if (pattern.nodes.length === 0) {
@@ -230,7 +235,7 @@ export async function createPattern(projectId: number, pattern: CreatePatternInp
   }
   assertTypesKnown(pattern.nodes, await knownTypeIds(project), "in this project");
 
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [created] = await tx
       .insert(views)
       .values({
@@ -243,11 +248,33 @@ export async function createPattern(projectId: number, pattern: CreatePatternInp
     if (!created) throw new Error("Failed to create pattern");
 
     const idMap = new Map(pattern.nodes.map((node) => [node.nodeId, `node_${randomUUID()}`]));
+    const edgeRows = pattern.edges.map(({ id: sourceId, ...edge }) => ({
+      sourceId,
+      row: {
+        ...normalizeRelationship({ ...edge, data: withoutOrigin(edge.data) }),
+        id: `edge_${randomUUID()}`,
+        viewId: created.id,
+        source: idMap.get(edge.source)!,
+        target: idMap.get(edge.target)!,
+      },
+    }));
+    const insertionId = randomUUID();
+    const members = [...idMap.values(), ...edgeRows.map(({ row }) => row.id)];
+    const origin = (elementId: string, base: Pick<PatternOrigin, "fingerprint" | "parts">): PatternOrigin => ({
+      patternId: created.id,
+      projectId,
+      elementId,
+      insertionId,
+      ...base,
+      members,
+    });
+    const origins: FirstCopyOrigins = { nodes: {}, edges: {} };
     for (const node of pattern.nodes) {
       const id = idMap.get(node.nodeId)!;
       // A pattern made from inserted copies is a new pattern, not a copy.
       const data = (withoutOrigin(node.data) ?? {}) as Record<string, unknown>;
       await tx.insert(nodes).values({ id, projectId, type: node.type, data });
+      origins.nodes[node.nodeId] = origin(id, elementBase(node.type, data));
       await tx.insert(nodeViews).values({
         nodeId: id,
         viewId: created.id,
@@ -255,17 +282,11 @@ export async function createPattern(projectId: number, pattern: CreatePatternInp
         parentId: node.parentId ? idMap.get(node.parentId)! : null,
       });
     }
-    if (pattern.edges.length > 0) {
-      await tx.insert(edges).values(
-        pattern.edges.map((edge) => ({
-          ...normalizeRelationship({ ...edge, data: withoutOrigin(edge.data) }),
-          id: `edge_${randomUUID()}`,
-          viewId: created.id,
-          source: idMap.get(edge.source)!,
-          target: idMap.get(edge.target)!,
-        })),
-      );
+    if (edgeRows.length > 0) await tx.insert(edges).values(edgeRows.map(({ row }) => row));
+    for (const { sourceId, row } of edgeRows) {
+      if (sourceId) origins.edges[sourceId] = origin(row.id, relationshipBase(row.edgeType, row.data));
     }
+    return origins;
   });
 }
 
