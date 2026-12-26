@@ -6,7 +6,8 @@ import { importProjectFile } from "./project-import";
 /**
  * Duplicates a project: its diagrams, elements, relationships, rules and
  * patterns, via the project file format. The copy keeps referencing the same
- * metamodels (they are not copied) and is not linked to the original.
+ * metamodels (they are not copied) and is not linked to the original. Elements
+ * it shows of linked projects are its own in the copy.
  */
 export async function duplicateProject(projectId: number, userId: number, name?: string) {
   const source = await storage.getProject(projectId);
@@ -22,6 +23,7 @@ export async function duplicateProject(projectId: number, userId: number, name?:
       includeRelationships: true,
       includePatterns: true,
       includeReferencedMetamodels: false,
+      includeLinkedProjects: false,
     },
     async () => true,
   );

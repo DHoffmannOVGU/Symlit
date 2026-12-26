@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { linkedProjectsOf } from "@/lib/linked-projects";
 import { MAX_PROJECT_SYMBOLS, readProjectSymbols, symbolDataUrl, type ProjectSymbol } from "@shared/symbols";
 
 /*
@@ -11,12 +12,13 @@ interface ProjectLike {
   id: number;
   referencedMetamodels?: number[] | null;
   symbols?: unknown;
+  linkGroup?: string | null;
 }
 
 interface ProjectSymbolsValue {
   /** The open project's own symbols, which it can change. */
   own: ProjectSymbol[];
-  /** Symbols of the metamodels the project builds on. */
+  /** Symbols of linked projects and of the metamodels the project builds on. */
   inherited: ProjectSymbol[];
   find: (id: string) => ProjectSymbol | undefined;
   canEdit: boolean;
@@ -49,14 +51,16 @@ function symbolCss(symbols: ProjectSymbol[]): string {
 }
 
 /**
- * The stored symbols (unchecked) of every metamodel `project` builds on,
- * directly or through another metamodel, nearest first.
+ * The stored symbols (unchecked) of the projects linked to `project`, then of
+ * every metamodel it builds on, directly or through another metamodel,
+ * nearest first.
  */
-function metamodelSymbolSources(project: ProjectLike, others: ProjectLike[]): unknown[] {
+function inheritedSymbolSources(project: ProjectLike, others: ProjectLike[]): unknown[] {
   const byId = new Map(others.map((other) => [other.id, other]));
   const seen = new Set<number>([project.id]);
   const queue = [...(project.referencedMetamodels ?? [])];
-  const sources: unknown[] = [];
+  // Elements of linked projects can be shown here, with their symbols.
+  const sources: unknown[] = linkedProjectsOf(project, others).map((linked) => linked.symbols);
   while (queue.length > 0) {
     const id = queue.shift()!;
     if (seen.has(id)) continue;
@@ -104,7 +108,7 @@ export function ProjectSymbolsProvider({
   const own = pending ?? stored;
   // Recomputed only when a metamodel's symbols change: the context value
   // reaches every element's icon, so a new value re-renders all of them.
-  const sources = useSameEntries(metamodelSymbolSources(project, projects));
+  const sources = useSameEntries(inheritedSymbolSources(project, projects));
   const inherited = useMemo(() => {
     const ownIds = new Set(own.map((symbol) => symbol.id));
     const unique = new Map<string, ProjectSymbol>();

@@ -9,6 +9,7 @@ import {
   CopyPlus,
   FilePlus2,
   FileX2,
+  FolderOutput,
   Flag,
   History,
   Link2,
@@ -68,6 +69,7 @@ const STEP_LOOK: Record<TimelineStepKind, { icon: LucideIcon; className: string 
   layout: { icon: Move, className: "text-slate-600 bg-slate-50 border-slate-200" },
   "diagram-created": { icon: FilePlus2, className: "text-sky-700 bg-sky-50 border-sky-200" },
   "diagram-deleted": { icon: FileX2, className: "text-rose-700 bg-rose-50 border-rose-200" },
+  "diagrams-moved": { icon: FolderOutput, className: "text-sky-700 bg-sky-50 border-sky-200" },
   restore: { icon: History, className: "text-violet-700 bg-violet-50 border-violet-200" },
 };
 

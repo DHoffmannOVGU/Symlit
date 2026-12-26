@@ -1,6 +1,7 @@
 import { RelatedCalculator, isCalculatedAttribute } from "@shared/related-formula";
 import { withCalculated } from "@shared/value-lists";
 import { nodes } from "@shared/schema";
+import { linkedProjectIds } from "./link-group";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { storage } from "../storage";
@@ -17,8 +18,14 @@ import { setNodesData } from "./node-data";
  */
 export async function refreshFollowedProjects(followed: FollowedTypeChanges): Promise<number> {
   let count = 0;
+  const affected = new Set<number>();
   for (const [projectId, elementIds] of Array.from(followed)) {
     count += elementIds.length;
+    affected.add(projectId);
+    // Elements of linked projects can calculate with the changed ones.
+    for (const id of await linkedProjectIds(db, projectId)) affected.add(id);
+  }
+  for (const projectId of Array.from(affected)) {
     try {
       await refreshCalculatedValues(projectId);
     } catch (err) {

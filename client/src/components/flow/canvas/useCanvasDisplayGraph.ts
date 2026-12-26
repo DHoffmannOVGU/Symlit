@@ -34,7 +34,7 @@ export function useCanvasDisplayGraph({
 }: UseCanvasDisplayGraphParams) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const { isExternalNode, projectType, activeModelRules, inheritedModelRuleIds } = useDiagramModel();
+  const { isExternalNode, linkedHomeOf, projectType, activeModelRules, inheritedModelRuleIds } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   // Rules look at what the elements are, not where: moving or selecting one does not evaluate them again.
   const ruleNodes = useNodeContent(nodes);
@@ -52,7 +52,7 @@ export function useCanvasDisplayGraph({
     ].join("|");
     const cache = displayCache.current;
     return nodes.map((node) => {
-      const key = `${sharedKey}|${node.id === connectingFromNodeId}|${node.id === draggingNodeId}|${isExternalNode(node.id)}`;
+      const key = `${sharedKey}|${node.id === connectingFromNodeId}|${node.id === draggingNodeId}|${isExternalNode(node.id)}|${linkedHomeOf(node.id)?.name ?? ""}`;
       const known = cache.get(node);
       if (known && known.key === key) return known.node;
       const full = displayNode(node);
@@ -71,12 +71,14 @@ export function useCanvasDisplayGraph({
           : node;
       return {
         ...nextNode,
-        connectable: !isExternalNode(node.id),
+        // Elements of a linked project take part in this model's relationships.
+        connectable: !isExternalNode(node.id) || linkedHomeOf(node.id) !== undefined,
         data: {
           ...nextNode.data,
           showActionToolbar: nextNode.selected && selectedNodeCount === 1,
           suppressActionToolbar: connectingFromNodeId === node.id || draggingNodeId === node.id,
           isReadOnly: isExternalNode(node.id),
+          linkedFrom: linkedHomeOf(node.id)?.name,
           alwaysShowAccent,
           showDescription: showNodeDescriptions,
           hasFixedSize: hasFixedSize(node),
@@ -87,6 +89,7 @@ export function useCanvasDisplayGraph({
     connectingFromNodeId,
     nodes,
     isExternalNode,
+    linkedHomeOf,
     alwaysShowAccent,
     showNodeDescriptions,
     draggingNodeId,

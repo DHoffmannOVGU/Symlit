@@ -347,7 +347,7 @@ describe("views and diagrams", () => {
     await request("POST", `/api/views/${strangerView.id}/sync`, flow);
     const foreign = await request("POST", `/api/views/${view.id}/nodes/${flow.nodes[0].id}/insert`, { position: { x: 0, y: 0 } });
     assert.equal(foreign.status, 400, foreign.text);
-    assert.equal(foreign.json.message, "Node does not belong to this project or a referenced metamodel");
+    assert.equal(foreign.json.message, "Node does not belong to this project, a referenced metamodel or a linked project");
 
     // Saving a diagram that shows it is refused the same way, and changes nothing.
     const save = await request("POST", `/api/views/${view.id}/sync`, { nodes: [flow.nodes[0]], edges: [] });
@@ -1703,7 +1703,7 @@ describe("modeling timeline", () => {
     assert.equal(restore.json.step.title, "Restored the state before the first step");
     assert.deepEqual((await request("GET", `/api/projects/${project.id}/views`)).json, []);
     assert.equal((await request("GET", `/api/views/${view.id}/flow`)).status, 404);
-    assert.deepEqual((await request("GET", `/api/projects/${project.id}/graph`)).json, { elements: [], relationships: [] });
+    assert.deepEqual((await request("GET", `/api/projects/${project.id}/graph`)).json, { elements: [], relationships: [], linkedSpaces: [] });
   });
 
   test("restoring where there is nothing to restore is a conflict, not an error", async () => {

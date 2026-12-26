@@ -33,12 +33,15 @@ import {
   metamodelRelationsOf,
   type RelatedGraph,
 } from "@shared/related-formula";
+import { linkedProjects, modelDataOf } from "./linked-projects";
+import { modelDiagrams } from "./model-rule-store";
 import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
 import { fittingTypes } from "@shared/same-as";
 import { uncountedElementIssues } from "@shared/counted-elements";
+import { relationshipKey } from "@shared/relationship-copies";
 import { inheritedAttributes } from "@shared/type-attributes";
 import { unknownIconIssues } from "@shared/icon-check";
 import { readProjectSymbols } from "@shared/symbols";
@@ -72,12 +75,13 @@ const readableRules = (rules: unknown): ModelRule[] =>
 /** A diagram's own rules. */
 const rulesOf = (view: { modelRules?: unknown }) => readableRules(view.modelRules);
 
-/** The rules written in a model, which apply to all its diagrams (#530). */
-const rulesOfModel = async (projectId: number) => readableRules(modelRulesOf(await storage.getViews(projectId)));
+/** The rules written in a model, which apply to all its diagrams (#530), those in linked projects included. */
+const rulesOfModel = async (projectId: number) => readableRules(modelRulesOf(await modelDiagrams(projectId)));
 
-/** The custom symbols a project's elements can show: its own and its metamodels' (#57). */
-async function symbolIdsOf(project: Pick<Project, "symbols" | "referencedMetamodels">): Promise<Set<string>> {
+/** The custom symbols a project's elements can show: its own, its metamodels' (#57) and those of linked projects. */
+async function symbolIdsOf(project: Pick<Project, "id" | "linkGroup" | "symbols" | "referencedMetamodels">): Promise<Set<string>> {
   const ids = new Set(readProjectSymbols(project.symbols).map((symbol) => symbol.id));
+  for (const linked of await linkedProjects(project)) readProjectSymbols(linked.symbols).forEach((symbol) => ids.add(symbol.id));
   const seen = new Set<number>();
   const queue = [...((project.referencedMetamodels as number[] | null) ?? [])];
   while (queue.length > 0) {
@@ -283,7 +287,8 @@ export async function resolveMetamodel(
 }
 
 /**
- * A project's elements and the relationships of all its diagrams, as rules and
+ * A project's elements and the relationships of all its diagrams, and of those
+ * of the projects linked to it, as rules and
  * Related Formulas see them in the editor: in a model, linked to the
  * metamodel relationships they stand for and with the metamodels'
  * Generalizations; in a metamodel, its own.
@@ -291,8 +296,8 @@ export async function resolveMetamodel(
 export async function projectRuleGraph(
   project: Pick<Project, "id" | "projectType" | "referencedMetamodels">,
 ): Promise<RelatedGraph> {
-  const data = await storage.getProjectExportData(project.id);
-  const graph = { ...graphFromFlows(data.views), spaces: readBalanceSpaces(data.project.balanceSpaces) };
+  const data = await modelDataOf(project.id);
+  const graph = { ...graphFromFlows(data.views), spaces: data.spaces };
   if (project.projectType === "instance") {
     const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
     return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
@@ -564,12 +569,14 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     issues.push(...requirementCheckIssues(graph, calculator, ids, relationEdges.map((edge) => edge.label)));
     // An element that stands for many, added up as one (#316).
     issues.push(...uncountedElementIssues(graph, calculator, ids));
-    issues.push(...formulaLoopIssues(calculator, graph.elements.map((element) => element.id)));
+    // Only this project's diagrams: those of linked projects are checked there.
+    issues.push(...formulaLoopIssues(calculator, project.linkGroup ? ids : graph.elements.map((element) => element.id)));
     issues.push(...listEntryIssues(calculator, ids));
     // Formulas whose units do not fit: kg + m, MWh shown as GWh (#56).
     issues.push(...formulaUnitIssues(calculator, ids));
     // Relationships' formulas (#288), which can read their two ends (#98); one shown in several diagrams once.
-    const once = new Map(graph.relationships.map((relationship) => [relationship.key ?? relationship.id, relationship.id]));
+    const shown = new Set(diagrams.flatMap((diagram) => (flows.get(diagram.id)?.edges ?? []).map(relationshipKey)));
+    const once = new Map(graph.relationships.filter((relationship) => shown.has(relationship.key ?? relationship.id ?? "")).map((relationship) => [relationship.key ?? relationship.id, relationship.id]));
     issues.push(...relationshipFormulaIssues(Array.from(once.values()).filter((id): id is string => !!id), calculator));
     // A balance space whose conserved quantity does not come out as it goes in.
     issues.push(...balanceSpaceIssues(readBalanceSpaces(project.balanceSpaces), graph, calculator));

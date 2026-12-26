@@ -48,6 +48,30 @@ validate both, and check its calculations against values worked out by hand.
 Duplicating a project copies its elements, relationships and diagrams. A duplicated model
 keeps using the same metamodels as the original.
 
+Of a [linked project](#splitting-a-project), the duplicate is a model by itself: the elements it
+shows of the others are copied too.
+
+## Splitting a project
+
+A model that has become too big to work in can be split. **Split project** in the sidebar asks which
+diagrams to move and what the new project is called. The elements that only those diagrams show move
+with them, and so do their relationships and rules.
+
+The two projects stay **linked**. They are still one model:
+
+- An element both show has one home, the project it was in. The other shows it read-only: change it
+  at home and the change shows in both.
+- Formulas, rules, sheets and balance spaces count the elements and relationships of both, so
+  splitting changes no value. Validate reports on the diagrams of the project you are in.
+- **Linked projects** in the sidebar (under *Diagrams*) lists the other project's diagrams. Click one to
+  open it, or unfold it to place its elements in your diagram and connect them to yours.
+- Both use the same metamodels: changing them in one changes them in the other.
+
+A model can be split into as many projects as you like. **Split project** can also move diagrams to a
+project that is linked already, which is how to put a model together again.
+
+Deleting a linked project keeps the elements the others show; they move there.
+
 ## Import
 
 **Import** on the project list opens a JSON export as a new project. See

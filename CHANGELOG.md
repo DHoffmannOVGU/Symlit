@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- **Split a project** into linked smaller ones: **Split project** in a model's sidebar moves diagrams, with the
+  elements only they show, into a new project. The projects stay one model: shared elements have one home and
+  are read-only elsewhere, and formulas, rules, sheets and balance spaces count what all of them hold, so no
+  value changes. Diagrams can move back the same way. Project files and backups keep the links (`linkedProjects`,
+  `projects.linkGroup`, migration 0016). See `docs/decisions/linked-projects.md`.
 - **Import can use a metamodel you have** (#58): when a file brings a metamodel that is in the workspace
   already, Symlit asks whether to use yours or add a copy, so that models imported one by one share types,
   patterns and rules. If yours differs, the message says in what. API: `POST /api/projects/import/check`,

@@ -43,6 +43,11 @@ export const projects = pgTable("projects", {
   /** On a metamodel: lists whose entries attributes have a value for, such as gases (shared/value-lists.ts). */
   valueLists: jsonb("value_lists").$type<ValueList[]>().notNull().default(sql`'[]'::jsonb`),
   /**
+   * On a model: projects of one owner with the same value are linked, parts of
+   * one model kept in projects of their own (docs/decisions/linked-projects.md).
+   */
+  linkGroup: text("link_group"),
+  /**
    * Set while the owner shares the project by a public link (hosted edition):
    * anyone with `/s/<shareToken>` can look at it and copy it.
    */

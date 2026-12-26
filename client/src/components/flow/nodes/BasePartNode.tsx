@@ -41,6 +41,8 @@ interface PartNodeData {
   }>;
   showActionToolbar?: boolean;
   isReadOnly?: boolean;
+  /** The linked project the element belongs to: it is edited there. */
+  linkedFrom?: string;
   suppressActionToolbar?: boolean;
   showDescription?: boolean;
   hasFixedSize?: boolean;
@@ -143,6 +145,9 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
     : undefined;
   const showActionToolbar = Boolean(nodeData.showActionToolbar);
   const isReadOnly = Boolean(nodeData.isReadOnly);
+  const linkedFrom = nodeData.linkedFrom;
+  // Taking a linked project's element off the diagram leaves it where it belongs.
+  const cannotDelete = isReadOnly && !linkedFrom;
   const suppressActionToolbar = Boolean(nodeData.suppressActionToolbar);
   const elementStyle = pickElementStyle(nodeData);
   const description = nodeData.description?.trim();
@@ -296,7 +301,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
                       inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-foreground transition-colors
                       ${isReadOnly ? "cursor-not-allowed opacity-40" : "hover:bg-muted"}
                     `}
-                    title={isReadOnly ? "Types from a referenced metamodel are read-only" : "Edit"}
+                    title={linkedFrom ? `Edited in "${linkedFrom}"` : isReadOnly ? "Types from a referenced metamodel are read-only" : "Edit"}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       if (isReadOnly) return;
@@ -319,15 +324,15 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
                     type="button"
                     className={`
                       inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-rose-600 transition-colors
-                      ${isReadOnly ? "cursor-not-allowed opacity-40" : "hover:bg-rose-50"}
+                      ${cannotDelete ? "cursor-not-allowed opacity-40" : "hover:bg-rose-50"}
                     `}
-                    title={isReadOnly ? "Types from a referenced metamodel cannot be deleted here" : "Delete"}
+                    title={linkedFrom ? "Take off this diagram" : isReadOnly ? "Types from a referenced metamodel cannot be deleted here" : "Delete"}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
-                      if (isReadOnly) return;
+                      if (cannotDelete) return;
                       handleAction(event, "delete");
                     }}
-                    disabled={isReadOnly}
+                    disabled={cannotDelete}
                   >
                     <Trash2Icon className="h-3.5 w-3.5" />
                   </button>

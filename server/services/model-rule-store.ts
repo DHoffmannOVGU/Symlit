@@ -8,11 +8,13 @@ import { projects, views, type ModelRule, type Project, type View } from "@share
 import { db } from "../db";
 import { NotFoundError } from "../errors";
 import { storage } from "../storage";
+import { linkedProjectIds } from "./link-group";
 
 /*
  * The rules of a model (#530). A rule is stored with the diagram it was
  * written in and applies to all diagrams of the model. It can be moved to a
- * metamodel, whose rules apply to every model that uses it.
+ * metamodel, whose rules apply to every model that uses it. Linked projects
+ * are one model, so a rule written in one of them applies in all of them.
  */
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -30,9 +32,19 @@ async function requireModel(projectId: number): Promise<Project> {
   return project;
 }
 
-/** A project's diagrams (patterns are not among them), kept from changing until the transaction ends. */
-const lockDiagrams = (tx: Transaction, projectId: number): Promise<View[]> =>
-  tx.select().from(views).where(and(eq(views.projectId, projectId), eq(views.viewType, "view"))).orderBy(views.id).for("update");
+/** The diagrams a model's rules are stored with, in the order they were made: its own and those of the projects linked to it. */
+export async function modelDiagrams(projectId: number): Promise<View[]> {
+  const own = await storage.getViews(projectId);
+  const linked = await Promise.all((await linkedProjectIds(db, projectId)).map((id) => storage.getViews(id)));
+  return linked.length === 0 ? own : [...own, ...linked.flat()].sort((a, b) => a.id - b.id);
+}
+
+/** Diagrams of projects (patterns are not among them), kept from changing until the transaction ends. */
+const lockDiagrams = (tx: Transaction, projectIds: number[]): Promise<View[]> =>
+  tx.select().from(views).where(and(inArray(views.projectId, projectIds), eq(views.viewType, "view"))).orderBy(views.id).for("update");
+
+/** The same diagrams as `modelDiagrams`, kept from changing. */
+const lockModelDiagrams = async (tx: Transaction, projectId: number) => lockDiagrams(tx, [projectId, ...(await linkedProjectIds(tx, projectId))]);
 
 const saveRules = (tx: Transaction, viewId: number, modelRules: ModelRule[]) =>
   tx.update(views).set({ modelRules }).where(eq(views.id, viewId));
@@ -43,8 +55,9 @@ const touch = (tx: Transaction, projectIds: number[]) =>
 /**
  * Writes the rules of a model's diagrams with some of them replaced or (null)
  * taken out. A rule stored in several diagrams is kept in the first only.
+ * Returns the projects whose diagrams changed.
  */
-async function rewriteRules(tx: Transaction, diagrams: View[], changes: Map<PlacedModelRule, ModelRule | null>, added: { viewId: number; rules: ModelRule[] }) {
+async function rewriteRules(tx: Transaction, diagrams: View[], changes: Map<PlacedModelRule, ModelRule | null>, added?: { viewId: number; rules: ModelRule[] }): Promise<number[]> {
   const lists = new Map<number, Array<ModelRule | null>>(diagrams.map((diagram) => [diagram.id, [...(diagram.modelRules ?? [])]]));
   const changed = new Set<number>();
   for (const [{ places }, rule] of Array.from(changes)) {
@@ -53,13 +66,14 @@ async function rewriteRules(tx: Transaction, diagrams: View[], changes: Map<Plac
       changed.add(viewId);
     });
   }
-  if (added.rules.length > 0) {
+  if (added && added.rules.length > 0) {
     lists.get(added.viewId)!.push(...added.rules);
     changed.add(added.viewId);
   }
   for (const viewId of Array.from(changed)) {
     await saveRules(tx, viewId, lists.get(viewId)!.filter((rule): rule is ModelRule => rule !== null));
   }
+  return diagrams.filter((diagram) => changed.has(diagram.id)).map((diagram) => diagram.projectId);
 }
 
 /** Adds, changes and takes out rules of a model; those not named stay as they are. Returns the model's rules. */
@@ -69,8 +83,9 @@ export async function updateModelRules(
 ): Promise<ModelRule[]> {
   await requireModel(projectId);
   return db.transaction(async (tx) => {
-    const diagrams = await lockDiagrams(tx, projectId);
-    const home = diagrams.find((diagram) => diagram.id === input.viewId) ?? diagrams[0];
+    const diagrams = await lockModelDiagrams(tx, projectId);
+    const own = diagrams.filter((diagram) => diagram.projectId === projectId);
+    const home = own.find((diagram) => diagram.id === input.viewId) ?? own[0];
     if (!home) throw new ModelRuleError("The model has no diagram to keep its rules with.");
     const known = new Map(placedModelRules(diagrams).map((placed) => [placed.rule.id, placed]));
     const changes = new Map<PlacedModelRule, ModelRule | null>();
@@ -84,24 +99,26 @@ export async function updateModelRules(
       if (placed) changes.set(placed, rule);
       else added.set(rule.id, rule);
     }
-    await rewriteRules(tx, diagrams, changes, { viewId: home.id, rules: Array.from(added.values()) });
-    await touch(tx, [projectId]);
-    return placedModelRules(await lockDiagrams(tx, projectId)).map(({ rule }) => rule);
+    const changed = await rewriteRules(tx, diagrams, changes, { viewId: home.id, rules: Array.from(added.values()) });
+    await touch(tx, [projectId, ...changed]);
+    return placedModelRules(await lockModelDiagrams(tx, projectId)).map(({ rule }) => rule);
   });
 }
 
 /**
  * Before diagrams of a model are deleted: gives the rules written in them to
- * the first diagram that stays, since they apply to the whole model. False
- * when none stays, or for a metamodel, whose rules go with their diagram.
+ * the first diagram that stays (one of a linked project if none does here),
+ * since they apply to the whole model. False when none stays, or for a
+ * metamodel, whose rules go with their diagram.
  */
 export async function keepModelRulesOf(tx: Transaction, projectId: number, leavingIds: number[]): Promise<boolean> {
   if (leavingIds.length === 0) return false;
   const [project] = await tx.select({ projectType: projects.projectType }).from(projects).where(eq(projects.id, projectId));
   if (project?.projectType !== "instance") return false;
-  const diagrams = await lockDiagrams(tx, projectId);
+  const diagrams = await lockModelDiagrams(tx, projectId);
   const leaving = new Set(leavingIds);
-  const home = diagrams.find((diagram) => !leaving.has(diagram.id));
+  const staying = diagrams.filter((diagram) => !leaving.has(diagram.id));
+  const home = staying.find((diagram) => diagram.projectId === projectId) ?? staying[0];
   if (!home) return false;
   const orphans = placedModelRules(diagrams).filter(({ places }) => places.every(({ viewId }) => leaving.has(viewId)));
   if (orphans.length > 0) await saveRules(tx, home.id, [...(home.modelRules ?? []), ...orphans.map(({ rule }) => rule)]);
@@ -247,7 +264,9 @@ function ruleInMetamodel(
 
 /** The metamodels a model uses, with the rule as each of them would store it. */
 async function destinationsOf(model: Project, ruleId: string) {
-  const placed = placedModelRules(await storage.getViews(model.id)).find(({ rule }) => rule.id === ruleId);
+  const diagrams = await modelDiagrams(model.id);
+  const partIds = new Set([model.id, ...diagrams.map((diagram) => diagram.projectId)]);
+  const placed = placedModelRules(diagrams).find(({ rule }) => rule.id === ruleId);
   if (!placed) throw new NotFoundError("The rule is not there any more.");
   const workspace = await storage.getProjectsByUser(model.userId);
   const byId = new Map(workspace.map((project) => [project.id, project]));
@@ -255,7 +274,7 @@ async function destinationsOf(model: Project, ruleId: string) {
   const contents = new Map<number, MetamodelContent>();
   for (const { id } of metamodels) contents.set(id, await metamodelContent(id));
 
-  const flows = await storage.getFlows((await storage.getViews(model.id)).map((view) => view.id));
+  const flows = await storage.getFlows(diagrams.map((view) => view.id));
   const modelAttributes = new Map(
     Array.from(flows.values()).flatMap((flow) => [
       ...flow.nodes.flatMap((node) => graphElementOf(node).attributes),
@@ -273,7 +292,7 @@ async function destinationsOf(model: Project, ruleId: string) {
     return {
       metamodel,
       otherModels: workspace
-        .filter((project) => project.projectType === "instance" && project.id !== model.id && withMetamodels(project, byId).includes(metamodel))
+        .filter((project) => project.projectType === "instance" && !partIds.has(project.id) && withMetamodels(project, byId).includes(metamodel))
         .map((project) => project.name),
       stored: ruleInMetamodel(placed.rule, metamodel, known, contents.get(metamodel.id)!, (id) => modelAttributes.get(id)),
     };
@@ -299,12 +318,12 @@ export async function moveModelRule(projectId: number, ruleId: string, metamodel
   const { stored } = destination;
   if ("problem" in stored) throw new ModelRuleError(stored.problem);
   return db.transaction(async (tx) => {
-    const diagrams = await lockDiagrams(tx, projectId);
+    const diagrams = await lockModelDiagrams(tx, projectId);
     const current = placedModelRules(diagrams).find(({ rule }) => rule.id === ruleId);
     if (!current || JSON.stringify(current.rule) !== JSON.stringify(placed.rule)) {
       throw new ModelRuleError("The rule was changed somewhere else just now. Try again.");
     }
-    const target = (await lockDiagrams(tx, metamodelId)).find((diagram) => diagram.id === stored.viewId);
+    const target = (await lockDiagrams(tx, [metamodelId])).find((diagram) => diagram.id === stored.viewId);
     if (!target) throw new ModelRuleError("The metamodel was changed just now. Try again.");
     const rules = target.modelRules ?? [];
     let id = stored.rule.id;
@@ -314,8 +333,8 @@ export async function moveModelRule(projectId: number, ruleId: string, metamodel
     if (placedModelRules([target, { id: 0, modelRules: [rule] }]).length > placedModelRules([target]).length) {
       await saveRules(tx, target.id, [...rules, { ...rule, id }]);
     }
-    await rewriteRules(tx, diagrams, new Map([[current, null]]), { viewId: diagrams[0].id, rules: [] });
-    await touch(tx, [projectId, metamodelId]);
+    const changed = await rewriteRules(tx, diagrams, new Map([[current, null]]));
+    await touch(tx, [projectId, metamodelId, ...changed]);
     return { metamodelId, viewId: target.id };
   });
 }

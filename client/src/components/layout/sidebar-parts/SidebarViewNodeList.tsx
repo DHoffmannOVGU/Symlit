@@ -27,6 +27,8 @@ export type SidebarViewNodeListArgs = {
     sourceLabel?: string;
     insertMode?: SidebarNodeInsertMode;
     showReadOnlyBadge?: boolean;
+    /** A read-only diagram that opens in the project it belongs to. */
+    openInProject?: number;
   };
 
 export interface SidebarViewNodeListContext {
@@ -77,6 +79,7 @@ export function SidebarViewNodeList({
   sourceLabel,
   insertMode,
   showReadOnlyBadge = true,
+  openInProject,
 }: SidebarViewNodeListContext & SidebarViewNodeListArgs) {
   return (
     (
@@ -116,7 +119,7 @@ export function SidebarViewNodeList({
         )}
       >
         <SidebarMenuButton
-          asChild={!isReadOnly}
+          asChild={!isReadOnly || openInProject !== undefined}
           isActive={isCurrentView}
           tooltip={view.name}
           className={cn(
@@ -124,10 +127,19 @@ export function SidebarViewNodeList({
             isCurrentView
               ? "bg-primary text-primary-foreground hover:bg-primary/90"
               : "text-fg/70 hover:bg-fg/5 hover:text-fg hover:pl-3",
-            isReadOnly && "cursor-default hover:pl-2",
+            isReadOnly && openInProject === undefined && "cursor-default hover:pl-2",
           )}
         >
-          {isReadOnly ? (
+          {isReadOnly && openInProject !== undefined ? (
+            <Link
+              href={`/project/${openInProject}/view/${view.id}`}
+              onClick={(event) => handleLinkClick(event, `/project/${openInProject}/view/${view.id}`)}
+              className="flex items-center gap-3"
+            >
+              <Box className="w-4 h-4 shrink-0 text-fg/60" />
+              <span className="truncate font-medium">{view.name}</span>
+            </Link>
+          ) : isReadOnly ? (
             <div className="flex items-center gap-3">
               <Box className="w-4 h-4 shrink-0 text-fg/60" />
               <span className="truncate font-medium">{view.name}</span>

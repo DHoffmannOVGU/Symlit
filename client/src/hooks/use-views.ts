@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import { apiCall } from "@/lib/api-client";
 import type { InsertView, ModelRule } from "@shared/schema";
@@ -13,23 +13,32 @@ export function useViews(projectId: number) {
   });
 }
 
+type RuleDiagram = Parameters<typeof modelRulesOf>[0][number];
+
+/** The rules of a model once the diagrams of all its projects are read, in the order the diagrams were made. */
+const rulesOfProjects = (results: Array<{ data?: RuleDiagram[] }>) =>
+  results.every((result) => result.data) ? modelRulesOf(results.flatMap((result) => result.data!).sort((a, b) => a.id - b.id)) : undefined;
+
 /**
- * The rules written in a model, of all its diagrams (#530). The list keeps its
- * identity while the rules stay the same, whatever else changes in a diagram.
+ * The rules written in a model, of all its diagrams (#530), those of linked
+ * projects included. The list keeps its identity while the rules stay the
+ * same, whatever else changes in a diagram.
  */
-export function useModelRules(projectId: number, enabled: boolean) {
-  return useQuery({
-    queryKey: [api.views.list.path, projectId],
-    queryFn: async () => apiCall(api.views.list, { params: { projectId } }),
-    enabled: enabled && !!projectId,
-    select: modelRulesOf,
+export function useModelRules(projectIds: number[], enabled: boolean) {
+  return useQueries({
+    queries: projectIds.map((projectId) => ({
+      queryKey: [api.views.list.path, projectId],
+      queryFn: async () => apiCall(api.views.list, { params: { projectId } }),
+      enabled: enabled && !!projectId,
+    })),
+    combine: rulesOfProjects,
   });
 }
 
-/** After a change to rules: the diagrams they are stored with are read again. */
-function refreshRules(queryClient: ReturnType<typeof useQueryClient>, projectId: number) {
+/** After a change to rules: the diagrams they are stored with, which can be a linked project's, are read again. */
+function refreshRules(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: [api.views.list.path, projectId] }),
+    queryClient.invalidateQueries({ queryKey: [api.views.list.path] }),
     queryClient.invalidateQueries({ queryKey: [api.views.get.path] }),
   ]);
 }
@@ -40,7 +49,7 @@ export function useUpdateModelRules() {
   return useMutation({
     mutationFn: async ({ projectId, ...body }: { projectId: number; viewId: number; rules: ModelRule[]; removed: string[] }) =>
       apiCall(api.projects.updateModelRules, { params: { id: projectId }, body }),
-    onSuccess: (_, { projectId }) => refreshRules(queryClient, projectId),
+    onSuccess: () => refreshRules(queryClient),
   });
 }
 
@@ -61,8 +70,7 @@ export function useMoveModelRule() {
   return useMutation({
     mutationFn: async ({ projectId, ruleId, metamodelId }: { projectId: number; ruleId: string; metamodelId: number }) =>
       apiCall(api.projects.moveModelRule, { params: { id: projectId, ruleId: encodeURIComponent(ruleId) }, body: { metamodelId } }),
-    onSuccess: (_, { projectId, metamodelId }) =>
-      Promise.all([refreshRules(queryClient, projectId), refreshRules(queryClient, metamodelId)]),
+    onSuccess: () => refreshRules(queryClient),
   });
 }
 

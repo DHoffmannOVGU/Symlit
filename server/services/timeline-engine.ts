@@ -653,6 +653,8 @@ export function describeStep(kind: TimelineStepKind, ops: TimelineOp[], count: n
       const deleted = ops.find((op) => op.op === "view-delete") as Extract<TimelineOp, { op: "view-delete" }> | undefined;
       return `Deleted the diagram ${quoted(deleted?.view.name.trim(), "without a name")}`;
     }
+    case "diagrams-moved":
+      return `Moved ${count} ${plural(count, "diagram", "diagrams")} to another project`;
     case "restore":
       return `Restored an earlier state (${count} ${plural(count, "step", "steps")} undone)`;
   }

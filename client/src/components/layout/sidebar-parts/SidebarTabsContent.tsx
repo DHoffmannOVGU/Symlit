@@ -49,6 +49,8 @@ export interface SidebarTabsContentProps {
    * model of the metamodel, so "Add elements" offers its types as elements.
    */
   editingMetamodelPattern?: boolean;
+  /** The diagrams of the projects linked to this model. */
+  linkedProjectList?: React.ReactNode;
   onCreatePattern?: (pattern: { name: string; description?: string }) => Promise<void>;
 }
 
@@ -73,6 +75,7 @@ export function SidebarTabsContent({
   referencedFlowByViewId,
   renderMetamodelCreatePalette,
   editingMetamodelPattern = false,
+  linkedProjectList,
   onCreatePattern,
 }: SidebarTabsContentProps) {
   // Patterns go into diagrams of models; not into patterns or metamodel diagrams.
@@ -161,6 +164,8 @@ export function SidebarTabsContent({
                       renderViewNodeList={renderViewNodeList}
                       onCreateView={onCreateView}
                     />
+
+                    {linkedProjectList}
     
                     {patternPalette}
                   </ScrollingTabsContent>

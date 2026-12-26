@@ -99,6 +99,7 @@ export const timelineStepKindEnum = [
   "layout",
   "diagram-created",
   "diagram-deleted",
+  "diagrams-moved",
   "restore",
 ] as const;
 export type TimelineStepKind = (typeof timelineStepKindEnum)[number];
