@@ -25,7 +25,7 @@ import {
   SlidersHorizontal,
   CircleHelp,
   TableProperties,
-  WandSparkles,
+  Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
@@ -49,9 +49,10 @@ type Props = {
   onToggleAlwaysShowAccent?: () => void;
   onToggleBackgroundDots?: () => void;
   onToggleNodeDescriptions?: () => void;
-  onAutoLayout: () => void;
   /** Places the elements and routes the relationships in right angles. */
-  onMagicLayout?: () => void;
+  onAutoLayout: () => void;
+  /** The layout is being worked out. */
+  isLayingOut?: boolean;
   onLayoutSelectedVertical: () => void;
   onLayoutSelectedHorizontal: () => void;
   onCenterSelectedVertical: () => void;
@@ -83,6 +84,8 @@ type ToolbarButtonProps = {
   disabledHint?: string;
   onClick?: () => void;
   disabled?: boolean;
+  /** What the button started is still running. */
+  busy?: boolean;
   variant?: "default" | "outline" | "secondary" | "ghost";
   active?: boolean;
   className?: string;
@@ -106,6 +109,7 @@ function ToolbarButton({
   disabledHint,
   onClick,
   disabled = false,
+  busy = false,
   variant = "outline",
   active = false,
   className,
@@ -119,6 +123,7 @@ function ToolbarButton({
       size="sm"
       aria-label={label}
       aria-pressed={active || undefined}
+      aria-busy={busy || undefined}
       data-testid={id ? `button-toolbar-${id}` : undefined}
       className={cn(
         toolbarButtonClasses,
@@ -127,7 +132,11 @@ function ToolbarButton({
         className,
       )}
     >
-      <Icon className={cn("h-4 w-4 shrink-0", iconClassName)} />
+      {busy ? (
+        <Loader2 className={cn("h-4 w-4 shrink-0 animate-spin", iconClassName)} />
+      ) : (
+        <Icon className={cn("h-4 w-4 shrink-0", iconClassName)} />
+      )}
       {showLabel ? <span className="hidden text-xs font-medium xl:inline">{label}</span> : null}
       <span className={cn(toolbarLabelClasses, showLabel && "xl:hidden", disabled && disabledHint && "xl:block")}>
         {disabled && disabledHint ? `${label}: ${disabledHint}` : label}
@@ -154,7 +163,7 @@ export function DiagramToolbar(props: Props) {
     onToggleBackgroundDots,
     onToggleNodeDescriptions,
     onAutoLayout,
-    onMagicLayout,
+    isLayingOut = false,
     onLayoutSelectedVertical,
     onLayoutSelectedHorizontal,
     onCenterSelectedVertical,
@@ -217,18 +226,8 @@ export function DiagramToolbar(props: Props) {
             onClick={onAutoLayout}
             disabled={!canAutoLayout}
             disabledHint="add elements first"
+            busy={isLayingOut}
           />
-          {onMagicLayout && (
-            <ToolbarButton
-              icon={WandSparkles}
-              id="magic-layout"
-              label="Magic layout"
-              onClick={onMagicLayout}
-              disabled={!canAutoLayout}
-              disabledHint="add elements first"
-            />
-          )}
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button

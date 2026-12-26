@@ -190,15 +190,10 @@ test("S04 a risk got worse: the form, the number and the Excel file follow", asy
   const row = page.getByTestId("sheet-table").getByRole("row").filter({ hasText: "Worn bit" });
   let sheet = await openFromSidebar(page, "Sheets");
   await expect(row).toContainText("108");
+  // The cause stands in another diagram than the open one: a double click, as in Excel, leads there (#493).
   await sheet.getByText("Worn bit").dblclick();
-  await notYet(493, "a cell of the sheet leads to its element", async () => {
-    await expect(page.getByTestId("node-attribute-panel").or(sheet.locator("td input")).first()).toBeVisible(SOON);
-  });
-  await closeDialog(page);
-
-  await page.getByRole("tab", { name: "Diagrams" }).click();
-  await page.locator('[data-sidebar="sidebar"]').getByText("20 Screw cover").click();
-  await openEditor(page, "Worn bit");
+  await expect(page.getByTestId("node-attribute-panel")).toBeVisible();
+  await expect(page.getByTestId("input-node-label")).toHaveValue("Worn bit");
   await setValues(page, { occurrence: 6 });
   await saveEditor(page);
   await saveDiagram(page);
@@ -235,7 +230,7 @@ test("S05 which requirement is not covered: the answer is complete", async ({ pa
 test("P02 a requirement nobody covers: a diagram of one's own is checked too", async ({ page }) => {
   await newProject(page, { template: "Requirements fulfilment" });
   await page.getByRole("tab", { name: "Diagrams" }).click();
-  await page.getByRole("button", { name: "Create view" }).click();
+  await page.getByRole("button", { name: "Create diagram" }).click();
   await page.getByRole("dialog").getByRole("textbox").first().fill("Bike light");
   await page.getByRole("dialog").getByRole("button", { name: /^Create/ }).click();
   await expect(page.getByText("This diagram is empty")).toBeVisible();
@@ -265,7 +260,7 @@ test("P02 a line drawn the wrong way round can be turned, and one sees it", asyn
   await page.mouse.click(middle.x, middle.y);
   const from = () => page.locator(".react-flow__edge").last().getAttribute("aria-label");
   const fromBefore = await from();
-  await page.locator('[title="Reverse edge direction"]').click();
+  await page.locator('[title="Reverse direction"]').click();
   await expect.poll(from).not.toBe(fromBefore);
   await page.waitForTimeout(300); // the line and its arrowhead are redrawn one after the other
   // The arrowhead moves to the other end (#499).
@@ -336,9 +331,18 @@ test("S07 a parts list from Excel: values in a table, and rows to add", async ({
   await page.reload();
   await page.getByRole("button", { name: "Table", exact: true }).click();
   await expect(tableCell(page, "Bolt", "mass").locator("input")).toHaveValue("0.05");
-  await notYet(489, "the table can take a new row", async () => {
-    await expect(page.locator("main").getByRole("button", { name: /add (an? )?(element|row)|paste|import/i }).first()).toBeVisible(SOON);
-  });
+  // More parts, by keyboard alone: name, Enter to the button, Enter for the next row (#489).
+  await page.getByRole("button", { name: "Add element" }).press("Enter");
+  for (const name of ["Washer", "Nut"]) {
+    await page.keyboard.type(name);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+  }
+  await page.keyboard.type("Gasket");
+  await saveDiagram(page);
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(6);
+  for (const name of ["Washer", "Nut", "Gasket"]) await expect(card(page, name)).toBeVisible();
 });
 
 test("S08 changing my mind: a new name keeps the numbers", async ({ page, request }) => {

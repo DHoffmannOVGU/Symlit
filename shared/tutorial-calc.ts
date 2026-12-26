@@ -76,7 +76,7 @@ const LESSONS: TutorialLesson[] = [
   {
     id: "attribute-types",
     title: "Attributes have types",
-    goal: "tell the attribute types apart and fill in a number, a choice from a list and a Yes/No value",
+    goal: "tell the attribute types apart and fill in a number, a choice between options and a Yes/No value",
     why:
       "To find the print job that loses money, its cost has to be worked out from what is known about it: what it is made of, how heavy it is, how long it prints, what the customer pays. Each of these is an attribute, and its type decides how the value is entered and what can be done with it later: only numbers can be calculated with.",
     steps: [
@@ -85,8 +85,8 @@ const LESSONS: TutorialLesson[] = [
         title: "Look at the attributes of a print job",
         instruction:
           "You are in the metamodel Quote types. Double-click the type Print job and read its five attributes: each line shows the name and, in grey, the type.",
-        hint: "material is a List: one of PLA, PETG or ABS. rush order is Yes/No. mass, print time and price are Numbers, each with a unit.",
-        done: "Five attributes, three types: a List for a choice between fixed options, Yes/No for a fact that is true or not, Number for a quantity with a unit. Press Cancel to close the editor.",
+        hint: "material is a Choice: one of PLA, PETG or ABS. rush order is Yes/No. mass, print time and price are Numbers, each with a unit.",
+        done: "Five attributes, three types: a Choice between fixed options, Yes/No for a fact that is true or not, Number for a quantity with a unit. Press Cancel to close the editor.",
         scope: "metamodel",
         check: (state) => editing(state, "Print job"),
         highlight: [JOB_TYPE],
@@ -105,7 +105,7 @@ const LESSONS: TutorialLesson[] = [
         instruction:
           "First guess: could you type petg into material? Then double-click Cable clip and fill it in: material PETG, mass 20, print time 1, price 6, and the customer needs it tomorrow: rush order Yes. Press Apply, then Save at the top right.",
         hint: "material is chosen from its list, the numbers are typed, and rush order is a switch. The units (g, h, €) come from the type and are shown next to the values. Apply puts the values into the diagram; Save stores the diagram.",
-        done: "Each type of attribute has its own way of being entered. Because material is a list, nobody can write PET-G or petg by mistake, and a rule can rely on the three spellings that exist.",
+        done: "Each type of attribute has its own way of being entered. Because material is a Choice, nobody can write PET-G or petg by mistake, and a rule can rely on the three spellings that exist.",
         scope: "instance",
         // Later lessons calculate with these numbers: they have to be the ones given.
         check: (state) =>
@@ -124,8 +124,8 @@ const LESSONS: TutorialLesson[] = [
       prompt: "Filament comes in black, white or red. Which attribute type fits the colour?",
       options: [
         { text: "Text", feedback: "Text accepts anything, also Black, blak and dark. A rule or a filter cannot rely on it." },
-        { text: "List", correct: true, feedback: "Right. A fixed set of choices is a list: quick to enter and always spelled the same." },
-        { text: "Yes/No", feedback: "Yes/No has two states. Three colours need a list." },
+        { text: "Choice", correct: true, feedback: "Right. A fixed set of options is a Choice: quick to enter and always spelled the same." },
+        { text: "Yes/No", feedback: "Yes/No has two states. Three colours need a Choice." },
       ],
     },
   },
@@ -350,8 +350,8 @@ const LESSONS: TutorialLesson[] = [
         id: "add-rule",
         title: "Write the rule",
         instruction:
-          "Switch back to Diagram and open Model rules. Add a rule named No job below cost. In the list next to its name, which says All object types, choose Print job (under Built-in types). Condition: margin · is less than · 0. Then: report an issue, with a message such as Costs more than it brings in. Save the rules.",
-        hint: "In the condition row, the second list picks the attribute and the third the comparison. In the Then row, switch from add descriptor tag to report an issue. The rules panel has its own Save.",
+          "Switch back to Diagram and open Model rules. Add a rule named No job below cost. In the list next to its name, which says All elements, choose Print job (under Types). Condition: margin · is less than · 0. Then: report an issue, with a message such as Costs more than it brings in. Save the rules.",
+        hint: "In the condition row, the second list picks the attribute and the third the comparison. In the Then row, switch from add a tag to report an issue. The rules panel has its own Save.",
         done: "The text above the lists shows the same rule: for Print job where [margin] < 0. It does not calculate anything; it reads the result of your formulas.",
         scope: "instance",
         check: marginRule,

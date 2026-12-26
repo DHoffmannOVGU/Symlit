@@ -1,6 +1,6 @@
 /**
  * Validate's hints for formulas and rules that are written correctly but
- * cannot do what they say: a List compared with a value that is none of its
+ * cannot do what they say: a Choice compared with a value that is none of its
  * options (#421), a rule that compares kW with MW (#410), and an `ifempty`
  * whose default is never used (#415). Values and tags stay as they are.
  */

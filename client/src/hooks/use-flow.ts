@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/queryClient";
 import { api } from "@shared/routes";
 import { apiCall } from "@/lib/api-client";
+import { modelChangeNotes } from "@/lib/model-change-notes";
 import { useToast } from "@/hooks/use-toast";
 import type { FlowNode } from "@shared/schema";
 import type {
@@ -81,18 +82,11 @@ export function useSyncFlow() {
       const relabeled = result?.relabeled ?? 0;
       const followed = result?.followedTypeChanges ?? 0;
       if (variables.quiet && relabeled === 0 && followed === 0) return;
-      const notes = [
-        relabeled > 0
-          ? `${relabeled === 1 ? "1 relationship in models now carries" : `${relabeled} relationships in models now carry`} the new name.`
-          : "",
-        followed > 0
-          ? `${followed === 1 ? "1 element in models now calculates" : `${followed} elements in models now calculate`} with the type's new formula or unit.`
-          : "",
-      ].filter(Boolean);
+      const notes = modelChangeNotes({ relabeled, followedTypeChanges: followed });
       toast({
         title: "Saved",
-        description: notes.length > 0 ? `Your diagram has been saved. ${notes.join(" ")}` : "Your diagram has been saved successfully.",
-        duration: notes.length > 0 ? 4000 : 2000,
+        description: notes ? `Your diagram has been saved. ${notes}` : "Your diagram has been saved successfully.",
+        duration: notes ? 4000 : 2000,
       });
     },
     onError: (error) => {
