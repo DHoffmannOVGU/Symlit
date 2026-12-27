@@ -68,3 +68,21 @@ test("ifempty around sum or count says that its default is never used, unless th
   }
   assert.match(advice([], 'ifempty(sum([power] of "has"), [limit])')[0], /ifempty never uses its default/);
 });
+
+test("a rule that adds up one value says that it is the element's own, and what to do (#566)", () => {
+  const total = advice([rule("sum([power]) > 2000")]);
+  assert.equal(total.length, 1);
+  assert.match(total[0], /^Rule "Probe" may not be what is meant: sum\(\[power\]\) is only the element's own power\. To add up several elements, relate them to one element and give that one the rule, with sum\(\[power\] of "the relationship"\)\.$/);
+  assert.match(advice([rule("not max([attr:p]) < 10")])[0], /max\(\[power\]\) is only the element's own power\. To take together/);
+  // Several values, or those of related elements.
+  assert.deepEqual(advice([rule("sum([power], [minimum]) > 5"), rule('sum([power] of "has") > 5', "Depot"), rule("sum([power] of all) > 5", "Depot")]), []);
+});
+
+test("`of all` in a rule for elements that nothing is related to is explained (#566)", () => {
+  const street: GraphElement = { id: "s", name: "Harbour Street", type: "Street", attributes: [{ id: "w", name: "power", type: "number", value: "420" }] };
+  const lone: RelatedGraph = { elements: [street, { ...street, id: "t" }], relationships: [] };
+  const found = (text: string) => comparisonAdviceIssues(lone, new RelatedCalculator(lone), ["s", "t"], [rule(text, "Street")]).map(({ message }) => message);
+  assert.match(found("sum([power] of all) > 2000")[0], /"of all" means all related elements, and nothing is related to the elements it looks at\. To add up several elements/);
+  // An element without relationships can be what is looked for, and a named relationship may come.
+  assert.deepEqual([...found("count(of all) = 0"), ...found("none of all"), ...found('sum([power] of "has") > 5')], []);
+});

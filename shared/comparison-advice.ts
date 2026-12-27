@@ -1,15 +1,16 @@
 /**
  * Validate's hints for formulas and rules that are written correctly but
  * cannot do what they say: a Choice compared with a value that is none of its
- * options (#421), a rule that compares kW with MW (#410), and an `ifempty`
- * whose default is never used (#415). Values and tags stay as they are.
+ * options (#421), a rule that compares kW with MW (#410), an `ifempty`
+ * whose default is never used (#415), and a rule that adds up a single value
+ * (#566). Values and tags stay as they are.
  */
 import type { ModelRule } from "./contracts";
-import { callsOf, literalValue, readFormula, readOptionsOf, scopedComparisons, type Expr, type ReferenceExpr } from "./expression";
+import { callsOf, frameReferences, literalValue, pathExpressions, readFormula, readOptionsOf, scopedComparisons, type Expr, type ReferenceExpr } from "./expression";
 import { quoteText } from "./formula";
 import { FormulaUnits } from "./formula-units";
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
-import { isCalculatedAttribute, isOfTargetType, type GraphAttribute, type GraphElement, type RelatedCalculator, type RelatedGraph } from "./related-formula";
+import { isCalculatedAttribute, isOfTargetType, nameAsWritten, type GraphAttribute, type GraphElement, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import { closestName, ruleConditionOf } from "./rule-evaluation";
 
 const key = (text: string) => text.trim().toLowerCase();
@@ -76,6 +77,45 @@ export function unusedDefaultOf(formula: string): string | null {
   }
 }
 
+/** What adds up or compares several values, and does nothing to one. */
+const OVER_SEVERAL = ["sum", "avg", "min", "max"] as const;
+
+/**
+ * `sum([power]) > 2000` in a rule looks as if it added up the elements the
+ * rule is for, but reads each one's own power (#566). So does
+ * `sum([power] of all)`: `all` are the related elements, and gives nothing
+ * where none is related (`inModel`: in a metamodel, relationships are between types).
+ * Says so with the way there is, for the elements a rule looks at.
+ */
+export function ownTotalAdvice(condition: Expr, targets: GraphElement[], calculator: RelatedCalculator, inModel = true): string[] {
+  const found = new Set<string>();
+  const way = (fn: string, name: string) =>
+    `To ${fn === "sum" ? "add up" : "take together"} several elements, relate them to one element and give that one the rule, with ${fn}([${name}] of "the relationship")`;
+  // Inside `where` and `has`, [x] is another element's: what is read there is not looked at.
+  const ownReferences = new Set(frameReferences(condition));
+  for (const fn of OVER_SEVERAL) {
+    for (const { args } of callsOf(condition, fn)) {
+      const [value] = args;
+      if (args.length !== 1 || value.kind !== "reference" || !ownReferences.has(value)) continue;
+      const read = targets.flatMap((target) => calculator.named(value, target, target) ?? []);
+      // A value for each entry of a list is several values.
+      if (read.length === 0 || read.some(({ attribute }) => attribute.of)) continue;
+      const name = nameAsWritten(read[0].attribute).trim();
+      found.add(`${fn}([${name}]) is only the element's own ${name}. ${way(fn, name)}`);
+    }
+  }
+  if (!inModel || targets.length === 0) return Array.from(found);
+  for (const { node, nested } of pathExpressions(condition)) {
+    if (nested || node.kind !== "aggregate" || !(OVER_SEVERAL as readonly string[]).includes(node.fn) || node.value?.kind !== "reference") continue;
+    const { selector } = node.path[0];
+    if (selector.relationship || targets.some((target) => calculator.related(target.id, selector).length > 0)) continue;
+    const known = calculator.named(node.value, targets[0], targets[0]);
+    const name = known ? nameAsWritten(known.attribute).trim() : node.value.name.trim();
+    found.add(`"of all" means all related elements, and nothing is related to the elements it looks at. ${way(node.fn, name)}`);
+  }
+  return Array.from(found);
+}
+
 /**
  * The hints for these elements' formulas, grouped as the other formula checks
  * are, and for the rules that look at them, one per rule and problem.
@@ -127,6 +167,9 @@ export function comparisonAdviceIssues(
     const targets = elements.filter((element) => isOfTargetType(element, rule.targetType ?? "all", graph.typeParents, graph.typeNames));
     if (targets.length === 0) continue;
     for (const problem of impossibleOptions(condition, () => optionsOf(targets.map((target) => target.attributes)), anywhere)) {
+      issues.push({ type: "node", id: targets[0].id, message: `Rule "${rule.name}" may not be what is meant: ${problem}.` });
+    }
+    for (const problem of ownTotalAdvice(condition, targets, calculator)) {
       issues.push({ type: "node", id: targets[0].id, message: `Rule "${rule.name}" may not be what is meant: ${problem}.` });
     }
     const misfits = new Map<string, GraphElement[]>();

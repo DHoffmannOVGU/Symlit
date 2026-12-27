@@ -1,7 +1,7 @@
 import type { ValidationIssue } from "@shared/model-validation";
 import type { OtherDiagramIssues } from "../hooks/useDiagramValidation";
 import { useReactFlow } from "@xyflow/react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { canvasFitOptions } from "../utils/fit-options";
@@ -10,6 +10,8 @@ export interface ValidationResultsDialogProps {
   validationOpen: boolean;
   setValidationOpen: React.Dispatch<React.SetStateAction<boolean>>;
   validationIssues: ValidationIssue[];
+  /** What the rules say nothing about yet, because a value is not entered: not issues (#581). */
+  undecidedRules: ValidationIssue[];
   highlightIssues: boolean;
   setHighlightIssues: React.Dispatch<React.SetStateAction<boolean>>;
   applyIssueHighlights: (enable: boolean, issues?: ValidationIssue[]) => void;
@@ -23,12 +25,14 @@ export interface ValidationResultsDialogProps {
 /**
  * The issues the last validation found, in a panel beside the canvas that
  * stays open while they are fixed. Clicking an issue selects the element or
- * relationship and brings it into view. (A clean result is only a toast.)
+ * relationship and brings it into view. A clean result is only a toast, which
+ * leads here when some elements lack a value that a rule compares.
  */
 export function ValidationResultsDialog({
   validationOpen,
   setValidationOpen,
   validationIssues,
+  undecidedRules,
   highlightIssues,
   setHighlightIssues,
   applyIssueHighlights,
@@ -42,7 +46,8 @@ export function ValidationResultsDialog({
   const edges = useDiagramStore((state) => state.edges);
   const nodes = useDiagramStore((state) => state.nodes);
 
-  if (!validationOpen || validationIssues.length === 0) return null;
+  const clean = validationIssues.length === 0;
+  if (!validationOpen || (clean && undecidedRules.length === 0)) return null;
 
   const close = () => {
     setValidationOpen(false);
@@ -74,15 +79,16 @@ export function ValidationResultsDialog({
       data-testid="validation-results"
     >
       <header className="flex items-center gap-2 border-b px-3 py-2">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
+        {clean ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" /> : <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />}
         <h2 className="flex-1 text-sm font-semibold">
-          {validationIssues.length} {validationIssues.length === 1 ? "issue" : "issues"} in this diagram
+          {clean ? "No" : validationIssues.length} {validationIssues.length === 1 ? "issue" : "issues"} in this diagram
         </h2>
         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={close} aria-label="Close validation issues">
           <X className="h-4 w-4" />
         </Button>
       </header>
-      <ol className="space-y-1 overflow-y-auto p-2">
+      <div className="min-h-0 overflow-y-auto">
+      {clean ? null : <ol className="space-y-1 p-2">
         {validationIssues.map((issue, index) => (
           <li key={`${issue.type}-${issue.id}-${index}`}>
             <button
@@ -99,7 +105,27 @@ export function ValidationResultsDialog({
             </button>
           </li>
         ))}
-      </ol>
+      </ol>}
+      {undecidedRules.length > 0 ? (
+        <div className={clean ? "p-2" : "border-t p-2"} data-testid="undecided-rules">
+          <h3 className="px-2.5 pt-1 text-xs font-semibold text-muted-foreground">Rules that say nothing yet</h3>
+          <ul className="space-y-1">
+            {undecidedRules.map((hint) => (
+              <li key={hint.message}>
+                <button
+                  type="button"
+                  onClick={() => show(hint)}
+                  className="w-full rounded-md border border-transparent px-2.5 py-2 text-left text-sm text-muted-foreground hover:border-border hover:bg-muted/50 focus-visible:border-ring focus-visible:outline-none"
+                  title="Show on the diagram"
+                >
+                  {hint.message}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      </div>
       {otherDiagrams.length > 0 ? (
         <div className="max-h-24 overflow-y-auto border-t px-3 py-2 text-xs text-muted-foreground" data-testid="validation-other-diagrams">
           Other diagrams with issues:{" "}
@@ -114,7 +140,7 @@ export function ValidationResultsDialog({
         </div>
       ) : null}
       <footer className="flex items-center justify-between gap-2 border-t px-3 py-2">
-        <Button
+        {clean ? <span /> : <Button
           variant="ghost"
           size="sm"
           onClick={() => {
@@ -124,7 +150,7 @@ export function ValidationResultsDialog({
           }}
         >
           {highlightIssues ? "Hide marks" : "Mark on diagram"}
-        </Button>
+        </Button>}
         <Button size="sm" variant="outline" onClick={handleValidate} data-testid="button-validate-again">
           Validate again
         </Button>
