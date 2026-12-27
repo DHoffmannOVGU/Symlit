@@ -506,6 +506,8 @@
 - **Models made from the templates and the library know their metamodel's relationships**: a formula of a type that
   names a relationship counted 0 in them, and a relationship renamed in the metamodel kept its old name there.
   Projects made earlier are put right when Symlit starts.
+- **A duplicated model keeps following the patterns of its metamodel.** What had been inserted from them was
+  taken for ordinary elements in the copy, so a changed pattern offered no update there.
 - **Restoring a metamodel reaches its models**, as saving it does: elements take back the type's formula, unit
   or range, and relationships their name. They kept the later ones, and later changes of the type passed them by.
 - **A sheet says what it leaves out** (#515): a requirement that no stakeholder need leads to, or that no
