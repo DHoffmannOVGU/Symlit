@@ -110,3 +110,27 @@ test("a metamodel type's companion patterns name the imported patterns", async (
   const plc = (await storage.getFlow(imported.firstViewId!)).nodes[0];
   assert.deepEqual(plc.data.companions, [{ patternId: pattern.id, diagram: "Security" }, { patternId: 999 }], "one outside the file stays as it was");
 });
+
+test("a duplicated model keeps following the patterns of its metamodel, which it still uses", async () => {
+  const user = await storage.getOrCreateUser(`metamodel-pattern-${Math.random()}`);
+  const { project, viewId, patternId } = await (async () => {
+    const line = lineFile();
+    const metamodel = await importProjectFile(
+      { ...line, project: { id: 1, name: "Joints", projectType: "metamodel" }, views: [] },
+      { userId: user.id },
+    );
+    const [pattern] = await storage.getPatterns(metamodel.project.id);
+    const model = await importProjectFile(
+      { export: { version: 1 }, project: { id: 2, name: "Line", projectType: "instance", referencedMetamodels: [metamodel.project.id] }, views: line.views },
+      { userId: user.id, existingMetamodels: [metamodel.project.id] },
+    );
+    const copy = await instantiatePattern(model.firstViewId!, pattern.id, { x: 0, y: 0 }, "Cover");
+    await storage.syncFlow(model.firstViewId!, copy.nodes as Json, copy.edges as Json);
+    return { project: model.project, viewId: model.firstViewId!, patternId: pattern.id };
+  })();
+  const offered = await changesOffered(viewId, patternId);
+  assert.equal(offered.length, 1);
+
+  const duplicate = await duplicateProject(project.id, user.id);
+  assert.deepEqual(await changesOffered(duplicate.firstViewId!, patternId), offered);
+});

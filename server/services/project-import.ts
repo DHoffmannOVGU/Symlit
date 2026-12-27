@@ -397,15 +397,15 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       };
     };
 
-    /** The type an attribute was copied from is a type of the file too. */
-    const remapInheritedFrom = (data: Record<string, unknown>): Record<string, unknown> =>
+    /** The type (or, on a relationship, the metamodel relationship) an attribute was copied from is one of the file too. */
+    const remapInheritedFrom = (data: Record<string, unknown>, remap: (id: string) => unknown): Record<string, unknown> =>
       Array.isArray(data.attributes)
         ? {
             ...data,
             attributes: data.attributes.map((attribute: Record<string, unknown>) => {
               const from = attribute?.inheritedFrom as { nodeId?: unknown } | undefined;
               return from && typeof from.nodeId === "string"
-                ? { ...attribute, inheritedFrom: { ...from, nodeId: remapType(from.nodeId) } }
+                ? { ...attribute, inheritedFrom: { ...from, nodeId: remap(from.nodeId) } }
                 : attribute;
             }),
           }
@@ -441,8 +441,9 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       firstViewIds.set(entry.project.id, first);
     }
 
-    // Copies made from a pattern in the file keep pointing at it; origins
-    // pointing outside the file are dropped (the copies stay). A copy placed
+    // Copies made from a pattern in the file, or of a metamodel the project
+    // keeps using, keep pointing at it; origins pointing elsewhere are
+    // dropped (the copies stay). A copy placed
     // in several diagrams takes the origin of its last placement that has one.
     // What an origin names by id follows the new ids, or a pattern update
     // takes every pattern element for new and a bound slot for missing:
@@ -476,12 +477,13 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
             ),
           }
         : data;
-    /** The origin with the new ids, or undefined when it points outside the file. */
+    /** The origin with the new ids, or undefined when its pattern is neither in the file nor of an existing metamodel. */
     const rewiredOrigin = (origin: unknown): Record<string, unknown> | undefined => {
       if (!origin || typeof origin !== "object") return undefined;
       const { patternId: filePatternId, projectId: fileProjectId, elementId } = origin as Record<string, unknown>;
-      const patternId = viewIds.get(Number(filePatternId));
-      const projectId = projectOf(Number(fileProjectId))?.id;
+      const kept = existing.has(Number(fileProjectId));
+      const patternId = kept ? filePatternId : viewIds.get(Number(filePatternId));
+      const projectId = kept ? fileProjectId : projectOf(Number(fileProjectId))?.id;
       if (patternId === undefined || projectId === undefined) return undefined;
       return {
         ...origin,
@@ -515,7 +517,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         projectId: newProjectId(owner),
         type: record.type,
         data: {
-          ...remapCompanions(remapFormulas(remapInheritedFrom(data))),
+          ...remapCompanions(remapFormulas(remapInheritedFrom(data, remapType))),
           ...(typeId !== undefined ? { typeId: remapType(typeId) } : {}),
           ...(origin ? { pattern: origin } : {}),
         },
@@ -550,7 +552,8 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
                 `Relationship ${edge.id ?? ""} in "${view.name}" connects elements outside the diagram`.replace("  ", " "),
               );
             }
-            const { pattern: fileOrigin, ...stored } = (edge.data ?? {}) as Record<string, unknown>;
+            const { pattern: fileOrigin, ...fileData } = (edge.data ?? {}) as Record<string, unknown>;
+            const stored = remapInheritedFrom(fileData, remapRelationship);
             // A relationship copied from a pattern of the file keeps pointing at it, as elements do.
             const origin = rewiredOrigin(fileOrigin);
             const withOrigin = origin ? { ...stored, pattern: origin } : stored;
