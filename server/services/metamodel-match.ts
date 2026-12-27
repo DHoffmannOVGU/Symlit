@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { isCalculatedKind, withKnownAttributeKinds } from "@shared/attribute-kinds";
+import type { ImportWork } from "@shared/import-limits";
 import { normalizeMetamodelSetup } from "@shared/metamodel-setup";
 import type { ProjectFile } from "@shared/project-file";
 import { relationshipKey } from "@shared/relationship-copies";
@@ -138,9 +139,10 @@ function definition(data: unknown, ids: (id: string) => string): { rest: unknown
 }
 
 /** Checks that `theirs` has what `mine` defines; it may have more attributes. */
-function requireSameDefinition(what: string, mine: unknown, theirs: unknown, ids: (id: string) => string) {
+function requireSameDefinition(what: string, mine: unknown, theirs: unknown, ids: (id: string) => string, work: ImportWork) {
   const [own, other] = [definition(mine, ids), definition(theirs, (id) => id)];
   if (!isDeepStrictEqual(own.rest, other.rest)) throw new Difference(`${what} is defined differently`);
+  work.spend(own.attributes.length * other.attributes.length);
   for (const attribute of own.attributes) {
     // Imports keep an attribute's id, and formulas name it by that.
     const found = other.attributes.find((candidate) => (attribute.id ? candidate.id === attribute.id : candidate.name === attribute.name));
@@ -159,7 +161,12 @@ function only<T>(candidates: Map<string, T[]>, key: string, missing: string, amb
 
 function groupBy<T>(items: Iterable<T>, keyOf: (item: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
-  for (const item of Array.from(items)) groups.set(keyOf(item), [...(groups.get(keyOf(item)) ?? []), item]);
+  for (const item of Array.from(items)) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
   return groups;
 }
 
@@ -214,22 +221,27 @@ function compareMetamodels(
   file: Content,
   own: Content,
   known: { projects: Map<number, number>; elements: Map<string, string>; relationships: Map<string, string> },
+  work: ImportWork,
 ): Pick<MatchedMetamodel, "elements" | "relationships" | "patterns"> {
   for (const reference of file.project.referencedMetamodels ?? []) {
     if (!(own.project.referencedMetamodels ?? []).includes(known.projects.get(reference)!)) {
       throw new Difference("it builds on other metamodels");
     }
   }
+  // Each of the user's metamodels of the name is gone through as a whole.
+  work.spend(10 * (known.elements.size + known.relationships.size));
+  for (const { nodes, edges } of [...file.views, ...file.patterns, ...own.views, ...own.patterns]) work.spend(10 * (1 + nodes.length + edges.length));
   const elements = new Map(known.elements);
   const relationships = new Map(known.relationships);
   const patterns = new Map<number, number>();
   const ids = (id: string) => elements.get(id) ?? relationships.get(id) ?? id;
 
+  const ownPatterns = groupBy(own.patterns, (entry) => entry.name);
   const sides = [
     { mine: file.views, theirs: own.views },
     ...file.patterns.map((pattern) => {
       const name = `the pattern ${quoted(pattern.name)}`;
-      const found = only(groupBy(own.patterns, (entry) => entry.name), pattern.name, `it does not have ${name}`, `there are several of ${name}`);
+      const found = only(ownPatterns, pattern.name, `it does not have ${name}`, `there are several of ${name}`);
       if (pattern.id !== undefined && found.id !== undefined) patterns.set(pattern.id, found.id);
       return { mine: [pattern], theirs: [found] };
     }),
@@ -243,14 +255,16 @@ function compareMetamodels(
     return { ...asData(data), companions: companions.map((entry) => ({ ...asData(entry), patternId: patterns.get(Number(asData(entry).patternId)) ?? asData(entry).patternId })) };
   };
   for (const { pairs, edgePairs, nameOf } of sides) {
-    for (const { element, found } of pairs) requireSameDefinition(quoted(labelOf(element)), withPatterns(element.data), found.data, ids);
-    for (const { edge, found } of edgePairs) requireSameDefinition(nameOf(edge), edge.data, found.data, ids);
+    for (const { element, found } of pairs) requireSameDefinition(quoted(labelOf(element)), withPatterns(element.data), found.data, ids, work);
+    for (const { edge, found } of edgePairs) requireSameDefinition(nameOf(edge), edge.data, found.data, ids, work);
   }
 
   const rulesOf = (content: Content) => content.views.flatMap((view) => (Array.isArray(view.modelRules) ? view.modelRules.map(asData) : []));
   const ruleContent = ({ id: _id, ...rule }: Data, idOf: (id: string) => string) => comparable(rule, idOf);
   const ownRules = rulesOf(own).map((rule) => ruleContent(rule, (id) => id));
-  for (const rule of rulesOf(file)) {
+  const fileRules = rulesOf(file);
+  work.spend(fileRules.length * ownRules.length);
+  for (const rule of fileRules) {
     const wanted = ruleContent(rule, ids);
     if (!ownRules.some((candidate) => isDeepStrictEqual(candidate, wanted))) {
       throw new Difference(`it does not have the rule ${quoted(text(rule.name))} as the file does`);
@@ -287,7 +301,7 @@ async function contentOf(project: Project): Promise<Content> {
  * Compares the metamodels a file brings along with those of the user. One that
  * builds on others can only be matched when they are, so they come first.
  */
-export async function matchMetamodels(brought: Bundled[], userId: number): Promise<MetamodelComparison[]> {
+export async function matchMetamodels(brought: Bundled[], userId: number, work: ImportWork): Promise<MetamodelComparison[]> {
   const entries = brought.filter((entry) => entry.project.projectType === "metamodel");
   if (entries.length === 0) return [];
   const names = new Set(entries.map((entry) => withoutMark(entry.project.name)));
@@ -322,7 +336,7 @@ export async function matchMetamodels(brought: Bundled[], userId: number): Promi
       }
       const content = await load(project);
       try {
-        const ids = compareMetamodels({ project: entry.project, views: entry.views, patterns: entry.patterns ?? [] }, content, known);
+        const ids = compareMetamodels({ project: entry.project, views: entry.views, patterns: entry.patterns ?? [] }, content, known, work);
         known.projects.set(fileId, project.id);
         ids.elements.forEach((id, key) => known.elements.set(key, id));
         ids.relationships.forEach((id, key) => known.relationships.set(key, id));
