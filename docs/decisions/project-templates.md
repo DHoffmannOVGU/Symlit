@@ -79,7 +79,8 @@ Creating and duplicating (`e2e/project-templates.spec.ts`, `server/project-templ
   metamodels a template brings.
 - **D1** Duplicating copies a project's diagrams, elements, relationships,
   rules and patterns with fresh ids, via the project file format. The copy
-  keeps referencing the same metamodels (they are not copied), is named
+  keeps referencing the same metamodels (they are not copied), and what was
+  inserted from their patterns keeps following those patterns. It is named
   "Copy of …" and is not linked to any template.
 - **D2** A project that does not exist cannot be duplicated.
 
