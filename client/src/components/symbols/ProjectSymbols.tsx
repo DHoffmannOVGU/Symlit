@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { canBeDrawn } from "@/lib/svg-cost";
 import { MAX_PROJECT_SYMBOLS, readProjectSymbols, symbolDataUrl, type ProjectSymbol } from "@shared/symbols";
 
 /*
@@ -114,6 +115,9 @@ export function ProjectSymbolsProvider({
     return Array.from(unique.values());
   }, [own, sources]);
 
+  // One with too many shapes is left out: its elements show the box.
+  const drawable = useMemo(() => [...inherited, ...own].filter(canBeDrawn), [own, inherited]);
+
   // Callers pass a new onSave with every render; reading it through a ref
   // keeps `save`, and so the context value, the same.
   const onSaveRef = useRef(onSave);
@@ -135,10 +139,10 @@ export function ProjectSymbolsProvider({
   );
 
   const value = useMemo<ProjectSymbolsValue>(() => {
-    const byId = new Map([...inherited, ...own].map((symbol) => [symbol.id, symbol]));
+    const byId = new Map(drawable.map((symbol) => [symbol.id, symbol]));
     return { own, inherited, find: (id) => byId.get(id), canEdit, save };
-  }, [own, inherited, canEdit, save]);
-  const css = useMemo(() => symbolCss([...own, ...inherited]), [own, inherited]);
+  }, [own, inherited, drawable, canEdit, save]);
+  const css = useMemo(() => symbolCss(drawable), [drawable]);
 
   return (
     <ProjectSymbolsContext.Provider value={value}>

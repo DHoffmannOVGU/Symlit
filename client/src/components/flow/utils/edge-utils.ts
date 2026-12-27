@@ -10,6 +10,7 @@ import {
   magicRelationTypeCatalog,
   type MagicRelationType,
 } from "@shared/metamodel-setup";
+import { linePaint } from "@/lib/element-colors";
 import type { AnchorSide, CustomEdgeData, EdgeAnchor } from "../types";
 
 export type { AnchorSide, CustomEdgeData, EdgeAnchor };
@@ -282,7 +283,7 @@ export const normalizeEdgeData = (data?: CustomEdgeData): CustomEdgeData => ({
 
 export const getEdgeMarkers = (data?: CustomEdgeData) => {
   const normalized = normalizeEdgeData(data);
-  const markerColor = normalized.strokeColor ?? DEFAULT_EDGE_STROKE_COLOR;
+  const markerColor = linePaint(normalized.strokeColor) ?? DEFAULT_EDGE_STROKE_COLOR;
   const markerStrokeWidth = normalized.strokeWidth ?? 2;
   const relationMarkers = getEdgeMarkerOverrides(normalized.edgeType);
   return {

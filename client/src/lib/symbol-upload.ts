@@ -1,3 +1,4 @@
+import { drawingCost, MAX_DRAWING_COST } from "./svg-cost";
 import { MAX_PNG_LENGTH, MAX_SVG_LENGTH, PNG_SYMBOL_SIZE, type ProjectSymbol } from "@shared/symbols";
 
 /*
@@ -45,6 +46,9 @@ function tidySvg(source: string): { svg: string; singleColour: boolean } | null 
   const document = new DOMParser().parseFromString(source, "image/svg+xml");
   const root = document.documentElement;
   if (!root || root.nodeName.toLowerCase() !== "svg" || document.querySelector("parsererror")) return null;
+  if (drawingCost(document) > MAX_DRAWING_COST) {
+    throw new SymbolUploadError("The SVG repeats its parts too many times to be drawn as a symbol.");
+  }
   // Symbols are only ever drawn as images, where scripts do not run; they are removed all the same.
   root.querySelectorAll("script, foreignObject").forEach((element) => element.remove());
   for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
