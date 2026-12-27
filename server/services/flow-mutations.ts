@@ -27,6 +27,7 @@ import { and, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
 import { changedTypeAttributes, type TypeAttributeChange } from "@shared/type-attributes";
 import { canonical } from "./timeline-engine";
 import { chunks } from "./chunks";
+import { jsonBytes, readInSteps } from "./read-steps";
 import { followTypeChanges, relabelModelRelationships, renamedRelationships, type FollowedTypeChanges } from "./metamodel-changes";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
@@ -56,15 +57,27 @@ export async function getFlow(viewId: number): Promise<Flow> {
 }
 
 /**
- * The flows of several diagrams, by view id, in two queries however many
- * diagrams there are (a whole project for export and Validate). Each flow is
- * checked as `getFlow` checks it; a view without content gets an empty flow.
+ * The flows of several diagrams, by view id, all as they are at one moment
+ * (a whole project for export and Validate). The number of queries does not
+ * depend on the number of diagrams, only a very large project is read in
+ * steps. Each flow is checked as `getFlow` checks it; a view without content
+ * gets an empty flow.
  */
-export async function getFlows(viewIds: number[], reader: Reader = db): Promise<Map<number, Flow>> {
-  const byView = new Map<number, Flow>(viewIds.map((id) => [id, { nodes: [], edges: [] }]));
-  if (viewIds.length === 0) return byView;
+export async function getFlows(viewIds: number[], reader?: Reader): Promise<Map<number, Flow>> {
+  if (viewIds.length === 0) return new Map();
+  if (reader) return readFlows(viewIds, reader);
+  return db.transaction((tx) => readFlows(viewIds, tx), { isolationLevel: "repeatable read", accessMode: "read only" });
+}
 
-  const nodeRows = await reader
+async function readFlows(viewIds: number[], reader: Reader): Promise<Map<number, Flow>> {
+  const byView = new Map<number, Flow>(viewIds.map((id) => [id, { nodes: [], edges: [] }]));
+
+  const nodeSizes = await reader
+    .select({ key: { viewId: nodeViews.viewId, nodeId: nodeViews.nodeId }, bytes: jsonBytes(nodes.data) })
+    .from(nodeViews)
+    .innerJoin(nodes, eq(nodeViews.nodeId, nodes.id))
+    .where(inArray(nodeViews.viewId, viewIds));
+  const nodeRows = await readInSteps(nodeSizes, (keys) => reader
     .select({
       viewId: nodeViews.viewId,
       id: nodes.id,
@@ -77,10 +90,19 @@ export async function getFlows(viewIds: number[], reader: Reader = db): Promise<
     })
     .from(nodeViews)
     .innerJoin(nodes, eq(nodeViews.nodeId, nodes.id))
-    .where(inArray(nodeViews.viewId, viewIds));
+    .where(
+      keys
+        ? // One parameter for all keys: a list of pairs becomes one condition per pair, too deep for the embedded database.
+          sql`(${nodeViews.viewId}, ${nodeViews.nodeId}) in (
+            select (key->>'viewId')::int, key->>'nodeId' from jsonb_array_elements(${JSON.stringify(keys)}::jsonb) as key)`
+        : inArray(nodeViews.viewId, viewIds),
+    ));
   for (const { viewId, ...node } of nodeRows) byView.get(viewId)!.nodes.push(node as FlowNodeWithPosition);
 
-  const edgeRows = await reader.select().from(edges).where(inArray(edges.viewId, viewIds));
+  const edgeSizes = await reader.select({ key: edges.id, bytes: jsonBytes(edges.data) }).from(edges).where(inArray(edges.viewId, viewIds));
+  const edgeRows = await readInSteps(edgeSizes, (ids) =>
+    reader.select().from(edges).where(ids ? inArray(edges.id, ids) : inArray(edges.viewId, viewIds)),
+  );
   for (const edge of edgeRows) byView.get(edge.viewId)!.edges.push(edge);
 
   for (const flow of Array.from(byView.values())) {

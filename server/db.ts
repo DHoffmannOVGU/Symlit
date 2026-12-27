@@ -32,6 +32,9 @@ const uninitialised = new Proxy({} as Database, {
  */
 export let db: Database = uninitialised;
 
+/** Which driver `db` uses: the embedded one has limits PostgreSQL does not have. */
+export let dbDriver: DatabaseConfig["driver"] = "postgres";
+
 /**
  * Finds the migrations folder: next to the working directory (development,
  * tests), or next to the running entry point (`dist/index.cjs` or
@@ -88,5 +91,6 @@ export async function initDatabase(
 ): Promise<DatabaseHandle> {
   const handle = await openDatabase(config, options);
   db = handle.db;
+  dbDriver = handle.driver;
   return handle;
 }

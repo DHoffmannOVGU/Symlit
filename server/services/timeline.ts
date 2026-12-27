@@ -30,10 +30,11 @@ import {
   type TimelineView,
 } from "@shared/timeline";
 import { modelRulesOf } from "@shared/model-rules";
-import { db } from "../db";
+import { db, dbDriver } from "../db";
 import { keepModelRulesOf } from "./model-rule-store";
 import { carryRestoreToModels, type FollowedTypeChanges } from "./metamodel-changes";
 import { chunks } from "./chunks";
+import { jsonBytes, readInSteps, readNodes } from "./read-steps";
 import { readBalanceSpaces, type BalanceSpace } from "@shared/balance-spaces";
 import { type FlowLike, graphFromFlows, isCalculatedAttribute, linkRelationships, RelatedCalculator } from "@shared/related-formula";
 import { metamodelKnowledge } from "./relationship-links";
@@ -67,10 +68,13 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** The time steps and groups are stamped with. Tests set it to move through sessions. */
 export const timelineClock = { now: () => new Date() };
 
+/** How large one step may be in the embedded database: it breaks on a statement of more than 16 MB. */
+const STEP_LIMIT_MB = 12;
+
 export class TimelineError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 404 | 409,
+    readonly status: 400 | 404 | 409 | 413,
   ) {
     super(message);
   }
@@ -252,24 +256,31 @@ export async function recordSteps(
     }
   }
 
-  return tx
-    .insert(timelineSteps)
-    .values(
-      drafts.map((draft) => ({
-        projectId,
-        viewId: view?.id ?? null,
-        viewName: view?.name ?? null,
-        kind: draft.kind,
-        title: options.title ?? describeStep(draft.kind, draft.ops, draft.count, labelOf),
-        subjectId: draft.subjectId,
-        count: draft.count,
-        ops: draft.ops,
-        sessionId,
-        domainId,
-        createdAt: now,
-      })),
-    )
-    .returning();
+  const steps = drafts.map((draft) => ({
+    projectId,
+    viewId: view?.id ?? null,
+    viewName: view?.name ?? null,
+    kind: draft.kind,
+    title: options.title ?? describeStep(draft.kind, draft.ops, draft.count, labelOf),
+    subjectId: draft.subjectId,
+    count: draft.count,
+    ops: draft.ops,
+    sessionId,
+    domainId,
+    createdAt: now,
+  }));
+  const rows: TimelineStepRow[] = [];
+  for (const chunk of chunks(steps)) {
+    // A step is one row, however much it changes, and the embedded database breaks on a very large one.
+    if (dbDriver === "pglite" && chunk.length === 1 && Buffer.byteLength(JSON.stringify(chunk[0].ops)) > STEP_LIMIT_MB * 1024 * 1024) {
+      throw new TimelineError(
+        `This changes more than ${STEP_LIMIT_MB} MB of the project at once, which is too much for the built-in database. Nothing was changed.`,
+        413,
+      );
+    }
+    rows.push(...(await tx.insert(timelineSteps).values(chunk).returning()));
+  }
+  return rows;
 }
 
 /** Records what a save changed in a diagram, from its state before and after. */
@@ -421,16 +432,21 @@ async function loadProjectState(
 
   const placementRows = viewIds.length ? await tx.select().from(nodeViews).where(inArray(nodeViews.viewId, viewIds)) : [];
   for (const row of placementRows) state.views.get(row.viewId)?.placements.set(row.nodeId, toPlacement(row));
-  const edgeRows = viewIds.length ? await tx.select().from(edges).where(inArray(edges.viewId, viewIds)) : [];
+  const edgeSizes = viewIds.length
+    ? await tx.select({ key: edges.id, bytes: jsonBytes(edges.data) }).from(edges).where(inArray(edges.viewId, viewIds))
+    : [];
+  const edgeRows = await readInSteps(edgeSizes, (ids) =>
+    tx.select().from(edges).where(ids ? inArray(edges.id, ids) : inArray(edges.viewId, viewIds)),
+  );
   for (const row of edgeRows) state.views.get(row.viewId)?.edges.set(row.id, toEdge(row));
 
-  const ownRows = await tx.select().from(nodes).where(eq(nodes.projectId, project.id));
+  const ownRows = await readNodes(tx, eq(nodes.projectId, project.id));
   for (const row of ownRows) state.nodes.set(row.id, { id: row.id, type: row.type, data: row.data });
 
   const foreignIds = Array.from(new Set([...placementRows.map((row) => row.nodeId), ...introduced.nodeIds])).filter(
     (id) => !state.nodes.has(id),
   );
-  const foreignRows = foreignIds.length ? await tx.select().from(nodes).where(inArray(nodes.id, foreignIds)) : [];
+  const foreignRows = foreignIds.length ? await readNodes(tx, inArray(nodes.id, foreignIds)) : [];
   for (const row of foreignRows) {
     if (referenced.has(row.projectId)) {
       state.external.set(row.id, { id: row.id, type: row.type, data: row.data });
@@ -471,11 +487,19 @@ async function undoOpsTo(tx: Transaction, projectId: number, target: number) {
       .where(and(eq(timelineSteps.id, target), eq(timelineSteps.projectId, projectId)));
     if (!step) throw new TimelineError("Step not found", 404);
   }
-  const later = await tx
-    .select({ id: timelineSteps.id, ops: timelineSteps.ops })
+  const laterSteps = and(eq(timelineSteps.projectId, projectId), gt(timelineSteps.id, target));
+  const sizes = await tx
+    .select({ key: timelineSteps.id, bytes: jsonBytes(timelineSteps.ops) })
     .from(timelineSteps)
-    .where(and(eq(timelineSteps.projectId, projectId), gt(timelineSteps.id, target)))
+    .where(laterSteps)
     .orderBy(desc(timelineSteps.id));
+  const later = await readInSteps(sizes, (ids) =>
+    tx
+      .select({ id: timelineSteps.id, ops: timelineSteps.ops })
+      .from(timelineSteps)
+      .where(ids ? inArray(timelineSteps.id, ids) : laterSteps)
+      .orderBy(desc(timelineSteps.id)),
+  );
   return { ops: later.flatMap((step) => invertOps(readableOps(step.ops))), undoneSteps: later.length };
 }
 
