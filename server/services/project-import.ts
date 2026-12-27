@@ -7,7 +7,7 @@ import { readProjectSymbols } from "@shared/symbols";
 import { readValueLists } from "@shared/value-lists";
 import { readProjectSheets } from "@shared/sheets";
 import { readBalanceSpaces } from "@shared/balance-spaces";
-import { normalizeRelationship } from "@shared/relationships";
+import { isQualifiedRelationId, metaRelationIdOf, normalizeRelationship } from "@shared/relationships";
 import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
 import type { ModelRule } from "@shared/contracts";
@@ -274,7 +274,16 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
       for (const edge of view.edges) if (edge.id) relationshipIds.set(edge.id, `edge_${randomUUID()}`);
     }
   }
-  const remapRelationship = (id: string) => relationshipIds.get(id) ?? id;
+  const remapRelationship = (id: string) => relationshipIds.get(metaRelationIdOf(id)) ?? id;
+  /**
+   * The metamodel relationship a relationship records, or undefined when it
+   * names the one of a metamodel that is not in the file: without a record it
+   * is worked out from the types and the name, a wrong one hides it from formulas.
+   */
+  const remapRelationId = (id: string) => {
+    const mapped = remapRelationship(id);
+    return isQualifiedRelationId(mapped) ? undefined : mapped;
+  };
   const remapFormulas = (data: Record<string, unknown>): Record<string, unknown> =>
     Array.isArray(data.attributes)
       ? {
@@ -547,7 +556,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
             const withOrigin = origin ? { ...stored, pattern: origin } : stored;
             const related =
               typeof withOrigin.relationId === "string"
-                ? { ...withOrigin, relationId: remapRelationship(withOrigin.relationId) }
+                ? { ...withOrigin, relationId: remapRelationId(withOrigin.relationId) }
                 : withOrigin;
             // Linked copies of a relationship name it by id, and it gets a new id here (#130).
             const linked =
