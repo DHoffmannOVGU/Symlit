@@ -101,9 +101,13 @@ export type RelationshipData = z.infer<typeof relationshipDataSchema>;
 /**
  * The id that names a metamodel relationship wherever it is shown: the
  * metamodel edge's own id. A model's editor knows a referenced metamodel's
- * relationships as `mm:<metamodel>:<diagram>:<edge id>`.
+ * relationships as `mm:<metamodel>:<diagram>:<edge id>`, and a project file
+ * may write them as it writes types, `mm:<metamodel>:<edge id>`.
  */
-export const metaRelationIdOf = (id: string) => /^mm:\d+:\d+:(.+)$/.exec(id)?.[1] ?? id;
+export const metaRelationIdOf = (id: string) => /^mm:\d+:(?:\d+:)?(.+)$/.exec(id)?.[1] ?? id;
+
+/** Whether a relationship is named with its metamodel: a form that is never stored as `data.relationId`. */
+export const isQualifiedRelationId = (id: string) => metaRelationIdOf(id) !== id;
 
 /** A handle as sent by clients: a side, an older id, or nothing (the default). */
 export const handleInputSchema = z

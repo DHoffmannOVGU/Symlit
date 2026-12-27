@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { deriveRelationId, graphElementOf, graphRelationshipOf, type GraphAttribute, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
+import { isQualifiedRelationId } from "@shared/relationships";
 import { sameAsOf } from "@shared/same-as";
 import { listsOfProject, readValueLists, type ProjectWithLists, type ValueList } from "@shared/value-lists";
 import { edges, nodes, projects, views } from "@shared/schema";
@@ -97,7 +98,8 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
 }
 
 /**
- * Records, on every model relationship that does not say yet, which
+ * Records, on every model relationship that does not say yet (or not in a way
+ * that can be found, `isQualifiedRelationId`), which
  * metamodel relationship it stands for, where that can be worked out. Runs at
  * start; does nothing for relationships that say already, so it is cheap
  * after the first time. Returns how many it recorded.
@@ -126,7 +128,8 @@ export async function recordRelationshipLinks(): Promise<number> {
     const rows = await db.select({ edge: edges }).from(edges).innerJoin(views, eq(edges.viewId, views.id)).where(eq(views.projectId, model.id));
     for (const { edge } of rows) {
       const data = recordOf(edge.data);
-      if (typeof data.relationId === "string" && data.relationId) continue;
+      // An import used to keep `mm:<project>:<id>` of a template's file, which names nothing here.
+      if (typeof data.relationId === "string" && data.relationId && !isQualifiedRelationId(data.relationId)) continue;
       const relationId = deriveRelationId(
         graphRelationshipOf(edge),
         typeOf.get(edge.source),
