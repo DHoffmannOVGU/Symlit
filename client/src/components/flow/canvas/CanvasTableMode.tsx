@@ -143,19 +143,19 @@ const named = (attributes: NodeAttribute[], name: string) =>
 /** One attribute value in the elements table, editable in place where that makes sense. */
 function AttributeCell({
   attribute,
-  offered,
   disabled,
   onBegin,
   onChange,
+  offered,
 }: {
   attribute: NodeAttribute | undefined;
-  /** Its type defines the attribute and the element does not have it yet. */
-  offered: boolean;
   disabled: boolean;
   onBegin: () => void;
   onChange: (attributeId: string, value: string) => void;
+  /** Its type defines the attribute and the element does not have it yet. */
+  offered: boolean;
 }) {
-  // The element does not have this attribute, nor does its type.
+  // The element does not have this attribute.
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
   const unit =
     attribute.type === "number" || isCalculatedAttribute(attribute) ? attribute.unit?.trim() : "";
@@ -534,10 +534,10 @@ const ElementRow = memo(function ElementRow({
         <AttributeCell
           key={name}
           attribute={attributeInColumn(row, name) ?? named(row.offered, name)}
-          offered={!attributeInColumn(row, name) && !!named(row.offered, name)}
           disabled={isReadOnly}
           onBegin={onBeginEdit}
           onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}
+          offered={!attributeInColumn(row, name) && !!named(row.offered, name)}
         />
       ))}
       <TableCell className="text-right">
