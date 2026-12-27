@@ -24,6 +24,9 @@ export type { NodeAttribute, NodeData };
 import { normalizeAttribute } from "./node-attribute/formula-utils";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
+import { useToast } from "@/hooks/use-toast";
+import { useMissingTypeAttributes } from "../hooks/useMissingTypeAttributes";
+import { attributeSuggestions } from "../utils/attribute-suggestions";
 import { useAttributeList } from "./node-attribute/useAttributeList";
 import { isCalculatedKind } from "@shared/attribute-kinds";
 import { rangeText } from "@shared/attribute-range";
@@ -58,6 +61,7 @@ interface NodeAttributePanelProps {
   typeParentMap?: Map<string, Set<string>>;
 }
 
+const NO_NODES: Node[] = [];
 const NO_TYPE_PARENTS = new Map<string, Set<string>>();
 
 /** Object: what an element without a type, or with a type that is not known, is. */
@@ -84,9 +88,11 @@ export function NodeAttributePanel({
   onDelete,
   availablePartDefs = [],
   availablePartDefNodes = [],
+  allNodes = NO_NODES,
   parentNodes = [],
   typeParentMap = NO_TYPE_PARENTS,
 }: NodeAttributePanelProps) {
+  const { toast } = useToast();
   const [label, setLabel] = useState("");
   const [description, setDescription] = useState("");
   /** A type marked abstract: models use the types that specialize it, never it directly. */
@@ -389,7 +395,35 @@ export function NodeAttributePanel({
     return missingTypeAttributes(attributes, nodeTypeId, availablePartDefNodes, typeParentMap);
   }, [attributes, availablePartDefNodes, node?.type, nodeTypeId, typeParentMap]);
 
-  const addMissingFromType = () => updateAttributes((prev) => [...prev, ...missingFromType]);
+  /** What was just added: the message stays, so that nothing moves under the pointer (#582). */
+  const [addedFromType, setAddedFromType] = useState<NodeAttribute[]>([]);
+  const addMissingFromType = () => {
+    updateAttributes((prev) => [...prev, ...missingFromType]);
+    setAddedFromType(missingFromType);
+  };
+
+  /** The other elements of the diagram that lack one of them too. */
+  const { missingOf, addToAll } = useMissingTypeAttributes();
+  const alsoMissing = useMemo(() => {
+    if (missingFromType.length === 0) return 0;
+    const ids = new Set(missingFromType.map((attr) => attr.id));
+    return allNodes.filter((other) => other.id !== node?.id && missingOf(other).some((attr) => ids.has(attr.id))).length;
+  }, [allNodes, missingFromType, missingOf, node?.id]);
+  const addMissingToAll = () => {
+    const ids = new Set(missingFromType.map((attr) => attr.id));
+    // This one gets them too, and so does what is being edited here, which Apply writes over it.
+    addToAll((attr) => ids.has(attr.id));
+    addMissingFromType();
+    toast({ title: `Added to all ${alsoMissing + 1} elements`, description: "Undo takes it back." });
+  };
+  const fromType = missingFromType.length > 0 ? missingFromType : addedFromType;
+
+  /** For an element, what others got by hand; a type's attributes come with the type. */
+  const suggestions = useMemo(
+    () =>
+      node?.type === "part" ? attributeSuggestions(attributes, allNodes.filter((other) => other.id !== node.id && other.type === "part").map((other) => other.data?.attributes)) : [],
+    [allNodes, attributes, node?.id, node?.type],
+  );
 
   /** Calculated attributes whose formula differs from the type's: changed on purpose here (#280). */
   const ownFormulas = useMemo(() => {
@@ -672,6 +706,7 @@ export function NodeAttributePanel({
               valueEditable={node.type === "part"}
               valueLabel={attributeValueLabel}
               allowUnique={projectType === "metamodel" && !isPatternView && node.type !== "part"}
+              suggestions={suggestions}
               emptyText="No attributes yet. Add one to describe properties such as mass or range."
               actions={
                 // Typed elements get their type's attributes when created; this copies
@@ -690,7 +725,7 @@ export function NodeAttributePanel({
                 ) : null
               }
               notice={
-                missingFromType.length > 0 || ownFormulas.length > 0 || ownRanges.length > 0 ? (
+                fromType.length > 0 || ownFormulas.length > 0 || ownRanges.length > 0 ? (
                   <div className="space-y-2">
                     {ownFormulas.map(({ attribute }) => (
                       <div
@@ -734,18 +769,39 @@ export function NodeAttributePanel({
                         </Button>
                       </div>
                     ))}
-                    {missingFromType.length > 0 ? (
+                    {fromType.length > 0 ? (
                   <div
                     className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
-                    data-testid="attributes-missing-from-type"
+                    data-testid={missingFromType.length > 0 ? "attributes-missing-from-type" : "attributes-added-from-type"}
                   >
                     <span>
-                      {nodeTypeLabel} defines {missingFromType.length === 1 ? "an attribute" : `${missingFromType.length} attributes`} this
-                      element does not have: {missingFromType.map((attr) => attr.name).join(", ")}.
+                      {nodeTypeLabel} defines {fromType.length === 1 ? "an attribute" : `${fromType.length} attributes`} this
+                      element {missingFromType.length > 0 ? "does" : "did"} not have: {fromType.map((attr) => attr.name).join(", ")}.
                     </span>
-                    <Button type="button" size="sm" variant="outline" onClick={addMissingFromType} data-testid="button-add-missing-attributes">
-                      Add
-                    </Button>
+                    <div className="flex shrink-0 gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={addMissingFromType}
+                        disabled={missingFromType.length === 0}
+                        data-testid="button-add-missing-attributes"
+                      >
+                        {missingFromType.length > 0 ? "Add" : "Added"}
+                      </Button>
+                      {alsoMissing > 0 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={addMissingToAll}
+                          title={`Also to the ${alsoMissing === 1 ? "other element" : `${alsoMissing} other elements`} of this diagram without it`}
+                          data-testid="button-add-missing-to-all"
+                        >
+                          Add to all {alsoMissing + 1}
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                     ) : null}
                   </div>

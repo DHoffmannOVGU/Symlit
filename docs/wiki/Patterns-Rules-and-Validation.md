@@ -10,7 +10,8 @@ A pattern is a reusable snippet of elements and relationships.
 - **Insert:** pick the pattern and insert it into a diagram; you get new copies of its elements.
   The list shows each pattern's elements on hover, and a search box once it is long.
 - **A name for each copy:** write `{name}` in an element's name or description (for example
-  `Screwing {name}`). Inserting asks for the name and fills it in.
+  `Screwing {name}`). Inserting asks for the name and fills it in. For a pattern saved from a diagram, open it
+  on the *Diagrams* tab and write `{name}` there; the elements it was saved from keep their names.
 - **Slots:** in a pattern, mark an element as a *slot* (element panel) when it is usually there
   already, such as the input product of a joining step. Drag the pattern from the sidebar onto an
   element of the slot's type (or a type that specializes it): that element is used instead of a

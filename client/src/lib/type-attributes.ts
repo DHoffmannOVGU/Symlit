@@ -65,13 +65,33 @@ export function missingTypeAttributes(
   types: TypeWithAttributes[],
   parentMap: Map<string, Set<string>>,
 ): NodeAttribute[] {
+  return missingFrom(elementAttributes, attributesForElementOfType(typeId, types, parentMap));
+}
+
+/** Those of a type's attributes that an element does not have, as {@link missingTypeAttributes} matches them. */
+export function missingFrom(elementAttributes: NodeAttribute[], typeAttributes: NodeAttribute[]): NodeAttribute[] {
+  if (typeAttributes.length === 0) return [];
   const ids = new Set(elementAttributes.map((attr) => attr.id));
   const inheritedIds = new Set(elementAttributes.map((attr) => attr.inheritedFrom?.attrId).filter(Boolean));
-  const names = new Set(elementAttributes.map((attr) => attr.name.trim().toLowerCase()));
-  return attributesForElementOfType(typeId, types, parentMap).filter(
+  const names = new Set(elementAttributes.map((attr) => (attr.name ?? "").trim().toLowerCase()));
+  return typeAttributes.filter(
     (attr) => !ids.has(attr.id) && !inheritedIds.has(attr.id) && !names.has(attr.name.trim().toLowerCase()),
   );
 }
+
+/** {@link attributesForElementOfType} for many elements: each type's attributes are worked out once. */
+export function typeAttributesByType(types: TypeWithAttributes[], parentMap: Map<string, Set<string>>): (typeId: string) => NodeAttribute[] {
+  const known = new Map<string, NodeAttribute[]>();
+  return (typeId) => {
+    let attributes = known.get(typeId);
+    if (!attributes) known.set(typeId, (attributes = attributesForElementOfType(typeId, types, parentMap)));
+    return attributes;
+  };
+}
+
+/** An element's attributes with some of its type's added, and the formulas that read them calculated again. */
+export const withAddedAttributes = (own: NodeAttribute[], added: NodeAttribute[]): NodeAttribute[] =>
+  recalculateDerivedAttributes([...own, ...added.map((attr) => ({ ...attr }))]);
 
 /** A relationship's attributes from its stored data; undefined when it has none. */
 export function relationshipAttributesOf(data: unknown): NodeAttribute[] | undefined {

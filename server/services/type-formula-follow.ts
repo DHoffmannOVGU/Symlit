@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { storage } from "../storage";
 import type { FollowedTypeChanges } from "./metamodel-changes";
+import { readNodes } from "./read-steps";
 import { projectRuleGraph } from "./model-validation";
 import { setNodesData } from "./node-data";
 
@@ -36,7 +37,7 @@ async function refreshCalculatedValues(projectId: number) {
   const project = await storage.getProject(projectId);
   if (!project) return;
   const calculator = new RelatedCalculator(await projectRuleGraph(project));
-  const rows = await db.select({ id: nodes.id, data: nodes.data }).from(nodes).where(eq(nodes.projectId, projectId));
+  const rows = await readNodes(db, eq(nodes.projectId, projectId));
   const updates: Array<{ id: string; data: unknown }> = [];
   for (const row of rows) {
     const data = (row.data ?? {}) as { attributes?: unknown };

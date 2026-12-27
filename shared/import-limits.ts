@@ -3,10 +3,11 @@ export const REQUEST_LIMIT_MB = 10;
 /** What an import may send: a workspace backup holds many projects. */
 export const IMPORT_LIMIT_MB = 100;
 /**
- * How large one project in an import may be. A project is read back in one
- * query, and the embedded database (PGlite) breaks on a query whose answer or
- * values exceed 16 MB: it fails, and so does every query after it until the
- * server restarts. jsonb is about a tenth longer as text than JSON is.
+ * How large one project in an import may be. The embedded database (PGlite)
+ * breaks on a query whose answer or values exceed 16 MB: it fails, and so does
+ * every query after it until the server restarts. A project is read in steps
+ * (server/services/read-steps.ts), but one change to it is one row of the
+ * timeline. jsonb is about a tenth longer as text than JSON is.
  */
 export const PROJECT_LIMIT_MB = 12;
 

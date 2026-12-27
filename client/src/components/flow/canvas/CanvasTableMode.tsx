@@ -1,5 +1,7 @@
 import type { NodeAttribute } from "../types";
-import { isPerEntry, withValue } from "@shared/value-lists";
+import { isPerEntry, unfoldAttributes, withValue } from "@shared/value-lists";
+import { useValueLists } from "@/components/lists/ValueLists";
+import { useMissingTypeAttributes } from "../hooks/useMissingTypeAttributes";
 import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "../panels/node-attribute/MultiselectValue";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
@@ -45,7 +47,7 @@ import type { ProjectType } from "@shared/schema";
 import { getConfiguredMagicNodeTypes, magicNodeTypeCatalog, magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
 import { elementInk, elementTint, withAlpha } from "@/lib/element-colors";
-import { isCalculatedAttribute } from "@shared/related-formula";
+import { isCalculatedAttribute, type GraphAttribute } from "@shared/related-formula";
 import { canHaveRange, rangeProblem, rangeText } from "@shared/attribute-range";
 
 export type NodeTableRow = {
@@ -59,6 +61,8 @@ export type NodeTableRow = {
   isReadOnly: boolean;
   parentId: string;
   attributes: NodeAttribute[];
+  /** Attributes its type defines that the element does not have yet, empty: typing a value adds one (#582). */
+  offered: NodeAttribute[];
   /** The tags model rules give the element. */
   tags: Array<{ label: string; color?: string }>;
 };
@@ -82,12 +86,16 @@ export interface CanvasTableModeProps {
   nodeTableRows: NodeTableRow[];
   /** Attribute names that get a column each. */
   attributeColumns: string[];
+  /** How many elements lack a column's attribute though their type has it, by its name in lower case. */
+  offeredCounts: Map<string, number>;
   /**
    * Called when a field is focused (a dropdown of options opened): its changes from then on,
    * until another field is focused, are one undo step.
    */
   onBeginEdit: () => void;
   onAttributeValueChange: (nodeId: string, attributeId: string, value: string) => void;
+  /** Gives the attribute of this column to every element whose type defines it. */
+  onAddColumnToAll: (name: string) => void;
   filteredNodeTableRows: NodeTableRow[];
   /** Called with the row's id when something is typed in one of its fields (not chosen from a list). */
   onTypeInNode: (id: string) => void;
@@ -128,8 +136,9 @@ const onRowTyping = (typed: () => void) => (event: React.FormEvent) => {
 };
 
 /** The row's attribute in the column of that name. */
-const attributeInColumn = (row: NodeTableRow, name: string) =>
-  row.attributes.find((attr) => attr.name.trim().toLowerCase() === name.toLowerCase());
+const attributeInColumn = (row: NodeTableRow, name: string) => named(row.attributes, name);
+const named = (attributes: NodeAttribute[], name: string) =>
+  attributes.find((attr) => attr.name.trim().toLowerCase() === name.toLowerCase());
 
 /** One attribute value in the elements table, editable in place where that makes sense. */
 function AttributeCell({
@@ -137,11 +146,14 @@ function AttributeCell({
   disabled,
   onBegin,
   onChange,
+  offered,
 }: {
   attribute: NodeAttribute | undefined;
   disabled: boolean;
   onBegin: () => void;
   onChange: (attributeId: string, value: string) => void;
+  /** Its type defines the attribute and the element does not have it yet. */
+  offered: boolean;
 }) {
   // The element does not have this attribute.
   if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
@@ -258,7 +270,10 @@ function AttributeCell({
   const range = canHaveRange(attribute.type) ? rangeText(attribute.range) : "";
   const outOfRange = range ? rangeProblem(attribute) : null;
   return (
-    <TableCell data-testid={`table-attribute-${attribute.name}`}>
+    <TableCell
+      data-testid={`table-attribute-${attribute.name}`}
+      title={offered ? `Its type has "${attribute.name}", this element not yet. A value here adds it; the button in the heading adds it to all.` : undefined}
+    >
       <div className="flex items-center gap-1">
         {field}
         {unit ? <span className="whitespace-nowrap text-xs text-muted-foreground">{unit}</span> : null}
@@ -518,10 +533,11 @@ const ElementRow = memo(function ElementRow({
       {attributeColumns.map((name) => (
         <AttributeCell
           key={name}
-          attribute={attributeInColumn(row, name)}
+          attribute={attributeInColumn(row, name) ?? named(row.offered, name)}
           disabled={isReadOnly}
           onBegin={onBeginEdit}
           onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}
+          offered={!attributeInColumn(row, name) && !!named(row.offered, name)}
         />
       ))}
       <TableCell className="text-right">
@@ -673,6 +689,7 @@ function SortableHead({
   onSort,
   className,
   testId,
+  action,
 }: {
   column: string;
   label: string;
@@ -680,6 +697,8 @@ function SortableHead({
   onSort: (column: string) => void;
   className?: string;
   testId?: string;
+  /** Under the label, such as a button that fills the column. */
+  action?: React.ReactNode;
 }) {
   const sorted = sort?.column === column ? (sort.descending ? "descending" : "ascending") : undefined;
   return (
@@ -697,6 +716,7 @@ function SortableHead({
           <ArrowUpIcon className={cn("h-3.5 w-3.5", !sorted && "opacity-0 group-hover:opacity-40")} aria-hidden />
         )}
       </button>
+      {action}
     </TableHead>
   );
 }
@@ -720,8 +740,10 @@ export function CanvasTableMode({
   onDisplayModeChange,
   nodeTableRows,
   attributeColumns,
+  offeredCounts,
   onBeginEdit,
   onAttributeValueChange,
+  onAddColumnToAll,
   filteredNodeTableRows,
   onTypeInNode,
   nodeTableFilter,
@@ -831,16 +853,32 @@ export function CanvasTableMode({
                     <SortableHead column="type" label="Type" {...elementHead} />
                     <SortableHead column="description" label="Description" className="min-w-[160px]" {...elementHead} />
                     {showTags ? <SortableHead column="tags" label="Tags" className="min-w-[120px]" testId="table-tags-column" {...elementHead} /> : null}
-                    {attributeColumns.map((name) => (
+                    {attributeColumns.map((name) => {
+                      const lacking = offeredCounts.get(name.toLowerCase()) ?? 0;
+                      return (
                       <SortableHead
                         key={name}
                         column={`${ATTRIBUTE_COLUMN}${name}`}
                         label={name}
                         className="min-w-[120px] whitespace-nowrap"
                         testId={`table-attribute-column-${name}`}
+                        action={
+                          lacking > 0 ? (
+                            <button
+                              type="button"
+                              className="block text-xs font-normal text-primary hover:underline"
+                              title={`${lacking === 1 ? "1 element does" : `${lacking} elements do`} not have "${name}" yet, though ${lacking === 1 ? "its type has" : "their type has"} it`}
+                              onClick={() => onAddColumnToAll(name)}
+                              data-testid={`table-add-to-all-${name}`}
+                            >
+                              Add to {lacking}
+                            </button>
+                          ) : null
+                        }
                         {...elementHead}
                       />
-                    ))}
+                      );
+                    })}
                     <TableHead className="w-[90px] text-right">
                       Edit
                     </TableHead>
@@ -1022,24 +1060,30 @@ export function ConnectedCanvasTableMode(
     },
     [snapshotOnFirstChange],
   );
+  const lists = useValueLists();
+  const { missingOf, addToAll } = useMissingTypeAttributes();
   const changeAttributeValue = useCallback((nodeId: string, attributeId: string, value: string) => {
     snapshotOnFirstChange();
     setNodes((current) =>
-      current.map((node) =>
-        node.id === nodeId
-          ? {
-              ...node,
-              data: {
-                ...node.data,
-                // Formulas that use this value give a new result at once:
-                // the table, rules and exports read the stored result.
-                attributes: recalculateDerivedAttributes(withValue(node.data.attributes ?? [], attributeId, value)),
-              },
-            }
-          : node,
-      ),
+      current.map((node) => {
+        if (node.id !== nodeId) return node;
+        const own = node.data.attributes ?? [];
+        // A value for an attribute the element does not have yet brings it from its type.
+        const added = missingOf(node).filter((attribute) => unfoldAttributes([attribute] as GraphAttribute[], lists).some(({ id }) => id === attributeId));
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            // Formulas that use this value give a new result at once:
+            // the table, rules and exports read the stored result.
+            attributes: recalculateDerivedAttributes(withValue([...own, ...added], attributeId, value)),
+          },
+        };
+      }),
     );
-  }, [setNodes, snapshotOnFirstChange]);
+  }, [lists, missingOf, setNodes, snapshotOnFirstChange]);
+  const addColumnToAll = (name: string) =>
+    addToAll((attribute) => named(unfoldAttributes([attribute] as GraphAttribute[], lists) as NodeAttribute[], name) !== undefined);
   return (
     <CanvasTableMode
       {...props}
@@ -1057,6 +1101,7 @@ export function ConnectedCanvasTableMode(
       onInlineEdgeFieldChange={onInlineEdgeFieldChange}
       onBeginEdit={beginEdit}
       onAttributeValueChange={changeAttributeValue}
+      onAddColumnToAll={addColumnToAll}
       onSelectNode={selectNode}
       onSelectEdge={selectEdge}
       onOpenNodePanel={openNodePanel}

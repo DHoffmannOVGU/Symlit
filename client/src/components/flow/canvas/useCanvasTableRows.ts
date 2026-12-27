@@ -11,6 +11,7 @@ import { useFilteredRows } from "./useFilteredRows";
 import { type CustomEdgeData } from "../edges/CustomEdges";
 import { evaluateModelRuleResults } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
+import { useMissingTypeAttributes } from "../hooks/useMissingTypeAttributes";
 
 export interface UseCanvasTableRowsParams {
   nodeTableFilter: string;
@@ -31,6 +32,9 @@ const elementText = (row: NodeTableRow) =>
 const relationshipText = (row: EdgeTableRow) =>
   [row.name, row.type, row.description, row.sourceName, row.targetName].join(" ");
 
+/** An attribute the element does not have yet, as an empty cell to type in. */
+const emptied = (attribute: NodeAttribute): NodeAttribute => ({ ...attribute, value: "", ...(attribute.per ? { values: {} } : {}) });
+
 export function useCanvasTableRows({
   nodeTableFilter,
   edgeTableFilter,
@@ -40,6 +44,7 @@ export function useCanvasTableRows({
   const { isExternalNode, activeModelRules } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const lists = useValueLists();
+  const { missingOf } = useMissingTypeAttributes();
   // The tags model rules give each element right now, as the cards show them.
   const tagsById = useMemo(() => {
     const tags = new Map<string, Array<{ label: string; color?: string }>>();
@@ -69,9 +74,10 @@ export function useCanvasTableRows({
           parentId: node.parentId || data?.typeId || "",
           // One with a value for each entry of a list has a column for each (#473).
           attributes: unfoldAttributes((data?.attributes ?? []) as GraphAttribute[], lists).filter((attr) => attr.name?.trim()) as NodeAttribute[],
+          offered: unfoldAttributes(missingOf(node).map(emptied) as GraphAttribute[], lists) as NodeAttribute[],
         };
       }),
-    [nodes, isExternalNode, lists, tagsById],
+    [nodes, isExternalNode, lists, missingOf, tagsById],
   );
 
   const nameById = useMemo(
@@ -79,12 +85,13 @@ export function useCanvasTableRows({
     [nodes],
   );
 
-  // One column per attribute name, in the order the names first appear.
+  // One column per attribute name, in the order the names first appear. Those that only the types have
+  // so far come last: without a column, a new attribute of a type looks as if it had not arrived (#582).
   const attributeColumns = useMemo(() => {
     const names: string[] = [];
     const seen = new Set<string>();
-    for (const row of nodeTableRows) {
-      for (const attr of row.attributes) {
+    for (const attributes of [...nodeTableRows.map((row) => row.attributes), ...nodeTableRows.map((row) => row.offered)]) {
+      for (const attr of attributes) {
         const key = attr.name.trim().toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
@@ -92,6 +99,15 @@ export function useCanvasTableRows({
       }
     }
     return names;
+  }, [nodeTableRows]);
+
+  /** How many elements lack the attribute of a column that their type defines, by the column's name in lower case. */
+  const offeredCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of nodeTableRows) {
+      for (const name of new Set(row.offered.map((attr) => attr.name.trim().toLowerCase()))) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return counts;
   }, [nodeTableRows]);
 
   const edgeTableRows = useMemo(
@@ -127,6 +143,7 @@ export function useCanvasTableRows({
   return {
     nodeTableRows,
     attributeColumns,
+    offeredCounts,
     filteredNodeTableRows: elements.rows,
     onTypeInNode: elements.keep,
     edgeTableRows,

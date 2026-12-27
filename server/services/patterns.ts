@@ -16,6 +16,7 @@ import { db } from "../db";
 import { edges, nodes, nodeViews, views } from "@shared/schema";
 import { storage } from "../storage";
 import { resolveMetamodel } from "./model-validation";
+import { readNodes } from "./read-steps";
 import { isMagicNodeType } from "@shared/metamodel-setup";
 import { typeParentMap } from "@shared/metamodel-inheritance";
 import { fittingTypes } from "@shared/same-as";
@@ -137,7 +138,7 @@ const originIn = (data: unknown) => (data as { pattern?: PatternOrigin } | null)
 
 /** The model's elements copied from a pattern. */
 async function copiesInProject(projectId: number, patternId: number) {
-  const rows = await db.select().from(nodes).where(eq(nodes.projectId, projectId));
+  const rows = await readNodes(db, eq(nodes.projectId, projectId));
   return rows.filter((row) => originIn(row.data)?.patternId === patternId);
 }
 

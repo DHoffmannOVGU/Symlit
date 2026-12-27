@@ -200,6 +200,8 @@ export function AttributeRowEditor({
                 id={`attr-name-${attr.id}`}
                 value={attr.name}
                 autoFocus={autoFocusName}
+                // A copy's name is there to be typed over.
+                onFocus={autoFocusName ? (e) => e.target.select() : undefined}
                 onChange={(e) =>
                   onAttributeChange(attr.id, "name", e.target.value)
                 }

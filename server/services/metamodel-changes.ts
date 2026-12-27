@@ -5,6 +5,7 @@ import type { TimelineOp } from "@shared/timeline";
 import { changedTypeAttributes, followTypeAttributeChanges, type TypeAttributeChange } from "@shared/type-attributes";
 import { db } from "../db";
 import { setNodesData } from "./node-data";
+import { readNodes } from "./read-steps";
 
 /*
  * What a change to a metamodel does to the models made from it: a renamed
@@ -91,11 +92,10 @@ export async function followTypeChanges(
   while (pending.length > 0) {
     const passedOn: TypeAttributeChange[] = [];
     for (const attrId of Array.from(new Set(pending.map((change) => change.attrId)))) {
-      const rows = await tx
-        .select({ id: nodes.id, projectId: nodes.projectId, type: nodes.type, data: nodes.data })
-        .from(nodes)
-        .innerJoin(projects, eq(nodes.projectId, projects.id))
-        .where(and(eq(projects.userId, userId), sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`));
+      const rows = await readNodes(
+        tx,
+        and(eq(projects.userId, userId), sql`${nodes.data}->'attributes' @> ${JSON.stringify([{ inheritedFrom: { attrId } }])}::jsonb`)!,
+      );
       for (const row of rows) {
         const data = changed.get(row.id)?.data ?? ((row.data ?? {}) as Record<string, unknown>);
         const attributes = followTypeAttributeChanges(data.attributes, pending);

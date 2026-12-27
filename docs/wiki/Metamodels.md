@@ -50,7 +50,7 @@ Double-click a type to edit it:
 
 A new element of the type gets copies of its attributes and follows its style. Later changes to
 the type's attributes mostly do not reach existing elements; their editor offers to add attributes
-the type gained. A changed **range**, or **formula or unit of a calculated attribute**, does reach them: saving the
+the type gained, to one element or to all in the diagram that lack them, and so does the table. A changed **range**, or **formula or unit of a calculated attribute**, does reach them: saving the
 type gives every element whose formula (or unit) is still the type's previous one the new one, and
 recalculates its values, in every model. An element whose formula differs was changed on purpose
 and keeps it; its editor says so and offers **Use the type's**. An element that lacks an attribute

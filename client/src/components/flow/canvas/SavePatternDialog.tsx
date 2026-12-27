@@ -1,3 +1,4 @@
+import { PATTERN_NAME_PLACEHOLDER } from "@shared/routes";
 import type { DiagramEdge } from "../types";
 import type { DiagramNode as Node } from "../types";
 import {
@@ -90,6 +91,10 @@ export function SavePatternDialog({
                     pattern and will keep doing so.
                   </p>
                 ) : null}
+                <p className="text-xs text-muted-foreground" data-testid="text-pattern-name-hint">
+                  To name the parts of each copy, write {PATTERN_NAME_PLACEHOLDER} in their names in the saved pattern, as in
+                  &quot;Pump {PATTERN_NAME_PLACEHOLDER}&quot;. Inserting then asks for the name, such as North.
+                </p>
                 <div className="text-xs text-muted-foreground">
                   Saving {patternSnapshot?.nodes.length ?? 0} elements and{" "}
                   {patternSnapshot?.edges.length ?? 0} relationships.
