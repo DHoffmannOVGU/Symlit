@@ -95,6 +95,15 @@
   sheet's answer names the diagrams (`shownIn`).
 - **Rows can be added in the table** (part of #489): **Add element** under the rows, with the type chosen beside it.
   `Enter` goes to the same column of the next row, `Shift + Enter` to the one before.
+- **A type's new attribute reaches the elements that exist** (#582): the table has a column for every attribute the
+  types define, and a value typed there adds it to the element. **Add to 7** in the heading, or **Add to all 7** in
+  the element's panel, gives it to all elements of the diagram that lack it. After **Add**, the panel's message keeps
+  its place, so that a second click does not hit the bin of the attribute below.
+- **The same value on several relationships** (#567): **On other relationships: + weight, kg** adds an attribute that
+  others in the diagram have, with its unit, ready for the value. Elements offer what was added by hand to others.
+- **Duplicate an attribute** (part of #537), with its formula, unit and range; the copy only needs its name.
+- **Saving a pattern** (part of #517) says where the pattern is, and the dialog says how `{name}` gives the parts of
+  each copy their own names.
 - The Requirements fulfilment template has a third sheet, **Requirements** (#553): one row per system requirement, with
   what satisfies it, also when no stakeholder need leads to it.
 - **More units** (#324, #325, #365, #404, #437): money with prefixes and words
@@ -505,6 +514,9 @@
   a different message on some).
 - **Restoring a metamodel reaches its models**, as saving it does: elements take back the type's formula, unit
   or range, and relationships their name. They kept the later ones, and later changes of the type passed them by.
+- **A project over about 16 MB no longer stops the embedded database** (#529): opening its graph, Validate, an export
+  or the timeline failed, and so did every request after it until a restart. Such a project is now read in steps. A
+  single change of more than 12 MB, such as restoring a very large project to its start, is refused with a message.
 - **A sheet says what it leaves out** (#515): a requirement that no stakeholder need leads to, or that no
   system element satisfies, has no row. It is now named above the table, and under it in the Excel file.
 - **Share links**: a copy is made when *Open a copy* was pressed in that tab. Shared pages ask search engines

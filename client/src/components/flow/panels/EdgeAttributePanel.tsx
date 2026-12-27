@@ -52,9 +52,11 @@ import {
 } from "@shared/equivalence";
 import { RelationCorrespondenceEditor } from "./equivalence/RelationCorrespondenceEditor";
 import { CorrespondenceEditor } from "./equivalence/CorrespondenceEditor";
-import { missingRelationAttributes, type RelationWithAttributes } from "@/lib/type-attributes";
+import { missingRelationAttributes, relationshipAttributesOf, type RelationWithAttributes } from "@/lib/type-attributes";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
+import { useDiagramStore } from "../state/DiagramStoreProvider";
+import { attributeSuggestions } from "../utils/attribute-suggestions";
 import { useAttributeList } from "./node-attribute/useAttributeList";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
@@ -119,6 +121,11 @@ export function EdgeAttributePanel({
   );
   const attributeList = useAttributeList({ relatedState });
   const { attributes, reset: resetAttributes, update: updateAttributes } = attributeList;
+  const otherEdges = useDiagramStore((state) => state.edges);
+  const suggestions = useMemo(
+    () => (isModel ? attributeSuggestions(attributes, otherEdges.filter((other) => other.id !== edgeId).map((other) => relationshipAttributesOf(other.data))) : []),
+    [attributes, edgeId, isModel, otherEdges],
+  );
   const [edgeType, setEdgeType] =
     useState<CustomEdgeData["edgeType"]>("association");
   const [label, setLabel] = useState("");
@@ -416,6 +423,7 @@ export function EdgeAttributePanel({
                 valueEditable={isModel}
                 valueLabel={isModel ? "Value" : "Default value"}
                 typeOptions={RELATIONSHIP_ATTRIBUTE_TYPES}
+                suggestions={suggestions}
                 emptyText={
                   isModel
                     ? "No attributes. Data that belongs to the link itself, such as a cost or a distance, goes here. A number attribute named quantity shows on the line as ×N."

@@ -28,6 +28,8 @@ can be edited in place; calculated values follow at once. When a model rule tags
 tags get a column too, and the filter finds elements by tag.
 Click a column's heading to sort by it, again for the other way round, and a third time for the
 usual order. Empty cells come last, and the order stays while you type in a value.
+An attribute that a type got after its elements were made has a column too: a value typed there adds it to
+the element, and **Add to 7** in the heading adds it to the seven elements of the diagram that lack it.
 `Enter` goes to the same column of the next row, `Shift + Enter` to the one before.
 **Add element** under the rows adds one of the type chosen beside it, with its name ready to be typed over, and
 gives it a free place in the diagram. `Enter` in the last row leads to the button, so a list of names goes in

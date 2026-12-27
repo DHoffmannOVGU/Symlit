@@ -1,5 +1,5 @@
 import { DateInput } from "./DateInput";
-import { Pencil, Trash2 } from "lucide-react";
+import { Copy, Pencil, Trash2 } from "lucide-react";
 import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
 import { displayAttributeValue } from "@shared/attribute-values";
 import { describeLookupTable } from "@shared/lookup-table";
@@ -33,7 +33,11 @@ interface AttributeSummaryRowProps {
   onEntryValuesChange: (values: Record<string, string>) => void;
   onValueChange: (value: string) => void;
   onEdit: () => void;
+  /** Adds a copy of the attribute under another name. */
+  onDuplicate: () => void;
   onRemove: () => void;
+  /** Focus the value's field when shown (an attribute added with only its value to enter). */
+  autoFocusValue?: boolean;
   /** Sets the attribute's metadata (#54). */
   onMetadataChange: (metadata: AttributeMetadataEntry[]) => void;
   /** Sets a number's range, entered or calculated: its lowest and highest value. */
@@ -65,7 +69,9 @@ export function AttributeSummaryRow({
   onEntryValuesChange,
   onValueChange,
   onEdit,
+  onDuplicate,
   onRemove,
+  autoFocusValue = false,
   onMetadataChange,
   onRangeChange,
 }: AttributeSummaryRowProps) {
@@ -147,6 +153,7 @@ export function AttributeSummaryRow({
       );
     }
     const field = {
+      autoFocus: autoFocusValue,
       "aria-label": `${attr.name} ${valueLabel.toLowerCase()}`,
       "data-testid": `input-attr-value-${index}`,
       "data-attribute-name": attr.name,
@@ -245,6 +252,18 @@ export function AttributeSummaryRow({
           data-testid={`button-attr-edit-${index}`}
         >
           <Pencil className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={onDuplicate}
+          title="Duplicate, with its formula and unit"
+          aria-label={`Duplicate ${attr.name || "attribute"}`}
+          data-testid={`button-attr-duplicate-${index}`}
+        >
+          <Copy className="h-3.5 w-3.5" />
         </Button>
         <Button
           type="button"

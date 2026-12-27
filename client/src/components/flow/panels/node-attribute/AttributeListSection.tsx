@@ -8,6 +8,7 @@ import { AttributeEditorDialog } from "./AttributeEditorDialog";
 import { AttributeRowEditor } from "./AttributeRowEditor";
 import { AttributeSummaryRow } from "./AttributeSummaryRow";
 import { attributeTypes } from "./style-presets";
+import type { NodeAttribute } from "../../types";
 import type { AttributeList } from "./useAttributeList";
 
 interface AttributeListSectionProps {
@@ -28,6 +29,8 @@ interface AttributeListSectionProps {
   /** Shown above the list, such as the attributes the type defines that are missing. */
   notice?: ReactNode;
   emptyText: string;
+  /** Attributes others have, each to add with one click, its value then to be entered. */
+  suggestions?: NodeAttribute[];
   /** A type's attributes can be marked unique within the type (#190). */
   allowUnique?: boolean;
 }
@@ -44,6 +47,7 @@ export function AttributeListSection({
   actions,
   notice,
   emptyText,
+  suggestions = [],
   allowUnique = false,
 }: AttributeListSectionProps) {
   const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
@@ -70,6 +74,30 @@ export function AttributeListSection({
         </div>
       </div>
 
+      {suggestions.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid="attribute-suggestions">
+          <span>On other {ownerNoun}s:</span>
+          {suggestions.map((attr) => {
+            const text = `${attr.name.trim()}${attr.unit?.trim() ? `, ${attr.unit.trim()}` : ""}`;
+            return (
+              <Button
+                key={attr.id}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                title={`Add "${text}" to this ${ownerNoun}`}
+                onClick={() => list.handleAddLike(attr)}
+                data-testid={`button-add-suggested-${attr.name.trim()}`}
+              >
+                <Plus className="mr-1 h-3 w-3" />
+                {text}
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
+
       {notice}
 
       {attributes.length === 0 && !notice ? (
@@ -90,6 +118,8 @@ export function AttributeListSection({
               onValueChange={(value) => list.handleAttributeChange(attr.id, "value", value)}
               onEntryValuesChange={(values) => list.handleEntryValuesChange(attr.id, values)}
               onEdit={() => list.openAttributeEditor(attr.id)}
+              autoFocusValue={list.focusValueOf === attr.id}
+              onDuplicate={() => list.handleDuplicateAttribute(attr.id)}
               onRemove={() => list.handleRemoveAttribute(attr.id)}
               onMetadataChange={(metadata) =>
                 list.update((previous) =>

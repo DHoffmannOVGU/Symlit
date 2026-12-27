@@ -36,7 +36,11 @@ test("a change of the pattern reaches the station it was saved from and the one 
   const { project } = await drawnStation(page);
   await openSaveDialog(page);
   await expect(page.getByTestId("checkbox-pattern-first-copy")).toBeChecked();
+  // How the parts of each copy get names of their own, and where the pattern went (#517).
+  await expect(page.getByTestId("text-pattern-name-hint")).toContainText('write {name} in their names in the saved pattern, as in "Pump {name}"');
   await savePattern(page);
+  await expect(page.getByText('Saved as the pattern "Station"', { exact: true })).toBeVisible();
+  await expect(page.getByText("It is on the Diagrams tab, under Patterns.", { exact: false }).first()).toBeVisible();
   const updateButton = page.getByTestId("button-toolbar-update-from-pattern");
   await expect(updateButton).toBeVisible();
 

@@ -7,6 +7,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { DiagramNode as Node } from "../types";
 import { asFirstCopy, originOf, type FirstCopyOrigins } from "@shared/pattern-updates";
 import { api, buildUrl } from "@shared/routes";
+import { useToast } from "@/hooks/use-toast";
 import { apiCall } from "@/lib/api-client";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -25,6 +26,7 @@ export function usePatternCreation({
   const { projectId, projectType, isPatternView } = useDiagramModel();
   const diagramStore = useDiagramStoreApi();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [patternDialogOpen, setPatternDialogOpen] = useState(false);
   const [patternName, setPatternName] = useState("");
   const [patternDescription, setPatternDescription] = useState("");
@@ -131,15 +133,23 @@ export function usePatternCreation({
     setPatternDialogOpen(false);
     setPatternSnapshot(null);
     emitTutorialSignal("pattern-saved");
+    toast({
+      title: `Saved as the pattern "${patternName.trim()}"`,
+      // Only a model's diagram takes copies.
+      description: `It is on the Diagrams tab, under Patterns.${projectType === "instance" && !isPatternView ? " The arrow beside it inserts a copy." : ""}`,
+    });
   }, [
     diagramStore,
     firstCopy,
     follows,
+    isPatternView,
     patternDescription,
     patternName,
     patternSnapshot,
     projectId,
+    projectType,
     queryClient,
+    toast,
   ]);
 
   return {

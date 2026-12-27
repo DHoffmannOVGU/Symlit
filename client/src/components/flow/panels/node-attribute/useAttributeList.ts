@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
-import { displayEntryNames, isCalculatedAttribute, readsModel, storeEntryNames, RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
+import { displayEntryNames, isCalculatedAttribute, readsModel, remapOwnReferences, storeEntryNames, RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
 import type { CheckRelationship } from "@shared/requirement-check";
 import { NotComparableError } from "@shared/value-comparison";
 import { canBePerEntry, isPerEntry } from "@shared/value-lists";
@@ -18,6 +18,7 @@ import {
   MISSING_ATTRIBUTE,
   readsLists,
 } from "../../utils/attribute-formula";
+import { attributeLike } from "../../utils/attribute-suggestions";
 import type { DerivedAttributeStateMap } from "./AttributeRowEditor";
 import {
   buildFormulaDrafts,
@@ -79,6 +80,8 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
   const [editingAttribute, setEditingAttribute] = useState<
     { id: string; isNew: boolean; before: NodeAttribute[] } | null
   >(null);
+  /** The attribute just added with only its value to enter: its field gets the focus. */
+  const [focusValueOf, setFocusValueOf] = useState<string | null>(null);
   const [listOptionDrafts, setListOptionDrafts] = useState<Record<string, string>>({});
   const [formulaDrafts, setFormulaDrafts] = useState<Record<string, string>>({});
   const [formulaAutocomplete, setFormulaAutocomplete] = useState<FormulaAutocompleteState | null>(null);
@@ -187,6 +190,34 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
       ...previous,
       { id, name: "", description: "", value: "", unit: "", type: "number" as const, options: undefined },
     ]);
+  };
+
+  /** Adds an attribute set up like one another element or relationship has, with the value still to enter. */
+  const handleAddLike = (attribute: NodeAttribute) => {
+    const id = `attr_${Date.now()}`;
+    update((previous) => [...previous, normalizeAttribute(attributeLike(attribute, id))]);
+    setFocusValueOf(id);
+  };
+
+  /** Copies an attribute, formula and unit included, and opens the copy to give it its name (#537). */
+  const handleDuplicateAttribute = (id: string) => {
+    const source = attributes.find((attr) => attr.id === id);
+    if (!source) return;
+    const copyId = `attr_${Date.now()}`;
+    const taken = new Set(readable.map((attr) => attr.name.trim().toLowerCase()));
+    const base = `${source.name.trim() || "attribute"} copy`;
+    let name = base;
+    for (let count = 2; taken.has(name.toLowerCase()); count += 1) name = `${base} ${count}`;
+    // The copy is this element's own, not its type's. A Stock that reads its own amount reads the copy's.
+    const { inheritedFrom: _from, ...rest } = source;
+    const copy: NodeAttribute = {
+      ...rest,
+      id: copyId,
+      name,
+      ...(source.formula ? { formula: remapOwnReferences(source.formula, new Map([[id, copyId]])) } : {}),
+    };
+    setEditingAttribute({ id: copyId, isNew: true, before: attributes });
+    update((previous) => previous.flatMap((attr) => (attr.id === id ? [attr, copy] : [attr])));
   };
 
   const handleRemoveAttribute = (id: string) => {
@@ -434,7 +465,10 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     formulaTextareaRefs,
     duplicateAttributeNameSet,
     derivedAttributeState,
+    focusValueOf,
     handleAddAttribute,
+    handleAddLike,
+    handleDuplicateAttribute,
     handleRemoveAttribute,
     handleAttributeChange,
     handlePerChange,
