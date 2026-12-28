@@ -1244,10 +1244,12 @@ describe("the first copy (F1 to F3, #536)", () => {
   const changePattern = async (patternId: number) => {
     const flow = await ok("GET", `/api/views/${patternId}/flow`);
     const meter = uid("meter");
-    flow.nodes[0].data.label = "Renamed";
+    // By name: PostgreSQL may give the elements in any order.
+    const pump = flow.nodes.find((node: Json) => node.data.label.includes("pump"));
+    pump.data.label = "Renamed";
     await ok("POST", `/api/views/${patternId}/sync`, {
       nodes: [...flow.nodes, { id: meter, type: "part", position: { x: 0, y: 300 }, data: { label: "Flow meter", type: "Object" } }],
-      edges: [...flow.edges, { id: uid("edge"), source: flow.nodes[0].id, target: meter, edgeType: "association", data: { label: "has" } }],
+      edges: [...flow.edges, { id: uid("edge"), source: pump.id, target: meter, edgeType: "association", data: { label: "has" } }],
     });
   };
 
