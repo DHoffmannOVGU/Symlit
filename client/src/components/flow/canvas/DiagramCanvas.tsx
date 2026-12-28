@@ -477,7 +477,7 @@ function FlowInner({
           className={`bg-canvas${overview ? " flow-overview" : ""}${isConnecting ? " flow-connecting" : ""}${isConnectionValid === true ? " flow-connecting-valid" : ""}${isConnectionValid === false ? " flow-connecting-invalid" : ""}`}
         >
           <AggregationMarkerDefs />
-          {overview && <OverviewEdges skip={selectedEdgeIds} />}
+          {overview && <OverviewEdges edges={displayEdges} skip={selectedEdgeIds} />}
           {showBackgroundDots && (
             <Background
               variant={BackgroundVariant.Dots}

@@ -3,6 +3,7 @@ import { isEquivalenceEdgeType, readCorrespondences, type AttributeCorrespondenc
 import { withRelationshipAttributes } from "@/lib/type-attributes";
 import type { NodeAttribute } from "../types";
 import type { CustomEdgeData } from "../edges/CustomEdges";
+import { ownLineLook, type LineLook } from "./line-look";
 
 export type ReferencedFlowNode = {
   id: string;
@@ -44,6 +45,7 @@ export type ResolvedReferencedFlow = {
     targetTypeId: string;
     attributes?: NodeAttribute[];
     correspondences?: AttributeCorrespondence[];
+    look?: LineLook;
   }>;
 };
 
@@ -119,6 +121,7 @@ export function resolveReferencedMetamodelFlow({
       const edgeType = getEdgeType(edge.edgeType || edge.type || data?.edgeType);
       const sourceProjectId = nodeProjectIdByRawId.get(edge.source) ?? metamodelId;
       const targetProjectId = nodeProjectIdByRawId.get(edge.target) ?? metamodelId;
+      const look = ownLineLook(data);
 
       return {
         id: `mm:${metamodelId}:${viewId}:${edge.id}`,
@@ -129,6 +132,7 @@ export function resolveReferencedMetamodelFlow({
         targetTypeId: `mm:${targetProjectId}:${edge.target}`,
         ...withRelationshipAttributes(data),
         ...(isEquivalenceEdgeType(edgeType) ? { correspondences: readCorrespondences(data) } : {}),
+        ...(Object.keys(look).length > 0 ? { look } : {}),
       };
     });
 

@@ -415,6 +415,13 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **The relationship panel asks only what counts** (#565): in a model, **Relationship** lists the relationships the
+  metamodel has between the two elements, and picking one gives the line its name, kind and attributes. Typing its
+  name does too. The kind and the Multiplicity tab, which a model does not decide, are gone there, as are the button on
+  the line that switched the kind and the kind's list in the table. Without a metamodel the kind is chosen as before.
+  **Styling** has colour and thickness, and a model's line follows the ones of its relationship in the metamodel until
+  it is given its own. Line style, arrow heads, path type and animation are no longer offered; lines that have
+  them keep them until **Remove** in the panel. **Straighten relationship** also works on a line that Auto layout drew.
 - **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
   and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
   In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a
@@ -500,6 +507,8 @@
   available under Apache-2.0.
 
 ### Fixed
+- Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
+  drawn in the usual colour again.
 - **Colours and symbols from a file**: a relationship is drawn in a plain colour (a name, `#rrggbb`, `rgb()`,
   `hsl()`), else in the default one. A symbol with more than 20,000 shapes, repeated ones included, shows the box.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so

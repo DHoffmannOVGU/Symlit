@@ -110,13 +110,12 @@ const heightOf = (state: ReactFlowState) => state.height;
  * (One big SVG path was tried too: the browser redraws all of it whenever a
  * single line changes, which was slower than the real edges.)
  */
-export function OverviewEdges({ skip }: { skip?: ReadonlySet<string> }) {
+export function OverviewEdges({ edges, skip }: { edges: DiagramEdge[]; skip?: ReadonlySet<string> }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const transform = useStore(transformOf);
   const width = useStore(widthOf);
   const height = useStore(heightOf);
   const nodes = useDiagramStore((state) => state.nodes);
-  const edges = useDiagramStore((state) => state.edges);
   const paths = useMemo(
     () => overviewLineGroups(nodes, edges, skip).map((group) => ({ ...group, path: new Path2D(group.d) })),
     [edges, nodes, skip],

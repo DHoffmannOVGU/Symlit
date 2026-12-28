@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from "react";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
-import type { CustomEdgeData } from "../edges/CustomEdges";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { DiagramToolbar } from "./DiagramToolBar";
@@ -87,9 +86,7 @@ export function CanvasToolbar({
       onDisplayModeChange={onDisplayModeChange}
       canUndo={canUndo}
       canRedo={canRedo}
-      canStraightenEdge={Boolean(
-        (selectedEdge?.data as CustomEdgeData | undefined)?.pathType === "straight",
-      )}
+      canStraightenEdge={selectedEdge !== null}
       canLayoutSelection={selectedNodeIds.length > 1}
       canAutoLayout={nodes.length > 0}
       canSavePattern={canSavePattern}

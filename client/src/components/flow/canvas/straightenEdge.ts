@@ -31,7 +31,8 @@ const getCenter = (rect: ReturnType<typeof getRect>) => ({
 });
 
 /**
- * Compute the anchor/handle changes needed to straighten a straight-path edge
+ * Compute the anchor/handle changes needed to straighten an edge, also one that
+ * Auto layout drew in right angles,
  * so its endpoints share an axis. Returns null when the edge or its endpoints
  * are not eligible for straightening.
  */
@@ -40,7 +41,7 @@ export function computeStraightenedEdge(
   nodes: Node[],
 ): StraightenedEdgePatch | null {
   const edgeData = selectedEdge.data as CustomEdgeData | undefined;
-  if (edgeData?.pathType !== "straight") return null;
+  if (!edgeData) return null;
 
   const sourceNode = nodes.find((node) => node.id === selectedEdge.source);
   const targetNode = nodes.find((node) => node.id === selectedEdge.target);
@@ -134,6 +135,7 @@ export function computeStraightenedEdge(
     data: {
       ...edgeData,
       pathType: "straight",
+      route: undefined,
       sourceAnchor,
       targetAnchor,
     },

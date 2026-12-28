@@ -41,7 +41,7 @@ export function useCanvasTableRows({
 }: UseCanvasTableRowsParams) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const { isExternalNode, activeModelRules } = useDiagramModel();
+  const { isExternalNode, activeModelRules, relationChoiceBetween } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const lists = useValueLists();
   const { missingOf } = useMissingTypeAttributes();
@@ -110,6 +110,7 @@ export function useCanvasTableRows({
     return counts;
   }, [nodeTableRows]);
 
+  const elementById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const edgeTableRows = useMemo(
     () =>
       edges.map((edge) => {
@@ -126,6 +127,7 @@ export function useCanvasTableRows({
             data?.name ||
             [edge.source, edge.target].join(" -> "),
           type: data?.edgeType || edge.type || "",
+          kindFixed: !relationChoiceBetween(elementById.get(edge.source), elementById.get(edge.target)).free,
           source: edge.source,
           target: edge.target,
           sourceName: nameById.get(edge.source) || "(missing element)",
@@ -134,7 +136,7 @@ export function useCanvasTableRows({
           parentId: data?.parentId || edge.source || "",
         };
       }),
-    [edges, nameById],
+    [edges, elementById, nameById, relationChoiceBetween],
   );
 
   const elements = useFilteredRows(nodeTableRows, nodeTableFilter, elementText);

@@ -18,11 +18,6 @@ export interface UseCanvasElementActionsParams {
 }
 
 
-/** Whether an edit gives a relationship another name or kind than it had. */
-const relationshipIdentityChanged = (before: CustomEdgeData, after: Partial<CustomEdgeData>) =>
-  ("label" in after && (after.label ?? "").trim() !== (before.label ?? "").trim()) ||
-  (!!after.edgeType && after.edgeType !== before.edgeType);
-
 export function useCanvasElementActions({
   selectedNodes,
 }: UseCanvasElementActionsParams) {
@@ -99,8 +94,6 @@ export function useCanvasElementActions({
                   ? getEdgeSemanticDefaults(data.edgeType)
                   : {}),
                 ...data,
-                // Another name or kind: no longer the metamodel relationship it was made from.
-                ...(relationshipIdentityChanged(existingData, data) ? { relationId: undefined } : {}),
               });
               return {
                 ...e,
@@ -205,10 +198,11 @@ export function useCanvasElementActions({
         {
           ...existingData,
           ...(field === "name"
-            ? { label: value || undefined }
+            ? // Another name or kind: no longer the metamodel relationship it was made from.
+              { label: value || undefined, relationId: undefined }
             : field === "description"
               ? { description: value || undefined }
-              : { edgeType: value as CustomEdgeData["edgeType"] }),
+              : { edgeType: value as CustomEdgeData["edgeType"], relationId: undefined }),
         },
         { snapshot: field === "type" },
       );
@@ -314,6 +308,7 @@ export function useCanvasElementActions({
       handleSaveEdgeData(edgeId, {
         ...currentData,
         edgeType: nextType,
+        relationId: nextType === currentType ? currentData.relationId : undefined,
         ...getEdgeSemanticDefaults(nextType),
         variability:
           nextType === "aggregation" || nextType === "composition"

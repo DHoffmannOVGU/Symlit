@@ -14,7 +14,10 @@ import { typeParentMap } from "@shared/metamodel-inheritance";
 import { fittingTypes } from "@shared/same-as";
 import { useFlow } from "@/hooks/use-flow";
 import { useModelRules, useView } from "@/hooks/use-views";
-import type { NodeAttribute, NodeData } from "../types";
+import type { DiagramNode, NodeAttribute, NodeData } from "../types";
+import { metaRelationIdOf } from "@shared/relationships";
+import type { LineLook } from "../utils/line-look";
+import { relationChoice, typeIdOf, type RelationChoice } from "../utils/relationship-defaults";
 import { useMetamodelParts } from "../hooks/useMetamodelParts";
 import { useDiagramStore } from "./DiagramStoreProvider";
 
@@ -77,7 +80,7 @@ function useDiagramModelValue({
     referencedMetamodelIds,
     referencedMetamodels,
   });
-  const { availablePartDefNodes, availablePartDefEdges, referencedModelRules, referencedRelationTypes } =
+  const { availablePartDefNodes, availablePartDefEdges, metamodelStatus, referencedModelRules, referencedRelationTypes } =
     metamodelParts;
 
   /** The rules written here: a model's apply to all its diagrams (#530), a metamodel's and a pattern's are the diagram's own. */
@@ -142,6 +145,22 @@ function useDiagramModelValue({
     [availablePartDefEdges],
   );
 
+  /** In a model: the look its metamodels give a relationship, by the id a line records (`relationId`). */
+  const relationLooks = useMemo(() => {
+    const looks = new Map<string, LineLook>();
+    if (projectType !== "instance") return looks;
+    for (const relation of relationEdges) if (relation.look) looks.set(metaRelationIdOf(relation.id), relation.look);
+    return looks;
+  }, [projectType, relationEdges]);
+  /** What a relationship between two elements can be: any kind, or one of the metamodel's (#565). */
+  const relationChoiceBetween = useCallback(
+    (source: DiagramNode | undefined, target: DiagramNode | undefined): RelationChoice =>
+      projectType === "instance" && metamodelStatus === "ready"
+        ? relationChoice(typeIdOf(source, typeMetaById), typeIdOf(target, typeMetaById), fitMap, relationEdges)
+        : { free: true },
+    [fitMap, metamodelStatus, projectType, relationEdges, typeMetaById],
+  );
+
   /** Relationship types allowed here; undefined means "all". */
   const configuredRelationTypes = useMemo<MagicRelationType[] | undefined>(() => {
     if (projectType === "metamodel") return getMetamodelRelationTypes(metamodelSetup);
@@ -183,6 +202,8 @@ function useDiagramModelValue({
       fitMap,
       inheritedBy,
       relationEdges,
+      relationLooks,
+      relationChoiceBetween,
       configuredRelationTypes,
       edgeTypeCycle,
       metamodelDefaultType,
@@ -205,6 +226,8 @@ function useDiagramModelValue({
       fitMap,
       inheritedBy,
       relationEdges,
+      relationLooks,
+      relationChoiceBetween,
       configuredRelationTypes,
       edgeTypeCycle,
       metamodelDefaultType,
