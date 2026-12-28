@@ -5,6 +5,7 @@ import {
   type EdgeProps,
   useStore,
 } from "@xyflow/react";
+import { linePaint } from "@/lib/element-colors";
 import { getNodeIcon } from "@/lib/node-icons";
 import { Pencil as PencilIcon, RefreshCw as RefreshCwIcon, Trash2 as Trash2Icon } from "lucide-react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
@@ -136,7 +137,7 @@ export const BaseCustomEdge = ({
 
   const finalStrokeWidth = edgeData?.strokeWidth ?? (selected ? 3 : 2);
   const finalStrokeColor =
-    edgeData?.strokeColor || (selected ? "hsl(var(--primary))" : DEFAULT_EDGE_STROKE_COLOR);
+    linePaint(edgeData?.strokeColor) || (selected ? "hsl(var(--primary))" : DEFAULT_EDGE_STROKE_COLOR);
   const finalLineStyle = edgeData?.lineStyle;
   const finalAnimated = edgeData?.animated;
   const showToolbar = selected && !isManipulating;
