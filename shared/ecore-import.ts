@@ -747,6 +747,8 @@ export function xmiToProjectFile(
         if (written === undefined) value = typeof raw.value === "string" ? raw.value : "";
         else if (raw.type === "list") value = literal(written);
         else if (raw.type === "number" && written.trim() !== "" && Number.isFinite(Number(written))) value = String(Number(written));
+        // EMF writes a day as its midnight.
+        else if (raw.type === "date") value = written.replace(/T00:00:00(\.0+)?(Z|[+-]\d\d:?\d\d)?$/, "");
         else value = written;
       }
       return { raw, value };
