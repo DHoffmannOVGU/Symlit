@@ -12,9 +12,9 @@ import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
 import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
-import { typeParentMap } from "@shared/metamodel-inheritance";
+import { getTypeAncestors, typeParentMap } from "@shared/metamodel-inheritance";
 import { linkedToTypeAttributes, missingTypeAttributeCopies } from "@shared/type-attributes";
-import { projectSizeProblem } from "@shared/import-limits";
+import { ImportWork, megabytesOf, sizeProblem } from "@shared/import-limits";
 import { db } from "../db";
 import { chunks } from "./chunks";
 import { matchMetamodels, type MatchedMetamodel, type MetamodelComparison } from "./metamodel-match";
@@ -60,12 +60,14 @@ export interface ImportOptions {
   useOwnMetamodels?: boolean;
 }
 
-/** `name`, or the first of "name (imported)", "name (imported 2)", … that is not taken. */
-export function freeImportedName(name: string, taken: Set<string>): string {
+/** `name`, or the first of "name (imported)", "name (imported 2)", … that is not taken. `tried`: the attempts before, by name. */
+export function freeImportedName(name: string, taken: Set<string>, tried = new Map<string, number>()): string {
   if (!taken.has(name)) return name;
-  for (let attempt = 1; ; attempt += 1) {
+  for (let attempt = (tried.get(name) ?? 0) + 1; ; attempt += 1) {
     const candidate = `${name} (imported${attempt === 1 ? "" : ` ${attempt}`})`;
-    if (!taken.has(candidate)) return candidate;
+    if (taken.has(candidate)) continue;
+    tried.set(name, attempt);
+    return candidate;
   }
 }
 
@@ -133,18 +135,33 @@ function readBundle(raw: unknown): { isBackup: boolean; bundle: Bundled[]; file:
   return { isBackup, bundle: [...(parsed.data.referencedMetamodels ?? []), parsed.data], file: parsed.data };
 }
 
+/** The projects' sizes in megabytes, by their id in the file; refuses one that is too large. */
+function checkSizes(bundle: Bundled[]): Map<number, number> {
+  const sizes = new Map<number, number>();
+  for (const entry of bundle) {
+    const size = megabytesOf([entry.views, entry.patterns]);
+    sizes.set(entry.project.id, size);
+    const problem = sizeProblem(entry.project.name, size);
+    if (problem) throw new ProjectFileError(problem);
+  }
+  return sizes;
+}
+
+const newWork = () => new ImportWork((message) => new ProjectFileError(message));
+
 /** The metamodels a file brings along, compared with those the user has (#58). A backup's are always restored. */
 export async function compareFileMetamodels(raw: unknown, userId: number): Promise<MetamodelComparison[]> {
   const { isBackup, bundle, file } = readBundle(raw);
-  return isBackup ? [] : matchMetamodels(bundle.filter((entry) => entry !== file), userId);
+  if (isBackup) return [];
+  checkSizes(bundle);
+  return matchMetamodels(bundle.filter((entry) => entry !== file), userId, newWork());
 }
 
 export async function importProjectFile(raw: unknown, options: ImportOptions): Promise<ImportResult> {
   const { isBackup, bundle: inFile, file } = readBundle(raw);
-  for (const entry of inFile) {
-    const problem = projectSizeProblem(entry);
-    if (problem) throw new ProjectFileError(problem);
-  }
+  const sizes = checkSizes(inFile);
+  const work = newWork();
+  const projectNames = new Map(inFile.map((entry) => [entry.project.id, entry.project.name]));
   const fileProjectIds = new Set(inFile.map((entry) => entry.project.id));
   if (fileProjectIds.size !== inFile.length) {
     throw new ProjectFileError("A project appears twice in the file");
@@ -167,7 +184,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   // The user's metamodels that take the place of the file's, by their id in the file.
   const reused = new Map<number, MatchedMetamodel>();
   if (options.useOwnMetamodels && !isBackup) {
-    for (const { fileId, match } of await matchMetamodels(inFile.filter((entry) => entry !== file), options.userId)) {
+    for (const { fileId, match } of await matchMetamodels(inFile.filter((entry) => entry !== file), options.userId, work)) {
       if (match) reused.set(fileId, match);
     }
   }
@@ -255,13 +272,36 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
     }
   }
   const typeParents = typeParentMap(typeEdges, typeNodes);
+  // The copies can make a small file a large project: what they add counts too.
+  const costOfType = new Map<string, number>();
+  const spendOn = (typeId: string) => {
+    let cost = costOfType.get(typeId);
+    if (cost === undefined) {
+      const ancestors = Array.from(getTypeAncestors(typeId, typeParents));
+      cost = ancestors.reduce((sum, ancestor) => {
+        const attributes = typeAttributes.get(ancestor);
+        return sum + 4 + (Array.isArray(attributes) ? attributes.length : 0);
+      }, 0);
+      costOfType.set(typeId, cost);
+    }
+    work.spend(cost);
+  };
+  const grownSizes = new Map<number, number>();
   for (const [fileId, record] of Array.from(elementRecord)) {
-    if (kindOf.get(elementOwner.get(fileId)!) !== "instance") continue;
+    const owner = elementOwner.get(fileId)!;
+    if (kindOf.get(owner) !== "instance") continue;
     const typeId = record.data.typeId;
     if (typeof typeId !== "string" || !typeAttributes.has(typeId)) continue;
+    spendOn(typeId);
     const linked = linkedToTypeAttributes(record.data.attributes, typeId, typeAttributes, typeParents);
     const copies = missingTypeAttributeCopies(linked, typeId, typeAttributes, typeParents);
     if (copies.length === 0 && linked === record.data.attributes) continue;
+    if (copies.length > 0) {
+      const size = (grownSizes.get(owner) ?? sizes.get(owner)!) + megabytesOf(copies);
+      grownSizes.set(owner, size);
+      const problem = sizeProblem(projectNames.get(owner)!, size);
+      if (problem) throw new ProjectFileError(problem);
+    }
     record.data = { ...record.data, attributes: [...(Array.isArray(linked) ? linked : []), ...copies] };
   }
 
@@ -306,11 +346,12 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
           ),
         )
       : null;
+    const tried = new Map<string, number>();
     for (const entry of bundle) {
       const isMain = entry === file;
       const source = entry.project;
       const givenName = isMain ? options.main?.name : undefined;
-      const name = givenName || (taken ? freeImportedName(source.name, taken) : source.name);
+      const name = givenName || (taken ? freeImportedName(source.name, taken, tried) : source.name);
       taken?.add(name);
       const [project] = await tx
         .insert(projects)

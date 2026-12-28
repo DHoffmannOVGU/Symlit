@@ -960,7 +960,8 @@ const NOT_A_UNIT: ReadonlySet<string> = new Set([...Array.from(JOINING_WORDS), .
  */
 function takeUnits(text: string): { rest: string; found: Map<number, string> } {
   const found = new Map<number, string>();
-  const pieces = /\[[^\]]*\]|"[^"]*"|“[^”]*”|„[^“”]*[“”]|[A-Za-z_][A-Za-z0-9_]*|(\d+(?:\.\d+)?|\.\d+)(\s*)([^\s\d()[\],<>=!"“„^*+-][^\s()[\],<>=!"“„*+]*)?/g;
+  // An unclosed bracket or quote takes the rest: it is looked for once, and reported when the text is read.
+  const pieces = /\[[^\]]*(?:\]|$)|"[^"]*(?:"|$)|“[^”]*(?:”|$)|„[^“”]*(?:[“”]|$)|[A-Za-z_][A-Za-z0-9_]*|(\d+(?:\.\d+)?|\.\d+)(\s*)([^\s\d()[\],<>=!"“„^*+-][^\s()[\],<>=!"“„*+]*)?/g;
   let before = "";
   const rest = text.replace(pieces, (piece: string, number: string | undefined, space: string, unit: string | undefined, start: number) => {
     const isTime = before === "at";

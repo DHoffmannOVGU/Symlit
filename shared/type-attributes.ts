@@ -107,13 +107,19 @@ export function linkedToTypeAttributes(
       .filter((attribute) => typeof attribute.id === "string" && nameKey(attribute) !== "")
       .map((attribute) => ({ attribute, nodeId: ancestor })),
   );
+  // The nearest of each id and name.
+  const byId = new Map<unknown, (typeof definitions)[number]>();
+  const byName = new Map<string, (typeof definitions)[number]>();
+  for (const definition of definitions) {
+    if (!byId.has(definition.attribute.id)) byId.set(definition.attribute.id, definition);
+    const name = nameKey(definition.attribute);
+    if (!byName.has(name)) byName.set(name, definition);
+  }
   let changed = false;
   const next = own.map((raw) => {
     if (!raw || typeof raw !== "object" || (raw as StoredAttribute).inheritedFrom) return raw;
     const attribute = raw as StoredAttribute;
-    const definition =
-      definitions.find((candidate) => candidate.attribute.id === attribute.id) ??
-      definitions.find((candidate) => nameKey(candidate.attribute) === nameKey(attribute));
+    const definition = byId.get(attribute.id) ?? byName.get(nameKey(attribute));
     if (!definition || definition.attribute.type !== attribute.type) return raw;
     changed = true;
     const range = "range" in attribute ? undefined : cleanRange(definition.attribute.range);

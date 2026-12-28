@@ -500,6 +500,8 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
+  import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
 - **Colours and symbols from a file**: a relationship is drawn in a plain colour (a name, `#rrggbb`, `rgb()`,
   `hsl()`), else in the default one. A symbol with more than 20,000 shapes, repeated ones included, shows the box.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
