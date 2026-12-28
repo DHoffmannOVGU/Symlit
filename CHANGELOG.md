@@ -500,6 +500,9 @@
   available under Apache-2.0.
 
 ### Fixed
+- **How much a model may calculate** has a limit, far above the largest models built so far. Beyond it Validate
+  says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
+  a unit has at most 300 characters, and a very long name gets no "did you mean".
 - **Colours and symbols from a file**: a relationship is drawn in a plain colour (a name, `#rrggbb`, `rgb()`,
   `hsl()`), else in the default one. A symbol with more than 20,000 shapes, repeated ones included, shows the box.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so

@@ -85,7 +85,7 @@ function withEntriesAsAttributes<View extends ViewWithAttributes>(views: View[],
   // Formulas read such an attribute by its own id, which none of the ones written has.
   const names = new Map(views.flatMap((view) => [...view.nodes, ...view.edges]).flatMap(({ data }) => attributesOf(data).filter(isPerEntry).map(({ id, name }) => [id, name] as const)));
   const formulaText = (formula: string) =>
-    displayEntryNames(formula, lists).replace(/\[attr:([^\]]+)\]/g, (reference, id: string) => (names.has(id) ? `[${names.get(id)}]` : reference));
+    displayEntryNames(formula, lists).replace(/\[attr:([^\]]+)(?:\]|$)/g, (reference, id: string) => (reference.endsWith("]") && names.has(id) ? `[${names.get(id)}]` : reference));
   const written = <Holder extends { data?: unknown }>(holder: Holder): Holder => {
     const attributes = attributesOf(holder.data);
     if (attributes.length === 0) return holder;

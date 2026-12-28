@@ -6,8 +6,9 @@
  * the whole model has are told: a filter that finds nothing among the related
  * elements can be meant to.
  */
+import { Work } from "./calculation-work";
 import { literalValue, pathExpressions, readFormula, readOptionsOf, type CompareExpr, type Expr, type ReferenceExpr } from "./expression";
-import { closestName } from "./closest-name";
+import { closestName, LOOKING_FOR_NAMES } from "./closest-name";
 import { quoteText } from "./formula";
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
 import { isCalculatedAttribute, nameAsWritten, type GraphElement, type RelatedCalculator, type RelatedGraph } from "./related-formula";
@@ -100,10 +101,19 @@ export function unmatchedNameIssues(graph: RelatedGraph, calculator: RelatedCalc
     if (isMissing(name)) missing.set(read, { name, moment: "" });
   }
 
+  const known = graph.elements.map((each) => each.name ?? "").filter(Boolean);
+  const work = new Work(LOOKING_FOR_NAMES);
+  // Many formulas look for the same name.
+  const suggestions = new Map<string, string | null>();
+  const suggestionFor = (name: string): string | null => {
+    const suggestion = suggestions.has(name) ? suggestions.get(name)! : closestName(name, known, work);
+    suggestions.set(name, suggestion);
+    return suggestion;
+  };
   const problems = looks.flatMap(({ element, attribute, formula, text, read }): FormulaProblem[] => {
     const found = read ? missing.get(read) : text !== undefined && isMissing(text) ? { name: text, moment: "" } : undefined;
     if (!found) return [];
-    const suggestion = closestName(found.name, graph.elements.map((each) => each.name ?? "").filter(Boolean));
+    const suggestion = suggestionFor(found.name);
     const from = read ? nameWritten(calculator, read) : "";
     const problem = `it looks for an element named ${quoteText(found.name)}${from}${found.moment}, but no element of the model has that name${suggestion ? ` (did you mean ${quoteText(suggestion)}?)` : ""}`;
     return [{ attribute, formula, problem, elementId: element.id, elementName: element.name }];

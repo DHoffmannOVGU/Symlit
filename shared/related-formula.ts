@@ -7,6 +7,7 @@
  * Everything here works on a plain graph of elements and relationships, so
  * the editor (with unsaved changes) and the server (exports) calculate alike.
  */
+import { TooMuchWorkError, unlessTooMuch, weightOf, Work } from "./calculation-work";
 import { isCalculatedKind } from "./attribute-kinds";
 import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
@@ -931,7 +932,11 @@ export class RelatedCalculator {
   /** Whether any attribute was unfolded over a list; without one, nothing is looked for. */
   private readonly hasLists: boolean;
 
-  constructor(private readonly graph: RelatedGraph) {
+  constructor(
+    private readonly graph: RelatedGraph,
+    /** What is calculated so far; a graph is given up as a whole when it takes too much. */
+    readonly work = new Work(),
+  ) {
     this.hasLists = [...graph.elements, ...graph.relationships].some((holder) => holder.attributes?.some((attribute) => attribute.of));
     this.typeParents = graph.typeParents;
     this.typeNames = graph.typeNames;
@@ -977,6 +982,14 @@ export class RelatedCalculator {
       found = reach();
       this.reachedInMoments.set(key, found);
     }
+    return found;
+  }
+
+  /** As `related`, counted: what a calculation takes. */
+  private take(elementId: string, selector: RelatedSelector): RelatedElement[] {
+    const found = this.related(elementId, selector);
+    const passed = selector.along ? found.length : (this.outgoing.get(elementId)?.length ?? 0) + (this.incoming.get(elementId)?.length ?? 0);
+    this.work.spend(1 + passed / 10);
     return found;
   }
 
@@ -1118,7 +1131,8 @@ export class RelatedCalculator {
             error instanceof NotComparableError ||
             error instanceof DifferingValuesError ||
             error instanceof UnusableValueError ||
-            error instanceof NoDivisorError
+            error instanceof NoDivisorError ||
+            error instanceof TooMuchWorkError
           ) {
             problems.push({
               elementId,
@@ -1159,7 +1173,7 @@ export class RelatedCalculator {
   private waitingLoopProblems(waiting: Array<{ elementId: string; attribute: GraphAttribute }>): FormulaLoopProblem[] {
     if (waiting.length === 0) return [];
     const probe: LoopProbe = { waits: [], loops: [] };
-    const prober = new RelatedCalculator(this.graph);
+    const prober = new RelatedCalculator(this.graph, new Work(this.work.limit));
     prober.probe = probe;
     const waitsOfLoop = new Map<number, Set<string>>();
     const found: Array<{ elementId: string; attribute: GraphAttribute; loop: number }> = [];
@@ -1322,6 +1336,7 @@ export class RelatedCalculator {
       }
       if (!formula) throw new Error("Formula is required.");
       const node = this.parse(formula, attribute.type, attribute.of);
+      this.spendOn(node, element);
       const frame: Frame = { focus: element, own: element, top: true, exclude: attribute.id, explanations: explaining };
       // Every reference is found before anything is calculated, so that a mistake shows even while an input is empty.
       const resolved = this.resolveAll(node, frame);
@@ -1363,6 +1378,17 @@ export class RelatedCalculator {
     }
   }
 
+  /** Counts an expression calculated on an element, whose attributes are searched for each it reads. */
+  private spendOn(node: Expr | null, element: GraphElement) {
+    this.work.spend(node ? weightOf(node) * (1 + element.attributes.length / 20) : 1);
+  }
+
+  /** As `spendOn`, for a related element looked at: that takes a frame, its references and its value of their own. */
+  private spendOnRelated(node: Expr | null, candidate: GraphElement) {
+    this.work.spend(4);
+    this.spendOn(node, candidate);
+  }
+
   private remember(key: string, memo: Memo) {
     this.memo.set(key, memo);
     this.solving?.written.push(key);
@@ -1394,7 +1420,9 @@ export class RelatedCalculator {
     if (attribute.type === "check") return null;
     const ROUNDS = 1000;
     // What the failed first try remembered is the loop's error: forget it.
-    for (const [memoKey, memo] of this.memo.entries()) {
+    const known = this.memo.entries();
+    this.work.spend(known.length / 10);
+    for (const [memoKey, memo] of known) {
       if ("error" in memo && memo.error instanceof CircularFormulaError) this.memo.delete(memoKey);
     }
     const from = this.stack.length - 1;
@@ -1669,6 +1697,7 @@ export class RelatedCalculator {
       const known = amounts.get(key);
       if (known !== undefined) return known;
       let amount = 0;
+      this.spendOnRelated(node.value, candidate);
       const onRoute: Frame = { focus: candidate, own: frame.own, top: false };
       let resolved: Resolutions | null = null;
       try {
@@ -1688,7 +1717,7 @@ export class RelatedCalculator {
     const branchesOf = (from: GraphElement) => {
       let known = branches.get(from.id);
       if (!known) {
-        const next = this.related(from.id, selector);
+        const next = this.take(from.id, selector);
         if (!by) {
           known = next.map((candidate) => ({ next: candidate, weight: 1 }));
         } else {
@@ -1710,6 +1739,7 @@ export class RelatedCalculator {
     const path: RelatedElement[] = [];
     const walk = (current: RelatedElement, before: number, weight: number) => {
       steps += 1;
+      this.work.spend();
       if (steps > ROUTE_STEP_LIMIT) {
         throw new Error(`There are too many routes along ${along} from ${element.name || "this element"} to follow one by one.`);
       }
@@ -1829,11 +1859,14 @@ export class RelatedCalculator {
   private aggregate(frame: Frame, node: AggregateExpr): { value: FormulaValue; explanation: AggregateExplanation } {
     const element = frame.focus;
     const [step] = node.path;
-    const related = this.related(element.id, step.selector);
+    const related = this.take(element.id, step.selector);
     // In where, [x] reads the related element, and own [x] the element the formula belongs to.
     const where = step.where;
     const matching = where
-      ? related.filter((candidate) => ofRelated(candidate, () => this.truth(where, { focus: candidate, own: frame.own, top: false }, true)))
+      ? related.filter((candidate) => {
+          this.spendOnRelated(where, candidate);
+          return ofRelated(candidate, () => this.truth(where, { focus: candidate, own: frame.own, top: false }, true));
+        })
       : related;
     const explanation: AggregateExplanation = { used: [], leftOut: related.length - matching.length, without: 0 };
     if (node.fn === "count") {
@@ -1848,6 +1881,7 @@ export class RelatedCalculator {
     // The first related element without a value, which list and only left out.
     let gap: unknown = null;
     for (const candidate of matching) {
+      this.spendOnRelated(taken, candidate);
       const each: Frame = { focus: candidate, own: frame.own, top: false, reads: texts ? "text" : "taken" };
       // A related element without the attribute added up (nor its relationship) does not take part.
       let resolved: Resolutions;
@@ -1888,9 +1922,13 @@ export class RelatedCalculator {
     if (node.sharesOut) {
       const items = values.map((value, index) => ({ name: explanation.used[index], value: numberOf(value) }));
       const total = numberOf(this.valueIn(node.sharesOut.total, frame));
+      // One round over all of them for each it is off by.
+      this.work.spend((items.length * items.length) / 100);
       if (items.every((item) => item.value === 0)) throw new FormulaPendingError("The values to share out by are all 0.");
       return { value: findDivisor(items, total, node.sharesOut.method), explanation };
     }
+    // A list of lists grows with every step.
+    if (texts) this.work.spend(values.reduce((sum: number, value) => sum + (typeof value === "string" ? value.length : 0), 0) / 10);
     // Reading a formula gives a divisor its total, so what is left takes only the values.
     return { value: aggregateValues(node.fn as Exclude<typeof node.fn, "divisor">, values), explanation };
   }
@@ -1908,9 +1946,15 @@ export class RelatedCalculator {
     const [step] = node.path;
     const { where } = step;
     const reads = node.fn === "list" || node.fn === "only" ? "text" : "taken";
-    let candidates = this.related(elementId, step.selector);
+    let candidates: RelatedElement[];
     try {
-      if (where) candidates = candidates.filter((candidate) => this.truth(where, { focus: candidate, own, top: false }, true));
+      candidates = this.take(elementId, step.selector);
+      if (where) {
+        candidates = candidates.filter((candidate) => {
+          this.spendOnRelated(where, candidate);
+          return this.truth(where, { focus: candidate, own, top: false }, true);
+        });
+      }
     } catch {
       return [];
     }
@@ -2125,6 +2169,7 @@ export class RelatedCalculator {
   /** A part of a stock's formula, with whose it is in what goes wrong. */
   private stockPart(stock: StockPlace, node: Expr): number {
     try {
+      this.spendOn(node, stock.element);
       return numberOf(this.valueIn(node, { focus: stock.element, own: stock.element, top: true }));
     } catch (error) {
       const named = `"${stock.attribute.name}" of ${stock.element.name || "an element"}: ${(error as Error).message}`;
@@ -2137,6 +2182,8 @@ export class RelatedCalculator {
   private ratesIn(moment: Moment, stocks: StockPlace[]) {
     const nodes = stocks.map((stock) => this.stockNode(stock));
     return (values: number[]) => {
+      // The solver asks once for each stock, and then solves as many equations.
+      this.work.spend((stocks.length * stocks.length) / 100);
       stocks.forEach((stock, index) => moment.stocks.set(stock.key, values[index]));
       moment.memo.clear();
       moment.failed.clear();
@@ -2215,6 +2262,8 @@ export class RelatedCalculator {
 
   /** The amounts at which none of these stocks changes, in a moment. */
   private settleIn(moment: Moment, stocks: StockPlace[], start: number[]): number[] {
+    // Whether it stays there is found by solving the equations once for each stock.
+    this.work.spend(stocks.length ** 4 / 3000);
     const rates = this.ratesIn(moment, stocks);
     const sizes = (values: number[]) => values.map((value) => Math.abs(value));
     let settled = settle(rates, start, sizes(start));
@@ -2983,8 +3032,9 @@ export class RelatedCalculator {
     for (const path of paths) {
       const [step] = path.path;
       const parts = path.kind === "quantified" ? [step.where, path.has] : [path.value, step.where];
-      for (const candidate of this.related(frame.focus.id, step.selector)) {
+      for (const candidate of this.take(frame.focus.id, step.selector)) {
         for (const part of parts) {
+          this.spendOnRelated(part, candidate);
           const list = part && this.listRead(part, { focus: candidate, own: frame.own, top: false });
           if (list) return list;
         }
@@ -3001,7 +3051,7 @@ export class RelatedCalculator {
   conditionsFor(element: GraphElement, condition: Expr, own: GraphElement = element): Array<{ entry: string | null; condition: Expr }> {
     let known = this.conditions.get(condition);
     if (!known) this.conditions.set(condition, (known = new Map()));
-    const list = this.listRead(condition, { focus: element, own, top: own === element });
+    const list = unlessTooMuch(() => this.listRead(condition, { focus: element, own, top: own === element }), null);
     if (!list) return [{ entry: null, condition }];
     return list.entries.map((entry) => {
       const found = known!.get(entry.id) ?? forEntry(condition, { list: list.id, id: entry.id });
@@ -3100,12 +3150,19 @@ export class RelatedCalculator {
    * both make the result not calculated yet.
    */
   meets(element: GraphElement, condition: Expr, strict = false, own: GraphElement = element): boolean {
-    return this.truth(condition, { focus: element, own, top: own === element }, strict) === true;
+    const holds = () => {
+      this.spendOn(condition, element);
+      return this.truth(condition, { focus: element, own, top: own === element }, strict) === true;
+    };
+    return strict ? holds() : unlessTooMuch(holds, false);
   }
 
-  /** As `meets` for a rule, but undefined when the condition cannot be decided. */
+  /** As `meets` for a rule, but undefined when the condition cannot be decided, also because that takes too much. */
   verdict(element: GraphElement, condition: Expr, own: GraphElement = element): Verdict {
-    return this.truth(condition, { focus: element, own, top: own === element }, false);
+    return unlessTooMuch(() => {
+      this.spendOn(condition, element);
+      return this.truth(condition, { focus: element, own, top: own === element }, false);
+    }, undefined);
   }
 
   /** Why a side of a rule's comparison cannot be calculated; null when it can, or only reads an empty value. */
@@ -3136,6 +3193,7 @@ export class RelatedCalculator {
       return null;
     } catch (error) {
       if (error instanceof NotComparableError) return error.message;
+      if (error instanceof TooMuchWorkError) return null;
       throw error;
     }
   }
@@ -3171,14 +3229,20 @@ export class RelatedCalculator {
     strict = false,
   ): { kept: RelatedElement[]; matching: RelatedElement[]; undecided: RelatedElement[] } {
     const [step] = node.path;
-    const candidates = this.related(element.id, step.selector);
+    const candidates = this.take(element.id, step.selector);
     // In where and has, [x] reads the related element; own [x] stays the formula's or rule's element.
     const holds = (condition: Expr | null, candidate: RelatedElement): Verdict =>
       !condition || ofRelated(candidate, () => this.truth(condition, { focus: candidate, own, top: false }, strict));
     const looked = candidates
-      .map((candidate) => ({ candidate, where: holds(step.where, candidate) }))
+      .map((candidate) => {
+        this.spendOnRelated(step.where, candidate);
+        return { candidate, where: holds(step.where, candidate) };
+      })
       .filter(({ where }) => where !== false)
-      .map(({ candidate, where }) => ({ candidate, where, has: holds(node.has, candidate) }));
+      .map(({ candidate, where }) => {
+        this.spendOnRelated(node.has, candidate);
+        return { candidate, where, has: holds(node.has, candidate) };
+      });
     const those = (test: (one: { where: Verdict; has: Verdict }) => boolean) => looked.filter(test).map(({ candidate }) => candidate);
     return {
       kept: those(({ where }) => where === true),
@@ -3503,7 +3567,7 @@ export const readsModel = (attribute: { type?: string; formula?: unknown; per?: 
   attribute.type === "related" ||
   attribute.type === "stock" ||
   attribute.type === "check" ||
-  (attribute.type === "derived" && typeof attribute.formula === "string" && /\b(time|at|source|target)\b/i.test(attribute.formula.replace(/\[[^\]]*\]|"[^"]*"/g, " ")));
+  (attribute.type === "derived" && typeof attribute.formula === "string" && /\b(time|at|source|target)\b/i.test(attribute.formula.replace(/\[[^\]]*(?:\]|$)|"[^"]*(?:"|$)/g, " ")));
 
 /**
  * An element's stored data with the values of its calculated attributes
@@ -3735,7 +3799,8 @@ export function displayRelatedFormula(storedText: string, context: RelatedFormul
   if (!parts) {
     // Not readable: show what can be shown.
     return stored
-      .replace(/\[(attr:[^\]]+)\]/g, (match, raw: string) => {
+      .replace(/\[(attr:[^\]]+)(?:\]|$)/g, (match, raw: string) => {
+        if (!match.endsWith("]")) return match;
         const name = nameOf(raw.slice(ATTRIBUTE_REFERENCE_PREFIX.length), null);
         return name ? `[${name}]` : match;
       })
@@ -3787,7 +3852,8 @@ export function unlinkedRelatedReferences(stored: string, context?: Pick<Related
 export function remapOwnReferences(formula: string, ids: Map<string, string>): string {
   const references = partsOf(formula)?.references ?? null;
   if (!references) {
-    return formula.replace(/\[(attr:[^\]]+)\]/g, (match, raw: string) => {
+    return formula.replace(/\[(attr:[^\]]+)(?:\]|$)/g, (match, raw: string) => {
+        if (!match.endsWith("]")) return match;
       const next = ids.get(raw.slice(ATTRIBUTE_REFERENCE_PREFIX.length));
       return next ? `[${ATTRIBUTE_REFERENCE_PREFIX}${next}]` : match;
     });

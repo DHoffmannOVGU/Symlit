@@ -223,6 +223,9 @@ const multiply = (into: Dimension, by: Dimension, power: number) => {
   }
 };
 
+/** Longer ones are no units, and reading them takes long. */
+const LONGEST_UNIT = 300;
+
 /**
  * Reads a unit text: factors joined by "·", "*", "." or a space, one "/"
  * (everything after it divides), powers as "²", "^2", "-1" or "^1.5". Undefined for
@@ -231,7 +234,7 @@ const multiply = (into: Dimension, by: Dimension, power: number) => {
  */
 export function parseUnit(text: string | undefined | null): Unit | undefined {
   const written = (text ?? "").trim();
-  if (!written) return undefined;
+  if (!written || written.length > LONGEST_UNIT) return undefined;
   // On its own "mK" is a millikelvin; within a unit it is metre kelvin (W/mK).
   if (written === "mK") return { dimension: { [TEMP]: 1 }, scale: 0.001, text: written };
   const normalized = written

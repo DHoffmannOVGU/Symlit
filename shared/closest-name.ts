@@ -1,29 +1,51 @@
 /** Finds the name that was probably meant by a misspelt one ("did you mean"). */
+import { unlessTooMuch, Work } from "./calculation-work";
 
 const keyOf = (name: string) => name.trim().toLowerCase();
 
-/** The number of single-letter edits between two names (for "did you mean"). */
-function editDistance(a: string, b: string): number {
+/** Longer texts are no misspelt names, and comparing two of them takes their lengths multiplied. */
+const LONGEST_NAME = 100;
+
+/** What looking for names may do altogether, in steps: 500 misspelt names of 10 letters among 1,000 take a third. */
+export const LOOKING_FOR_NAMES = 1_000_000;
+
+/** The number of single-letter edits between two names (for "did you mean"), or Infinity when it is more than `most`. */
+function editDistance(a: string, b: string, most: number): number {
+  if (Math.abs(a.length - b.length) > most) return Infinity;
   const row = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i += 1) {
     let previous = row[0];
     row[0] = i;
+    let least = i;
     for (let j = 1; j <= b.length; j += 1) {
       const kept = row[j];
       row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
       previous = kept;
+      least = Math.min(least, row[j]);
     }
+    // It never gets less from one letter to the next.
+    if (least > most) return Infinity;
   }
-  return row[b.length];
+  return row[b.length] > most ? Infinity : row[b.length];
 }
 
-/** The known name closest to a misspelt one, when it is close enough to be a typo. */
-export function closestName(name: string, known: Iterable<string>): string | null {
+/**
+ * The known name closest to a misspelt one, when it is close enough to be a typo.
+ * `work` is shared by a caller that asks for many names; once it is used up there is no suggestion.
+ */
+export function closestName(name: string, known: Iterable<string>, work = new Work(LOOKING_FOR_NAMES)): string | null {
   const key = keyOf(name);
-  let best: { name: string; distance: number } | null = null;
-  for (const candidate of Array.from(known)) {
-    const distance = editDistance(key, keyOf(candidate));
-    if (distance <= Math.max(1, Math.floor(key.length / 4)) && (!best || distance < best.distance)) best = { name: candidate, distance };
-  }
-  return best?.name ?? null;
+  if (key.length > LONGEST_NAME) return null;
+  const most = Math.max(1, Math.floor(key.length / 4));
+  return unlessTooMuch(() => {
+    let best: { name: string; distance: number } | null = null;
+    for (const candidate of Array.from(known)) {
+      // Comparing 200 letters takes about a microsecond, a step.
+      work.spend(0.1 + (Math.abs(key.length - candidate.length) > most ? 0 : (key.length * candidate.length) / 200));
+      const distance = editDistance(key, keyOf(candidate), best ? best.distance - 1 : most);
+      if (distance !== Infinity) best = { name: candidate, distance };
+      if (best?.distance === 0) break;
+    }
+    return best?.name ?? null;
+  }, null);
 }
