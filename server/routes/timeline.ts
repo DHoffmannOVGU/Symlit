@@ -5,11 +5,9 @@ import { recordRelationshipLinks } from "../services/relationship-links";
 import { refreshFollowedProjects } from "../services/type-formula-follow";
 import { storage } from "../storage";
 import {
-  createSessionGroup,
   deleteGroup,
   endGroup,
   getTimeline,
-  moveSteps,
   restoreTimeline,
   startDomain,
   startSession,
@@ -56,7 +54,7 @@ export function registerTimelineRoutes(app: Express) {
   app.post(api.timeline.startSession.path, async (req, res) => {
     try {
       const input = api.timeline.startSession.input.parse(req.body ?? {});
-      res.status(201).json(await startSession(Number(req.params.projectId), input.name));
+      res.status(201).json(await startSession(Number(req.params.projectId), input));
     } catch (err) {
       sendError(res, err);
     }
@@ -66,24 +64,6 @@ export function registerTimelineRoutes(app: Express) {
     try {
       const input = api.timeline.startDomain.input.parse(req.body);
       res.status(201).json(await startDomain(Number(req.params.projectId), input));
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-
-  app.post(api.timeline.createSessionGroup.path, async (req, res) => {
-    try {
-      const input = api.timeline.createSessionGroup.input.parse(req.body);
-      res.status(201).json(await createSessionGroup(Number(req.params.projectId), input));
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-
-  app.post(api.timeline.moveSteps.path, async (req, res) => {
-    try {
-      const input = api.timeline.moveSteps.input.parse(req.body);
-      res.json(await moveSteps(Number(req.params.projectId), input));
     } catch (err) {
       sendError(res, err);
     }

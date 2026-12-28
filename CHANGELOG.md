@@ -326,13 +326,10 @@
   after any step (read-only), and restore the project to that point; a
   restore is a step itself, so it can be undone. A deleted diagram comes back
   by restoring to before its deletion.
-- Session groups on the timeline: one per stretch of work. A new session
+- Sessions on the timeline: one per stretch of work. A new session
   starts after a break of 30 minutes, or when you start and name one.
-- Steps can be moved to another session, or to a new one made for them: choose
-  them on the timeline and pick the session. Their place in the timeline and
-  the model stay as they are.
-- Sessions can be grouped under a name (a workshop week, a sprint) and shown
-  as a lane of their own; a group can be renamed and dissolved.
+- A session can be started at an earlier step: look back at the step and choose
+  **Start a session here**. The session after it can be made to begin there instead.
 - Domain groups on the timeline: phases such as Conceptual and Mechanical.
   Starting a phase ends the one before; a phase can begin at an earlier step,
   and be renamed, recoloured, ended or removed.
@@ -401,6 +398,10 @@
   models leave it out.
 
 ### Removed
+- **Session groups and moving single steps on the timeline** (#580): a domain phase takes any name and spans several
+  sessions, and a session can now be started at an earlier step. Sessions that were in a group keep its name in front
+  of their own ("Workshop week: Design review", migration 0016). API: `/timeline/session-groups` and
+  `/timeline/move-steps` are gone; `fromStepId` on `POST /timeline/sessions` and `PATCH /timeline/groups/:groupId` is new.
 - Flow mode: playing a diagram's behaviour (the Flow button, start and end
   marks, the run's times on the elements), the *Flow diagram* setting of a
   diagram and Validate's flow checks. Symlit calculates over a model's

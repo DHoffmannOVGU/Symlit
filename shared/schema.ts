@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { relations, sql } from "drizzle-orm";
-import { pgTable, text, integer, serial, jsonb, timestamp, primaryKey, index, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, serial, jsonb, timestamp, primaryKey, index, } from "drizzle-orm/pg-core";
 import type { MetamodelSetup } from "./metamodel-setup";
 import {
   insertProjectSchema,
@@ -112,8 +112,6 @@ export const timelineGroups = pgTable("timeline_groups", {
   kind: text("kind").notNull(),
   name: text("name").notNull(),
   color: text("color"),
-  /** For a session: the session group it belongs to, if any. */
-  parentId: integer("parent_id").references((): AnyPgColumn => timelineGroups.id, { onDelete: "set null" }),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   /** Set once the group takes no more steps. */
   endedAt: timestamp("ended_at", { withTimezone: true }),
