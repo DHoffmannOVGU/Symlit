@@ -223,6 +223,8 @@ interface ClassPlan {
   description?: string;
   details: Record<string, string>;
   attributes: AttributePlan[];
+  /** The names, in lower case, of the inherited attributes that it redefines with a value to start with. */
+  redefinedStarts: Set<string>;
   references: ReferencePlan[];
   annotations: string[];
 }
@@ -388,6 +390,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       description: text(data.description) || undefined,
       details,
       attributes: [],
+      redefinedStarts: new Set(),
       references: [],
       annotations: [],
     });
@@ -514,6 +517,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       if ((typeof fromAncestor === "string" && ancestorsOf(plan.nodeId).has(fromAncestor)) || (inherited.has(name.toLowerCase()) && name !== "name" && name !== "description")) {
         redefined.push(text(raw.name));
         redefinedRaw.push({ index, attribute: raw });
+        if (text(raw.value)) plan.redefinedStarts.add(name.toLowerCase());
         continue;
       }
       const attribute = attributePlan(raw, plan, names);
@@ -866,7 +870,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   const plan = planEcore(first, rest);
   const prefixOf = (key: number) => (key === plan.root.key ? plan.root.nsPrefix : plan.packages.get(key)!.nsPrefix);
   const used = new Set<number>([plan.root.key]);
-  const skipped = { values: 0, relationships: 0, untyped: 0, containers: 0 };
+  const skipped = { values: 0, relationships: 0, untyped: 0, containers: 0, repeated: 0 };
 
   type Element = { node: EcoreSourceNode; cls?: ClassPlan };
   const elements = new Map<string, Element>();
@@ -892,14 +896,14 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   const linkByEdge = new Map(plan.links.map((link) => [link.edgeId, link]));
   const linkValues: Array<{ id: string; link: LinkPlan; source: string; target: string; values: unknown[] }> = [];
   /** Per element, per reference name: the elements it points to, and the parts it contains. */
-  const refs = new Map<string, Map<string, string[]>>();
-  const contained = new Map<string, Map<string, string[]>>();
-  const add = (index: Map<string, Map<string, string[]>>, owner: string, name: string, target: string) => {
+  const refs = new Map<string, Map<string, Set<string>>>();
+  const contained = new Map<string, Map<string, Set<string>>>();
+  const targetsOf = (index: Map<string, Map<string, Set<string>>>, owner: string, name: string) => {
     let byName = index.get(owner);
     if (!byName) index.set(owner, (byName = new Map()));
-    const targets = byName.get(name);
-    if (targets) targets.push(target);
-    else byName.set(name, [target]);
+    let targets = byName.get(name);
+    if (!targets) byName.set(name, (targets = new Set()));
+    return targets;
   };
   const containerOf = new Map<string, string>();
   const seen = new Set<string>();
@@ -933,8 +937,9 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       }
       // Its values, as an instance of the relationship's link class (#64).
       const link = linkByEdge.get(reference.edgeId);
-      if (link && Array.isArray(data.attributes) && data.attributes.length > 0) {
-        linkValues.push({ id: text(edge.id) || `${edge.source}-${edge.target}`, link, source: edge.source, target: edge.target, values: data.attributes });
+      const linked = link !== undefined && Array.isArray(data.attributes) && data.attributes.length > 0;
+      if (linked) {
+        linkValues.push({ id: text(edge.id) || `${edge.source}-${edge.target}`, link, source: edge.source, target: edge.target, values: data.attributes as unknown[] });
       }
       if (reference.containment) {
         if (containerOf.has(edge.target) || edge.target === edge.source) {
@@ -942,10 +947,13 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
           continue;
         }
         containerOf.set(edge.target, edge.source);
-        add(contained, edge.source, reference.name, edge.target);
+        targetsOf(contained, edge.source, reference.name).add(edge.target);
         continue;
       }
-      add(refs, edge.source, reference.name, edge.target);
+      // An Ecore reference names a target once. A second relationship to it is still told by its values, if it has any.
+      const targets = targetsOf(refs, edge.source, reference.name);
+      if (targets.has(edge.target) && !linked) skipped.repeated += 1;
+      targets.add(edge.target);
     }
   }
   // A containment cycle would nest an element inside itself: break it.
@@ -955,8 +963,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     while (current) {
       if (path.has(current)) {
         // Only its own whole lists it as a part.
-        const partsOfWhole = contained.get(containerOf.get(start)!)!;
-        for (const [name, parts] of partsOfWhole) partsOfWhole.set(name, parts.filter((part) => part !== start));
+        for (const parts of contained.get(containerOf.get(start)!)!.values()) parts.delete(start);
         containerOf.delete(start);
         skipped.containers += 1;
         break;
@@ -966,8 +973,11 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     }
   }
 
-  /** An element's (or a relationship's) values as XMI: attributes in `scalar`, a multiselect's options as `children`. */
-  const writeValues = (values: unknown, plans: AttributePlan[], scalar: Record<string, string>, children: string[]) => {
+  /**
+   * An element's (or a relationship's) values as XMI: attributes in `scalar`, a multiselect's options as `children`.
+   * An empty value is not written, which means the value the type starts with. Where there is one, `xsi:nil` says empty.
+   */
+  const writeValues = (values: unknown, plans: AttributePlan[], scalar: Record<string, string>, children: string[], redefinedStarts = new Set<string>()) => {
     const attributesById = new Map<string, AttributePlan>();
     const attributesByName = new Map<string, AttributePlan>();
     for (const attribute of plans) {
@@ -985,13 +995,19 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       }
       if (isCheckKind(attribute.type)) {
         const check = text(raw.formula);
-        if (check || attribute.formula) scalar[attribute.name] = check;
+        if (check) scalar[attribute.name] = check;
+        else if (attribute.formula) children.push(`<${attribute.name} xsi:nil="true"/>`);
         continue;
       }
       // A type can redefine a calculated attribute as an entered one, and the other way round.
-      if (isCalculatedKind(raw.type) || !value) continue;
+      if (isCalculatedKind(raw.type)) continue;
       if (attribute.derived) {
-        skipped.values += 1;
+        if (value) skipped.values += 1;
+        continue;
+      }
+      if (!value) {
+        const starts = attribute.defaultValue !== undefined || redefinedStarts.has(attribute.name.toLowerCase());
+        if (starts && !attribute.many) children.push(`<${attribute.name} xsi:nil="true"/>`);
         continue;
       }
       if (attribute.many) {
@@ -1017,7 +1033,8 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     }
   };
 
-  const xmiId = (id: string) => id;
+  // Several ids in one attribute are separated by spaces, so an id has none.
+  const xmiId = (id: string) => id.replace(/\s/g, encodeURIComponent);
   const write = (id: string, tag: string): string => {
     const { node, cls } = elements.get(id)!;
     const data = recordOf(node.data);
@@ -1028,11 +1045,16 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     if (text(data.description)) scalar.description = text(data.description);
     if (cls) {
       const plans: AttributePlan[] = [];
-      for (const ancestor of ancestorsOf(cls.nodeId)) plans.push(...(plan.classes.get(ancestor)?.attributes ?? []));
-      writeValues(data.attributes, plans, scalar, children);
+      const redefinedStarts = new Set<string>();
+      for (const id of ancestorsOf(cls.nodeId)) {
+        const general = plan.classes.get(id)!;
+        plans.push(...general.attributes);
+        for (const name of general.redefinedStarts) redefinedStarts.add(name);
+      }
+      writeValues(data.attributes, plans, scalar, children, redefinedStarts);
     }
     const referenceAttrs: Record<string, string> = {};
-    for (const [name, targets] of refs.get(id) ?? []) referenceAttrs[name] = targets.map(xmiId).join(" ");
+    for (const [name, targets] of refs.get(id) ?? []) referenceAttrs[name] = Array.from(targets, xmiId).join(" ");
     for (const [name, parts] of contained.get(id) ?? []) for (const part of parts) children.push(write(part, name));
     // A root element's tag names its class already; a contained one names its feature.
     const typeDeclaration = tag === typeAttr ? "" : ` xsi:type="${typeAttr}"`;
@@ -1072,6 +1094,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     skipped.untyped ? `${skipped.untyped} element(s) without a type of the metamodel are written as ${ROOT_CLASS}.` : "",
     skipped.values ? `${skipped.values} value(s) without an attribute in the metamodel (or where it calculates one, or not one of its options) were left out.` : "",
     skipped.relationships ? `${skipped.relationships} relationship(s) that the metamodel does not define were left out.` : "",
+    skipped.repeated ? `${skipped.repeated} relationship(s) were left out: a reference names each element once.` : "",
     skipped.containers ? `${skipped.containers} composition(s) were left out: an element can have only one whole, and none can contain itself.` : "",
   ].filter(Boolean);
   const xml =

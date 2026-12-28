@@ -637,6 +637,9 @@
 - **Redefined attributes after an XMI import**: an element of a type that redefines an attribute (another
   formula, unit or kind than the type it specializes has) gets its own type's version. Before, it got the
   general one, and calculated other values.
+- **What a model keeps through XMI** (#364): a value left empty stays empty instead of taking the type's start
+  value. A reference names each element once, as Ecore requires; what that leaves out is counted at the top
+  of the file. Ids with spaces work as references, and a day that EMF wrote as midnight is a day again.
 - **Rules after an Ecore import** (#387): a rule imported from an Ecore
   file now names its type as a rule made in the metamodel does
   (`node:<type id>`). Before, a rule about a type whose name is its Ecore
