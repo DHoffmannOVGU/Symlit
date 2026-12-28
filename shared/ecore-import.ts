@@ -244,6 +244,11 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo): Att
   return { ecoreName, raw, literals: enumInfo?.literals };
 }
 
+const nameKey = (raw: Rec) => String(raw.name ?? "").trim().toLowerCase();
+
+/** Whether two types' attributes are one to an element, which takes the nearest type's (as `missingTypeAttributeCopies` in shared/type-attributes.ts gives them). */
+const sameAttribute = (a: Rec, b: Rec) => (a.id !== undefined && a.id === b.id) || nameKey(a) === nameKey(b);
+
 const featuresOf = (classifier: XmlElement, kind: "EAttribute" | "EReference") =>
   childrenNamed(classifier, "eStructuralFeatures").filter((feature) => localName(typeOf(feature)) === kind);
 
@@ -260,7 +265,10 @@ const boundsOf = (feature: XmlElement) => ({
 interface Built {
   model: Model;
   projects: Map<number, { project: FileProject["project"]; views: Map<string, { nodes: FileNode[]; edges: FileEdge[]; modelRules: FileRule[] }> }>;
-  /** Per class path: its Symlit attributes by Ecore name (for reading XMI). */
+  /**
+   * Per class path: its Symlit attributes by Ecore name (for reading XMI). One
+   * it redefines is among them, under the Ecore name of the general type's.
+   */
   attributes: Map<string, AttributeInfo[]>;
   /** Per class path: its references by Ecore name. */
   references: Map<string, Map<string, { edgeId: string; kind: string; label: string; target: string; containment: boolean; opposite: boolean }>>;
@@ -398,6 +406,25 @@ function build(ecore: string): Built {
       });
     }
     supers.set(path, parents);
+  }
+
+  // Ecore has an attribute that a type redefines once, on the general type: its elements'
+  // values are written under that name, and read with the type's own kind, formula and unit.
+  const inheritedAttribute = (path: string, raw: Rec): AttributeInfo | undefined => {
+    const generals = new Set(supers.get(path));
+    // Nearest first: the loop also visits the ones it adds.
+    for (const general of generals) {
+      const found = attributes.get(general)?.find((attribute) => sameAttribute(attribute.raw, raw));
+      if (found) return found;
+      for (const next of supers.get(general) ?? []) generals.add(next);
+    }
+    return undefined;
+  };
+  for (const [path, info] of types) {
+    if (!info.details.redefinedAttributes) continue;
+    const own = new Map(attributes.get(path)!.map((attribute) => [attribute.raw, attribute]));
+    const all = (nodeData.get(info.nodeId)?.attributes ?? []) as Rec[];
+    attributes.set(path, all.map((raw) => own.get(raw) ?? { ecoreName: "", ...inheritedAttribute(path, raw), raw }));
   }
 
   // Relationship attributes: link classes by the relationship they stand for.
@@ -762,6 +789,7 @@ export function xmiToProjectFile(
       for (const classPath of ancestry(path)) {
         const owner = model.classes.get(classPath)!;
         for (const { raw, value } of valuesOf(element, classPath)) {
+          if (values.some((nearer) => sameAttribute(nearer, raw))) continue;
           values.push({ ...raw, value, inheritedFrom: { nodeId: owner.nodeId, attrId: raw.id } });
         }
       }
