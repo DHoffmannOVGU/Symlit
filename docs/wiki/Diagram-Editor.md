@@ -32,7 +32,8 @@ An attribute that a type got after its elements were made has a column too: a va
 the element, and **Add to 7** in the heading adds it to the seven elements of the diagram that lack it.
 `Enter` goes to the same column of the next row, `Shift + Enter` to the one before.
 **Add element** under the rows adds one of the type chosen beside it, with its name ready to be typed over, and
-gives it a free place in the diagram. `Enter` in the last row leads to the button, so a list of names goes in
+gives it a free place in the diagram (in a metamodel, whose rows are types, it says **Add type**, and **New model
+from this metamodel** leads to where the things themselves are listed). `Enter` in the last row leads to the button, so a list of names goes in
 by keyboard alone: name, `Enter`, `Enter`, next name.
 
 ## Saving

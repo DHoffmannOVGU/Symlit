@@ -67,6 +67,7 @@ import { ImportMetamodelsDialog, type ComparedMetamodel } from "@/components/pro
 import { isWorkspaceBackup } from "@shared/project-file";
 import {
   BLANK_MODEL,
+  newModelOf,
   projectStartOptions,
   type ProjectStartOption,
 } from "@/lib/project-templates";
@@ -566,15 +567,11 @@ export default function ProjectList() {
   }, [userId]);
 
   useEffect(() => {
-    if (
-      authLoading ||
-      !userId ||
-      typeof window === "undefined" ||
-      new URLSearchParams(window.location.search).get("startTemplate") !== "blank"
-    ) {
-      return;
-    }
-    setCreateDialog({ open: true });
+    if (authLoading || !userId || typeof window === "undefined") return;
+    // From a metamodel's table: a model of it (#608).
+    const metamodelId = newModelOf(window.location.search);
+    if (metamodelId === null && new URLSearchParams(window.location.search).get("startTemplate") !== "blank") return;
+    setCreateDialog(metamodelId === null ? { open: true } : { open: true, start: BLANK_MODEL, basedOn: metamodelId });
     window.history.replaceState({}, document.title, window.location.pathname);
   }, [authLoading, userId]);
 

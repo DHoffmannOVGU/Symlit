@@ -53,3 +53,14 @@ export function projectStartOptions(templates: ProjectTemplateSummary[] | undefi
 }
 
 export const isBlankStart = (id: string) => id === BLANK_METAMODEL || id === BLANK_MODEL;
+
+const NEW_MODEL_PARAM = "newModelOf";
+
+/** The project list with the dialog for a new model of this metamodel open. */
+export const newModelHref = (metamodelId: number) => `/projects?${NEW_MODEL_PARAM}=${metamodelId}`;
+
+/** The metamodel that an address of `newModelHref` names, or null. */
+export function newModelOf(search: string): number | null {
+  const id = Number(new URLSearchParams(search).get(NEW_MODEL_PARAM));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}

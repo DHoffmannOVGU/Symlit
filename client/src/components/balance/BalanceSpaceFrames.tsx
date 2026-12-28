@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ViewportPortal, useNodes, useReactFlow, useViewport } from "@xyflow/react";
 import { balanceOf, formatBalanceNumber, readBalanceSpaces, type QuantityBalance, type SpaceBalance } from "@shared/balance-spaces";
 import { calculatorFor } from "@shared/model-rules";
@@ -6,6 +6,7 @@ import { useRelatedCalculation } from "@/components/flow/related/RelatedCalculat
 import { useDiagramModel } from "@/components/flow/state/DiagramModelProvider";
 import { useProject } from "@/hooks/use-projects";
 import { openBalanceSpaces, setDiagramSelection } from "./balance-selection";
+import { framePaddings, labelLifts } from "./frame-layout";
 
 /*
  * Balance spaces (shared/balance-spaces.ts) in the open diagram: each space
@@ -15,9 +16,12 @@ import { openBalanceSpaces, setDiagramSelection } from "./balance-selection";
  * elements, relationships or checks changes.
  */
 
-const PADDING = 26;
 /** Each element inside is marked by itself too: a diagram may show others between them. */
 const HALO = 10;
+/** Between a frame and its label, in the diagram's units. */
+const LABEL_GAP = 6;
+/** Between two labels that are stacked, on the screen. */
+const STACK_GAP = 3;
 
 /** One quantity as the frame's label says it. */
 export function balanceLine(quantity: QuantityBalance): { text: string; state: "ok" | "off" | "open" | "note" } {
@@ -75,9 +79,18 @@ export function BalanceSpaceFrames() {
     return spaces.map((space) => balanceOf(space, ruleGraph, calculator));
   }, [ruleGraph, spaces]);
 
+  // How large each label is on the screen: they are drawn at the same size whatever the zoom.
+  const labels = useRef(new Map<string, HTMLButtonElement>());
+  const [labelSizes, setLabelSizes] = useState<Record<string, { width: number; height: number }>>({});
+  useLayoutEffect(() => {
+    const sizes = Object.fromEntries(Array.from(labels.current, ([id, label]) => [id, { width: label.offsetWidth, height: label.offsetHeight }]));
+    setLabelSizes((known) => (JSON.stringify(known) === JSON.stringify(sizes) ? known : sizes));
+    // What a label says comes from the balances, and whether it is there from the elements shown.
+  }, [balances, nodes]);
+
   if (balances.length === 0) return null;
 
-  const frames = balances.flatMap((balance) => {
+  const measured = balances.flatMap((balance) => {
     let left = Infinity;
     let top = Infinity;
     let right = -Infinity;
@@ -96,12 +109,25 @@ export function BalanceSpaceFrames() {
       inside.push({ id, x: x - HALO, y: y - HALO, width: width + 2 * HALO, height: height + 2 * HALO });
     }
     if (!Number.isFinite(left)) return [];
-    return [{ balance, inside, x: left - PADDING, y: top - PADDING, width: right - left + 2 * PADDING, height: bottom - top + 2 * PADDING }];
+    return [{ balance, inside, left, top, right, bottom }];
   });
+  const paddings = framePaddings(measured.map(({ inside }) => new Set(inside.map(({ id }) => id))));
+  const frames = measured.map(({ balance, inside, left, top, right, bottom }, index) => {
+    const padding = paddings[index];
+    return { balance, inside, x: left - padding, y: top - padding, width: right - left + 2 * padding, height: bottom - top + 2 * padding };
+  });
+  const scale = 1 / Math.max(zoom, 0.1);
+  const lifts = labelLifts(
+    frames.map(({ balance, x, y }) => {
+      const { width = 0, height = 0 } = labelSizes[balance.id] ?? {};
+      return { x, y: y - LABEL_GAP - height * scale, width: width * scale, height: height * scale };
+    }),
+    STACK_GAP * scale,
+  );
 
   return (
     <ViewportPortal>
-      {frames.map(({ balance, inside, x, y, width, height }) => (
+      {frames.map(({ balance, inside, x, y, width, height }, index) => (
         <div key={balance.id} data-testid={`balance-space-${balance.id}`}>
           <div
             className="pointer-events-none absolute rounded-2xl border-2 border-dashed border-sky-600/70"
@@ -115,10 +141,14 @@ export function BalanceSpaceFrames() {
             />
           ))}
           <button
+            ref={(label) => {
+              if (label) labels.current.set(balance.id, label);
+              else labels.current.delete(balance.id);
+            }}
             type="button"
             className="absolute w-max max-w-[560px] rounded-md border border-sky-600/40 bg-background/95 px-2 py-1 text-left text-xs shadow-sm hover:border-sky-600"
             style={{
-              transform: `translate(${x}px, ${y - 6}px) scale(${1 / Math.max(zoom, 0.1)}) translateY(-100%)`,
+              transform: `translate(${x}px, ${y - LABEL_GAP - lifts[index]}px) scale(${scale}) translateY(-100%)`,
               transformOrigin: "top left",
               pointerEvents: "all",
             }}
