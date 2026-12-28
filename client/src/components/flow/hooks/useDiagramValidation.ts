@@ -20,6 +20,7 @@ import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { unmatchedNameIssues } from "@shared/unmatched-name-advice";
 import { invalidCheckIssues, requirementCheckIssues } from "@shared/requirement-check-issues";
 import { uncountedElementIssues } from "@shared/counted-elements";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
@@ -61,7 +62,7 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
+  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap, isPatternView } = useDiagramModel();
   const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
@@ -284,6 +285,10 @@ export function useDiagramValidation({
           attributeNames: typeNodes.flatMap((type) => type.attributes.map((attribute: { name?: string }) => attribute.name)),
         }),
       );
+      // An aggregate that looks for a name no element has (#596); a pattern does not hold all the elements.
+      if (projectType === "instance" && !isPatternView) {
+        issues.push(...unmatchedNameIssues(ruleGraph, calculator, nodes.map((node) => node.id)));
+      }
       // Requirements whose check is broken, or cannot be decided (#299).
       issues.push(...requirementCheckIssues(ruleGraph, calculator, nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)));
       // An element that stands for many, added up as one (#316).
@@ -310,6 +315,7 @@ export function useDiagramValidation({
     nodes,
     parentMap,
     fitMap,
+    isPatternView,
     projectType,
     modelRules,
     inheritedModelRuleIds,

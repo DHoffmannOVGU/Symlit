@@ -146,6 +146,9 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
   calculation; its elements would hold, and the rules read, whatever is entered,
 - that no formula adds up an element once that stands for many (`×116` on the relationship to its
   whole) over a relationship that does not say how many,
+- that a formula which looks for an element by its name (`where name = own [doing]`) can find one: a name that
+  no element of the model has, misspelt in a Table or changed since, would count as 0. Over a time span the first
+  moment it happens is named,
 - that a number, entered or calculated, of an element or a relationship, lies within the range given
   for it (and that its lowest value is not above its highest),
 - that no two elements of a type share a value of an attribute marked **Unique within the type**

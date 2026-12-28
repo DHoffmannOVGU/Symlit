@@ -74,7 +74,8 @@ balances: attributes by name, such as `mass flow`.
   different units.
 - In a diagram the space is a dashed frame around its elements, each of them tinted, with the balance
   above it. The frame is not an element: it follows its elements and changes nothing about them. A
-  click on its label opens the space.
+  click on its label opens the space. A space around another has its frame outside the other's, and
+  labels that would cover each other stand one above the other.
 - What is held inside can change: name the attribute that says how much is **held** beside the quantity
   (`water` beside `flow`), and the balance counts what comes in, goes out and stays.
 

@@ -146,6 +146,12 @@ const NAMED: Record<string, BaseUnit> = {
   bar: base({ [M]: 1, [L]: -1, [T]: -2 }, 1e5),
   mbar: base({ [M]: 1, [L]: -1, [T]: -2 }, 100),
   psi: base({ [M]: 1, [L]: -1, [T]: -2 }, 6894.757293168),
+  // Blood pressure, blood gases, cabin air and vacuum (#595).
+  mmHg: base({ [M]: 1, [L]: -1, [T]: -2 }, 133.322387415),
+  Torr: base({ [M]: 1, [L]: -1, [T]: -2 }, 101325 / 760),
+  mTorr: base({ [M]: 1, [L]: -1, [T]: -2 }, 101.325 / 760),
+  atm: base({ [M]: 1, [L]: -1, [T]: -2 }, 101325),
+  inHg: base({ [M]: 1, [L]: -1, [T]: -2 }, 3386.388640341),
   K: base({ [TEMP]: 1 }),
   kK: base({ [TEMP]: 1 }, 1000),
   // Degree hours and degree days, written without a dot (kKh/a).

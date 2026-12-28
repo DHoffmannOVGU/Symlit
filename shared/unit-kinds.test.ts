@@ -127,6 +127,16 @@ test("units with the same words convert; different words are left alone (#325)",
   assert.deepEqual(problems({ stock: "doses" }, "[stock]", "pcs"), []);
 });
 
+test("mmHg, Torr, atm and inHg are pressures (#595)", () => {
+  converts("kPa", "mmHg", 1 / 0.133322387415);
+  converts("atm", "Torr", 760);
+  converts("atm", "bar", 1.01325);
+  converts("inHg", "kPa", 3.386388640341);
+  converts("mTorr", "Torr", 0.001);
+  assert.match(problems({ co2: "kPa" }, "[co2]", "mmHg")[0], /gives kPa, but the attribute is in mmHg: multiply by \S+ to convert/);
+  assert.deepEqual(problems({ co2: "kPa" }, "[co2] / 0.133322", "mmHg"), []);
+});
+
 test("a power need not be whole: rate constants count in bar^0.5", () => {
   assert.deepEqual(problems({ k: "1/bar^1.5", back: "bar^0.5", a: "bar", b: "bar" }, "[k] * [a] ^ 1.5 - [back] * [a] / [b] ^ 1.5"), []);
   assert.equal(problems({ k: "1/bar^1.5", back: "bar", a: "bar", b: "bar" }, "[k] * [a] ^ 1.5 - [back] * [a] / [b] ^ 1.5").length, 1);

@@ -428,6 +428,9 @@
   the panel, as Validate and exports already calculated it, and messages are
   the same in both places: `"capacity" of this element holds "78 Ah", which
   is not a number.` (#269)
+- **A metamodel's table speaks of types** (#608): it says that its rows are kinds of things and that the things
+  themselves go into a model, and leads to a new model of the metamodel. The dash in an empty cell says why there
+  is nothing to fill in.
 - **One layout button** (#513): **Auto layout** now does what the wand (Magic layout) did, and the wand is
   gone. Lines run around elements and a diagram drawn from left to right no longer becomes one long row.
   Rows arranged by hand are not kept. The button shows while it is working, and the timeline records a
@@ -583,6 +586,11 @@
   value the file held, or stayed empty, in the editor and in exports, while Validate calculated them.
 - **More units are checked** (#458): T, Wb, H, C, S, eV, lm, lx and cd with their usual prefixes, and dpt. mT on
   an attribute in T, or eV on one in keV, passed without a word before. The unit picker offers them too.
+- **mmHg, Torr, atm and inHg are pressures** (#595): they convert and are checked like kPa and bar, and the unit
+  picker offers them. Before, a value in kPa went into an attribute in mmHg without a word.
+- **A name that no element has is told** (#596): `sum([gives] of "does" where name = own [doing])` gives 0 when
+  "Work and liesure" is misspelt in a Table, or after the element was renamed. Validate names the text, where it
+  comes from, over a time span the first moment it holds, and the name that is probably meant.
 - **A pattern always starts with the same option** (#424): without a choice, an
   alternative takes its first option, but the database returned the options in
   no fixed order, so now and then another one was taken. The first is now the
@@ -596,6 +604,8 @@
   cannot put in order (a text and a number, a date and a number, two texts) now
   leave the formula empty and Validate says why, and a rule is listed as "could
   not be checked". `=` and `!=` and empty values work as before.
+- **Every balance space keeps its label in sight** (#607): the label of a space around another covered the
+  other's. Labels that would meet are stacked now, and a frame around another lies outside it.
 - **Validate waits for the metamodel** (#438): pressed before it was loaded, it
   reported every element as having a missing type. When the metamodel cannot be
   loaded, it says that the model was not checked.
