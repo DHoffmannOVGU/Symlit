@@ -626,6 +626,9 @@
   Validate now says so: "it adds a value in months to a date, which counts
   it as days: multiply by 30.4375 to convert". Adding something that is not a
   time at all (metres, euros) to a date is reported too.
+- **Redefined attributes after an XMI import**: an element of a type that redefines an attribute (another
+  formula, unit or kind than the type it specializes has) gets its own type's version. Before, it got the
+  general one, and calculated other values.
 - **Rules after an Ecore import** (#387): a rule imported from an Ecore
   file now names its type as a rule made in the metamodel does
   (`node:<type id>`). Before, a rule about a type whose name is its Ecore

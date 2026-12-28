@@ -988,7 +988,12 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
         if (check || attribute.formula) scalar[attribute.name] = check;
         continue;
       }
-      if (attribute.derived || !value) continue;
+      // A type can redefine a calculated attribute as an entered one, and the other way round.
+      if (isCalculatedKind(raw.type) || !value) continue;
+      if (attribute.derived) {
+        skipped.values += 1;
+        continue;
+      }
       if (attribute.many) {
         for (const option of parseMultiselectValue(raw.value)) {
           const literal = attribute.literals?.find((entry) => entry.original === option);
@@ -1065,7 +1070,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     .join("");
   const comments = [
     skipped.untyped ? `${skipped.untyped} element(s) without a type of the metamodel are written as ${ROOT_CLASS}.` : "",
-    skipped.values ? `${skipped.values} value(s) without an attribute in the metamodel (or not one of its options) were left out.` : "",
+    skipped.values ? `${skipped.values} value(s) without an attribute in the metamodel (or where it calculates one, or not one of its options) were left out.` : "",
     skipped.relationships ? `${skipped.relationships} relationship(s) that the metamodel does not define were left out.` : "",
     skipped.containers ? `${skipped.containers} composition(s) were left out: an element can have only one whole, and none can contain itself.` : "",
   ].filter(Boolean);
