@@ -77,15 +77,15 @@ test("an element read from XMI has the attributes of its own type, not of the ge
 });
 
 test("the nearest type's version counts when several redefine an attribute", () => {
-  const { attributes } = roundTrip(modelOf(element("external", "Payment API", { SLA: "99.9", availability: "98.5" })));
-  const availability = attributes.get("Payment API")!.find((attribute) => attribute.name === "availability")!;
+  const { attributes } = roundTrip(modelOf(element("external", "Payments", { SLA: "99.9", availability: "98.5" })));
+  const availability = attributes.get("Payments")!.find((attribute) => attribute.name === "availability")!;
   assert.deepEqual([availability.type, availability.value, availability.description], ["number", "98.5", "As its contract says"]);
 });
 
 test("a value entered where the general type calculates one is counted as left out", () => {
-  const { xmi, attributes } = roundTrip(modelOf(element("external", "Payment API", { downtime: "12" })));
+  const { xmi, attributes } = roundTrip(modelOf(element("external", "Payments", { downtime: "12" })));
   assert.match(xmi, /<!-- 1 value\(s\) without an attribute in the metamodel \(or where it calculates one/);
-  assert.equal(attributes.get("Payment API")!.find((attribute) => attribute.name === "downtime")!.value, "");
+  assert.equal(attributes.get("Payments")!.find((attribute) => attribute.name === "downtime")!.value, "");
 });
 
 test("the last calculated value of a redefined attribute is not written as an entered one", () => {
