@@ -6,6 +6,8 @@ import { ecoreToProjectFile } from "@shared/ecore-import";
 import { duplicateProject } from "./project-duplicate";
 import { importProjectFile } from "./project-import";
 import { createPattern } from "./patterns";
+import { readXlsx } from "../testing/read-xlsx";
+import { elementsXlsx } from "./element-table";
 import { buildProjectExport, csvCell, ProjectExportError, toCsv } from "./project-export";
 
 withTestDatabase();
@@ -256,4 +258,39 @@ test("the retired flow type is dropped when saving, importing an older file and 
   const csv = (await buildProjectExport(instance.id, { ...defaults, format: "relationships-csv" }, async () => true)).body;
   const [header] = csv.split("\n");
   assert.equal(header, '"view_id","view_name","relationship_id","source_id","target_id","label","relationship_type","description","multiplicity","variability","attributes"');
+});
+
+test("the elements as a list have a column for each attribute, in CSV and in Excel (#606)", async () => {
+  const { instance, view } = await seedProjectWithReference();
+  const attributes = (values: Array<[string, string, string, string?]>) =>
+    values.map(([name, type, value, unit], index) => ({ id: `a${index}`, name, type, value, ...(unit ? { unit } : {}) }));
+  await storage.syncFlow(
+    view.id,
+    [
+      { id: `p-${instance.id}`, type: "part", position: { x: 0, y: 0 }, data: { label: "Grand piano", attributes: attributes([["Price", "number", "48000", "EUR"], ["Insured", "boolean", "true"], ["name", "string", "Steinway"]]) } },
+      { id: `h-${instance.id}`, type: "part", position: { x: 0, y: 90 }, data: { label: "Harp", attributes: attributes([["price", "number", "-5", "EUR"], ["Price", "number", "3", "USD"], ["Room", "string", "=1+1"], ["Extras", "multiselect", '["Case","Stool"]']]) } },
+    ],
+    [],
+  );
+  const csv = await buildProjectExport(instance.id, { ...defaults, format: "elements-csv" }, async () => true);
+  const [header, piano, harp] = csv.body.split("\n");
+  assert.equal(
+    header,
+    '"name","type","description","view_name","Price (EUR)","Insured","name (attribute)","Price (USD)","Room","Extras","view_id","element_id","node_kind","type_id","position_x","position_y","attributes"',
+  );
+  assert.match(piano, /^"Grand piano",[^[]*,"48000","Yes","Steinway","","","",/);
+  // A negative number is a number, not a formula to disarm; a text that looks like a formula is.
+  assert.match(harp, /^"Harp",[^[]*,"-5","","","3","'=1\+1","Case, Stool",/);
+
+  const excel = await buildProjectExport(instance.id, { ...defaults, format: "elements-xlsx" }, async () => true);
+  assert.match(excel.filename, /\.xlsx$/);
+  const { cells } = readXlsx(excel.bytes!);
+  assert.deepEqual(["A1", "D1", "E1", "J1"].map((cell) => cells.get(cell)), ["Name", "Diagram", "Price (EUR)", "Extras"]);
+  assert.deepEqual(["A2", "E2", "F2", "A3", "E3", "I3"].map((cell) => cells.get(cell)), ["Grand piano", 48000, "Yes", "Harp", -5, "=1+1"]);
+});
+
+test("an element shown in several diagrams is one row of the Excel list", () => {
+  const node = { id: "n1", data: { label: "Pump", attributes: [] } };
+  const { cells } = readXlsx(elementsXlsx([{ name: "Plant", nodes: [node] }, { name: "Water", nodes: [node] }], "Works"));
+  assert.deepEqual(["A2", "D2", "A3"].map((cell) => cells.get(cell)), ["Pump", "Plant, Water", undefined]);
 });

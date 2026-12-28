@@ -66,7 +66,9 @@ balances: attributes by name, such as `mass flow`.
 - Every relationship with one end inside and one outside crosses the edge. One that points in carries
   the quantity in, one that points out carries it out. The value is read from the relationship itself,
   else from the element at its outside end, else from the one at its inside end (the first that has an
-  attribute of that name). A relationship where nothing has the attribute does not count.
+  attribute of that name). A relationship where nothing has the attribute does not count. The space
+  names those relationships, and so does Validate when the balance is off: a value that was forgotten
+  looks like a loss otherwise.
 - A quantity marked **conserved** (mass, energy, atoms) must come out as it goes in. Validate reports a
   space where it does not, with how much appears or is lost inside. Leave the mark off for something
   made or used up inside (a product of a reaction): the space then says how much.

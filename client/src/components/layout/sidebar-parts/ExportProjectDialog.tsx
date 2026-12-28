@@ -65,12 +65,13 @@ export function ExportProjectDialog({
   const relationshipLabel = isMetamodel
     ? "Metamodel relationships"
     : "Model relationships";
-  const isCsv = format === "elements-csv" || format === "relationships-csv";
+  /** A table of rows: its only choice is which diagrams it covers. */
+  const isTable = format === "elements-xlsx" || format === "elements-csv" || format === "relationships-csv";
   /** Ecore and XMI always cover the whole project: types and elements can sit in any diagram. */
   const isEmf = format === "ecore" || format === "xmi";
   const canExport = isEmf
     ? !(isInstance && referencedMetamodelCount === 0)
-    : isCsv
+    : isTable
       ? selectedViewIds.length > 0
       : selectedViewIds.length > 0 || includeProjectDetails || includePatterns;
 
@@ -120,6 +121,11 @@ export function ExportProjectDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="json">Structured model package (JSON)</SelectItem>
+                {!isMetamodel && (
+                  <SelectItem value="elements-xlsx" data-testid="export-format-elements-xlsx">
+                    {elementLabel} (Excel)
+                  </SelectItem>
+                )}
                 <SelectItem value="elements-csv">
                   {elementLabel} (CSV)
                 </SelectItem>
@@ -145,7 +151,11 @@ export function ExportProjectDialog({
                   ? "An Ecore model (EMOF) for Eclipse EMF and other MOF tools. Kinds, styles, formulas and rules are kept as annotations."
                   : format === "xmi"
                     ? "The model's elements as instances of the Ecore export of its metamodel. Export that too to open it in EMF."
-                    : "A flat spreadsheet-friendly export across the selected diagrams."}
+                    : format === "elements-xlsx"
+                      ? "A list to read or pass on: a row for each element of the selected diagrams, a column for each attribute."
+                      : format === "elements-csv"
+                        ? "A row for each element, a column for each attribute. Ids, positions and the attributes as JSON follow at the end, for programs."
+                        : "A row for each relationship of the selected diagrams, its attributes as JSON in the last column."}
             </p>
           </div>
 
@@ -195,7 +205,7 @@ export function ExportProjectDialog({
           </div>
           )}
 
-          {!isCsv && !isEmf && (
+          {!isTable && !isEmf && (
             <div className="space-y-3">
               <Label>Package contents</Label>
               <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">

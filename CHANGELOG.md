@@ -19,6 +19,9 @@
 - **On and off with two levels** (#474): a Stock can switch,
   `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
   off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
+- **Model elements as an Excel list** (#606): **Export project** has *Model elements (Excel)*, a row for each
+  element and a column for each attribute, headed with its name and unit. The elements CSV has the same columns,
+  in front; ids, positions and the attributes as JSON now stand at the end. API: format `elements-xlsx`.
 - **Along a relationship** (part of #147): `along "feeds"` in the place of `of "feeds"` takes the elements any
   number of steps away, each once, and ends on a ring: `count(along "feeds" where [nitrate] > 50)` in a
   Related Formula, `any along incoming "feeds" has [nitrate] > 50` in a rule. Names after `along` are not
@@ -502,6 +505,11 @@
 ### Fixed
 - **Colours and symbols from a file**: a relationship is drawn in a plain colour (a name, `#rrggbb`, `rgb()`,
   `hsl()`), else in the default one. A symbol with more than 20,000 shapes, repeated ones included, shows the box.
+- **A forgotten value in a balance** (#605): relationships that cross the edge of a balance space without the
+  attribute it balances are named beside the balance and in Validate's message when it is off, so that a line
+  without a weight is not taken for a loss.
+- **Many Stocks over time** (part of #593): calculated again is only what depends on the amount that changed. A
+  model with 45 Stocks is followed over a day in about a quarter of the time, with the same results.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
   once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
 - **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.

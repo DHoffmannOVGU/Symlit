@@ -29,17 +29,20 @@ export function balanceLine(quantity: QuantityBalance): { text: string; state: "
   if (quantity.problems.length > 0) return { text: `${quantity.attribute}: ${quantity.problems[0]}`, state: "open" };
   const flows = `${quantity.attribute}: ${formatBalanceNumber(quantity.in)} in, ${formatBalanceNumber(quantity.out)} out${unit}`;
   const { over } = quantity;
+  // A forgotten value looks like a loss: how many relationships are not in the sum (#605).
+  const count = quantity.notCounted.length;
+  const without = count > 0 ? `; ${count} ${count === 1 ? "relationship has" : "relationships have"} no ${quantity.attribute}` : "";
   if (over) {
     const held = over.held ? `, held ${formatBalanceNumber(over.held.start)} at first and ${formatBalanceNumber(over.held.end)} at last` : "";
     const sums = `${quantity.attribute}: ${formatBalanceNumber(over.in)} in, ${formatBalanceNumber(over.out)} out${held}${over.unit ? ` ${over.unit}` : ""}`;
     if (!quantity.conserved) return { text: sums, state: "note" };
     if (!over.off) return { text: sums, state: "ok" };
     const missing = Math.abs(over.off.out + over.off.kept - over.off.in);
-    return { text: `${sums}; does not balance (${formatBalanceNumber(missing)}${unit} at ${formatBalanceNumber(over.off.time)})`, state: "off" };
+    return { text: `${sums}; does not balance (${formatBalanceNumber(missing)}${unit} at ${formatBalanceNumber(over.off.time)})${without}`, state: "off" };
   }
   if (quantity.balanced) return { text: flows, state: quantity.conserved ? "ok" : "note" };
   const left = `${formatBalanceNumber(Math.abs(quantity.difference))}${unit}`;
-  if (quantity.conserved) return { text: `${flows}; ${left} ${quantity.difference > 0 ? "appears" : "is lost"} inside`, state: "off" };
+  if (quantity.conserved) return { text: `${flows}; ${left} ${quantity.difference > 0 ? "appears" : "is lost"} inside${without}`, state: "off" };
   return { text: `${flows}; ${left} ${quantity.difference > 0 ? "made" : "used up or kept"} inside`, state: "note" };
 }
 

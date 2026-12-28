@@ -583,6 +583,8 @@ export interface CalculationResult {
 type Memo = ({ value: FormulaValue } | { error: unknown }) & {
   /** The moments (see Moment) the value was read at, a bit for each; 0 or left out when it is the same at all times. */
   reads?: number;
+  /** What of a followed state it was calculated from (see FollowedState). */
+  on?: bigint;
 };
 
 /**
@@ -606,7 +608,25 @@ interface Moment {
   rates?: Map<string, number>;
   memo: Map<string, Memo>;
   failed: Map<string, CircularFormulaError>;
+  state?: FollowedState;
 }
+
+/**
+ * Which part of a followed state each remembered value was calculated from:
+ * a bit for each stock and one for the time. The solver asks for the rates
+ * again and again with one amount moved a little, and only what was
+ * calculated from that amount is calculated again (#593). What is not known
+ * to depend on certain stocks only is taken to depend on everything.
+ */
+interface FollowedState {
+  bitOf: Map<string, bigint>;
+  time: bigint;
+  /** The remembered values, by what they were calculated from. */
+  keys: Map<bigint, string[]>;
+}
+
+/** Every bit of a FollowedState, however many stocks it has. */
+const EVERYTHING = -1n;
 
 /** The bit for a value read at the end of a span by what is outside any moment of it. */
 const AT_END = 1 << 30;
@@ -905,7 +925,7 @@ export class RelatedCalculator {
   private readonly memo = this.layered<Memo>("memo");
   private inProgress = new Set<string>();
   /** The attributes being calculated, outermost first: where a loop is found. */
-  private stack: Array<{ key: string; label: string; place: FormulaPlace; /** The moments read so far. */ reads: number }> = [];
+  private stack: Array<{ key: string; label: string; place: FormulaPlace; /** The moments read so far. */ reads: number; /** What of a followed state was read so far. */ on: bigint }> = [];
   /**
    * While a loop of formulas is solved by repeating it (see solveLoop): the
    * value each attribute met again inside the loop is taken to have for this
@@ -1251,6 +1271,17 @@ export class RelatedCalculator {
     return parsed;
   }
 
+  /** `parse` for an attribute's formula, which is asked for at every moment of a span. */
+  private formulaOf(attribute: GraphAttribute, formula: string): Expr {
+    const known = this.formulas.get(attribute);
+    if (known?.formula === formula) return known.node;
+    const node = this.parse(formula, attribute.type, attribute.of);
+    this.formulas.set(attribute, { formula, node });
+    return node;
+  }
+
+  private readonly formulas = new WeakMap<GraphAttribute, { formula: string; node: Expr }>();
+
   private attributeValue(element: GraphElement, attribute: GraphAttribute): FormulaValue {
     if (attribute.absent) throw new FormulaGapError(attribute.absent);
     if (isPerEntry(attribute)) throw new Error(`"${attribute.name}" has a value for each entry of a list, but the list is in none of the model's metamodels.`);
@@ -1278,7 +1309,7 @@ export class RelatedCalculator {
     if (!this.settledSpaces) this.settleSpaces();
     const known = this.memo.get(key);
     if (known && (!this.explaining || attribute.type === "stock")) {
-      this.touch(known.reads ?? 0);
+      this.touch(known.reads ?? 0, known.on);
       if ("value" in known) return known.value;
       throw known.error;
     }
@@ -1310,7 +1341,7 @@ export class RelatedCalculator {
     // Only the attribute being explained records what its aggregates saw.
     const explaining = this.explaining;
     this.inProgress.add(key);
-    this.stack.push({ key, label, place: { elementId: element.id, attributeId: attribute.id }, reads: 0 });
+    this.stack.push({ key, label, place: { elementId: element.id, attributeId: attribute.id }, reads: 0, on: 0n });
     try {
       const formula = attribute.formula?.trim();
       if (attribute.type === "check") {
@@ -1321,7 +1352,7 @@ export class RelatedCalculator {
         return value;
       }
       if (!formula) throw new Error("Formula is required.");
-      const node = this.parse(formula, attribute.type, attribute.of);
+      const node = this.formulaOf(attribute, formula);
       const frame: Frame = { focus: element, own: element, top: true, exclude: attribute.id, explanations: explaining };
       // Every reference is found before anything is calculated, so that a mistake shows even while an input is empty.
       const resolved = this.resolveAll(node, frame);
@@ -1330,6 +1361,7 @@ export class RelatedCalculator {
       this.remember(key, { value });
       return value;
     } catch (error) {
+      if (error instanceof CircularFormulaError) this.touch(0, EVERYTHING);
       // In a loop already found to have no value: that, without trying again (#439).
       const failed = error instanceof CircularFormulaError && !this.solving ? this.failedLoops.get(key) : undefined;
       if (failed) {
@@ -1358,7 +1390,8 @@ export class RelatedCalculator {
       throw error;
     } finally {
       this.inProgress.delete(key);
-      this.touch(this.stack.pop()!.reads);
+      const { reads, on } = this.stack.pop()!;
+      this.touch(reads, on);
       this.explaining = explaining;
     }
   }
@@ -1996,9 +2029,15 @@ export class RelatedCalculator {
         return undefined;
       },
       set: (key: string, value: T) => {
-        const reads = this.stack[this.stack.length - 1]?.reads ?? 0;
-        const kept = layer === "memo" && reads ? { ...value, reads } : value;
-        (this.layerFor(reads)[layer] as unknown as Layer).set(key, kept as T);
+        const { reads, on } = this.stack[this.stack.length - 1] ?? { reads: 0, on: 0n };
+        const place = this.layerFor(reads);
+        const { state } = place as Partial<Moment>;
+        const kept = layer === "memo" && reads ? { ...value, reads, ...(state ? { on } : {}) } : value;
+        (place[layer] as unknown as Layer).set(key, kept as T);
+        if (!state || layer !== "memo") return;
+        const keys = state.keys.get(on);
+        if (keys) keys.push(key);
+        else state.keys.set(on, [key]);
       },
       delete: (key: string) => layers().forEach((map) => map.delete(key)),
       entries: (): Array<[string, T]> => layers().flatMap((map) => Array.from(map)),
@@ -2017,16 +2056,18 @@ export class RelatedCalculator {
     return reads & AT_END ? this.shownAtEnd : this.lasting;
   }
 
-  /** Notes that the attribute being calculated depends on these moments. */
-  private touch(reads: number) {
+  /** Notes that the attribute being calculated depends on these moments, and on what of a followed state: everything, unless said. */
+  private touch(reads: number, on: bigint = reads ? EVERYTHING : 0n) {
     const top = this.stack[this.stack.length - 1];
-    if (top) top.reads |= reads;
+    if (!top) return;
+    top.reads |= reads;
+    top.on |= on;
   }
 
   /** Runs `work` apart from the calculation in progress, looking at these moments. Says which of them it read. */
   private aside<T>(moments: Moment[], work: () => T): { result: T; reads: number } {
     const saved = { moments: this.moments, stack: this.stack, inProgress: this.inProgress, solving: this.solving, explaining: this.explaining, shift: this.timeShift };
-    const entry = { key: "", label: "a balance space", place: { elementId: "", attributeId: "" }, reads: 0 };
+    const entry = { key: "", label: "a balance space", place: { elementId: "", attributeId: "" }, reads: 0, on: 0n };
     this.moments = moments;
     this.stack = [entry];
     this.inProgress = new Set();
@@ -2072,7 +2113,7 @@ export class RelatedCalculator {
       const moment = this.moments[index];
       const value = moment.stocks.get(key) ?? moment.start?.(key);
       if (value === undefined) continue;
-      this.touch(moment.clock ? (1 << index) | OWN_SPAN : 1 << index);
+      this.touch(moment.clock ? (1 << index) | OWN_SPAN : 1 << index, moment.state?.bitOf.get(key));
       return value;
     }
     const clock = this.clockOfElement.get(element.id)?.clock;
@@ -2133,14 +2174,55 @@ export class RelatedCalculator {
     }
   }
 
-  /** The amounts per second the stocks change by, in a moment. */
+  /** The amounts per second the stocks change by, in a moment. Of a followed span, only what the change of the state reaches is calculated again. */
   private ratesIn(moment: Moment, stocks: StockPlace[]) {
     const nodes = stocks.map((stock) => this.stockNode(stock));
-    return (values: number[]) => {
-      stocks.forEach((stock, index) => moment.stocks.set(stock.key, values[index]));
-      moment.memo.clear();
+    const bits = stocks.map((_, index) => 1n << BigInt(index));
+    const time = 1n << BigInt(stocks.length);
+    const state: FollowedState | undefined = moment.clock ? { bitOf: new Map(stocks.map((stock, index) => [stock.key, bits[index]])), time, keys: new Map() } : undefined;
+    moment.state = state;
+    /** The rates as last calculated, with what each was calculated from. */
+    const known: Array<{ rate: number; on: bigint } | undefined> = stocks.map(() => undefined);
+    let last: { values: number[]; time: number; before: boolean } | null = null;
+    const forget = (values: number[]) => {
+      let changed = 0n;
+      if (!last || !state) changed = EVERYTHING;
+      else {
+        if (last.time !== moment.time || last.before !== moment.before) changed |= time;
+        for (let index = 0; index < values.length; index += 1) if (!Object.is(values[index], last.values[index])) changed |= bits[index];
+      }
+      last = { values: [...values], time: moment.time, before: moment.before };
+      if (changed === 0n) return;
       moment.failed.clear();
-      return stocks.map((stock, index) => this.stockPart(stock, nodes[index].rate) / secondsOf(nodes[index].per));
+      if (changed === EVERYTHING) {
+        moment.memo.clear();
+        state?.keys.clear();
+        known.fill(undefined);
+        return;
+      }
+      state!.keys.forEach((keys, on) => {
+        if (!(on & changed)) return;
+        for (const key of keys) moment.memo.delete(key);
+        state!.keys.delete(on);
+      });
+      known.forEach((entry, index) => {
+        if (entry && entry.on & changed) known[index] = undefined;
+      });
+    };
+    return (values: number[]) => {
+      forget(values);
+      stocks.forEach((stock, index) => moment.stocks.set(stock.key, values[index]));
+      return stocks.map((stock, index) => {
+        const found = known[index];
+        if (found) return found.rate;
+        const top = this.stack[this.stack.length - 1];
+        const before = top.on;
+        top.on = 0n;
+        const rate = this.stockPart(stock, nodes[index].rate) / secondsOf(nodes[index].per);
+        known[index] = { rate, on: top.on };
+        top.on |= before;
+        return rate;
+      });
     };
   }
 
@@ -2445,7 +2527,7 @@ export class RelatedCalculator {
       const seconds = secondsOf(node.unit ?? unit);
       if (index < 0) this.touch(AT_END);
       if (index < 0) return (clock.span + this.timeShift) / seconds;
-      this.touch((1 << index) | OWN_SPAN);
+      this.touch((1 << index) | OWN_SPAN, this.moments[index].state?.time);
       return (this.moments[index].time + this.timeShift) / seconds;
     }
     const run = this.runs.get(clock) === "running" ? null : this.follow(clock);
@@ -2905,6 +2987,26 @@ export class RelatedCalculator {
     }
   }
 
+  /** As `resolve`, for a side of a comparison. What a reference names does not change over time, so at the moments of a span it is looked up once. */
+  private resolveCompared(reference: ReferenceExpr, frame: Frame): { owner: GraphElement; attribute: GraphAttribute } {
+    if (this.moments.length === 0) return this.resolve(reference, frame);
+    let ofReference = this.comparedInMoments.get(reference);
+    if (!ofReference) this.comparedInMoments.set(reference, (ofReference = new WeakMap()));
+    let known = ofReference.get(frame.focus);
+    if (!known) ofReference.set(frame.focus, (known = []));
+    const { own, top, exclude } = frame;
+    const same = known.find((entry) => entry.own === own && entry.top === top && entry.exclude === exclude);
+    if (same) return same.found;
+    const found = this.resolve(reference, frame);
+    known.push({ own, top, exclude, found });
+    return found;
+  }
+
+  private readonly comparedInMoments = new WeakMap<
+    ReferenceExpr,
+    WeakMap<GraphElement, Array<Pick<Frame, "own" | "top" | "exclude"> & { found: { owner: GraphElement; attribute: GraphAttribute } }>>
+  >();
+
   /** As `resolve`, for a value that is taken: list and only also read a related element's name, type and description (#189). */
   private resolveValue(reference: ReferenceExpr, frame: Frame): Resolved {
     if (frame.reads === "text" && !frame.top && reference.scope === "focus") {
@@ -3323,7 +3425,7 @@ export class RelatedCalculator {
     let attribute: GraphAttribute;
     let owner: GraphElement;
     try {
-      ({ owner, attribute } = this.resolve(subject.reference, frame));
+      ({ owner, attribute } = this.resolveCompared(subject.reference, frame));
     } catch (error) {
       // In a formula a mistake is shown. Without the attribute, only "is not set" holds, as in model rules.
       if (strict && !(error instanceof NotThereError)) throw error;
@@ -3361,7 +3463,7 @@ export class RelatedCalculator {
     let attribute: GraphAttribute;
     let owner: GraphElement;
     try {
-      ({ owner, attribute } = this.resolve(reference, frame));
+      ({ owner, attribute } = this.resolveCompared(reference, frame));
     } catch (error) {
       if (strict && !(error instanceof NotThereError)) throw error;
       return null;
