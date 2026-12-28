@@ -70,3 +70,35 @@ test("a balance space gets a time span and a curve, and shows what its stock hol
   await page.reload();
   await expect(page.getByTestId("balance-space-label-tankspace")).toContainText("over 4 h");
 });
+
+test("spaces around others keep every label in sight, their frames outside (#607)", async ({ page, request }) => {
+  const quantities = [{ attribute: "flow", conserved: true }];
+  const space = (id: string, name: string, members: string[]) => ({ id, name, members, quantities });
+  const dairy = {
+    ...file,
+    // The larger ones first and last: the order does not matter.
+    project: { ...file.project, name: "Dairy", balanceSpaces: [space("whole", "Whole dairy", ["feed", "tank", "drain"]), space("milkvat", "Vat balance", ["feed"]), space("half", "Vat and press", ["feed", "tank"])] },
+  };
+  const { project } = await (await request.post("/api/projects/import", { data: dairy })).json();
+  const [view] = await (await request.get(`/api/projects/${project.id}/views`)).json();
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+
+  const boxOf = async (id: string) => (await page.getByTestId(`balance-space-label-${id}`).boundingBox())!;
+  await expect(page.getByTestId("balance-space-label-milkvat")).toBeVisible();
+  // From the inside out: each label stands above the one before, whatever the zoom.
+  const stacked = async () => {
+    const [vat, half, whole] = [await boxOf("milkvat"), await boxOf("half"), await boxOf("whole")];
+    return half.y + half.height <= vat.y && whole.y + whole.height <= half.y;
+  };
+  await expect.poll(stacked).toBe(true);
+  await page.getByRole("button", { name: /zoom out/i }).click();
+  await page.waitForTimeout(400);
+  await expect.poll(stacked).toBe(true);
+  const frameOf = async (id: string) => (await page.getByTestId(`balance-space-${id}`).locator("div").first().boundingBox())!;
+  const [vat, whole] = [await frameOf("milkvat"), await frameOf("whole")];
+  expect(whole.x).toBeLessThan(vat.x);
+  expect(whole.y).toBeLessThan(vat.y);
+  // The inner one's label can be clicked: it opens that space.
+  await page.getByTestId("balance-space-label-milkvat").click();
+  await expect(page.getByTestId("dialog-balance-spaces")).toBeVisible();
+});

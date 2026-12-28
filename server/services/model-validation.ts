@@ -37,6 +37,7 @@ import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { unmatchedNameIssues } from "@shared/unmatched-name-advice";
 import { fittingTypes } from "@shared/same-as";
 import { uncountedElementIssues } from "@shared/counted-elements";
 import { inheritedAttributes } from "@shared/type-attributes";
@@ -482,6 +483,10 @@ export async function validateView(
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   if (wholeModelChecks) {
     issues.push(...unmatchedAggregateIssues(graph, calculator, model.nodes.map((node) => node.id), knownNamesOf(relationEdges, typeNodes)));
+    // An aggregate that looks for a name no element has (#596); a pattern does not hold all the elements.
+    if (project.projectType === "instance" && view.viewType !== "pattern") {
+      issues.push(...unmatchedNameIssues(graph, calculator, model.nodes.map((node) => node.id)));
+    }
     // Requirements whose check is broken, or cannot be decided (#299).
     issues.push(...requirementCheckIssues(graph, calculator, model.nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)));
     // An element that stands for many, added up as one (#316).
@@ -560,6 +565,8 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     );
     // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
     issues.push(...unmatchedAggregateIssues(graph, calculator, ids, knownNamesOf(relationEdges, typeNodes)));
+    // An aggregate that looks for a name no element has (#596).
+    issues.push(...unmatchedNameIssues(graph, calculator, ids));
     // Requirements whose check is broken, or cannot be decided (#299).
     issues.push(...requirementCheckIssues(graph, calculator, ids, relationEdges.map((edge) => edge.label)));
     // An element that stands for many, added up as one (#316).

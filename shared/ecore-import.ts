@@ -250,6 +250,11 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo, work
   return { ecoreName, raw, literals: enumInfo?.literals };
 }
 
+const nameKey = (raw: Rec) => String(raw.name ?? "").trim().toLowerCase();
+
+/** Whether two types' attributes are one to an element, which takes the nearest type's (as `missingTypeAttributeCopies` in shared/type-attributes.ts gives them). */
+const sameAttribute = (a: Rec, b: Rec) => (a.id !== undefined && a.id === b.id) || nameKey(a) === nameKey(b);
+
 const featuresOf = (classifier: XmlElement, kind: "EAttribute" | "EReference") =>
   childrenNamed(classifier, "eStructuralFeatures").filter((feature) => localName(typeOf(feature)) === kind);
 
@@ -266,7 +271,10 @@ const boundsOf = (feature: XmlElement) => ({
 interface Built {
   model: Model;
   projects: Map<number, { project: FileProject["project"]; views: Map<string, { nodes: FileNode[]; edges: FileEdge[]; modelRules: FileRule[] }> }>;
-  /** Per class path: its Symlit attributes by Ecore name (for reading XMI). */
+  /**
+   * Per class path: its Symlit attributes by Ecore name (for reading XMI). One
+   * it redefines is among them, under the Ecore name of the general type's.
+   */
   attributes: Map<string, AttributeInfo[]>;
   /** Per class path: its references by Ecore name. */
   references: Map<string, Map<string, { edgeId: string; kind: string; label: string; target: string; containment: boolean; opposite: boolean }>>;
@@ -430,6 +438,26 @@ function build(ecore: string, work: ImportWork): Built {
       });
     }
     supers.set(path, parents);
+  }
+
+  // Ecore has an attribute that a type redefines once, on the general type: its elements'
+  // values are written under that name, and read with the type's own kind, formula and unit.
+  const inheritedAttribute = (path: string, raw: Rec): AttributeInfo | undefined => {
+    const generals = new Set(supers.get(path));
+    // Nearest first: the loop also visits the ones it adds.
+    for (const general of generals) {
+      work.spend(1 + (attributes.get(general)?.length ?? 0));
+      const found = attributes.get(general)?.find((attribute) => sameAttribute(attribute.raw, raw));
+      if (found) return found;
+      for (const next of supers.get(general) ?? []) generals.add(next);
+    }
+    return undefined;
+  };
+  for (const [path, info] of types) {
+    if (!info.details.redefinedAttributes) continue;
+    const own = new Map(attributes.get(path)!.map((attribute) => [attribute.raw, attribute]));
+    const all = (nodeData.get(info.nodeId)?.attributes ?? []) as Rec[];
+    attributes.set(path, all.map((raw) => own.get(raw) ?? { ecoreName: "", ...inheritedAttribute(path, raw), raw }));
   }
 
   // Relationship attributes: link classes by the relationship they stand for.
@@ -771,6 +799,8 @@ export function xmiToProjectFile(
         if (written === undefined) value = typeof raw.value === "string" ? raw.value : "";
         else if (raw.type === "list") value = literal(written);
         else if (raw.type === "number" && written.trim() !== "" && Number.isFinite(Number(written))) value = String(Number(written));
+        // EMF writes a day as its midnight.
+        else if (raw.type === "date") value = written.replace(/T00:00:00(\.0+)?(Z|[+-]\d\d:?\d\d)?$/, "");
         else value = written;
       }
       return { raw, value };
@@ -810,9 +840,15 @@ export function xmiToProjectFile(
       data.typeId = `mm:${info.pkg.key}:${info.nodeId}`;
       data.inheritStyle = true;
       const values: Rec[] = [];
+      // As sameAttribute has it: the nearest of each id and name.
+      const ids = new Set<unknown>();
+      const names = new Set<string>();
       for (const classPath of ancestry(path)) {
         const owner = model.classes.get(classPath)!;
         for (const { raw, value } of valuesOf(element, classPath)) {
+          if ((raw.id !== undefined && ids.has(raw.id)) || names.has(nameKey(raw))) continue;
+          ids.add(raw.id);
+          names.add(nameKey(raw));
           values.push({ ...raw, value, inheritedFrom: { nodeId: owner.nodeId, attrId: raw.id } });
         }
       }

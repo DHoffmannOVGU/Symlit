@@ -17,9 +17,11 @@ import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormul
 import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { undecidedRuleHints } from "@shared/rule-empty-values";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { unmatchedNameIssues } from "@shared/unmatched-name-advice";
 import { invalidCheckIssues, requirementCheckIssues } from "@shared/requirement-check-issues";
 import { uncountedElementIssues } from "@shared/counted-elements";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
@@ -61,7 +63,7 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap } = useDiagramModel();
+  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap, isPatternView } = useDiagramModel();
   const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
@@ -70,6 +72,8 @@ export function useDiagramValidation({
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>(
     [],
   );
+  // What the rules say nothing about yet, because a value is not entered: no issues (#581).
+  const [undecidedRules, setUndecidedRules] = useState<ValidationIssue[]>([]);
   const [highlightIssues, setHighlightIssues] = useState(false);
   // Validate checks the open diagram; these are the others that have issues too (#486).
   const [otherDiagrams, setOtherDiagrams] = useState<OtherDiagramIssues[]>([]);
@@ -127,16 +131,18 @@ export function useDiagramValidation({
   /**
    * A clean result is a short confirmation that needs no dismissing. Issues
    * open the results panel, which stays open while they are fixed, and are
-   * marked on the canvas.
+   * marked on the canvas. `hints`: what the rules could not look at; with no
+   * issues, the confirmation says so and leads to them.
    */
   const showResult = useCallback(
-    (issues: ValidationIssue[]) => {
+    (issues: ValidationIssue[], hints: ValidationIssue[] = []) => {
       const run = ++checkRun.current;
       setOtherDiagrams([]);
       const others = apiCall(api.projects.diagramIssues, { params: { id: projectId } })
         .then((counts) => counts.filter((diagram) => diagram.viewId !== viewId))
         .then((diagrams) => (run === checkRun.current ? diagrams : null), () => null);
       setValidationIssues(issues);
+      setUndecidedRules(hints);
       emitTutorialSignal("validation-run");
       if (issues.length === 0) {
         emitTutorialSignal("validation-passed");
@@ -144,6 +150,25 @@ export function useDiagramValidation({
         setHighlightIssues(false);
         applyIssueHighlights(false, []);
         const follows = projectType === "instance" ? "It follows its metamodels and all model rules." : "All model rules pass.";
+        if (hints.length > 0) {
+          const shown = toast({
+            title: "No issues in this diagram",
+            description: hints.length === 1 ? hints[0].message : `${hints[0].message} ${hints.length - 1} more like this.`,
+            action: createElement(
+              ToastAction,
+              { altText: "Show what the rules say nothing about", onClick: () => setValidationOpen(true), "data-testid": "button-show-undecided-rules" } as never,
+              "Show",
+            ) as never,
+          });
+          void others.then((diagrams) => {
+            const withIssues = (diagrams ?? []).filter((diagram) => diagram.issues > 0);
+            if (withIssues.length === 0) return;
+            // The panel leads to them.
+            setOtherDiagrams(withIssues);
+            shown.update({ id: shown.id, description: `${hints[0].message} ${otherDiagramsText(withIssues)}` });
+          });
+          return;
+        }
         const shown = toast({ title: "No issues in this diagram", description: follows });
         void others.then((diagrams) => {
           if (!diagrams?.length) return;
@@ -284,6 +309,10 @@ export function useDiagramValidation({
           attributeNames: typeNodes.flatMap((type) => type.attributes.map((attribute: { name?: string }) => attribute.name)),
         }),
       );
+      // An aggregate that looks for a name no element has (#596); a pattern does not hold all the elements.
+      if (projectType === "instance" && !isPatternView) {
+        issues.push(...unmatchedNameIssues(ruleGraph, calculator, nodes.map((node) => node.id)));
+      }
       // Requirements whose check is broken, or cannot be decided (#299).
       issues.push(...requirementCheckIssues(ruleGraph, calculator, nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)));
       // An element that stands for many, added up as one (#316).
@@ -302,7 +331,7 @@ export function useDiagramValidation({
       // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
       issues.push(...comparisonAdviceIssues(ruleGraph, calculator, nodes.map((node) => node.id), modelRules));
     }
-    showResult(issues);
+    showResult(issues, undecidedRuleHints(modelRules, nodes, edges, ruleGraph));
   }, [
     showResult,
     availablePartDefNodes,
@@ -310,6 +339,7 @@ export function useDiagramValidation({
     nodes,
     parentMap,
     fitMap,
+    isPatternView,
     projectType,
     modelRules,
     inheritedModelRuleIds,
@@ -356,6 +386,7 @@ export function useDiagramValidation({
     highlightIssues,
     setHighlightIssues,
     validationIssues,
+    undecidedRules,
     validationOpen,
     setValidationOpen,
   };

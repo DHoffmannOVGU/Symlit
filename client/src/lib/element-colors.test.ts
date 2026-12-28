@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { elementInk, elementTint, onSolidText, withAlpha } from "./element-colors";
+import { elementInk, elementTint, onSolidText, withAlpha, linePaint } from "./element-colors";
 
 test("solid fills get dark text on light colours and white text on dark ones", () => {
   assert.equal(onSolidText("#22c55e"), "11 17 32"); // green
@@ -16,4 +16,13 @@ test("ink, tint and alpha are CSS colour-mix expressions on the theme's variable
   assert.match(elementInk("#22c55e"), /color-mix\(in srgb, #22c55e, var\(--element-ink-toward\)/);
   assert.match(elementTint("#22c55e"), /var\(--element-tint-amount\), hsl\(var\(--node\)\)/);
   assert.equal(withAlpha("#22c55e", 0.44), "color-mix(in srgb, #22c55e 44%, transparent)");
+});
+
+test("a line is painted with a colour only", () => {
+  for (const color of ["#94a3b8", "#abc", "red", "rgb(1, 2, 3)", "rgba(1 2 3 / 50%)", "hsl(210deg 40% 50%)"]) {
+    assert.equal(linePaint(color), color);
+  }
+  for (const other of ["url(#a)", 'url("https://example.org/a.svg#b")', "red url(#a)", "u\\72l(#a)", "rgb(url(#a))", "", 7, null, undefined]) {
+    assert.equal(linePaint(other), undefined);
+  }
 });

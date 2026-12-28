@@ -73,6 +73,12 @@
   each element that breaks it, and says what a check that cannot be decided waits for. Its value (passed, failed,
   undecided) can be read by other formulas: the status in the library's Requirements metamodel (version 2) turns to
   "failed" with it, whatever a verification says. Copies made earlier keep their status formula.
+- **Validate says what the rules could not look at** (#581): when an element has no value yet for a rule that
+  compares it, "No issues" names the rule and those elements, with a way to them, instead of saying that
+  all model rules are followed. They are not issues, and the rules hold as before.
+- **A rule that adds up one value says so** (#566): for `sum([power]) > 2000`, or `of all` where nothing is
+  related, the rules panel and Validate explain that this is no total over several elements, and how to get one.
+  *How a rule is written* has an example of a limit for several elements together.
 - **Paste** brings the relationships between the copied elements along, with
   their values (part of #466), and says how many lead elsewhere and were left out.
 - `lowest()` and `highest()` read the range of a calculated value too (#457), and
@@ -428,6 +434,9 @@
   the panel, as Validate and exports already calculated it, and messages are
   the same in both places: `"capacity" of this element holds "78 Ah", which
   is not a number.` (#269)
+- **A metamodel's table speaks of types** (#608): it says that its rows are kinds of things and that the things
+  themselves go into a model, and leads to a new model of the metamodel. The dash in an empty cell says why there
+  is nothing to fill in.
 - **One layout button** (#513): **Auto layout** now does what the wand (Magic layout) did, and the wand is
   gone. Lines run around elements and a diagram drawn from left to right no longer becomes one long row.
   Rows arranged by hand are not kept. The button shows while it is working, and the timeline records a
@@ -493,6 +502,8 @@
 ### Fixed
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
+- **Colours and symbols from a file**: a relationship is drawn in a plain colour (a name, `#rrggbb`, `rgb()`,
+  `hsl()`), else in the default one. A symbol with more than 20,000 shapes, repeated ones included, shows the box.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
   once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
 - **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.
@@ -585,6 +596,11 @@
   value the file held, or stayed empty, in the editor and in exports, while Validate calculated them.
 - **More units are checked** (#458): T, Wb, H, C, S, eV, lm, lx and cd with their usual prefixes, and dpt. mT on
   an attribute in T, or eV on one in keV, passed without a word before. The unit picker offers them too.
+- **mmHg, Torr, atm and inHg are pressures** (#595): they convert and are checked like kPa and bar, and the unit
+  picker offers them. Before, a value in kPa went into an attribute in mmHg without a word.
+- **A name that no element has is told** (#596): `sum([gives] of "does" where name = own [doing])` gives 0 when
+  "Work and liesure" is misspelt in a Table, or after the element was renamed. Validate names the text, where it
+  comes from, over a time span the first moment it holds, and the name that is probably meant.
 - **A pattern always starts with the same option** (#424): without a choice, an
   alternative takes its first option, but the database returned the options in
   no fixed order, so now and then another one was taken. The first is now the
@@ -598,6 +614,8 @@
   cannot put in order (a text and a number, a date and a number, two texts) now
   leave the formula empty and Validate says why, and a rule is listed as "could
   not be checked". `=` and `!=` and empty values work as before.
+- **Every balance space keeps its label in sight** (#607): the label of a space around another covered the
+  other's. Labels that would meet are stacked now, and a frame around another lies outside it.
 - **Validate waits for the metamodel** (#438): pressed before it was loaded, it
   reported every element as having a missing type. When the metamodel cannot be
   loaded, it says that the model was not checked.
@@ -628,6 +646,12 @@
   Validate now says so: "it adds a value in months to a date, which counts
   it as days: multiply by 30.4375 to convert". Adding something that is not a
   time at all (metres, euros) to a date is reported too.
+- **Redefined attributes after an XMI import**: an element of a type that redefines an attribute (another
+  formula, unit or kind than the type it specializes has) gets its own type's version. Before, it got the
+  general one, and calculated other values.
+- **What a model keeps through XMI** (#364): a value left empty stays empty instead of taking the type's start
+  value. A reference names each element once, as Ecore requires; what that leaves out is counted at the top
+  of the file. Ids with spaces work as references, and a day that EMF wrote as midnight is a day again.
 - **Rules after an Ecore import** (#387): a rule imported from an Ecore
   file now names its type as a rule made in the metamodel does
   (`node:<type id>`). Before, a rule about a type whose name is its Ecore

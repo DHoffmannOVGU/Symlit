@@ -41,3 +41,12 @@ export function onSolidText(fill: string): string {
   const luminance = relativeLuminance(fill);
   return luminance !== null && luminance > 0.3 ? "11 17 32" : "255 255 255";
 }
+
+/**
+ * A stored colour to paint a line with, or undefined: a name, #rrggbb, rgb(...) or
+ * hsl(...). Other SVG paints, such as a reference to a pattern, are not used for relationships.
+ */
+export function linePaint(color: unknown): string | undefined {
+  if (typeof color !== "string") return undefined;
+  return /^\s*(#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl)a?\([\d\s.,%/a-z+-]*\))\s*$/i.test(color) ? color : undefined;
+}

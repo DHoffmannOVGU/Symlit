@@ -41,6 +41,10 @@ import {
   MODEL_RULE_CHECK_LABELS,
   MODEL_RULE_OPERATOR_LABELS,
 } from "../rules/model-rules";
+import { ownTotalAdvice } from "@shared/comparison-advice";
+import { calculatorFor, diagramGraph, nodeMatchesTarget } from "@shared/model-rules";
+import { graphElementOf } from "@shared/related-formula";
+import { ruleConditionOf } from "@shared/rule-evaluation";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useRuleAttributeChoices, useRuleRelationshipNames, useRuleTextContext } from "../rules/useRuleTextContext";
 import { operatorsFor, valueSuggestionsFor, type AttributeChoice } from "../rules/rule-row-choices";
@@ -257,6 +261,7 @@ const RULE_EXAMPLES = [
   'for Assembly where all of "consists of" have [status] = "released"',
   "for Print job where [price] < [total cost]",
   'for Machine where count(of "consists of") < 2',
+  'for Street network where sum([power] of "consists of") > 2000',
 ];
 
 export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightChange, onUnsavedChange, handleRef }: Props) {
@@ -336,6 +341,17 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   const allRules = useMemo(() => [...inheritedRules, ...rules], [inheritedRules, rules]);
   const inheritedRuleIds = useMemo(() => new Set(inheritedRules.map((rule) => rule.id)), [inheritedRules]);
   const results = useMemo(() => evaluateModelRuleResults(allRules, nodes, edges, ruleGraph), [allRules, nodes, edges, ruleGraph]);
+  /** Said while the rule is written: that it adds up nothing but the element's own value (#566). */
+  const totalAdvice = (rule: ModelRule): string[] => {
+    try {
+      const condition = ruleConditionOf(rule);
+      const graph = ruleGraph ?? diagramGraph(nodes, edges);
+      const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames)).map(graphElementOf);
+      return condition ? ownTotalAdvice(condition, targets, calculatorFor(graph), isInstanceEditor) : [];
+    } catch {
+      return [];
+    }
+  };
   const rulesValid = rules.every((rule) => modelRuleSchema.safeParse(rule).success && !drafts.get(rule.id)?.error);
   const issueCount = results.filter((result) => result.outcome.kind === "issue").length;
   const updateRule = (id: string, patch: Partial<ModelRule>) => setRules((current) => current.map((rule) => rule.id === id ? { ...rule, ...patch } as ModelRule : rule));
@@ -534,10 +550,11 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
               <p>A rule says which elements it looks at and when its outcome applies: <code>for</code> a type (or {ALL_ELEMENTS}) <code>where</code> a condition. Attributes go in square brackets, texts in quotes.</p>
               <p>Compare with <code>= != &lt; &gt; &lt;= &gt;=</code> or <code>contains</code>, or check with <code>is set</code>, <code>is not set</code>, <code>is true</code>, <code>is false</code>. Both sides can be values or calculations, also over related elements as in a Related Formula. Combine with <code>and</code>, <code>or</code>, <code>not</code> and parentheses.</p>
               <p>About related elements: <code>any of</code>, <code>all of</code> or <code>none of</code> a relationship (<code>"consists of"</code>, <code>incoming "executes"</code>, <code>all</code>), then <code>where</code> to keep some and <code>has</code> for what they must meet. <code>any along</code> instead of <code>any of</code> goes on over any number of steps: <code>any along incoming "feeds" has [nitrate] &gt; 50</code>. Relationships count from all diagrams of the project.</p>
+              <p data-testid="rule-help-several">A limit for several elements together, such as at most 2000 W for all streets: a rule looks at one element at a time, so add an element for the whole (Street network), relate it to each of them (<code>"consists of"</code>), and give the whole the rule: <code>sum([power] of "consists of") &gt; 2000</code>.</p>
               <ul className="space-y-0.5 font-mono">{RULE_EXAMPLES.map((example) => <li key={example}>{example}</li>)}</ul>
             </div>
           </details>
-          {rules.length === 0 ? <div className="flex min-h-28 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground"><span className="max-w-md px-4 text-center">No rules yet. A rule looks like: every Battery whose capacity is below 100 Wh gets the tag “small” (for Battery where [capacity] &lt; 100), or: report an issue for every Drone without a Battery.</span></div> : <div className="space-y-3">
+          {rules.length === 0 ? <div className="flex min-h-28 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground"><span className="max-w-md px-4 text-center">No rules yet. A rule looks like: every Battery whose capacity is below 100 Wh gets the tag “small” (for Battery where [capacity] &lt; 100), or: report an issue for every Drone without a Battery. For a limit on several elements together, such as their total power, see “How a rule is written”.</span></div> : <div className="space-y-3">
             {rules.map((rule) => {
               const legacy = !rule.outcome || (!!rule.check && rule.expression === undefined && !rule.condition);
               const draft = drafts.get(rule.id);
@@ -587,6 +604,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
                     : !builder
                       ? <p className="text-xs text-muted-foreground" data-testid="rule-text-only">The lists cannot show this condition (it compares two values, calculates, or uses not). It is edited as text.</p>
                       : null}
+                  {textProblem ? null : totalAdvice(rule).map((advice) => <p key={advice} className="text-xs text-amber-700 dark:text-amber-400" data-testid="rule-text-advice">{advice}.</p>)}
                 </div>
                 {builder ? <ConditionEditor condition={builder} onChange={(next) => changeBuilder(rule, next as RuleBuilderGroup)} onDelete={() => undefined} targetOptions={selectOptions} attributesFor={attributesFor} ruleTarget={rule.targetType} relationships={relationshipsFor(rule.targetType)} /> : null}
                 <div className="grid grid-cols-[70px_150px_minmax(140px,1fr)_130px] items-center gap-2 text-xs">

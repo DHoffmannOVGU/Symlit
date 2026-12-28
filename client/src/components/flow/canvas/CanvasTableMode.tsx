@@ -43,6 +43,8 @@ import {
 import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { ArrowDown as ArrowDownIcon, ArrowDownRight as ArrowDownRightIcon, ArrowUp as ArrowUpIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Plus as PlusIcon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { dispatchDiagramEvent } from "@/lib/diagram-events";
+import { newModelHref } from "@/lib/project-templates";
 import type { ProjectType } from "@shared/schema";
 import { getConfiguredMagicNodeTypes, magicNodeTypeCatalog, magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
@@ -114,6 +116,8 @@ export interface CanvasTableModeProps {
   newRowTypes: Array<{ value: string; label: string }>;
   /** Adds an element of that type (undefined: of none) and gives its id. */
   onAddRow: (type: string | undefined) => string;
+  /** Leads from a metamodel to a new model of it. */
+  onNewModel: () => void;
   onSelectNode: (id: string) => void;
   onSelectEdge: (id: string) => void;
   onOpenNodePanel: (id: string) => void;
@@ -147,6 +151,7 @@ function AttributeCell({
   onBegin,
   onChange,
   offered,
+  lacks,
 }: {
   attribute: NodeAttribute | undefined;
   disabled: boolean;
@@ -154,9 +159,17 @@ function AttributeCell({
   onChange: (attributeId: string, value: string) => void;
   /** Its type defines the attribute and the element does not have it yet. */
   offered: boolean;
+  /** Why there is nothing to fill in where the attribute is not there. */
+  lacks: string;
 }) {
   // The element does not have this attribute.
-  if (!attribute) return <TableCell className="text-muted-foreground/50">–</TableCell>;
+  if (!attribute) {
+    return (
+      <TableCell className="text-muted-foreground/50" title={lacks}>
+        –
+      </TableCell>
+    );
+  }
   const unit =
     attribute.type === "number" || isCalculatedAttribute(attribute) ? attribute.unit?.trim() : "";
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
@@ -345,10 +358,13 @@ const onCellEnter = (event: React.KeyboardEvent<HTMLElement>) => {
 
 /** Under the elements: the type of a new one, and the button that adds it. */
 function AddRow({
+  noun,
   rows,
   types,
   onAdd,
 }: {
+  /** What a row is: a type in a metamodel, an element in a model. */
+  noun: string;
   rows: NodeTableRow[];
   types: Array<{ value: string; label: string }>;
   onAdd: (type: string | undefined) => void;
@@ -361,13 +377,13 @@ function AddRow({
   return (
     <div className="flex items-center gap-2 border-t border-slate-200 px-3 py-2">
       <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5" data-add-row data-testid="button-table-add-element" onClick={() => onAdd(type)}>
-        <PlusIcon className="h-4 w-4" /> Add element
+        <PlusIcon className="h-4 w-4" /> Add {noun}
       </Button>
       {types.length > 0 ? (
         <select
           value={type}
           onChange={(event) => setPicked(event.target.value)}
-          aria-label="Type of the new element"
+          aria-label={noun === "type" ? "Kind of the new type" : "Type of the new element"}
           className="h-8 max-w-[260px] rounded-md border border-input bg-background px-2 text-sm"
           data-testid="select-table-add-type"
         >
@@ -538,6 +554,11 @@ const ElementRow = memo(function ElementRow({
           onBegin={onBeginEdit}
           onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}
           offered={!attributeInColumn(row, name) && !!named(row.offered, name)}
+          lacks={
+            projectType === "metamodel"
+              ? `The type ${row.name || "in this row"} has no "${name}". Every type has attributes of its own: Edit adds one.`
+              : `${row.name || "This element"} has no "${name}", and neither has its type. Edit adds it to this element.`
+          }
         />
       ))}
       <TableCell className="text-right">
@@ -759,6 +780,7 @@ export function CanvasTableMode({
   metamodelNodeTypeOptions,
   newRowTypes,
   onAddRow,
+  onNewModel,
   onSelectNode,
   onSelectEdge,
   onOpenNodePanel,
@@ -766,6 +788,9 @@ export function CanvasTableMode({
   onInlineNodeFieldChange,
   onInlineEdgeFieldChange,
 }: CanvasTableModeProps) {
+  // What a metamodel's table lists are types, not the things themselves (#608).
+  const isMetamodel = projectType === "metamodel";
+  const noun = isMetamodel ? "type" : "element";
   // A column for tags appears as soon as a rule tags something in this diagram.
   const showTags = nodeTableRows.some((row) => row.tags.length > 0);
   const elements = useSortedRows(filteredNodeTableRows, elementSortKey);
@@ -828,11 +853,24 @@ export function CanvasTableMode({
         </div>
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Elements</CardTitle>
+            <CardTitle className="text-base">{isMetamodel ? "Types" : "Elements"}</CardTitle>
+            {isMetamodel ? (
+              <p className="text-sm text-muted-foreground" data-testid="table-types-hint">
+                Kinds of things, such as Instrument, with the attributes each has. The things themselves, such as the grand piano in
+                room 3, go into a model.{" "}
+                <button type="button" className="text-primary hover:underline" onClick={onNewModel} data-testid="button-table-new-model">
+                  New model from this metamodel
+                </button>
+              </p>
+            ) : null}
             <CardDescription>
-              {filteredNodeTableRows.length} of {nodeTableRows.length} element
+              {filteredNodeTableRows.length} of {nodeTableRows.length} {noun}
               {nodeTableRows.length === 1 ? "" : "s"}
-              {attributeColumns.length > 0 ? ". Attribute values can be edited in place." : ""}
+              {attributeColumns.length > 0
+                ? isMetamodel
+                  ? ". The values are what a new element of the type starts with; they can be edited in place."
+                  : ". Attribute values can be edited in place."
+                : ""}
               {nodeTableRows.length > 0 ? `${attributeColumns.length > 0 ? "" : "."} Enter goes to the next row.` : ""}
             </CardDescription>
           </CardHeader>
@@ -892,8 +930,8 @@ export function CanvasTableMode({
                         className="text-center text-muted-foreground"
                       >
                         {nodeTableRows.length === 0
-                          ? "No elements in this diagram."
-                          : "No elements match the filter."}
+                          ? `No ${noun}s in this diagram.`
+                          : `No ${noun}s match the filter.`}
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -917,7 +955,7 @@ export function CanvasTableMode({
                   )}
                 </TableBody>
               </Table>
-              <AddRow rows={elements.rows} types={newRowTypes} onAdd={addRow} />
+              <AddRow noun={noun} rows={elements.rows} types={newRowTypes} onAdd={addRow} />
             </div>
           </CardContent>
         </Card>
@@ -1002,7 +1040,7 @@ export function ConnectedCanvasTableMode(
   > & { onAddElement: (options?: AddElementOptions) => string },
 ) {
   const { onAddElement } = props;
-  const { projectType, metamodelSetup, availablePartDefNodes } = useDiagramModel();
+  const { projectId, projectType, metamodelSetup, availablePartDefNodes } = useDiagramModel();
   const { instanceNodeTypeOptions } = props;
   // What can be placed: in a metamodel the kinds, in a model the types that are not abstract.
   const newRowTypes = useMemo(() => {
@@ -1091,6 +1129,7 @@ export function ConnectedCanvasTableMode(
       projectType={projectType}
       newRowTypes={newRowTypes}
       onAddRow={addRow}
+      onNewModel={() => dispatchDiagramEvent("diagram-leave-request", { href: newModelHref(projectId) })}
       nodeTableFilter={nodeTableFilter}
       onNodeTableFilterChange={setNodeTableFilter}
       edgeTableFilter={edgeTableFilter}

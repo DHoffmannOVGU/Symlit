@@ -1,0 +1,80 @@
+import { expect, test, type Page } from "@playwright/test";
+import { createProjectWithViews } from "./support/create-project";
+
+// What Validate and the rules panel say when a rule cannot do what is meant:
+// a value it compares is not entered yet (#581), or it adds up one value (#566).
+
+const element = (id: string, name: string, value: string, x: number) => ({
+  id,
+  type: "part",
+  position: { x, y: 200 },
+  data: { label: id, type: "Object", typeId: "__default_part__", attributes: [{ id: name, name, type: "number", value, unit: "" }] },
+});
+const rule = (name: string, expression: string, targetType: string) => ({
+  id: name, name, enabled: true, targetType, expression, outcome: { kind: "issue", severity: "warning" },
+});
+
+const open = async (page: Page, created: Awaited<ReturnType<typeof createProjectWithViews>>) => {
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  return { projectId: project.id as number, viewId: firstViewId as number };
+};
+
+test("Validate names the elements a rule says nothing about, and leads to them", async ({ page, request }) => {
+  const created = await createProjectWithViews(request, {
+    name: "Workshop noise",
+    projectType: "instance",
+    views: [{
+      name: "Hall",
+      nodes: [element("Saw", "noise level", "70", 0), element("Lathe", "noise level", "", 300), element("Press", "noise level", "", 600)],
+      edges: [],
+    }],
+  });
+  const { firstViewId } = await created.json();
+  const saved = await request.patch(`/api/views/${firstViewId}`, { data: { modelRules: [rule("Louder than 85 dB", "[noise level] > 85", "all")] } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  await open(page, created);
+
+  await page.getByTestId("button-toolbar-validate").click();
+  const hint = '"noise level" of Lathe, Press has no value yet, so the rule "Louder than 85 dB" says nothing about them.';
+  await expect(page.getByText("No issues in this diagram", { exact: true })).toBeVisible();
+  await expect(page.getByText(hint, { exact: true })).toBeVisible();
+  await expect(page.getByText("all model rules")).toHaveCount(0);
+
+  await page.getByTestId("button-show-undecided-rules").click();
+  const panel = page.getByTestId("validation-results");
+  await expect(panel.getByRole("heading", { name: "No issues in this diagram" })).toBeVisible();
+  await panel.getByRole("button", { name: hint }).click();
+  await expect(page.locator(".react-flow__node.selected")).toHaveText(/Lathe/);
+  // Not an issue: nothing is marked as one.
+  await expect(page.locator(".validation-issue")).toHaveCount(0);
+});
+
+test("a rule that adds up one value says so while it is written, and Validate too", async ({ page, request }) => {
+  const created = await createProjectWithViews(request, {
+    name: "Street lighting",
+    projectType: "instance",
+    views: [{ name: "Streets", nodes: [element("Harbour Street", "power", "1200", 0), element("Mill Lane", "power", "1100", 300)], edges: [] }],
+  });
+  await open(page, created);
+  await page.getByTestId("button-model-rules").click();
+  const panel = page.getByTestId("model-rules-panel");
+  await panel.getByTestId("rule-syntax-help").locator("summary").click();
+  await expect(panel.getByTestId("rule-help-several")).toContainText('sum([power] of "consists of") > 2000');
+
+  await panel.getByTestId("button-add-rule").click();
+  const text = panel.getByTestId("rule-text");
+  const advice = panel.getByTestId("rule-text-advice");
+  await text.fill("for all elements where sum([power]) > 2000");
+  await expect(advice).toContainText("sum([power]) is only the element's own power. To add up several elements, relate them to one element");
+  await text.fill("for all elements where sum([power] of all) > 2000");
+  await expect(advice).toContainText('"of all" means all related elements');
+  await text.fill("for all elements where [power] > 2000");
+  await expect(advice).toHaveCount(0);
+
+  await text.fill("for all elements where sum([power]) > 2000");
+  await panel.getByTestId("button-save-rules").click();
+  await expect(page.getByText(/^Model rules saved/).first()).toBeVisible();
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByTestId("validation-issue-0")).toContainText("may not be what is meant: sum([power]) is only the element's own power.");
+});

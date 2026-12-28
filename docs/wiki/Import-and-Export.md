@@ -133,8 +133,9 @@ metamodel does not define are left out, and a comment at the top of the file cou
   was exported from), the model uses it. Otherwise, choose the Ecore file together with the XMI
   file; its metamodels are imported as well.
 
-As in EMF, a value that the XMI file does not give is the attribute's default. What cannot be
-carried over is listed when the import is done.
+As in EMF, a value that the XMI file does not give is the attribute's default; one that the model
+leaves empty is written as `xsi:nil="true"`. What cannot be carried over is listed when the import is
+done.
 
 `npm run check:ecore` checks the export with Eclipse EMF itself: every template's metamodel must
 pass EMF's validation, and every template's model must load as instances of it and pass too.

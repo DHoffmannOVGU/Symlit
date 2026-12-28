@@ -51,6 +51,8 @@ export const UNIT_CATALOG: QuantityGroup[] = [
   { quantity: "Pressure", units: [
     { symbol: "Pa", name: "pascal" }, { symbol: "kPa", name: "kilopascal" }, { symbol: "MPa", name: "megapascal" },
     { symbol: "bar", name: "bar" }, { symbol: "psi", name: "pound per square inch" },
+    { symbol: "atm", name: "standard atmosphere" }, { symbol: "mmHg", name: "millimetre of mercury" },
+    { symbol: "Torr", name: "torr" }, { symbol: "inHg", name: "inch of mercury" },
   ] },
   { quantity: "Energy", units: [
     { symbol: "J", name: "joule" }, { symbol: "kJ", name: "kilojoule" }, { symbol: "MJ", name: "megajoule" },

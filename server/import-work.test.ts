@@ -83,6 +83,15 @@ test("an Ecore file with thousands of references is read quickly", async () => {
   assert.ok(Date.now() - started < 6000, `took ${Date.now() - started} ms`);
 });
 
+test("an element of a class with thousands of attributes is read quickly", async () => {
+  const features = many(15_000, (index) => `<eStructuralFeatures xsi:type="ecore:EAttribute" name="a${index}" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>`).join("");
+  const ecore = ecoreOf(`<eClassifiers xsi:type="ecore:EClass" name="A">${features}</eClassifiers>`);
+  const started = Date.now();
+  const answer = await post("/api/projects/import-ecore", { ecore, xmi: '<p:A xmlns:p="urn:p" a7="x"/>' });
+  assert.equal(answer.status, 201);
+  assert.ok(Date.now() - started < 6000, `took ${Date.now() - started} ms`);
+});
+
 test("Ecore and XMI files have the same limits", async () => {
   const packages = `${'<eSubpackages name="a">'.repeat(6000)}${"</eSubpackages>".repeat(6000)}`;
   const nested = await post("/api/projects/import-ecore", { ecore: ecoreOf(packages) });
