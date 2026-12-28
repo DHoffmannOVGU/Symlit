@@ -68,6 +68,7 @@ for Process where none of incoming "executes"
 for Assembly where all of "consists of" have [status] = "released"
 for Print job where [price] < [total cost]
 for Machine where count(of "consists of") < 2
+for Street network where sum([power] of "consists of") > 2000
 ```
 
 - `for` a type, or `for all elements`. Without `where`, the rule applies to every element of the type,
@@ -91,6 +92,10 @@ for Machine where count(of "consists of") < 2
   calculate (`has [capacity] * [count] < own [range] / 2`); several go
   in parentheses: `has ([capacity] < 100 and [mass] > 1)`. An `and` after them is about the element itself
   again. `all of` needs at least one related element.
+- A **limit for several elements together** (at most 2000 W for all streets) needs an element for the whole,
+  since a rule looks at one element at a time: add a Street network, relate it to each street, and give it
+  the rule `sum([power] of "consists of") > 2000`. `sum([power])` alone is only the element's own power, and
+  `of all` means all *related* elements; where a rule can only be such a mix-up, the panel and Validate say so.
 - `any along`, `all along` and `none along` look at the elements any number of steps away, each once:
   `for Supply zone where any along incoming "feeds" has [nitrate] > 50` finds the zones that water over the
   limit gets to, through whatever reservoirs and mains (see *Calculated over related elements*).
@@ -165,6 +170,12 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
   comparison by size that has no answer (`[far limit] > 100` where it is "infinity"). Not so when another
   part of the condition decides it (`[ohmic power] > 0 and …`), or when an entered value is merely
   empty: that is a value a rule can test (`is set`).
+
+An element without a value that a rule compares by size (`[noise level] > 85` where nobody has entered the noise
+level) is no issue, but the rule says nothing about it either. In a model, Validate then does not claim that all
+rules are followed: it names the rule, the attribute and the elements, and **Show** leads to them. This is not
+said when the rest of the condition decides the rule, as in `[noise level] is set and [noise level] > 85`, nor
+of values of related elements. The API's answer lists issues only.
 
 A relationship drawn with Symlit's suggestion records which metamodel relationship it is. When that
 relationship is renamed in the metamodel, saving the metamodel renames the models' relationships made

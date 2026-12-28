@@ -821,7 +821,7 @@ const MIRRORED: Partial<Record<ComparisonOperator, ComparisonOperator>> = {
   "greater-than-or-equal": "less-than-or-equal",
 };
 
-const SIZE_OPERATORS: ReadonlySet<ComparisonOperator> = new Set(["less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal"]);
+export const SIZE_OPERATORS: ReadonlySet<ComparisonOperator> = new Set(["less-than", "less-than-or-equal", "greater-than", "greater-than-or-equal"]);
 
 /** An element's name, type or description, as it is. */
 const fieldText = (element: GraphElement, field: ElementField) =>
@@ -3116,6 +3116,16 @@ export class RelatedCalculator {
       return null;
     } catch (error) {
       return this.isUncalculable(error, operand, frame) ? (error as Error).message : null;
+    }
+  }
+
+  /** Whether an expression can be calculated for an element with what is entered now. */
+  hasResult(element: GraphElement, operand: Expr, own: GraphElement = element): boolean {
+    try {
+      this.valueIn(operand, { focus: element, own, top: own === element });
+      return true;
+    } catch {
+      return false;
     }
   }
 

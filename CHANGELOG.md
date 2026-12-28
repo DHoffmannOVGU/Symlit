@@ -73,6 +73,12 @@
   each element that breaks it, and says what a check that cannot be decided waits for. Its value (passed, failed,
   undecided) can be read by other formulas: the status in the library's Requirements metamodel (version 2) turns to
   "failed" with it, whatever a verification says. Copies made earlier keep their status formula.
+- **Validate says what the rules could not look at** (#581): when an element has no value yet for a rule that
+  compares it, "No issues" names the rule and those elements, with a way to them, instead of saying that
+  all model rules are followed. They are not issues, and the rules hold as before.
+- **A rule that adds up one value says so** (#566): for `sum([power]) > 2000`, or `of all` where nothing is
+  related, the rules panel and Validate explain that this is no total over several elements, and how to get one.
+  *How a rule is written* has an example of a limit for several elements together.
 - **Paste** brings the relationships between the copied elements along, with
   their values (part of #466), and says how many lead elsewhere and were left out.
 - `lowest()` and `highest()` read the range of a calculated value too (#457), and

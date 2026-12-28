@@ -207,7 +207,7 @@ export const calculatorFor = (graph: RelatedGraph) => {
 };
 
 /** A rule's condition, or an Error when its text cannot be read. */
-const readRuleCondition = (rule: ModelRule): Expr | null | Error => {
+export const readRuleCondition = (rule: ModelRule): Expr | null | Error => {
   try {
     return ruleConditionOf(rule);
   } catch (error) {
@@ -216,7 +216,7 @@ const readRuleCondition = (rule: ModelRule): Expr | null | Error => {
 };
 
 /** A rule's condition for each entry of the list whose values it reads; once, when it reads none. */
-const conditionsOf = (condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): Array<{ entry: string | null; condition: Expr | null }> =>
+export const conditionsOf = (condition: Expr | null, element: GraphElement, calculator: RelatedCalculator): Array<{ entry: string | null; condition: Expr | null }> =>
   condition ? calculator.conditionsFor(element, condition) : [{ entry: null, condition }];
 
 /** The entries a rule holds for, to end a sentence with: " for N2 and NH3". */
