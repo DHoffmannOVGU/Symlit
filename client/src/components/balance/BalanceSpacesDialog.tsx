@@ -5,8 +5,10 @@ import { isNumericKind } from "@shared/attribute-kinds";
 import { api } from "@shared/routes";
 import {
   balanceSpaceSchema,
+  crossingName,
   formatBalanceNumber,
   newBalanceSpaceId,
+  notCountedText,
   readBalanceSpaces,
   type BalanceSpace,
   type QuantityBalance,
@@ -455,6 +457,7 @@ const STATE_TONE = {
 
 function QuantityView({ quantity }: { quantity: QuantityBalance }) {
   const line = balanceLine(quantity);
+  const notCounted = notCountedText(quantity);
   const unit = quantity.unit ? ` ${quantity.unit}` : "";
   const side = (direction: "in" | "out") => quantity.crossings.filter((crossing) => crossing.direction === direction);
   return (
@@ -468,6 +471,11 @@ function QuantityView({ quantity }: { quantity: QuantityBalance }) {
           {problem}
         </p>
       ))}
+      {notCounted ? (
+        <p className={cn("text-sm", line.state === "off" ? "text-amber-800" : "text-muted-foreground")} data-testid="balance-not-counted">
+          {notCounted}
+        </p>
+      ) : null}
       {quantity.over ? <p className="text-xs text-muted-foreground">What crosses at the end of the time span:</p> : null}
       <div className="grid grid-cols-2 gap-3">
         {(["in", "out"] as const).map((direction) => (
@@ -487,7 +495,7 @@ function QuantityView({ quantity }: { quantity: QuantityBalance }) {
               {side(direction).map((crossing, index) => (
                 <tr key={index}>
                   <td className="border border-slate-200 px-2 py-1">
-                    {direction === "in" ? `${crossing.outside} ${crossing.relationship} ${crossing.inside}` : `${crossing.inside} ${crossing.relationship} ${crossing.outside}`}
+                    {crossingName(crossing)}
                   </td>
                   <td className="border border-slate-200 px-2 py-1 text-right tabular-nums">
                     {crossing.value === null ? "no value" : formatBalanceNumber(crossing.value)}

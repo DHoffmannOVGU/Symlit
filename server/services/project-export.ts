@@ -10,6 +10,7 @@ import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject }
 import { ImportWork } from "@shared/import-limits";
 import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile } from "@shared/ecore-import";
 import type { ProjectFileInput } from "@shared/project-file";
+import { attributeColumns, elementsXlsx } from "./element-table";
 
 /** An export that cannot be made from this project, such as a model as XMI without a metamodel. */
 export class ProjectExportError extends Error {
@@ -64,6 +65,8 @@ export interface ProjectExportFile {
   filename: string;
   contentType: string;
   body: string;
+  /** What is sent instead of `body` for a file that is not text (Excel). */
+  bytes?: Buffer;
 }
 
 /**
@@ -165,41 +168,41 @@ export async function buildProjectExport(
         ? "instance-model"
         : "method-model";
 
+  if (options.format === "elements-xlsx") {
+    if (exportData.project.projectType === "metamodel") throw new ProjectExportError("The Excel list is for the elements of a model. Export the types as CSV.");
+    return {
+      filename: `${modelKind}-${safeName}-elements-${Date.now()}.xlsx`,
+      contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      body: "",
+      bytes: elementsXlsx(listedViews, exportData.project.name),
+    };
+  }
+
   if (options.format === "elements-csv") {
+    // What people read comes first, a column for each attribute (#606); what programs need follows.
+    const readable = ["name", "type", "description", "view_name"];
+    const technical = ["view_id", "element_id", "node_kind", "type_id", "position_x", "position_y", "attributes"];
+    const columns = attributeColumns(listedViews.flatMap((view) => view.nodes), [...readable, ...technical]);
     const rows = listedViews.flatMap((view) =>
       view.nodes.map((node) => {
         const data = (node.data ?? {}) as Record<string, unknown>;
         return [
-          view.id,
-          view.name,
-          node.id,
           data.label,
-          node.type,
           data.type,
-          data.typeId,
           data.description,
+          view.name,
+          ...columns.cells(data),
+          view.id,
+          node.id,
+          node.type,
+          data.typeId,
           node.position?.x,
           node.position?.y,
           data.attributes,
         ];
       }),
     );
-    const payload = toCsv(
-      [
-        "view_id",
-        "view_name",
-        "element_id",
-        "name",
-        "node_kind",
-        "type",
-        "type_id",
-        "description",
-        "position_x",
-        "position_y",
-        "attributes",
-      ],
-      rows,
-    );
+    const payload = toCsv([...readable, ...columns.headings, ...technical], rows);
     const filename = `${modelKind}-${safeName}-elements-${Date.now()}.csv`;
     return { filename, contentType: "text/csv; charset=utf-8", body: payload };
   }
