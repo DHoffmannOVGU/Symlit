@@ -31,6 +31,10 @@ export function PatternUpdateDialog({ dialog }: { dialog: ReturnType<typeof useP
                 <h3 className="text-sm font-medium">
                   {review.patternName}
                   {review.name ? <span className="text-muted-foreground"> · {review.name}</span> : null}
+                  <span className="block text-xs font-normal text-muted-foreground" data-testid="pattern-copy-elements">
+                    {review.elements.slice(0, 4).join(", ")}
+                    {review.elements.length > 4 ? ` and ${review.elements.length - 4} more` : ""}
+                  </span>
                 </h3>
                 <Button
                   type="button"

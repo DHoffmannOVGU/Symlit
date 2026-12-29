@@ -137,7 +137,8 @@ element:
   says to subtract 32, then multiply by 5/9. A difference of two temperatures fits K as well as °C,
   and a value in K added to or taken from one in °C counts as a difference. Money converts between
   €, k€, M€ and bn€ (also "Mio. €", "Mrd. €"), not between currencies. Units can be written as standards
-  write them (`W/m²K`, `kWh/m²a`, `kKh/a`); `mK` on its own is a millikelvin, within a unit metre kelvin.
+  write them (`W/m²K`, `kWh/m²a`, `kKh/a`), powers also as `m3` or `m^3`; a number can be typed with its unit
+  (`1000 kg`), and one in another unit than the attribute's is asked about. `mK` on its own is a millikelvin, within a unit metre kelvin.
   Pressures can also be in mmHg, Torr, atm and inHg.
   `T` is the tesla (a tonne is `t`), `C` the coulomb, `S` the siemens and `H` the henry.
   A unit word Symlit does not know ("doses", "vials") counts as a quantity of its own. Warnings

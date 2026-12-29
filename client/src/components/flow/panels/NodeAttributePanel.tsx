@@ -702,6 +702,7 @@ export function NodeAttributePanel({
             <AttributeListSection
               list={attributeList}
               ownerId={node.id}
+              onEnter={applyOnEnter}
               ownerLabel={label}
               valueEditable={node.type === "part"}
               valueLabel={attributeValueLabel}

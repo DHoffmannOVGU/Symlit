@@ -13,6 +13,8 @@ import { covers, movedToFreeSpot, occupiedBy } from "../utils/free-spot";
 
 export interface PatternUpdateReview extends PatternInsertionReview {
   patternName: string;
+  /** The elements of the copy, by name: copies of one pattern are told apart by them (#586). */
+  elements: string[];
 }
 
 /** Changes by the copy they are for: one copy can have several, one per part changed on both sides. */
@@ -104,7 +106,13 @@ export function usePatternUpdateFlow() {
           allowNotFound: true,
         });
         if (!result) continue; // The pattern was deleted; its copies stay as they are.
-        found.push(...result.insertions.map((insertion) => ({ ...insertion, patternName: result.patternName })));
+        found.push(...result.insertions.map((insertion) => ({
+          ...insertion,
+          patternName: result.patternName,
+          elements: ofPattern
+            .filter((node) => originOf(node.data)!.insertionId === insertion.insertionId)
+            .map((node) => node.data?.label?.trim() || "an unnamed element"),
+        })));
       }
       const withChanges = found.filter((review) => review.changes.length > 0);
       if (withChanges.length === 0) {

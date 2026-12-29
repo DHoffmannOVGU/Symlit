@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
-import { cleanRange, rangeAfterUnitChange } from "@shared/attribute-range";
+import { inUnit } from "@shared/attribute-range";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
 import { displayEntryNames, isCalculatedAttribute, readsModel, remapOwnReferences, storeEntryNames, RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
@@ -247,13 +247,15 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     const before = field === "name" ? followingRenameOf(id) : attributes;
     const next = before.map((attr) => {
       if (attr.id !== id) return attr;
-      // A limit of 125 mmHg stays one when the values are given in kPa from now on (#621).
-      const range = field === "unit" && cleanRange(attr.range) ? { range: rangeAfterUnitChange(attr, value) } : {};
-      return normalizeAttribute({ ...attr, [field]: value, ...range });
+      return normalizeAttribute(field === "unit" ? inUnit(attr, value) : { ...attr, [field]: value });
     });
     setAttributes(next);
     if (field !== "formula") setFormulaDrafts((previous) => syncFormulaDrafts(previous, readableOf(next)));
   };
+
+  /** A number typed with its unit (#570): both are taken. */
+  const handleQuantityChange = (id: string, value: string, unit: string) =>
+    update((previous) => previous.map((attr) => (attr.id === id ? normalizeAttribute({ ...inUnit(attr, unit), value }) : attr)));
 
   /** Holds a value for each entry of this list from now on, or one value. */
   const handlePerChange = (id: string, listId: string | undefined) =>
@@ -480,6 +482,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     handlePerChange,
     handleChecksChange,
     handleEntryValuesChange,
+    handleQuantityChange,
     handleListOptionDraftChange,
     handleAddListOption,
     handleRemoveListOption,

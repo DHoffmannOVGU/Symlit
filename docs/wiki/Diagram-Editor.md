@@ -40,7 +40,7 @@ by keyboard alone: name, `Enter`, `Enter`, next name.
 
 - **Save** in the header writes the diagram; its state is shown beside it. `Ctrl/Cmd + S` saves too.
 - The element and relationship panels say **Apply**: they change the diagram, Save writes it. `Enter` in the
-  name field applies too. Closing a panel with `Esc`, the X or a click beside it asks first when something was
+  name field or in a value applies too. Closing a panel with `Esc`, the X or a click beside it asks first when something was
   changed; **Cancel** discards at once.
 - **Sheets**, **Balance spaces**, **Lists** and **Model rules** are saved with the **Save** button of their own editor,
   apart from the diagram. They ask in the same way before typed changes are lost; rules that are not saved are also
@@ -62,14 +62,15 @@ marker back to see the diagram as it was, and restore an earlier state from ther
 | `Ctrl/Cmd + S` | Save the diagram |
 | `Ctrl/Cmd + Z` | Undo. Add `Shift` (or use `Ctrl + Y`) to redo |
 | `Ctrl/Cmd + C` / `V` | Copy and paste the selected elements, with the relationships between them (not those that lead to others); each further paste goes one step beside the last |
+| `Ctrl/Cmd + A` | Select all elements of the diagram |
 | `F2` | Rename the selected element on its card (`Enter` confirms, `Esc` cancels) |
 | `Delete` / `Backspace` | Delete the selected elements or relationships |
 | Double-click | Open the editor of an element or relationship |
 | `Shift` + drag | Select several elements with a box. `Ctrl/Cmd`-click adds one at a time |
-| Drag from a side handle | Draw a relationship to another element, or onto empty canvas to create one there |
+| Drag from a side handle | Draw a relationship to another element, or onto empty canvas to create one there (near its start, rest a moment before letting go) |
 | `Esc` | Close a menu or dialog |
 
-The **Help** button in the editor shows this list together with tips for the current mode.
+The **Help** button, in the diagram and in the table, says what a type, an element and an attribute are, and shows this list together with tips for the current mode.
 
 ## Damaged diagrams
 

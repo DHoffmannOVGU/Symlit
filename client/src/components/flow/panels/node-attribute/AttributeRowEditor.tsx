@@ -87,6 +87,8 @@ export interface AttributeRowEditorProps {
   formulaTextareaRefs: React.MutableRefObject<
     Record<string, HTMLTextAreaElement | null>
   >;
+  /** A number typed with its unit. */
+  onQuantityChange: (id: string, value: string, unit: string) => void;
   onAttributeChange: (
     id: string,
     field: keyof NodeAttribute,
@@ -134,6 +136,7 @@ export function AttributeRowEditor({
   derivedAttributeState,
   formulaTextareaRefs,
   onAttributeChange,
+  onQuantityChange,
   onAttributeTypeChange,
   lists,
   onPerChange,
@@ -765,6 +768,8 @@ export function AttributeRowEditor({
                   <NumberInput
                     value={attr.value}
                     onValueChange={(value) => onAttributeChange(attr.id, "value", value)}
+                    unit={attr.unit}
+                    onQuantityChange={(value, unit) => onQuantityChange(attr.id, value, unit)}
                     placeholder="e.g. 150"
                     className="h-8 text-sm"
                     data-testid={`input-attr-value-${index}`}

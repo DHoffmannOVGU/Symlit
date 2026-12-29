@@ -252,7 +252,13 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
         return UNKNOWN;
       }
       // What a rate brings in over its time, beside what is there at the start.
-      const change = times(infer(node.rate), timeIn(node.per), 1);
+      const rate = infer(node.rate);
+      if (rate.kind === "plain") {
+        // A rate without a unit is meant in the Stock's own, per that time (#556).
+        const start = node.start ? infer(node.start) : UNKNOWN;
+        return start.kind === "plain" ? UNKNOWN : start;
+      }
+      const change = times(rate, timeIn(node.per), 1);
       return node.start ? agree(infer(node.start), change, "starts at and changes by", warn) : change;
     }
     default:
@@ -377,6 +383,11 @@ export class FormulaUnits {
     } finally {
       this.busy.delete(key);
     }
+  }
+
+  /** The unit a calculation comes out in for an element, as a message shows it; "" when there is none to show (#585). */
+  unitTextOf(owner: GraphElement, node: Expr): string {
+    return inferredUnitText(inferUnit(node, this.sourcesOf(owner), () => undefined));
   }
 
   /** What does not fit in a rule's condition, for an element it looks at (#410). */

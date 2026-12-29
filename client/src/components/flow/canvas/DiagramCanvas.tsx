@@ -80,7 +80,7 @@ import { useCanvasKeyboardShortcuts } from "./useCanvasKeyboardShortcuts";
 import { useCanvasNodeSnapping } from "./useCanvasNodeSnapping";
 import type { ProjectType } from "@shared/schema";
 import type { MetamodelSetup } from "@shared/metamodel-setup";
-import { CANVAS_OVERLAY_CHANGED, canvasFitOptions } from "../utils/fit-options";
+import { CANVAS_OVERLAY_CHANGED, canvasFitOptions, MIN_ZOOM } from "../utils/fit-options";
 
 export interface DiagramCanvasProps {
   viewId: number;
@@ -144,6 +144,7 @@ function FlowInner({
     saveRecovered: handleSaveRecovered,
     isSaving,
     isDirty,
+    currentSignature,
   } = useDiagramSaving();
   const { autoLayout, isLayingOut, layoutSelected, centerSelected } = useLayoutActions(viewId);
   const handleAddNode = useAddElement();
@@ -249,6 +250,7 @@ function FlowInner({
     modelRules: activeModelRules,
     inheritedModelRuleIds,
     isDirty,
+    signature: currentSignature,
   });
   const {
     handleCanvasEdgeCreated,
@@ -461,7 +463,7 @@ function FlowInner({
           connectionMode={ConnectionMode.Loose}
           connectionRadius={30}
           connectionLineComponent={ConnectionPreviewLine}
-          minZoom={0.1}
+          minZoom={MIN_ZOOM}
           // In a large diagram, only the elements and relationships in view are rendered.
           onlyRenderVisibleElements={displayNodes.length > LARGE_DIAGRAM_ELEMENTS}
           deleteKeyCode={null}

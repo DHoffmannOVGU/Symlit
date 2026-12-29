@@ -13,6 +13,8 @@ export interface Rect {
 }
 
 const GAP = 24;
+/** Between a new element and the others: room for a line and its label (#495). */
+export const NEW_ELEMENT_GAP = 80;
 
 /** The places of the elements that stand on the canvas itself; what is inside a container is covered by it. */
 export const occupiedBy = (nodes: Node[]): Rect[] =>
@@ -49,16 +51,24 @@ export function movedToFreeSpot<N extends Node>(nodes: N[], occupied: Rect[]): N
 }
 
 /** Top-left position for a `size` element centred on `center`, moved off any of `occupied`. */
-export function findFreeSpot(
+export const findFreeSpot = (...where: Parameters<typeof freeSpot>): { x: number; y: number } =>
+  freeSpot(...where) ?? { x: where[0].x - where[1].width / 2, y: where[0].y - where[1].height / 2 };
+
+/** The same, or null when there is none; `within`: one that lies in there. */
+export function freeSpot(
   center: { x: number; y: number },
   size: { width: number; height: number },
   occupied: Rect[],
-): { x: number; y: number } {
+  gap = GAP,
+  within?: Rect,
+): { x: number; y: number } | null {
   const start = { x: center.x - size.width / 2, y: center.y - size.height / 2 };
-  const fits = (x: number, y: number) => !occupied.some((rect) => covers({ x, y, width: size.width, height: size.height }, rect, GAP));
+  const inside = (x: number, y: number) =>
+    !within || (x >= within.x && y >= within.y && x + size.width <= within.x + within.width && y + size.height <= within.y + within.height);
+  const fits = (x: number, y: number) => inside(x, y) && !occupied.some((rect) => covers({ x, y, width: size.width, height: size.height }, rect, gap));
   if (fits(start.x, start.y)) return start;
-  const stepX = size.width + GAP;
-  const stepY = size.height + GAP;
+  const stepX = size.width + gap;
+  const stepY = size.height + gap;
   // Rings of candidate cells around the centre; on each ring, closest first.
   for (let ring = 1; ring <= 12; ring += 1) {
     const cells: Array<{ x: number; y: number; distance: number }> = [];
@@ -72,5 +82,5 @@ export function findFreeSpot(
     const free = cells.find((cell) => fits(cell.x, cell.y));
     if (free) return { x: free.x, y: free.y };
   }
-  return start;
+  return null;
 }

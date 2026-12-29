@@ -458,6 +458,12 @@ export function formatBalanceNumber(value: number): string {
   return Math.abs(rounded) >= 1e9 || Math.abs(rounded) < 1e-4 ? rounded.toExponential() : String(rounded);
 }
 
+/** What a value of a curve reads: next to nothing beside the curve's largest value, it is what calculating in steps left of 0 (#557). */
+export function formatCurveNumber(value: number, points: ReadonlyArray<{ value: number | null }>): string {
+  const largest = points.reduce((most, point) => Math.max(most, Math.abs(point.value ?? 0)), 0);
+  return formatBalanceNumber(Math.abs(value) < 1e-9 * largest ? 0 : value);
+}
+
 export interface BalanceIssue {
   spaceId: string;
   space: string;

@@ -121,11 +121,11 @@ export default function ProjectView() {
   }, [project?.id, userId]);
 
 
-  // Another diagram opens as a diagram, not as the table the last one was left in.
-  useEffect(() => {
-    if (!project?.projectType) return;
-    setDiagramDisplayMode("graph");
-  }, [projectId, viewId, project?.projectType]);
+  // Another diagram of the project keeps the table open (#539). Another project opens as a diagram,
+  // and so does each diagram of a tutorial, whose steps begin at the drawing.
+  const inTutorial = tutorialCoach.active && tutorialCoach.place !== "elsewhere";
+  const opened = `${projectId}:${project?.projectType ?? ""}${inTutorial ? `:${viewId}` : ""}`;
+  useEffect(() => setDiagramDisplayMode("graph"), [opened]);
 
   useEffect(() => {
     if (!viewId) {

@@ -19,6 +19,7 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
  * - Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z or Ctrl+Y redoes (not while typing in a field,
  *   where the browser's own text undo applies)
  * - Delete/Backspace requests deletion of the current selection
+ * - Ctrl/Cmd+A selects all elements of the drawing
  * - F2 renames the selected element on its card
  *
  * The Ctrl/Cmd+C/V clipboard shortcuts live in `useDiagramClipboard`.
@@ -44,6 +45,21 @@ export function useCanvasKeyboardShortcuts({
     window.addEventListener("keydown", handleRenameShortcut);
     return () => window.removeEventListener("keydown", handleRenameShortcut);
   }, [deleteDialogOpen, nodes, setRenamingNodeId]);
+
+  // Ctrl+A selects the elements, not the page's text (#502).
+  const setNodes = useDiagramStore((state) => state.setNodes);
+  useEffect(() => {
+    const handleSelectAll = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "a") return;
+      if (isEditableTarget(event.target) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      // The table is text, to be marked as such.
+      if (!document.querySelector(".react-flow")) return;
+      event.preventDefault();
+      setNodes((current) => current.map((node) => (node.selected || node.hidden ? node : { ...node, selected: true })));
+    };
+    window.addEventListener("keydown", handleSelectAll);
+    return () => window.removeEventListener("keydown", handleSelectAll);
+  }, [setNodes]);
 
   const undo = useDiagramStore((state) => state.undo);
   const redo = useDiagramStore((state) => state.redo);

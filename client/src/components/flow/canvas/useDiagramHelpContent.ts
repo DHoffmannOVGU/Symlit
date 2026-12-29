@@ -10,6 +10,8 @@ type HelpItem = {
 export type DiagramHelpContent = {
   title: string;
   description: string;
+  /** What the words used everywhere mean; read before the shortcuts (#610). */
+  words: string[];
   shortcuts: HelpItem[];
   functions: string[];
   /** How calculated attributes work; shown where elements and types have attributes. */
@@ -40,6 +42,12 @@ const FORMULAS: string[] = [
   "Model rules can test a calculated value like any other, for example margin is less than 0.",
 ];
 
+const WORDS: string[] = [
+  "A type is a kind of thing, such as Pump. Types are defined in a metamodel.",
+  "An element is one thing, such as pump P-101. Elements are drawn in a model, each made from a type.",
+  "An attribute is something known about it, such as its mass. A type says which attributes its elements have; each element has its own values.",
+];
+
 /** How model rules are written: the same in metamodels and models. */
 const RULES =
   'A model rule is a line of text, or the same built with the lists of the rules panel: for a type where a condition, for example for Drone where [range] < 15. Both sides of a comparison can be values or calculations, also over related elements: [price] < [total cost], count(of "consists of") < 2. Related elements are checked with any of, all of or none of: none of incoming "executes", all of "consists of" have [status] = "released". Relationships count from all diagrams of the project, and rules follow renamed attributes, relationships and types.';
@@ -53,6 +61,7 @@ export function useDiagramHelpContent(
       { key: "Ctrl/Cmd + S", description: "Save the diagram." },
       { key: "Ctrl/Cmd + Z", description: "Undo. Add Shift (or use Ctrl + Y) to redo." },
       { key: "Ctrl/Cmd + C / V", description: "Copy and paste the selected elements." },
+      { key: "Ctrl/Cmd + A", description: "Select all elements of the diagram." },
       { key: "F2", description: "Rename the selected element on its card (Enter confirms, Esc cancels)." },
       { key: "Delete / Backspace", description: "Delete the selected elements or relationships." },
       { key: "Double-click", description: "Open the editor of an element or relationship." },
@@ -65,6 +74,7 @@ export function useDiagramHelpContent(
       return {
         title: "Help: metamodels",
         description: "A metamodel defines the types and relationships that models can be built from.",
+        words: WORDS,
         shortcuts: editing,
         functions: [
           "Add elements tab: click a kind to place a new type in a free spot, or drag it to where you want it.",
@@ -80,6 +90,7 @@ export function useDiagramHelpContent(
     return {
       title: "Help: models",
       description: "A model is built from elements typed by the metamodels it references.",
+      words: WORDS,
       shortcuts: editing,
       functions: [
         "Add elements tab: click a type to place an element of it, or drag it to where you want it. Search finds types across all referenced metamodels.",

@@ -1,13 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
-import { attributeRow, closeDialog, newProject, notYet, openAttribute, openFromSidebar, SOON, unique, validate } from "./support/scenarios";
+import { attributeRow, closeDialog, newProject, openAttribute, openFromSidebar, unique, validate } from "./support/scenarios";
 import {
   addAttribute, addRule, card, connect, openEditor, openRelationship, saveDiagram, saveEditor, saveRelationship, setValues, tableCell,
 } from "./support/tutorial";
 
 /*
  * People's goals, played through the interface: scenarios/S01 to S09 (and P02). The scenario file says who
- * wants what; the tests here supply the clicks. What Symlit cannot do yet is stated with notYet().
+ * wants what; the tests here supply the clicks. What Symlit cannot do yet is stated with notYet(), from support/scenarios.ts.
  */
 
 const attribute = (id: string, name: string, type: string, rest: object = {}) => ({ id, name, type, visibility: "public", value: "", ...rest });
@@ -41,14 +41,13 @@ test("S01 does the bike get too heavy: parts, a total that follows, a warning", 
     await expect(page.locator(".react-flow__node")).toHaveCount(1);
     await object.click();
     await expect(page.locator(".react-flow__node")).toHaveCount(2);
-    await notYet(495, "new elements leave room for the line between them", async () => {
-      const [first, second] = await page.locator(".react-flow__node").evaluateAll((cards) => cards.map((element) => {
-        const { top, bottom, left, right } = element.getBoundingClientRect();
-        return { top, bottom, left, right };
-      }));
-      const gap = Math.max(first.top - second.bottom, second.top - first.bottom, first.left - second.right, second.left - first.right);
-      expect(gap).toBeGreaterThan(40);
-    });
+    // Room for the line between them (#495).
+    const [first, second] = await page.locator(".react-flow__node").evaluateAll((cards) => cards.map((element) => {
+      const { top, bottom, left, right } = element.getBoundingClientRect();
+      return { top, bottom, left, right };
+    }));
+    const gap = Math.max(first.top - second.bottom, second.top - first.bottom, first.left - second.right, second.left - first.right);
+    expect(gap).toBeGreaterThan(40);
 
     await openEditor(page, "New Object 1");
     await page.getByTestId("input-node-label").fill("Frame");
@@ -387,13 +386,12 @@ test("S09 on a small laptop: the whole picture, nothing behind a button", async 
   await newProject(page, { template: "Requirements fulfilment" });
   await expect(card(page, "Cargo box").first()).toBeVisible();
   await page.getByRole("button", { name: "Fit view" }).click();
-  await notYet(494, "no card lies under the toolbar", async () => {
-    await expect
-      .poll(async () => {
-        const toolbar = (await page.getByRole("button", { name: "Validate", exact: true }).boundingBox())!;
-        const tops = await page.locator(".react-flow__node").evaluateAll((cards) => cards.map((element) => element.getBoundingClientRect().top));
-        return Math.min(...tops) - (toolbar.y + toolbar.height);
-      }, SOON)
-      .toBeGreaterThanOrEqual(0);
-  });
+  // No card lies under the toolbar (#494).
+  await expect
+    .poll(async () => {
+      const toolbar = (await page.getByRole("button", { name: "Validate", exact: true }).boundingBox())!;
+      const tops = await page.locator(".react-flow__node").evaluateAll((cards) => cards.map((element) => element.getBoundingClientRect().top));
+      return Math.min(...tops) - (toolbar.y + toolbar.height);
+    })
+    .toBeGreaterThanOrEqual(0);
 });

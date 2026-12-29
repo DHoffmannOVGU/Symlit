@@ -509,6 +509,21 @@
 - **A relationship that nothing here has** (#622): a rule or a sheet's column that names one finds nothing, and now
   says so, in Validate, under the rule while it is written, and above the sheet. Where the relationships have no
   label, the message names what takes them: `of all outgoing`.
+- **Small things from the user tests**:
+  - Canvas: new elements leave room for a line between them, stay in sight and keep clear of balance spaces (#495, #568);
+    a diagram opens below the toolbar (#494); Ctrl+A selects all elements (#502); a line let go on empty canvas
+    offers a new element without a rest (#518), which is an ordinary Object (#538); a line let go on a card takes a
+    side it reaches without running behind other cards (#587).
+  - Table: a relationship without a label shows an empty field, not an id (#501); it says that it shows one diagram of
+    the model and stays open in the next (#539); the help is there too and begins with the words Symlit uses (#610).
+  - Validate: messages show names, not ids (#625); the all-clear stays beside a "Saved" (#504); the list says when it is
+    out of date and does not cover the element it leads to (#584). A requirement's panel says why its check failed,
+    with the unit of a total (#585).
+  - Values and units: `1000 kg` can be typed into a number (#570), Enter in a value applies (#569), `m3` finds m³ (#555),
+    a Stock's rate without a unit gives no warning (#556), and a curve shows 0 for what calculating leaves of it (#557).
+  - Rules, patterns, sheets: a new rule is scrolled to (#558), its line wraps (#571), examples fit a model without a metamodel
+    (#624), and a metamodel's rules are saved with a message about its models (#583); the pattern list counts anew after a save (#540),
+    **Update from pattern** names the elements of each copy (#586); a sheet can put the largest first (#626).
 - **Colours and symbols from a file**: a relationship is drawn in a plain colour (a name, `#rrggbb`, `rgb()`,
   `hsl()`), else in the default one. A symbol with more than 20,000 shapes, repeated ones included, shows the box.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so

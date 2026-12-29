@@ -55,6 +55,8 @@ export const sheetLevelSchema = z.object({
   direction: z.enum(["outgoing", "incoming"]).optional(),
   /** What the level's elements are ordered by, written as a column's value; their name when left out. */
   sortBy: z.string().trim().max(400).optional(),
+  /** The largest of `sortBy` first (#626). Without a value to order by it says nothing. */
+  descending: z.boolean().optional(),
   columns: z.array(sheetColumnSchema).max(MAX_LEVEL_COLUMNS).default([]),
 });
 
@@ -371,6 +373,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     const above = [...path].reverse();
     const reader = sorters[level];
     if (!reader) return byName;
+    const turn = sheet.levels[level].descending ? -1 : 1;
     const keys = new Map<string, Omit<SheetCell, "rowSpan">>();
     const keyOf = (element: GraphElement) => {
       let key = keys.get(element.id);
@@ -382,10 +385,10 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     };
     return (a: GraphElement, b: GraphElement) => {
       const [left, right] = [keyOf(a), keyOf(b)];
-      if (left.number !== undefined && right.number !== undefined && left.number !== right.number) return left.number - right.number;
+      if (left.number !== undefined && right.number !== undefined && left.number !== right.number) return turn * (left.number - right.number);
       // An element without the value comes last.
       if ((left.text === "") !== (right.text === "")) return left.text === "" ? 1 : -1;
-      return collator.compare(left.text, right.text) || byName(a, b);
+      return turn * collator.compare(left.text, right.text) || byName(a, b);
     };
   };
 

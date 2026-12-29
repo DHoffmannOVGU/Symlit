@@ -37,6 +37,7 @@ import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { issuesByName } from "@shared/issue-names";
 import { ruleRelationshipIssues } from "@shared/unknown-relationships";
 import { unmatchedNameIssues } from "@shared/unmatched-name-advice";
 import { fittingTypes } from "@shared/same-as";
@@ -366,10 +367,18 @@ export async function validateView(
   viewId: number,
   options: { wholeModelChecks?: boolean; context?: ProjectValidationContext } = {},
 ): Promise<ValidationIssue[] | null> {
+  const found = await viewIssues(viewId, options);
+  return found && issuesByName(found.issues, found.graph, found.lists);
+}
+
+type FoundIssues = { issues: ValidationIssue[]; graph?: RelatedGraph; lists?: ValueList[] };
+
+/** What validateView reports, with what names the ids its formulas hold. */
+async function viewIssues(viewId: number, options: { wholeModelChecks?: boolean; context?: ProjectValidationContext }): Promise<FoundIssues | null> {
   const view = await storage.getView(viewId);
   if (!view) return null;
   const project = await storage.getProject(view.projectId);
-  if (!project) return [];
+  if (!project) return { issues: [] };
   const context = options.context?.projectId === project.id ? options.context : projectValidationContext(project);
   const model = await storage.getFlow(viewId);
   // A model's rules apply to all its diagrams; a metamodel's rules, and a pattern's, are the diagram's own.
@@ -390,8 +399,9 @@ export async function validateView(
       ...(wholeModelChecks ? unknownKindIssues(model.nodes.map(graphElementOf)) : []),
       ...unknownKindIssues(relationshipKindsOf(model.edges), "edge"),
     ];
-    if (ownRules.length === 0) return formulaIssues;
-    return [
+    const graph = await context.graph();
+    if (ownRules.length === 0) return { issues: formulaIssues, graph, lists };
+    const issues = [
       ...modelRuleIssues(ownRules, model.nodes, model.edges, await context.graph(), {
         projectType: "metamodel",
       }),
@@ -403,6 +413,7 @@ export async function validateView(
         : []),
       ...formulaIssues,
     ];
+    return { issues, graph, lists };
   }
 
   // A metamodel's pattern is a model of that metamodel.
@@ -412,7 +423,7 @@ export async function validateView(
       : view.viewType === "pattern"
         ? { id: null, projectType: "instance", referencedMetamodels: [project.id] }
         : null;
-  if (!modelOf) return [];
+  if (!modelOf) return { issues: [] };
 
   const { typeNodes, relationEdges, typeParents, modelRules } =
     modelOf === project ? await context.metamodel() : await resolveMetamodel(modelOf);
@@ -519,7 +530,7 @@ export async function validateView(
     // A balance space whose conserved quantity does not come out as it goes in.
     issues.push(...balanceSpaceIssues(readBalanceSpaces(project.balanceSpaces), graph, calculator, ids));
   }
-  return issues;
+  return { issues, graph, lists };
 }
 
 /**
@@ -596,7 +607,7 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
     issues.push(...comparisonAdviceIssues(graph, calculator, ids, [...modelRules, ...ownRules]));
   }
-  return issues;
+  return issuesByName(issues, await context.graph(), lists);
 }
 
 

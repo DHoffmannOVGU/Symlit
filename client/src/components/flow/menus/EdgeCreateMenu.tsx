@@ -15,6 +15,8 @@ type EdgeCreateMenuProps = {
   position?: { x: number; y: number };
   projectType: ProjectType;
   partTypeOptions: PartTypeOption[];
+  /** The model has types to choose from, valid here or not. */
+  hasTypes: boolean;
   metamodelDefaultType?: PartTypeOption;
   limitToValidTargets?: boolean;
   onLimitToValidTargetsChange?: (next: boolean) => void;
@@ -28,6 +30,7 @@ export function EdgeCreateMenu({
   position,
   projectType,
   partTypeOptions,
+  hasTypes,
   metamodelDefaultType,
   limitToValidTargets,
   onLimitToValidTargetsChange,
@@ -58,14 +61,16 @@ export function EdgeCreateMenu({
         </button>
         {projectType === "instance" && (
           <>
-            <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
-              <span>Limit to valid targets</span>
-              <Switch
-                checked={!!limitToValidTargets}
-                onCheckedChange={(next) => onLimitToValidTargetsChange?.(next)}
-              />
-            </div>
-            {partTypeOptions.length === 0 ? (
+            {hasTypes ? (
+              <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
+                <span>Limit to valid targets</span>
+                <Switch
+                  checked={!!limitToValidTargets}
+                  onCheckedChange={(next) => onLimitToValidTargetsChange?.(next)}
+                />
+              </div>
+            ) : null}
+            {hasTypes && partTypeOptions.length === 0 ? (
               <div className="px-2 py-2 text-xs text-muted-foreground">
                 No valid target types for this relationship.
               </div>

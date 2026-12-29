@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -33,6 +33,8 @@ interface AttributeListSectionProps {
   suggestions?: NodeAttribute[];
   /** A type's attributes can be marked unique within the type (#190). */
   allowUnique?: boolean;
+  /** Enter in a value's field (#569). */
+  onEnter?: (event: KeyboardEvent) => void;
 }
 
 /** The attributes of an element, type or relationship: the list, Add attribute, and the editor for one. */
@@ -49,6 +51,7 @@ export function AttributeListSection({
   emptyText,
   suggestions = [],
   allowUnique = false,
+  onEnter,
 }: AttributeListSectionProps) {
   const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
   const lists = useValueLists();
@@ -116,6 +119,8 @@ export function AttributeListSection({
               derived={list.derivedAttributeState.get(attr.id)}
               lists={lists}
               onValueChange={(value) => list.handleAttributeChange(attr.id, "value", value)}
+              onQuantityChange={(value, unit) => list.handleQuantityChange(attr.id, value, unit)}
+              onEnter={onEnter}
               onEntryValuesChange={(values) => list.handleEntryValuesChange(attr.id, values)}
               onEdit={() => list.openAttributeEditor(attr.id)}
               autoFocusValue={list.focusValueOf === attr.id}
@@ -168,6 +173,7 @@ export function AttributeListSection({
               derivedAttributeState={list.derivedAttributeState}
               formulaTextareaRefs={list.formulaTextareaRefs}
               onAttributeChange={list.handleAttributeChange}
+              onQuantityChange={list.handleQuantityChange}
               onAttributeTypeChange={list.handleAttributeTypeChange}
               lists={lists}
               onPerChange={list.handlePerChange}

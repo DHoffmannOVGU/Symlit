@@ -1,3 +1,6 @@
+import { convertedValue, hasOwnWords, parseUnit } from "@shared/unit-algebra";
+import { findUnit } from "@shared/units";
+
 /**
  * Reads a number as a person types or pastes it, in the notation of their
  * country (#483): 3.2 and 3,2, 1200.50, 1.200,50, 1,200.50 and 1 200. What is
@@ -40,6 +43,27 @@ export function readNumber(typed: string): NumberReading {
   }
   if (/^\d*,\d*$/.test(whole) && /\d/.test(whole)) return result(whole.replace(",", "."));
   return { problem: NOT_A_NUMBER };
+}
+
+/**
+ * A number typed with its unit, as it stands on a plate or in a logbook
+ * (#570): "1000 kg", "3,2 m³". Null for a plain number, and when the number
+ * or the unit cannot be read.
+ */
+export function readQuantity(typed: string): { value: string; unit: string } | null {
+  const [, number, unit] = /^([+\-\u2212]?[\d.,\s'’]*\d[.,]?(?:e[+-]?\d+)?)\s*([^\d\s.,'’].*)$/i.exec(typed.trim()) ?? [];
+  if (!number || readNumber(typed).text !== undefined) return null;
+  const value = readNumber(number).text;
+  const symbol = findUnit(unit)?.unit.symbol ?? unit.trim();
+  const parsed = parseUnit(symbol);
+  return value && (findUnit(symbol) || (parsed && !hasOwnWords(parsed))) ? { value, unit: symbol } : null;
+}
+
+/** The number in the unit it is wanted in, short enough to read; null when the units do not convert. */
+export function convertedQuantity({ value, unit }: { value: string; unit: string }, to: string): string | null {
+  const [from, target] = [parseUnit(unit), parseUnit(to)];
+  const converted = from && target ? convertedValue(Number(value), from, target) : null;
+  return converted === null ? null : String(Number(converted.toPrecision(8)));
 }
 
 /** What a pasted text holds when it is several cells of a spreadsheet, or null for a single one. */

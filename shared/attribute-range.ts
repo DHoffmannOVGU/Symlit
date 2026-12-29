@@ -80,6 +80,13 @@ export const rangeAfterUnitChange = (attribute: { range?: unknown; unit?: unknow
   return unit.trim() ? rangeForUnit(range, unit) : range;
 };
 
+/** An attribute with another unit from now on: its limit of 125 mmHg stays one when its values are in kPa (#621). */
+export const inUnit = <A extends { range?: unknown; unit?: unknown }>(attribute: A, unit: string): A => ({
+  ...attribute,
+  unit,
+  ...(cleanRange(attribute.range) ? { range: rangeAfterUnitChange(attribute, unit) } : {}),
+});
+
 /** The bounds in another unit, or null when they do not convert. */
 export function convertedRange(range: AttributeRange, from: string | undefined, to: string | undefined): AttributeRange | null {
   const [source, target] = [parseUnit(from), parseUnit(to)];

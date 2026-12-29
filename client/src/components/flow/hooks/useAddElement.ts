@@ -8,8 +8,9 @@ import { attributesForElementOfType } from "@/lib/type-attributes";
 import type { DiagramNode } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
-import { NODE_HEIGHT, NODE_WIDTH, nodeSize } from "../utils/node-size";
-import { findFreeSpot } from "../utils/free-spot";
+import { estimatedWidth, NODE_HEIGHT, NODE_WIDTH, nodeSize } from "../utils/node-size";
+import { clearCanvasArea } from "../utils/fit-options";
+import { findFreeSpot, freeSpot, NEW_ELEMENT_GAP, type Rect } from "../utils/free-spot";
 
 export interface AddElementOptions {
   /** Element kind in a metamodel (instance models always create `part`). */
@@ -23,13 +24,31 @@ export interface AddElementOptions {
   position?: { x: number; y: number };
 }
 
+/** Where the frames and labels of balance spaces are: a new element behind a label is hard to find (#568). */
+const balanceSpaceRects = (toFlow: (point: { x: number; y: number }) => { x: number; y: number }): Rect[] =>
+  Array.from(document.querySelectorAll('.react-flow [data-balance-frame], .react-flow [data-testid^="balance-space-label-"]'), (element) => {
+    const box = element.getBoundingClientRect();
+    const start = toFlow({ x: box.left, y: box.top });
+    const end = toFlow({ x: box.right, y: box.bottom });
+    return { ...start, width: end.x - start.x, height: end.y - start.y };
+  });
+
+/** In sight: with room for a line to the elements around it, or closer to them where there is no such place. Null when the view is full. */
+function freeSpotInView(center: { x: number; y: number }, size: { width: number; height: number }, occupied: Rect[], toFlow: (point: { x: number; y: number }) => { x: number; y: number }) {
+  const area = clearCanvasArea();
+  if (!area) return null;
+  const [start, end] = [toFlow({ x: area.left, y: area.top }), toFlow({ x: area.right, y: area.bottom })];
+  const view = { ...start, width: end.x - start.x, height: end.y - start.y };
+  return freeSpot(center, size, occupied, NEW_ELEMENT_GAP, view) ?? freeSpot(center, size, occupied, undefined, view);
+}
+
 /** Adds a new element to the open diagram (undoable) and gives its id. */
 export function useAddElement() {
   const { viewId, projectType, partDefStyleById, availablePartDefNodes, parentMap } = useDiagramModel();
   const diagramStore = useDiagramStoreApi();
   const setNodes = useDiagramStore((state) => state.setNodes);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, setCenter, getZoom } = useReactFlow();
 
   // The palette can offer a type before the diagram has loaded the metamodels' types (they
   // load separately). An element added in that moment gets its type's style and attributes
@@ -63,21 +82,29 @@ export function useAddElement() {
       const center =
         options?.position ?? screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
       const count = diagramStore.getState().nodes.length;
+      const label = `New ${typeLabel} ${count + 1}`;
+
+      // Dropped: where the user let go. Placed by click: the nearest free spot
+      // to the middle of the screen, so it covers no other element.
+      const size = { width: estimatedWidth(label), height: NODE_HEIGHT };
+      const occupied = options?.position
+        ? []
+        : [...diagramStore.getState().nodes.map((other) => ({ ...other.position, ...nodeSize(other) })), ...balanceSpaceRects(screenToFlowPosition)];
+      const inView = options?.position
+        ? { x: center.x - NODE_WIDTH / 2, y: center.y - NODE_HEIGHT / 2 }
+        : freeSpotInView(center, size, occupied, screenToFlowPosition);
+      const position = inView ?? findFreeSpot(center, size, occupied, NEW_ELEMENT_GAP);
+      // The view is full: go to where it is.
+      if (!inView && document.querySelector(".react-flow")) {
+        void setCenter(position.x + size.width / 2, position.y + size.height / 2, { zoom: getZoom() });
+      }
 
       const node: DiagramNode = {
         id,
         type: nodeType,
-        // Dropped: where the user let go. Placed by click: the middle of the
-        // screen, moved to the nearest free spot so it covers no other element.
-        position: options?.position
-          ? { x: center.x - NODE_WIDTH / 2, y: center.y - NODE_HEIGHT / 2 }
-          : findFreeSpot(
-              center,
-              { width: NODE_WIDTH, height: NODE_HEIGHT },
-              diagramStore.getState().nodes.map((other) => ({ ...other.position, ...nodeSize(other) })),
-            ),
+        position,
         data: {
-          label: `New ${typeLabel} ${count + 1}`,
+          label,
           attributes: [],
           ...(projectType === "metamodel"
             ? { type: typeLabel, icon: options?.icon ?? kind.iconName, ...(options?.color ? { color: options.color } : {}) }
@@ -102,6 +129,6 @@ export function useAddElement() {
       });
       return id;
     },
-    [availablePartDefNodes, diagramStore, parentMap, partDefStyleById, projectType, screenToFlowPosition, setNodes, takeSnapshot, viewId],
+    [availablePartDefNodes, diagramStore, parentMap, partDefStyleById, projectType, getZoom, screenToFlowPosition, setCenter, setNodes, takeSnapshot, viewId],
   );
 }

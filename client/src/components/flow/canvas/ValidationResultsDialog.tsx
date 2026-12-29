@@ -10,6 +10,8 @@ export interface ValidationResultsDialogProps {
   validationOpen: boolean;
   setValidationOpen: React.Dispatch<React.SetStateAction<boolean>>;
   validationIssues: ValidationIssue[];
+  /** The diagram was changed since it was checked: some may be settled. */
+  outOfDate: boolean;
   /** What the rules say nothing about yet, because a value is not entered: not issues (#581). */
   undecidedRules: ValidationIssue[];
   highlightIssues: boolean;
@@ -32,6 +34,7 @@ export function ValidationResultsDialog({
   validationOpen,
   setValidationOpen,
   validationIssues,
+  outOfDate,
   undecidedRules,
   highlightIssues,
   setHighlightIssues,
@@ -87,6 +90,11 @@ export function ValidationResultsDialog({
           <X className="h-4 w-4" />
         </Button>
       </header>
+      {outOfDate ? (
+        <p className="border-b bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="validation-out-of-date">
+          From before your last change. Validate again to see what is left.
+        </p>
+      ) : null}
       <div className="min-h-0 overflow-y-auto">
       {clean ? null : <ol className="space-y-1 p-2">
         {validationIssues.map((issue, index) => (

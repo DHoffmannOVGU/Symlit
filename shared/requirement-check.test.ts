@@ -8,7 +8,7 @@ import { changedTypeAttributes, followTypeAttributeChanges } from "./type-attrib
 import { unfoldGraph } from "./value-lists";
 import { CASES, type Case, type Value } from "./requirement-check.cases";
 import { evaluateCheck, readCheck, type CheckRelationship } from "./requirement-check";
-import { invalidCheckIssues, requirementCheckIssues } from "./requirement-check-issues";
+import { describeCheck, invalidCheckIssues, requirementCheckIssues } from "./requirement-check-issues";
 
 const attributeOf = (name: string, given: Value): GraphAttribute => {
   const [value, unit] = Array.isArray(given) ? given : [given, undefined];
@@ -131,6 +131,12 @@ describe("what Validate says of a check", () => {
         relatedNodeIds: ["Passage", "West"],
       },
     ]);
+  });
+
+  it("gives the total the unit of what it adds up (#585)", () => {
+    const { result } = play({ check: 'sum([mass] of "satisfied by") <= 120', elements: { A: { mass: [100, "kg"] }, B: { mass: [30, "kg"] } } });
+    assert.deepEqual(result.together, ['sum([mass] of "satisfied by") = 130 kg']);
+    assert.match(describeCheck(result).text, /^Failed: broken by all of them together \(.* = 130 kg\)\.$/);
   });
 
   it("shows the total of a limit for all of them together, and names no single one", () => {
