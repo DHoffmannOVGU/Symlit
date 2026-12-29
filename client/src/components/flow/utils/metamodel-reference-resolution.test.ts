@@ -82,6 +82,13 @@ test("preserves owning project IDs for nested or cross-project type references",
         type: "partdef",
         data: { label: "Derived", typeId: "base" },
       },
+      {
+        // Given a type of the other metamodel in its panel, which stores it with its project.
+        id: "chosen",
+        projectId: 20,
+        type: "partdef",
+        data: { label: "Chosen", typeId: "mm:11:base" },
+      },
     ],
     edges: [
       {
@@ -95,6 +102,7 @@ test("preserves owning project IDs for nested or cross-project type references",
 
   assert.equal(resolved.partDefNodes[0].id, "mm:11:base");
   assert.equal(resolved.partDefNodes[1].data.typeId, "mm:20:base");
+  assert.equal(resolved.partDefNodes[2].data.typeId, "mm:11:base");
   assert.deepEqual(resolved.partDefEdges[0], {
     id: "mm:20:8:inherits",
     edgeType: "generalization",

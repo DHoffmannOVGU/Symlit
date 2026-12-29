@@ -12,7 +12,7 @@ import { readRelationCorrespondences } from "@shared/equivalence";
 import { edges, nodes, nodeViews, projects, views, type Project } from "@shared/schema";
 import type { ModelRule } from "@shared/contracts";
 import { remapRuleIds } from "@shared/rule-text";
-import { getTypeAncestors, typeParentMap } from "@shared/metamodel-inheritance";
+import { getTypeAncestors, qualifiedTypeId, typeParentMap } from "@shared/metamodel-inheritance";
 import { linkedToTypeAttributes, missingTypeAttributeCopies } from "@shared/type-attributes";
 import { ImportWork, megabytesOf, sizeProblem } from "@shared/import-limits";
 import { db } from "../db";
@@ -263,7 +263,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         const data = (node.data ?? {}) as { attributes?: unknown; typeId?: unknown };
         if (!typeAttributes.has(key(node.id))) typeAttributes.set(key(node.id), data.attributes);
         if (typeof data.typeId === "string" && data.typeId) {
-          typeNodes.push({ id: key(node.id), data: { typeId: data.typeId.startsWith("mm:") ? data.typeId : key(data.typeId) } });
+          typeNodes.push({ id: key(node.id), data: { typeId: qualifiedTypeId(data.typeId, entry.project.id) } });
         }
       }
       for (const edge of view.edges) {
