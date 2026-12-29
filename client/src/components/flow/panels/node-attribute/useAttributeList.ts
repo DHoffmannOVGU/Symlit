@@ -14,6 +14,7 @@ import {
   formatStoredAttributeReference,
   getDisplayFormula,
   getStoredFormulaFromDisplay,
+  isFormulaOutOfRange,
   isFormulaPending,
   MISSING_ATTRIBUTE,
   readsLists,
@@ -176,7 +177,9 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
           attr.id,
           isFormulaPending(error) || error instanceof NotComparableError
             ? { references: [], pending: error.message }
-            : { references: [], error: error instanceof Error ? error.message : "Invalid formula." },
+            : isFormulaOutOfRange(error)
+              ? { references: [], cannotCalculate: error.message }
+              : { references: [], error: error instanceof Error ? error.message : "Invalid formula." },
         );
       }
     });

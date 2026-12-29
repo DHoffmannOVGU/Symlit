@@ -170,7 +170,7 @@ test("a stock that cannot be followed says why, and what depends on it is empty"
   assert.match(message(() => grows.value("tank", "a-level")), /"level" of tank never settles: it goes on changing by 3 per h/);
   assert.equal(grows.spaceProblems().length, 1);
   const breaks = model([element("tank", [stock("level", "starts at 1 changes by -1 per h"), derived("root", "sqrt([level])"), stock("other", "starts at 0 changes by [root] per h")])], [over(3, 1, "h", ["tank"])]);
-  assert.match(message(() => breaks.value("tank", "a-other")), /At 1 h: .*sqrt: the value must not be negative/);
+  assert.match(message(() => breaks.value("tank", "a-other")), /At 1 h: .*sqrt of -\S+: the value must not be negative/);
   const nowhere = model([tank()], []);
   assert.match(message(() => nowhere.value("tank", "a-level")), /is in no balance space/);
   assert.equal(nowhere.stocksWithoutSpace().length, 1);

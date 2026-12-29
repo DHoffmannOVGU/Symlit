@@ -6,6 +6,7 @@ import {
   formatDerivedValue,
   getDisplayFormula,
   getStoredFormulaFromDisplay,
+  isFormulaOutOfRange,
   isFormulaPending,
   recalculateDerivedAttributes,
 } from "./attribute-formula";
@@ -282,6 +283,28 @@ test("if() on a Related Formula reads its calculated value, and waits while it h
   // Not calculated over the model (yet): not the else branch's 0.
   assert.throws(() => calc(formula, step("")), (error) => isFormulaPending(error));
   assert.throws(() => calc("[load] / [capacity]", step("")), (error) => isFormulaPending(error));
+});
+
+test("a value out of a function's range says so in the panel, also where another formula reads it (#261)", () => {
+  const lift = [
+    number("length", "length", "250"),
+    number("height", "height", "286"),
+    derived("slope", "slope angle", "deg(asin([height] / [length]))"),
+  ];
+  const error = (attribute: NodeAttribute) => {
+    try {
+      evaluateDerivedAttribute(attribute, [...lift, attribute]);
+    } catch (caught) {
+      return caught;
+    }
+    assert.fail("it gave a value");
+  };
+  const own = error(lift[2]);
+  assert.ok(isFormulaOutOfRange(own));
+  assert.equal((own as Error).message, "asin of 1.144: the value must be from -1 to 1.");
+  const reading = error(derived("gradient", "gradient", "tan(rad([slope angle])) * 100"));
+  assert.ok(isFormulaOutOfRange(reading));
+  assert.equal((reading as Error).message, '"slope angle" cannot be calculated: asin of 1.144: the value must be from -1 to 1.');
 });
 
 test("lowest() and highest() read the range of a Number in the element panel", () => {

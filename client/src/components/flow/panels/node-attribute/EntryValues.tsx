@@ -7,6 +7,8 @@ export interface EntryResult {
   value?: string;
   error?: string;
   pending?: string;
+  /** A function got a value out of its range (#261). */
+  cannotCalculate?: string;
 }
 
 /**
@@ -43,7 +45,7 @@ export function EntryValues({
             {calculated ? (
               <span
                 className={result?.error ? "block truncate text-sm text-destructive" : "block truncate text-sm"}
-                title={result?.error ?? result?.pending}
+                title={result?.error ?? result?.cannotCalculate ?? result?.pending}
                 data-testid={`${testId}-${entry.name}`}
               >
                 {result?.error ? "Invalid" : result?.value || "–"}

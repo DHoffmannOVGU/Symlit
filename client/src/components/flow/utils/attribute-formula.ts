@@ -6,7 +6,7 @@ import {
   readsModel,
 } from "@shared/related-formula";
 import { formulaReferenceNames, readFormula } from "@shared/expression";
-import { formatFormulaValue, type FormulaValue } from "@shared/formula";
+import { FormulaOutOfRangeError, formatFormulaValue, isFormulaOutOfRange, type FormulaValue } from "@shared/formula";
 import { isPerEntry } from "@shared/value-lists";
 import type { NodeAttribute } from "../types";
 
@@ -26,7 +26,7 @@ export interface EvaluatedAttributeResult {
   references: string[];
 }
 
-export { FormulaPendingError, isFormulaPending } from "@shared/formula";
+export { FormulaOutOfRangeError, FormulaPendingError, isFormulaOutOfRange, isFormulaPending } from "@shared/formula";
 
 interface ResolvedReference {
   attribute: NodeAttribute;
@@ -195,7 +195,15 @@ export const evaluateDerivedAttribute = (attribute: NodeAttribute, attributes: N
   // A mistake (a formula that does not read, an unknown attribute) is reported even when an input is still empty.
   const names = formulaReferenceNames(readFormula(formula)).map((name) => resolveReference(name, attributes, attribute.id).displayName);
   const calculator = new RelatedCalculator({ elements: [elementAlone(attributes, attribute)], relationships: [] });
-  return { value: calculator.value("self", attribute.id), references: Array.from(new Set(names)) };
+  try {
+    return { value: calculator.value("self", attribute.id), references: Array.from(new Set(names)) };
+  } catch (error) {
+    // Out of range in a value it reads, not here: say which value (#261).
+    const source = isFormulaOutOfRange(error) ? error.source : undefined;
+    const read = source && source.attributeId !== attribute.id ? attributes.find(({ id }) => id === source.attributeId) : undefined;
+    if (read) throw new FormulaOutOfRangeError(`"${read.name}" cannot be calculated: ${(error as Error).message}`);
+    throw error;
+  }
 };
 
 /**
