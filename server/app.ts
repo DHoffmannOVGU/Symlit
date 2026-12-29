@@ -5,7 +5,7 @@ import { authorizeWorkspaceApi, createLocalAuth, type AuthProvider } from "./aut
 import type { AppConfig } from "./config";
 import { catchAsyncRouteErrors, guardLocalApi, rejectInvalidIds } from "./http-guards";
 import { log } from "./log";
-import { IMPORT_LIMIT_MB, REQUEST_LIMIT_MB } from "@shared/import-limits";
+import { hasTooManyValues, IMPORT_LIMIT_MB, REQUEST_LIMIT_MB } from "@shared/import-limits";
 import { api } from "@shared/routes";
 
 /** A share link opens its project for whoever knows it, so the log leaves its token out. */
@@ -78,7 +78,15 @@ export async function createApp(
     next();
   });
   app.use("/api", authorizeWorkspaceApi(auth.signInUrl));
-  app.post(IMPORT_PATHS, express.json({ limit: `${IMPORT_LIMIT_MB}mb` }));
+  app.post(
+    IMPORT_PATHS,
+    express.json({
+      limit: `${IMPORT_LIMIT_MB}mb`,
+      verify: (_req, _res, body) => {
+        if (hasTooManyValues(body)) throw Object.assign(new Error("The file holds too much to import at once. Import its projects in several files."), { status: 413 });
+      },
+    }),
+  );
 
   await registerRoutes(httpServer, app, config);
 

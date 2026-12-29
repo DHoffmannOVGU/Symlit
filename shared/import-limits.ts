@@ -11,16 +11,53 @@ export const IMPORT_LIMIT_MB = 100;
  */
 export const PROJECT_LIMIT_MB = 12;
 
-const megabytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value) ?? "").length / (1024 * 1024);
+/**
+ * How many values (texts, numbers, lists, objects) an import may hold.
+ * Read, each takes more memory than its letters in the file.
+ */
+export const IMPORT_VALUE_LIMIT = 8_000_000;
+/** How much looking up of types and attributes one import may take: a second or two. */
+const IMPORT_WORK_LIMIT = 10_000_000;
+
+/** Whether JSON holds more values than an import may; counted before it is read. */
+export function hasTooManyValues(json: Uint8Array): boolean {
+  let count = 0;
+  for (let index = 0; index < json.length; index += 1) {
+    const byte = json[index];
+    // Each value but the first follows one of , [ {
+    if (byte === 0x2c || byte === 0x5b || byte === 0x7b) count += 1;
+  }
+  return count > IMPORT_VALUE_LIMIT;
+}
+
+/**
+ * Counts the steps of an import whose number is a product (elements times the
+ * attributes of their type), so that every import ends within a few seconds. `spend` throws what `error` makes when they are used up.
+ */
+export class ImportWork {
+  private left = IMPORT_WORK_LIMIT;
+
+  constructor(private readonly error: (message: string) => Error) {}
+
+  spend(steps: number) {
+    this.left -= steps;
+    if (this.left < 0) throw this.error("The file is too large to import: it has too many elements with too many attributes. Import it in several parts.");
+  }
+}
+
+export const megabytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value) ?? "").length / (1024 * 1024);
 const shown = (megabytes: number) => `${Math.ceil(megabytes)} MB`;
 
 type ImportedProject = { project: { name: string }; views: unknown; patterns?: unknown };
 
 /** Why a project is too large to import; null when it is not. */
 export function projectSizeProblem({ project, views, patterns }: ImportedProject): string | null {
-  const size = megabytesOf([views, patterns]);
+  return sizeProblem(project.name, megabytesOf([views, patterns]));
+}
+
+export function sizeProblem(name: string, size: number): string | null {
   return size > PROJECT_LIMIT_MB
-    ? `"${project.name}" has ${shown(size)}; one project can have up to ${PROJECT_LIMIT_MB} MB in an import. Export its diagrams in several files.`
+    ? `"${name}" has ${shown(size)}; one project can have up to ${PROJECT_LIMIT_MB} MB in an import. Export its diagrams in several files.`
     : null;
 }
 

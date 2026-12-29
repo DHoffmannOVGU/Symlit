@@ -7,6 +7,7 @@ import { readBalanceSpaces } from "@shared/balance-spaces";
 import { displayEntryNames, withCalculatedValues, type GraphAttribute } from "@shared/related-formula";
 import { storage } from "../storage";
 import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
+import { ImportWork } from "@shared/import-limits";
 import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile } from "@shared/ecore-import";
 import type { ProjectFileInput } from "@shared/project-file";
 
@@ -350,12 +351,13 @@ export async function readEcoreImport(
   const candidates = (await storage.getProjectsByUser(userId)).filter(
     (project) => project.projectType === "metamodel" && namespaces.has(metamodelNsURI(project.name)),
   );
+  const work = new ImportWork((message) => new EcoreImportError(message));
   for (const candidate of candidates) {
     if (!(await canRead(candidate))) continue;
     const metamodels = await collectMetamodels([candidate.id], canRead);
     const [first, ...rest] = metamodels;
     if (!first) continue;
-    const imported = xmiToProjectFile(input.xmi, metamodelToEcore(first, rest), input.name, { metamodelsExist: true });
+    const imported = xmiToProjectFile(input.xmi, metamodelToEcore(first, rest), input.name, { metamodelsExist: true, work });
     if (imported.untyped === 0) {
       return { file: imported.file, notes: imported.notes, existingMetamodels: metamodels.map((entry) => entry.project.id) };
     }

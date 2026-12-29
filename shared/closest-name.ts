@@ -1,10 +1,10 @@
 /** Finds the name that was probably meant by a misspelt one ("did you mean"). */
 import { unlessTooMuch, Work } from "./calculation-work";
 
-const keyOf = (name: string) => name.trim().toLowerCase();
+/** Longer ones are no names that were mistyped, and comparing them takes long. */
+const LONGEST_NAME = 300;
 
-/** Longer texts are no misspelt names, and comparing two of them takes their lengths multiplied. */
-const LONGEST_NAME = 100;
+const keyOf = (name: string) => name.trim().toLowerCase();
 
 /** What looking for names may do altogether, in steps: 500 misspelt names of 10 letters among 1,000 take a third. */
 export const LOOKING_FOR_NAMES = 1_000_000;
@@ -40,9 +40,10 @@ export function closestName(name: string, known: Iterable<string>, work = new Wo
   return unlessTooMuch(() => {
     let best: { name: string; distance: number } | null = null;
     for (const candidate of Array.from(known)) {
+      const other = keyOf(candidate);
       // Comparing 200 letters takes about a microsecond, a step.
-      work.spend(0.1 + (Math.abs(key.length - candidate.length) > most ? 0 : (key.length * candidate.length) / 200));
-      const distance = editDistance(key, keyOf(candidate), best ? best.distance - 1 : most);
+      work.spend(0.1 + (Math.abs(key.length - other.length) > most ? 0 : (key.length * other.length) / 200));
+      const distance = editDistance(key, other, best ? best.distance - 1 : most);
       if (distance !== Infinity) best = { name: candidate, distance };
       if (best?.distance === 0) break;
     }
