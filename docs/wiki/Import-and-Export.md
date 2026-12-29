@@ -3,7 +3,7 @@
 ## Export
 
 - **JSON:** the whole project (elements, relationships, diagrams). This is the *project file*
-  format; it is also what templates and Duplicate use.
+  format; it is also what Duplicate uses.
 - **Model elements (Excel):** a list to read or pass on. A row for each element with its name, type,
   description and diagram, and a column for each attribute, headed with its name and unit. Numbers are
   numbers. An element shown in several diagrams is one row.
@@ -81,7 +81,7 @@ is listed above the table.
 Sheets are part of the project: a project file, a duplicate and a workspace backup carry them.
 They are not part of an Ecore export.
 
-Two templates are worked examples. **Requirements fulfilment** works out where every system
+Two metamodels of the [library](Projects#metamodel-library) are worked examples, each with an example model. **Requirements** works out where every system
 requirement stands (not allocated, not verified, in verification, verified, failed) and has three
 sheets over the same model: fulfilment by stakeholder need, down to each verification and what
 it measured; allocation by system element, read against *satisfied by*; and the requirements alone, with
@@ -147,8 +147,8 @@ As in EMF, a value that the XMI file does not give is the attribute's default; o
 leaves empty is written as `xsi:nil="true"`. What cannot be carried over is listed when the import is
 done.
 
-`npm run check:ecore` checks the export with Eclipse EMF itself: every template's metamodel must
-pass EMF's validation, and every template's model must load as instances of it and pass too.
+`npm run check:ecore` checks the export with Eclipse EMF itself: every metamodel that comes with Symlit must
+pass EMF's validation, and every example model must load as instances of it and pass too.
 Then EMF saves them again, and Symlit must read EMF's files back to the same export.
 
 ## Import

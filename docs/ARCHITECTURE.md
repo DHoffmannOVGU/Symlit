@@ -27,8 +27,7 @@ shared/   Database schema, API contract and domain logic used by both sides
    in `migrations/`**.
 3. `createApp()` (`server/app.ts`) builds the Express app: JSON parsing, request logging
    (method/path/status/duration only), local identity, authorization, and routes.
-4. On first start, `seedDemoProject()` (`server/seed.ts`) creates a demo project.
-5. In development, Vite middleware serves the client with hot reload; in production
+4. In development, Vite middleware serves the client with hot reload; in production
    `server/static.ts` serves `dist/public`. Everything is served on one port.
 
 `createApp()` does not listen or serve the client, so tests can start it on a random port.
@@ -283,9 +282,11 @@ What keeps the editor usable with large diagrams (keep it that way):
   references and their patterns. `server/services/project-import.ts` imports one with fresh ids,
   rewiring references, types, rules (also the types and relationships their text names), pattern
   origins, and the relationship ids that formulas and recorded metamodel relationships point at.
-- Built-in project templates are project files in `server/templates/` (bundled into the server
-  build). `GET /api/project-templates` lists them, `POST /api/project-templates/:id/projects`
-  creates their projects. See `docs/decisions/project-templates.md`.
+- The tutorials' project templates are project files in `server/templates/` (bundled into the server
+  build). See `docs/decisions/project-templates.md`.
+- Ready-made metamodels are in the library, `server/templates/library/`, and nowhere else:
+  `GET /api/metamodel-library` lists them, `POST /api/metamodel-library/:id/copies` copies one.
+  See `docs/decisions/metamodel-library.md`.
 
 ## Guided tutorials
 

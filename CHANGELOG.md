@@ -110,8 +110,8 @@
   as before. Empty cells come last, and rows stay where they are while a value
   is being typed.
 - **A sheet's column reads the levels above in its row** (#342): `above [severity] * [likelihood]` takes the severity
-  of the row's own hazard, so a cause under two hazards has a risk with each. The Process FMEA template's RPN and
-  AP columns do so; sheets that exist keep their columns until they are changed.
+  of the row's own hazard, so a cause under two hazards has a risk with each. The RPN and AP columns of the library's
+  Process FMEA do so; sheets that exist keep their columns until they are changed.
 - **A click on a sheet's cell opens its element** (part of #493), in the diagram that shows it. The
   sheet's answer names the diagrams (`shownIn`).
 - **Rows can be added in the table** (part of #489): **Add element** under the rows, with the type chosen beside it.
@@ -132,8 +132,8 @@
 - **Duplicate an attribute** (part of #537), with its formula, unit and range; the copy only needs its name.
 - **Saving a pattern** (part of #517) says where the pattern is, and the dialog says how `{name}` gives the parts of
   each copy their own names.
-- The Requirements fulfilment template has a third sheet, **Requirements** (#553): one row per system requirement, with
-  what satisfies it, also when no stakeholder need leads to it.
+- The library's Requirements metamodel has a sheet **Requirements** (#553): one row per system requirement,
+  with what satisfies it, also when no stakeholder need leads to it.
 - **More units** (#324, #325, #365, #404, #437): money with prefixes and words
   (k€, Mio. €, bn $), mol, Wp, cal, and the units of building physics
   (W/m²K, kKh). K, °C and °F convert with their zero points in unit checks:
@@ -168,10 +168,9 @@
   without a spreadsheet library). Stored in `projects.sheets`; project files, duplicates and
   backups carry them. API: `GET /api/projects/:id/sheets`,
   `…/sheets/:sheetId`, `…/sheets/:sheetId/xlsx`, `POST …/sheets/preview`.
-- Template **Requirements fulfilment**: needs, system requirements, system
-  elements and verifications, with each requirement's status calculated, and
-  two sheets (fulfilment by need, allocation by element) for a cargo e-bike.
-- Template **Process FMEA**: a metamodel that calculates severity, detection
+- Sheets of the library's **Requirements** metamodel: fulfilment by need and
+  allocation by element, shown in its example for a cargo e-bike.
+- The library's **Process FMEA**: a metamodel that calculates severity, detection
   and the RPN, with rules for a high RPN without an action, its FMEA sheet,
   and a cover assembly analysed with it. A cause also gets its action
   priority (H, M, L) from an AP table over severity, occurrence and
@@ -424,6 +423,14 @@
   sessions, and a session can now be started at an earlier step. Sessions that were in a group keep its name in front
   of their own ("Workshop week: Design review", migration 0016). API: `/timeline/session-groups` and
   `/timeline/move-steps` are gone; `fromStepId` on `POST /timeline/sessions` and `PATCH /timeline/groups/:groupId` is new.
+- **From a template** in New project, with its three templates (#514): Process FMEA, Requirements fulfilment and
+  Requirements baseline. The **library** is the one place for ready-made metamodels, and has all they had: its
+  Process FMEA (version 2) the FMEA form and the action priority, its Requirements (version 3) the three sheets
+  beside the checks. The worked examples come along when *Also create the example model* is ticked. Projects made
+  from a template stay as they are. API: `/api/project-templates` is gone; use `/api/metamodel-library`.
+- **The Demo Project and the template System context** (#603): Validate marked every element and relationship in both,
+  and the start screen and the tutorials show more. A new workspace starts empty; projects that exist stay as they
+  are. The setting `SYMLIT_SEED_DEMO` is gone and ignored where it is still set.
 - Flow mode: playing a diagram's behaviour (the Flow button, start and end
   marks, the run's times on the elements), the *Flow diagram* setting of a
   diagram and Validate's flow checks. Symlit calculates over a model's
@@ -442,6 +449,13 @@
   and an IPv6 network counts as one address. What a request holds is read once its user is known; compressed
   requests are not accepted. Every answer has `X-Content-Type-Options`, API answers also `Cache-Control`, and
   the local edition's pages are not shown inside other sites. The development server goes on after an error.
+- **The relationship panel asks only what counts** (#565): in a model, **Relationship** lists the relationships the
+  metamodel has between the two elements, and picking one gives the line its name, kind and attributes. Typing its
+  name does too. The kind and the Multiplicity tab, which a model does not decide, are gone there, as are the button on
+  the line that switched the kind and the kind's list in the table. Without a metamodel the kind is chosen as before.
+  **Styling** has colour and thickness, and a model's line follows the ones of its relationship in the metamodel until
+  it is given its own. Line style, arrow heads, path type and animation are no longer offered; lines that have
+  them keep them until **Remove** in the panel. **Straighten relationship** also works on a line that Auto layout drew.
 - **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
   and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
   In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a
@@ -531,6 +545,8 @@
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time
   can reach the limit: 50 tanks in a row over 24 steps are calculated, 100 are not.
+- Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
+  drawn in the usual colour again.
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
 - **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit
@@ -562,6 +578,8 @@
   without a weight is not taken for a loss.
 - **Many Stocks over time** (part of #593): calculated again is only what depends on the amount that changed. A
   model with 45 Stocks is followed over a day in about a quarter of the time, with the same results.
+  The editor no longer calculates the model again to open a panel, for each formula of an element, or after
+  Apply when nothing but the results is new, and it waits for the metamodels before it calculates the first time.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
   once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
 - **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.
@@ -607,7 +625,7 @@
     New: `GET /api/projects/:id/diagram-issues`.
   - In a model without a metamodel, relationships between the built-in types are allowed (#487).
   - Table attributes are no longer reported as an unknown kind (#488).
-  - The rules of the Requirements fulfilment and Process FMEA templates are in their metamodels, so they
+  - The rules of Requirements and Process FMEA are in their metamodels, so they
     hold in new diagrams too (#498). Projects made from them earlier keep their rules as they are.
   - Reversing a relationship turns its arrowhead with it (#499).
 - **Restoring keeps a model's rules** also when none of the present diagrams stays: they go to a diagram the

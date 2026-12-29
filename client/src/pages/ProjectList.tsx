@@ -28,7 +28,6 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { getAppConfig } from "@/lib/app-config";
 import {
-  useProjectTemplates,
   useDeleteProject,
   useImportProject,
   useImportEcore,
@@ -65,12 +64,7 @@ import { backupSizeProblem } from "@shared/import-limits";
 import { apiCall } from "@/lib/api-client";
 import { ImportMetamodelsDialog, type ComparedMetamodel } from "@/components/projects/ImportMetamodelsDialog";
 import { isWorkspaceBackup } from "@shared/project-file";
-import {
-  BLANK_MODEL,
-  newModelOf,
-  projectStartOptions,
-  type ProjectStartOption,
-} from "@/lib/project-templates";
+import { BLANK_MODEL, BLANK_OPTIONS, newModelOf } from "@/lib/project-starts";
 import {
   getRecentProjects,
   rememberRecentProject,
@@ -349,16 +343,16 @@ function StartPanel({
   tutorial,
   startHere,
   projects,
-  options,
   onSelectStart,
+  onOpenLibrary,
   onImport,
 }: {
   /** The tutorial to suggest; none once all are done or begun. */
   tutorial: TutorialDefinition | null;
   startHere: boolean;
   projects: Project[] | undefined;
-  options: ProjectStartOption[];
   onSelectStart: (startId: string) => void;
+  onOpenLibrary: () => void;
   onImport: () => void;
 }) {
   return (
@@ -389,7 +383,7 @@ function StartPanel({
             {tutorial ? "Or start your own" : "Start a project"}
           </h3>
           <div className={tutorial ? "mt-3 grid gap-1" : "mt-3 grid gap-1 sm:grid-cols-2 lg:grid-cols-3"}>
-            {options.map((option) => {
+            {BLANK_OPTIONS.map((option) => {
               const meta = getProjectTypeMeta(option.projectType);
               const Icon = meta.icon;
               return (
@@ -411,6 +405,23 @@ function StartPanel({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={onOpenLibrary}
+              className="group flex items-start gap-3 rounded-xl p-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              data-testid="button-open-library-from-start"
+            >
+              <div className="rounded-lg bg-primary/10 p-2 text-primary">
+                <Library className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium leading-5">Ready-made metamodel</p>
+                <p className="text-xs leading-4 text-muted-foreground">
+                  PPR, requirements or Process FMEA from the library, with an example model if you like.
+                </p>
+              </div>
+              <ArrowDownRight className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+            </button>
           </div>
           <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
             Have a project file, an Ecore model or an XMI?{" "}
@@ -486,14 +497,6 @@ function ProjectGrid({
   );
 }
 
-/** "Delivery drone is ready.", naming metamodels a template brought along. */
-function describeCreated(result: CreatedProject) {
-  const along = result.alongside.map((project) => project.name);
-  return along.length
-    ? `${result.project.name} is ready, with its metamodel ${along.join(", ")}.`
-    : `${result.project.name} is ready.`;
-}
-
 export default function ProjectList() {
   const {
     user,
@@ -511,7 +514,6 @@ export default function ProjectList() {
   // The page arranges itself by the tutorials' progress (tutorialOverview below).
   useStoredTutorialProgress();
   const { create, duplicate } = useProjectCreation();
-  const templates = projectStartOptions(useProjectTemplates().data);
   const deleteProject = useDeleteProject();
   const updateProject = useUpdateProject();
   const { toast } = useToast();
@@ -720,7 +722,7 @@ export default function ProjectList() {
 
   const opened = (result: CreatedProject, message: string) => {
     if (userId) rememberRecentProject(userId, result.project.id);
-    toast({ title: message, description: describeCreated(result) });
+    toast({ title: message, description: `${result.project.name} is ready.` });
     setLocation(
       result.firstViewId
         ? `/project/${result.project.id}/view/${result.firstViewId}`
@@ -816,7 +818,7 @@ export default function ProjectList() {
   const hasProjects = !!visibleProjects?.length;
   const tutorials = tutorialOverview(projects);
   // Nothing to continue yet: no project, or only ones that were never opened
-  // here (the demo project) and no tutorial begun. The page then leads with how to start.
+  // here and no tutorial begun. The page then leads with how to start.
   const showStart = !isLoading && (!hasProjects || (tutorials.newcomer && recentProjects.length === 0));
   // The tutorials come before the projects while someone is learning, and after them otherwise.
   const tutorialsFirst = showStart || tutorials.running;
@@ -916,8 +918,8 @@ export default function ProjectList() {
             tutorial={tutorials.next}
             startHere={tutorials.newcomer}
             projects={projects}
-            options={templates}
             onSelectStart={openCreateDialog}
+            onOpenLibrary={() => setLibraryOpen(true)}
             onImport={() => importInputRef.current?.click()}
           />
         )}
@@ -1031,7 +1033,6 @@ export default function ProjectList() {
       <ProjectCreateDialog
         open={createDialog.open}
         onOpenChange={(open) => setCreateDialog((current) => ({ ...current, open }))}
-        options={templates}
         metamodels={(projects ?? []).filter((project) => project.projectType === "metamodel")}
         initialStart={createDialog.start}
         initialBasedOn={createDialog.basedOn ?? null}

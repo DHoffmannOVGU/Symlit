@@ -27,6 +27,7 @@ import {
 } from "./rule-evaluation";
 import type { Expr } from "./expression";
 import { remapRuleIds } from "./rule-text";
+import { sameCalculation } from "./same-calculation";
 import type { ModelRule, ModelRuleCondition, ModelRuleOutcome, ProjectType } from "./schema";
 
 /** An element of a diagram, as stored or as on the canvas. */
@@ -204,6 +205,25 @@ export const calculatorFor = (graph: RelatedGraph) => {
     calculators.set(graph, calculator);
   }
   return calculator;
+};
+
+/**
+ * The calculator of a graph, taken over from one of these earlier graphs when
+ * nothing that is calculated can differ. Storing the results in the elements
+ * gives a new graph, and following stocks over time once more for it takes
+ * seconds in a large model (#593).
+ */
+export const calculatorAfter = (graph: RelatedGraph, earlier: Iterable<RelatedGraph>): RelatedCalculator => {
+  if (!calculators.has(graph)) {
+    for (const before of earlier) {
+      const known = calculators.get(before);
+      // What it did so far counts towards its limit: one handed on for long enough would reach it.
+      if (!known || known.work.spent > known.work.limit / 2 || !sameCalculation(before, graph)) continue;
+      calculators.set(graph, known);
+      break;
+    }
+  }
+  return calculatorFor(graph);
 };
 
 /** A rule's condition, or an Error when its text cannot be read. */

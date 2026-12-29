@@ -19,7 +19,7 @@ cloud services.
 
 ## Using Symlit
 
-- **[Projects](Projects):** create, duplicate, import and delete projects; templates.
+- **[Projects](Projects):** create, duplicate, import and delete projects; the metamodel library.
 - **[Metamodels](Metamodels):** types, attributes, units, styling, inheritance.
 - **[Models](Models):** typed elements, validated relationships, several metamodels and diagrams.
 - **[Diagram editor](Diagram-Editor):** canvas, table view, saving, shortcuts.

@@ -54,8 +54,8 @@ account, no cloud service, and no external requests unless you turn on the optio
   pattern changes, **Update from pattern** reviews the changes for its copies. Types can bring
   patterns along (a PLC its security requirements) into their own concern diagram. Patterns can
   hold options (a small feature model with conditions on elements), chosen on insert.
-- **Projects.** Start empty, from a metamodel, or from a template (a template can bring its
-  metamodel along). Projects can be duplicated, exported and imported as JSON files, and exported
+- **Projects.** Start empty, from a metamodel, or from the library (PPR, requirements and Process FMEA,
+  ready to copy). Projects can be duplicated, exported and imported as JSON files, and exported
   as CSV tables.
 - **Six guided tutorials.** Each is built around one question and its own example:
   - *Symlit basics*: a delivery drone.
@@ -80,8 +80,8 @@ npm run dev
 ```
 
 Open http://localhost:5000. With no configuration, Symlit stores its data in an embedded
-PostgreSQL database ([PGlite](https://pglite.dev)) under `./data/` and creates a demo project on
-first start. New to Symlit? Start the **Symlit basics** tutorial on the project list.
+PostgreSQL database ([PGlite](https://pglite.dev)) under `./data/`.
+New to Symlit? Start the **Symlit basics** tutorial on the project list.
 
 ### With a dedicated PostgreSQL server (Docker)
 
@@ -124,7 +124,6 @@ Everything is optional. Set variables in the environment or in a `.env` file
 | `HOST` / `PORT` | `127.0.0.1` / `5000` | Listen address. The default is only reachable from this machine. |
 | `SYMLIT_USER_NAME` | `Local user` | Display name of the local user. |
 | `SYMLIT_ALLOWED_HOSTS` | – | Extra host names the app may be opened under (comma-separated), e.g. `symlit.lan`. `localhost` and IP addresses always work; other names are refused to stop other websites from reaching the app. |
-| `SYMLIT_SEED_DEMO` | `true` | Create a demo project when the workspace is empty. |
 | `GEMINI_API_KEY` | – | Enables the AI metamodel assistant. |
 | `GEMINI_MODEL` | built-in list | Gemini model, or a comma-separated fallback list. |
 

@@ -7,6 +7,7 @@ import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
 import { projectRuleGraph } from "./services/model-validation";
 import { storage } from "./storage";
+import { readXlsx } from "./testing/read-xlsx";
 import { createTestDatabase } from "./testing/test-db";
 
 /*
@@ -21,7 +22,6 @@ const config: AppConfig = {
   port: 0,
   host: "127.0.0.1",
   database: { driver: "pglite", dataDir: null },
-  seedDemo: false,
   localUserName: "Test Engineer",
   allowedHosts: [],
   features: { ai: false },
@@ -93,20 +93,25 @@ describe("metamodel library", () => {
     );
     const fmea = library.find((entry) => entry.id === "library-process-fmea");
     assert.equal(fmea.metamodelName, "Process FMEA");
-    assert.equal(fmea.version, 1);
+    assert.equal(fmea.version, 2);
     assert.deepEqual(
       fmea.types.map((type: Json) => type.name),
       ["Process step", "Failure mode", "Effect", "Cause", "Control", "Recommended action"],
     );
-    assert.deepEqual(fmea.types.find((type: Json) => type.name === "Cause").calculated, ["severity", "controls", "detection", "RPN"]);
+    assert.deepEqual(fmea.types.find((type: Json) => type.name === "Cause").calculated, ["severity", "controls", "detection", "RPN", "AP"]);
     assert.ok(fmea.relationships.some((relationship: Json) => relationship.name === "caused by" && relationship.source === "Failure mode"));
     assert.ok(fmea.rules.includes("A high RPN needs an action"));
     assert.equal(fmea.example.name, "Cover assembly · Process FMEA");
+    assert.deepEqual(library.map((entry) => entry.sheets), [
+      [],
+      ["Requirements fulfilment", "Allocation by element", "Requirements"],
+      ["Process FMEA"],
+    ]);
   });
 
-  test("L2: library entries are not offered among the project templates", async () => {
-    const templates = (await ok("GET", "/api/project-templates")) as Json[];
-    assert.ok(templates.every((template) => !template.id.startsWith("library-")));
+  test("L2: the library is the one place: there is no list of templates beside it (#514)", async () => {
+    assert.equal((await request("GET", "/api/project-templates")).status, 404);
+    assert.equal((await request("POST", "/api/project-templates/process-fmea/projects", {})).status, 404);
   });
 
   test("L3/L4: a copy is the user's own metamodel, named as asked, and records where it came from", async () => {
@@ -210,11 +215,71 @@ describe("library metamodels are verified on their examples", () => {
     ]);
     const values = await calculatedValues(copy.example.id);
     // Worst effect 8 (housing leaks), occurrence 5, best control 4.
-    assert.deepEqual(values.get("Placed by hand without a fixture"), { severity: "8", controls: "1", detection: "4", RPN: "160" });
+    assert.deepEqual(values.get("Placed by hand without a fixture"), { severity: "8", controls: "1", detection: "4", RPN: "160", AP: "M" });
     // Two controls: the better one (2) counts.
-    assert.deepEqual(values.get("Wrong screwing program"), { severity: "9", controls: "2", detection: "2", RPN: "36" });
+    assert.deepEqual(values.get("Wrong screwing program"), { severity: "9", controls: "2", detection: "2", RPN: "36", AP: "L" });
     // Nothing detects it: detection 10.
-    assert.deepEqual(values.get("Screw starts cross-threaded"), { severity: "6", controls: "0", detection: "10", RPN: "240" });
+    assert.deepEqual(values.get("Screw starts cross-threaded"), { severity: "6", controls: "0", detection: "10", RPN: "240", AP: "M" });
     assert.deepEqual(values.get("Gasket twisted"), { severity: "8" });
+  });
+
+  test("V4 a model shows the sheets of its metamodel, filled in over all its diagrams, also as Excel", async () => {
+    const modelId = (await copyWithExample("library-process-fmea")).example.id as number;
+    const sheets = (await ok("GET", `/api/projects/${modelId}/sheets`)) as Json[];
+    assert.deepEqual(sheets.map((sheet) => [sheet.name, sheet.projectName, sheet.own]), [["Process FMEA", "Process FMEA", false]]);
+
+    const table = await ok("GET", `/api/projects/${modelId}/sheets/${sheets[0].id}`);
+    assert.deepEqual(table.problems, []);
+    assert.equal(table.rows.length, 11);
+    const column = (name: string) => table.columns.findIndex((entry: Json) => entry.header === name);
+    // Three diagrams, one sheet: every process step has its rows.
+    assert.deepEqual(
+      table.rows.flatMap((row: Json[]) => (row[column("Process step")] ? [[row[column("Process step")].text, row[column("Process step")].rowSpan]] : [])),
+      [["10 Place gasket", 3], ["20 Screw cover", 5], ["30 Leak test", 3]],
+    );
+    const worn = table.rows.find((row: Json[]) => row[column("Cause")]?.text === "Worn bit");
+    assert.equal(worn[column("RPN")].number, 108);
+    // Action priority from the AP table, not from the RPN: the highest RPN (240) is only medium (#222).
+    assert.equal(worn[column("AP")].text, "H");
+    const crossThreaded = table.rows.find((row: Json[]) => row[column("Cause")]?.text === "Screw starts cross-threaded");
+    assert.equal(crossThreaded[column("RPN")].number, 240);
+    assert.equal(crossThreaded[column("AP")].text, "M");
+
+    const response = await fetch(`${baseUrl}/api/projects/${modelId}/sheets/${sheets[0].id}/xlsx`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-disposition") ?? "", /cover-assembly-process-fmea-process-fmea\.xlsx/);
+    const worksheet = readXlsx(await response.arrayBuffer());
+    assert.equal(worksheet.name, "Process FMEA");
+    assert.equal(worksheet.rowCount, 12);
+    assert.equal(worksheet.cells.get("A1"), "Process step");
+    assert.equal(worksheet.cells.get("A2"), "10 Place gasket");
+    // The step's cell covers its three rows; the RPN is a number.
+    assert.ok(worksheet.merges.includes("A2:A4"));
+    assert.equal(worksheet.cells.has("A4"), false);
+    const rpnCell = [...worksheet.cells].find(([, value]) => value === "RPN")![0];
+    assert.equal(typeof worksheet.cells.get(rpnCell.replace(/1$/, "2")), "number");
+
+    assert.equal((await request("GET", `/api/projects/${modelId}/sheets/nope`)).status, 404);
+  });
+
+  test("V5 the issues of each diagram are counted, as someone who opens it would see them (#486)", async () => {
+    const { example: project } = await copyWithExample("library-requirements");
+    const counts = (await ok("GET", `/api/projects/${project.id}/diagram-issues`)) as Json[];
+    assert.deepEqual(counts.map(({ name }) => name), (await ok("GET", `/api/projects/${project.id}/views`)).map((view: Json) => view.name));
+    for (const { viewId, issues } of counts) {
+      assert.equal(issues, (await ok("POST", `/api/views/${viewId}/validate`)).issues.length);
+    }
+    assert.ok(counts.some(({ issues }) => issues === 0) && counts.some(({ issues }) => issues > 0));
+    assert.equal((await request("GET", "/api/projects/999999/diagram-issues")).status, 404);
+  });
+
+  test("V6 every example passes Validate but for what it shows, and its rules sit in the metamodel, so they hold in a new diagram (#488, #498)", async () => {
+    for (const { id } of (await ok("GET", "/api/metamodel-library")) as Json[]) {
+      const { example } = await copyWithExample(id);
+      const issues = await issuesOf(example.id);
+      assert.ok(!issues.some((message) => /unknown kind|checks nothing/.test(message)), `${id}: ${issues.join("\n")}`);
+      const views = (await ok("GET", `/api/projects/${example.id}/views`)) as Json[];
+      assert.deepEqual(views.flatMap((view) => view.modelRules ?? []), [], `${id} has rules in its diagrams`);
+    }
   });
 });

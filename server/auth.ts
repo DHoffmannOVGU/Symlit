@@ -40,8 +40,6 @@ export interface AuthProvider {
    * Leaving them unset makes the API answer 401.
    */
   attachUser: RequestHandler;
-  /** Owner of the demo project seeded at startup; omit to skip that seeding. */
-  resolveSeedOwner?: () => Promise<User>;
   /** Where the client sends a signed-out browser. */
   signInUrl?: string;
   /** Shown as a sign-out link when set. */
@@ -81,7 +79,6 @@ export function createLocalAuth(displayName: string): AuthProvider & {
   return {
     kind: "local",
     attachUser: attachLocalUser,
-    resolveSeedOwner: resolveLocalUser,
     resolveLocalUser,
   };
 }

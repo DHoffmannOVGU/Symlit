@@ -23,15 +23,6 @@ export function useProject(id: number) {
   });
 }
 
-/** The project templates offered when creating a project (without "Blank project"). */
-export function useProjectTemplates() {
-  return useQuery({
-    queryKey: [api.projectTemplates.list.path],
-    queryFn: async () => apiCall(api.projectTemplates.list),
-    staleTime: Infinity,
-  });
-}
-
 /** The metamodel library: verified metamodels every user can copy. */
 export function useMetamodelLibrary(enabled = true) {
   return useQuery({

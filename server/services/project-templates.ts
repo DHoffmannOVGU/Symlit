@@ -1,9 +1,4 @@
-import { projectFileSchema, type ProjectFile, type ProjectTemplateSummary } from "@shared/project-file";
-import type { MetamodelSetup } from "@shared/metamodel-setup";
-import processFmea from "../templates/process-fmea.json";
-import requirementsFulfilment from "../templates/requirements-fulfilment.json";
-import requirementsBaseline from "../templates/requirements-baseline.json";
-import systemContext from "../templates/system-context.json";
+import { projectFileSchema, type ProjectFile } from "@shared/project-file";
 import tutorial from "../templates/tutorial.json";
 import tutorialCalc from "../templates/tutorial-calc.json";
 import tutorialClassify from "../templates/tutorial-classify.json";
@@ -14,13 +9,14 @@ import { NotFoundError } from "../errors";
 import { importProjectFile } from "./project-import";
 
 /*
- * Built-in project templates: project files (the export format) shipped in
- * server/templates/. Creating a project from one imports the file and
- * records the template's id on every created project. See
+ * The tutorials' project templates: project files (the export format) shipped
+ * in server/templates/. Starting a tutorial imports its file and records the
+ * template's id on every created project. Ready-made metamodels to work with
+ * are in the library instead (metamodel-library.ts). See
  * docs/decisions/project-templates.md.
  */
 
-const BUILT_IN: unknown[] = [systemContext, requirementsBaseline, requirementsFulfilment, processFmea, tutorial, tutorialPpr, tutorialCalc, tutorialClassify, tutorialStructure, tutorialReuse];
+const BUILT_IN: unknown[] = [tutorial, tutorialPpr, tutorialCalc, tutorialClassify, tutorialStructure, tutorialReuse];
 
 const templates: Array<ProjectFile & { template: NonNullable<ProjectFile["template"]> }> =
   BUILT_IN.map((raw) => {
@@ -29,30 +25,8 @@ const templates: Array<ProjectFile & { template: NonNullable<ProjectFile["templa
     return { ...file, template: file.template };
   });
 
-export function getProjectTemplateFile(id: string) {
-  return templates.find((file) => file.template.id === id);
-}
-
-/** The templates offered when creating a project. */
-export function listProjectTemplates(): ProjectTemplateSummary[] {
-  return templates
-    .filter((file) => file.template.listed)
-    .map((file) => ({
-      ...file.template,
-      projectType: file.project.projectType,
-      projectName: file.project.name,
-      projectDescription: file.project.description ?? "",
-      metamodelSetup: file.project.metamodelSetup ?? null,
-      includedMetamodels: (file.referencedMetamodels ?? []).map((entry) => entry.project.name),
-    }));
-}
-
-export async function createProjectFromTemplate(
-  id: string,
-  userId: number,
-  main?: { name?: string; description?: string; metamodelSetup?: MetamodelSetup | null },
-) {
-  const file = getProjectTemplateFile(id);
+export async function createProjectFromTemplate(id: string, userId: number) {
+  const file = templates.find((candidate) => candidate.template.id === id);
   if (!file) throw new NotFoundError("Project template not found");
-  return importProjectFile(file, { userId, templateId: id, main });
+  return importProjectFile(file, { userId, templateId: id });
 }

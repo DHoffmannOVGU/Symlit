@@ -2,8 +2,7 @@
   "template": {
     "id": "tutorial-classify",
     "name": "Guided tutorial: Classify and review",
-    "description": "The Component types metamodel and the Control cabinet K1 model used by the tutorial on tags. The model has no rules yet: the learner writes the rules that classify the parts.",
-    "listed": false
+    "description": "The Component types metamodel and the Control cabinet K1 model used by the tutorial on tags. The model has no rules yet: the learner writes the rules that classify the parts."
   },
   "export": {
     "version": 1,

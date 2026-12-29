@@ -423,6 +423,9 @@ On its **Multiplicity** tab, a relationship between types can also name its two 
 names**), for example *whole* and *parts*: what each end is called, seen from the other one. The
 [Ecore export](Import-and-Export) names its references after them.
 
+On its **Styling** tab it gets a colour and a thickness, and the lines that models draw from it look the
+same, unless a line is given its own. Dashes and arrow heads follow from the kind of relationship.
+
 Validate checks the multiplicity for the elements of the open diagram, counting their
 relationships in all of the model's diagrams (a relationship drawn in two diagrams counts once).
 An element shown in a diagram without its relationships is not short of them.

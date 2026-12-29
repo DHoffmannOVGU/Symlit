@@ -7,7 +7,7 @@ Project manager. Opens a colleague's project in a meeting, on a 13-inch laptop.
 "I was asked to have a look at this before the meeting. I want to see the whole picture at once and read it."
 
 ## Given
-A project from the Requirements fulfilment template, in a window of 1280 × 720.
+The example model of the library's Requirements, in a window of 1280 × 720.
 
 ## Then
 - The whole diagram is in view, with no card hidden behind a button.

@@ -71,8 +71,6 @@ export const templateInfoSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   description: z.string().default(""),
-  /** Offered when creating a project (the tutorial's template is not). */
-  listed: z.boolean().default(true),
   /**
    * Set for an entry of the metamodel library (server/templates/library/):
    * its one referenced metamodel is what is offered, its main project an
@@ -91,17 +89,6 @@ export type ProjectFile = z.infer<typeof projectFileSchema>;
 export type ProjectFileInput = z.input<typeof projectFileSchema>;
 export type TemplateInfo = z.infer<typeof templateInfoSchema>;
 
-/** A project template as offered when creating a project. */
-export const projectTemplateSummarySchema = templateInfoSchema.extend({
-  projectType: z.enum(["metamodel", "instance"]),
-  projectName: z.string(),
-  projectDescription: z.string(),
-  metamodelSetup: metamodelSetupSchema.nullable(),
-  /** Names of the metamodels the template brings along. */
-  includedMetamodels: z.array(z.string()),
-});
-export type ProjectTemplateSummary = z.infer<typeof projectTemplateSummarySchema>;
-
 /** A metamodel of the library, as offered to every user to copy. */
 export const libraryMetamodelSummarySchema = z.object({
   id: z.string(),
@@ -115,6 +102,8 @@ export const libraryMetamodelSummarySchema = z.object({
   types: z.array(z.object({ name: z.string(), kind: z.string(), color: z.string().optional(), calculated: z.array(z.string()) })),
   relationships: z.array(z.object({ name: z.string(), source: z.string(), target: z.string() })),
   rules: z.array(z.string()),
+  /** The names of its sheets, the tables it fills in from a model. */
+  sheets: z.array(z.string()),
   /** The example model that can come along with it. */
   example: z.object({ name: z.string(), description: z.string(), elements: z.number().int() }),
 });

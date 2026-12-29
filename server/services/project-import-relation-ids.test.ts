@@ -49,11 +49,11 @@ test("relationships of every bundled model record a relationship of the metamode
       recorded += 1;
     }
   }
-  assert.ok(recorded > 100, `${recorded} relationships checked`);
+  assert.ok(recorded > 70, `${recorded} relationships checked`);
 });
 
-test("a formula that names a relationship by id counts those of a model made from a template", async () => {
-  const { knowledge, views } = await imported(read("process-fmea.json"));
+test("a formula that names a relationship by id counts those of a model that came with its metamodel", async () => {
+  const { knowledge, views } = await imported(read("library/process-fmea.json"));
   const relation = knowledge.relations.find(({ label }) => label === "can fail as")!;
   const drawn = views.flatMap((view) => view.edges).filter((edge) => (edge.data as Json).label === "can fail as");
   const step = views.flatMap((view) => view.nodes).find((node) => node.id === drawn[0].source)!;
@@ -64,8 +64,8 @@ test("a formula that names a relationship by id counts those of a model made fro
   assert.equal((calculated.data as Json).attributes[0].value, String(expected));
 });
 
-test("renaming a metamodel relationship renames those of a model made from a template", async () => {
-  const { project, knowledge, views } = await imported(read("process-fmea.json"));
+test("renaming a metamodel relationship renames those of a model that came with its metamodel", async () => {
+  const { project, knowledge, views } = await imported(read("library/process-fmea.json"));
   const relation = knowledge.relations.find(({ label }) => label === "can fail as")!;
   const drawn = views.flatMap((view) => view.edges).filter((edge) => (edge.data as Json).label === "can fail as").length;
   assert.equal(await db.transaction((tx) => relabelModelRelationships(tx, new Map([[relation.id, "may fail as"]]), project.userId)), drawn);
@@ -89,7 +89,7 @@ test("an id of a metamodel that is not in the file is left out, a plain one stay
 });
 
 test("a relationship stored with such an id by an earlier import is put right at the start", async () => {
-  const { project, views } = await imported(read("process-fmea.json"));
+  const { project, views } = await imported(read("library/process-fmea.json"));
   // Files that record nothing (the tutorials) get theirs now.
   await recordRelationshipLinks();
   const edge = views.flatMap((view) => view.edges).find((candidate) => relationIdOf(candidate))!;

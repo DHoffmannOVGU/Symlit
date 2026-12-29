@@ -25,15 +25,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   CustomEdgeData,
-  getEdgeSemanticDefaults,
 } from "../edges/CustomEdges";
 import { PresenceInput } from "./NodeAttributePanel";
 import { useUnappliedChanges } from "./useUnappliedChanges";
@@ -52,7 +44,7 @@ import {
 } from "@shared/equivalence";
 import { RelationCorrespondenceEditor } from "./equivalence/RelationCorrespondenceEditor";
 import { CorrespondenceEditor } from "./equivalence/CorrespondenceEditor";
-import { missingRelationAttributes, relationshipAttributesOf, type RelationWithAttributes } from "@/lib/type-attributes";
+import { attributesForRelationChange, missingRelationAttributes, relationshipAttributesOf } from "@/lib/type-attributes";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
@@ -61,6 +53,12 @@ import { useAttributeList } from "./node-attribute/useAttributeList";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
 import type { NodeAttribute } from "../types";
+import { DEFAULT_LINE_WIDTH, ownLineLook, retiredSettings } from "../utils/line-look";
+import { chosenRelation, type RelationChoice } from "../utils/relationship-defaults";
+import { metaRelationIdOf } from "@shared/relationships";
+import { DEFAULT_EDGE_STROKE_COLOR } from "../utils/edge-utils";
+import type { PartDefEdge } from "../hooks/useMetamodelParts";
+import { RelationPicker } from "./RelationPicker";
 import { attributeTypes } from "./node-attribute/style-presets";
 
 /** Relationships calculate Derived Formulas over their own attributes and their two ends; Related Formulas belong to elements. */
@@ -76,16 +74,16 @@ interface EdgeAttributePanelProps {
   allowedEdgeTypes?: MagicRelationType[];
   /** A relationship of a model: its attributes hold values, not defaults. */
   isModel?: boolean;
-  /** In a model: the metamodel relationship this one is made from, with the attributes it defines. */
-  relation?: (RelationWithAttributes & { label?: string }) | null;
+  /** What the metamodel lets this relationship be: any kind, or one of its own relationships (#565). */
+  choice?: RelationChoice;
 }
 
 import { Slider } from "@/components/ui/slider";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
+/** The colours a line can be given; without one it has the default. */
 const EDGE_COLORS = [
-  { name: "Muted", value: "#94a3b8" },
   { name: "Primary", value: "#3b82f6" },
   { name: "Success", value: "#22c55e" },
   { name: "Warning", value: "#eab308" },
@@ -93,6 +91,9 @@ const EDGE_COLORS = [
   { name: "Violet", value: "#8b5cf6" },
   { name: "Slate", value: "#475569" },
 ];
+
+const FREE_CHOICE: RelationChoice = { free: true };
+const NO_RELATIONS: PartDefEdge[] = [];
 
 export function EdgeAttributePanel({
   edge,
@@ -103,7 +104,7 @@ export function EdgeAttributePanel({
   onDelete,
   allowedEdgeTypes,
   isModel = false,
-  relation = null,
+  choice = FREE_CHOICE,
 }: EdgeAttributePanelProps) {
   const lists = useValueLists();
   const { previewRelationship } = useRelatedCalculation();
@@ -135,13 +136,13 @@ export function EdgeAttributePanel({
   const [targetRole, setTargetRole] = useState("");
   const [variability, setVariability] = useState<"mandatory" | "optional" | "">("");
   const [description, setDescription] = useState("");
-  const [strokeWidth, setStrokeWidth] = useState(2);
-  const [strokeColor, setStrokeColor] = useState("#94a3b8");
-  const [lineStyle, setLineStyle] = useState<"solid" | "dashed" | "dotted">("solid");
-  const [sourceArrow, setSourceArrow] = useState<"none" | "arrow" | "arrowclosed">("none");
-  const [targetArrow, setTargetArrow] = useState<"none" | "arrow" | "arrowclosed">("arrowclosed");
-  const [pathType, setPathType] = useState<"default" | "straight" | "step" | "smoothstep">("straight");
-  const [animated, setAnimated] = useState(false);
+  /** The metamodel relationship it is made from. */
+  const [relationId, setRelationId] = useState<string | undefined>();
+  /** The look chosen for this line; undefined follows the metamodel, or the default. */
+  const [strokeWidth, setStrokeWidth] = useState<number | undefined>();
+  const [strokeColor, setStrokeColor] = useState<string | undefined>();
+  /** Settings it holds from before that are no longer offered are taken away. */
+  const [dropRetired, setDropRetired] = useState(false);
   const [correspondences, setCorrespondences] = useState<AttributeCorrespondence[]>([]);
   const [relationCorrespondences, setRelationCorrespondences] = useState<RelationCorrespondence[]>([]);
   /** In a pattern: the options this relationship belongs to. */
@@ -165,16 +166,10 @@ export function EdgeAttributePanel({
       setTargetRole(typeof data?.targetRole === "string" ? data.targetRole : "");
       setVariability((data?.variability as "mandatory" | "optional" | undefined) || "");
       setDescription(data?.description || "");
-      setStrokeWidth(data?.strokeWidth || 2);
-      setStrokeColor(data?.strokeColor || "#94a3b8");
-      const semanticDefaults = getEdgeSemanticDefaults(resolvedEdgeType);
-      setLineStyle(data?.lineStyle || semanticDefaults.lineStyle || "solid");
-      setSourceArrow(data?.sourceArrow || semanticDefaults.sourceArrow || "none");
-      setTargetArrow(
-        data?.targetArrow ?? semanticDefaults.targetArrow ?? "arrowclosed",
-      );
-      setPathType(data?.pathType || "straight");
-      setAnimated(data?.animated || false);
+      setRelationId(data?.relationId);
+      const look = ownLineLook(data);
+      setStrokeWidth(look.strokeWidth);
+      setStrokeColor(look.strokeColor);
       setCorrespondences(readCorrespondences(data));
       setRelationCorrespondences(readRelationCorrespondences(data));
       setPresence(typeof data?.presence === "string" ? data.presence : "");
@@ -182,9 +177,33 @@ export function EdgeAttributePanel({
     resetAttributes(((opened?.data as CustomEdgeData | undefined)?.attributes ?? []));
   }, [opened, resetAttributes]);
 
+  const openedData = opened?.data as CustomEdgeData | undefined;
+  const retired = useMemo(() => retiredSettings(openedData, isModel), [isModel, openedData]);
+  const relations = choice.free ? NO_RELATIONS : choice.relations;
+  const relation = useMemo(() => chosenRelation({ label, relationId, edgeType }, relations), [edgeType, label, relationId, relations]);
+
+  /** Makes it another of the metamodel's relationships, with that one's name and attributes. */
+  const pickRelation = (next: PartDefEdge) => {
+    setRelationId(metaRelationIdOf(next.id));
+    setEdgeType(next.edgeType);
+    setLabel(next.label ?? "");
+    updateAttributes((previous) => attributesForRelationChange(previous, next) ?? []);
+  };
+
+  /** A name typed: one of the metamodel's makes it that relationship, and any other none of them. */
+  const typeLabel = (next: string) => {
+    setLabel(next);
+    if (choice.free) return;
+    const openedAs = next.trim() === (openedData?.label ?? "").trim() ? openedData : undefined;
+    const named = next.trim() ? relations.find((candidate) => (candidate.label ?? "").trim() === next.trim()) : undefined;
+    setRelationId(openedAs ? openedAs.relationId : named && metaRelationIdOf(named.id));
+    const kind = openedAs ? openedAs.edgeType : named?.edgeType;
+    if (kind) setEdgeType(kind);
+  };
+
   /** Attributes the metamodel relationship defines that this one does not have (drawn before they were added). */
   const missingFromRelation = useMemo(
-    () => (isModel ? missingRelationAttributes(attributes, relation ?? undefined) : []),
+    () => (isModel ? missingRelationAttributes(attributes, relation) : []),
     [attributes, isModel, relation],
   );
 
@@ -205,11 +224,11 @@ export function EdgeAttributePanel({
       description: description.trim() || undefined,
       strokeWidth,
       strokeColor,
-      lineStyle,
-      sourceArrow,
-      targetArrow,
-      pathType,
-      animated,
+      relationId: relation
+        ? metaRelationIdOf(relation.id)
+        : label.trim() === (openedData?.label ?? "").trim() && edgeType === (openedData?.edgeType ?? opened?.type)
+          ? openedData?.relationId
+          : undefined,
       correspondences:
         edgeType === "equivalence" && correspondences.length > 0
           ? correspondences.map((item) => ({ ...item, note: item.note?.trim() || undefined }))
@@ -220,6 +239,7 @@ export function EdgeAttributePanel({
           : undefined,
       attributes: edgeType !== "equivalence" && savedAttributes.length ? savedAttributes : undefined,
       presence: isPatternView && presence.trim() ? presence.trim() : undefined,
+      ...(dropRetired ? retired.without : {}),
     };
 
     onSave(edge.id, data);
@@ -241,14 +261,16 @@ export function EdgeAttributePanel({
 
   const { requestClose, watch, applyOnEnter, question } = useUnappliedChanges({
     edited: [
-      edgeType, label, multiplicity, sourceRole, targetRole, variability, description, strokeWidth, strokeColor, lineStyle,
-      sourceArrow, targetArrow, pathType, animated, correspondences, relationCorrespondences, presence, attributes,
+      edgeType, label, multiplicity, sourceRole, targetRole, variability, description, strokeWidth, strokeColor,
+      relationId, dropRetired, correspondences, relationCorrespondences, presence, attributes,
     ],
     noun: "relationship",
     canApply: !attributeList.hasFormulaErrors && !attributeList.hasDuplicateNames,
     onApply: handleSave,
     onClose,
   });
+
+  const shownWidth = strokeWidth ?? relation?.look?.strokeWidth ?? DEFAULT_LINE_WIDTH;
 
   if (!edge) return null;
 
@@ -261,7 +283,7 @@ export function EdgeAttributePanel({
             <div>
               <SheetTitle>Edit relationship</SheetTitle>
               <SheetDescription>
-                Label, kind, attributes, multiplicity and appearance of this relationship.
+                {isModel ? "What this relationship is, its attributes and how its line looks." : "Label, kind, attributes, multiplicity and appearance of this relationship."}
               </SheetDescription>
             </div>
             <Button 
@@ -278,19 +300,30 @@ export function EdgeAttributePanel({
         </SheetHeader>
 
         <Tabs defaultValue="content" className="w-full mt-6">
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className={cn("grid w-full", isModel ? "grid-cols-2" : "grid-cols-3")}>
             <TabsTrigger value="content">Content</TabsTrigger>
-            <TabsTrigger value="cardinality">Multiplicity</TabsTrigger>
+            {!isModel && <TabsTrigger value="cardinality">Multiplicity</TabsTrigger>}
             <TabsTrigger value="style">Styling</TabsTrigger>
           </TabsList>
 
+          {retired.names.length > 0 && !dropRetired && (
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2 text-sm" data-testid="relationship-retired-settings">
+              <span>Still set from before, and no longer offered here: {retired.names.join(", ")}.</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => setDropRetired(true)} data-testid="button-drop-retired-settings">
+                Remove
+              </Button>
+            </div>
+          )}
+
           <TabsContent value="content" className="space-y-6 py-4">
+            {!choice.free && <RelationPicker choice={choice} value={relation} onPick={pickRelation} />}
+
             <div className="space-y-2">
               <Label htmlFor="edge-label">Label</Label>
               <Input
                 id="edge-label"
                 value={label}
-                onChange={(e) => setLabel(e.target.value)}
+                onChange={(e) => typeLabel(e.target.value)}
                 onKeyDown={applyOnEnter}
                 placeholder="e.g., contains, uses, depends on"
                 data-testid="input-edge-label"
@@ -317,17 +350,14 @@ export function EdgeAttributePanel({
               />
             </div>
 
+            {choice.free && (
             <div className="space-y-2">
               <Label>Relationship Type</Label>
               <ToggleGroup
                 type="single"
                 value={edgeType}
                 onValueChange={(value) => {
-                  const semanticDefaults = getEdgeSemanticDefaults(value);
-                  setEdgeType(value);
-                  setLineStyle(semanticDefaults.lineStyle || "solid");
-                  setSourceArrow(semanticDefaults.sourceArrow || "none");
-                  setTargetArrow(semanticDefaults.targetArrow || "none");
+                  if (value) setEdgeType(value);
                 }}
                 className={cn(
                   "grid w-full rounded-lg bg-muted/50 p-1",
@@ -392,6 +422,7 @@ export function EdgeAttributePanel({
                 {getMagicRelationTypeDefinition(edgeType).description}
               </p>
             </div>
+            )}
 
             {edgeType === "equivalence" && (
               <CorrespondenceEditor
@@ -555,126 +586,72 @@ export function EdgeAttributePanel({
           </TabsContent>
 
           <TabsContent value="style" className="space-y-6 py-4">
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <Label>Stroke Thickness</Label>
-                  <span className="text-xs text-muted-foreground font-mono">{strokeWidth}px</span>
-                </div>
-                <Slider
-                  value={[strokeWidth]}
-                  min={1}
-                  max={10}
-                  step={1}
-                  onValueChange={([v]) => setStrokeWidth(v)}
-                  className="py-2"
-                  data-testid="slider-edge-stroke-width"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label>Line Style</Label>
-                <Select value={lineStyle} onValueChange={(v) => setLineStyle(v as typeof lineStyle)}>
-                  <SelectTrigger data-testid="select-edge-style">
-                    <SelectValue placeholder="Select style" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="solid">Solid</SelectItem>
-                    <SelectItem value="dashed">Dashed</SelectItem>
-                    <SelectItem value="dotted">Dotted</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Start Arrow</Label>
-                <Select 
-                  value={sourceArrow || "none"} 
-                  onValueChange={(v) => setSourceArrow(v as typeof sourceArrow)}
+            <div className="space-y-2">
+              <Label>Colour</Label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStrokeColor(undefined)}
+                  aria-pressed={strokeColor === undefined}
+                  className={cn(
+                    "flex h-8 items-center gap-2 rounded-full border-2 px-2.5 text-xs font-medium transition-all",
+                    strokeColor === undefined ? "border-primary" : "border-border hover:border-muted-foreground/50",
+                  )}
+                  data-testid="button-edge-color-default"
                 >
-                  <SelectTrigger data-testid="select-edge-source-arrow">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
-                    <SelectItem value="arrow">Arrow (Open)</SelectItem>
-                    <SelectItem value="arrowclosed">Arrow (Closed)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>End Arrow</Label>
-                <Select 
-                  value={targetArrow || "none"} 
-                  onValueChange={(v) => setTargetArrow(v as typeof targetArrow)}
-                >
-                  <SelectTrigger data-testid="select-edge-target-arrow">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
-                    <SelectItem value="arrow">Arrow (Open)</SelectItem>
-                    <SelectItem value="arrowclosed">Arrow (Closed)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Path Type</Label>
-                <Select 
-                  value={pathType} 
-                  onValueChange={(v) => setPathType(v as typeof pathType)}
-                >
-                  <SelectTrigger data-testid="select-edge-path-type">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="default">Bezier</SelectItem>
-                    <SelectItem value="straight">Straight</SelectItem>
-                    <SelectItem value="smoothstep">Smooth Step</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2 flex flex-col justify-end">
-                <div className="flex items-center space-x-2 pb-2">
-                  <input
-                    type="checkbox"
-                    id="edge-animated"
-                    checked={animated}
-                    onChange={(e) => setAnimated(e.target.checked)}
-                    className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
-                    data-testid="checkbox-edge-animated"
+                  <span className="h-4 w-4 rounded-full" style={{ backgroundColor: relation?.look?.strokeColor ?? DEFAULT_EDGE_STROKE_COLOR }} />
+                  {relation?.look?.strokeColor ? "As in the metamodel" : "Default"}
+                </button>
+                {EDGE_COLORS.map((color) => (
+                  <button
+                    key={color.value}
+                    onClick={() => setStrokeColor(color.value)}
+                    aria-pressed={strokeColor === color.value}
+                    aria-label={color.name}
+                    className={cn(
+                      "h-8 w-8 rounded-full border-2 transition-all",
+                      strokeColor === color.value ? "scale-110 border-primary" : "border-transparent hover:scale-105",
+                    )}
+                    style={{ backgroundColor: color.value }}
+                    title={color.name}
+                    type="button"
+                    data-testid={`button-edge-color-${color.name.toLowerCase()}`}
                   />
-                  <Label htmlFor="edge-animated" className="cursor-pointer">Animated</Label>
-                </div>
+                ))}
               </div>
             </div>
 
-              <div className="space-y-2">
-                <Label>Color</Label>
-                <div className="grid grid-cols-7 gap-2">
-                  {EDGE_COLORS.map((color) => (
-                    <button
-                      key={color.value}
-                      onClick={() => setStrokeColor(color.value)}
-                      className={cn(
-                        "w-8 h-8 rounded-full border-2 transition-all",
-                        strokeColor === color.value 
-                          ? "border-primary scale-110" 
-                          : "border-transparent hover:scale-105"
-                      )}
-                      style={{ backgroundColor: color.value }}
-                      title={color.name}
-                      type="button"
-                      data-testid={`button-edge-color-${color.name.toLowerCase()}`}
-                    />
-                  ))}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label>Thickness</Label>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {strokeWidth !== undefined && (
+                    <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setStrokeWidth(undefined)} data-testid="button-edge-width-default">
+                      {relation?.look?.strokeWidth ? "As in the metamodel" : "Default"}
+                    </Button>
+                  )}
+                  <span className="font-mono" data-testid="text-edge-width">{shownWidth}px</span>
                 </div>
               </div>
+              <Slider
+                value={[shownWidth]}
+                min={1}
+                max={10}
+                step={1}
+                onValueChange={([v]) => setStrokeWidth(v)}
+                className="py-2"
+                aria-label="Thickness"
+                data-testid="slider-edge-stroke-width"
+              />
             </div>
+
+            <p className="text-xs text-muted-foreground">
+              {isModel
+                ? relation
+                  ? "Without a choice here, the line looks as its relationship in the metamodel does."
+                  : "Dashes and arrow heads follow from the kind of relationship."
+                : "Models draw the relationships made from this one the same way. Dashes and arrow heads follow from its kind."}
+            </p>
           </TabsContent>
         </Tabs>
 

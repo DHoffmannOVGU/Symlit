@@ -367,8 +367,27 @@ const relationshipEdges = [
   },
 ];
 
+/** The metamodel of the model below: between its two types, one relationship of each kind. */
+const relationshipTypes = {
+  nodes: [
+    { ...relationshipNodes[0], id: "source-type", data: { label: "Source type" } },
+    { ...relationshipNodes[1], id: "target-type", data: { label: "Target type" } },
+  ],
+  edges: ["composition", "dependency", "realization"].map((edgeType) => ({
+    id: `${edgeType}-relation`,
+    source: "source-type",
+    target: "target-type",
+    edgeType,
+    sourceHandle: null,
+    targetHandle: null,
+    data: { edgeType, label: `has a ${edgeType}` },
+  })),
+};
+
 const instanceRelationshipNodes = relationshipNodes.map((node) => ({
   ...node,
+  type: "part",
+  data: { ...node.data, typeId: node.id === "visual-source" ? "mm:2:source-type" : "mm:2:target-type" },
   projectId: 3,
 }));
 
@@ -387,7 +406,7 @@ async function installRelationshipApi(page: Page) {
     const url = new URL(request.url());
     const { pathname } = url;
 
-    // A blank project is created directly (templates go through /api/project-templates).
+    // A blank project is created directly.
     if (request.method() === "POST" && pathname === "/api/projects") {
       created = true;
       createdSetup = (request.postDataJSON() as { metamodelSetup?: unknown })
@@ -479,7 +498,7 @@ async function installInstanceRelationshipApi(page: Page) {
     } else if (pathname === "/api/projects/2/views") {
       await fulfillJson(route, [relationshipView]);
     } else if (pathname === "/api/views/2/flow") {
-      await fulfillJson(route, { nodes: [], edges: [] });
+      await fulfillJson(route, relationshipTypes);
     } else {
       await fulfillJson(route, []);
     }
@@ -661,14 +680,10 @@ test("inherits configured relationship semantics in a referenced instance model"
     await openRelationship(page, change.edgeId);
 
     const panel = page.getByTestId("edge-attribute-panel");
-    for (const relationType of ["composition", "dependency", "realization"]) {
-      await expect(
-        panel.getByRole("radio", { name: relationType, exact: true }),
-      ).toBeVisible();
-    }
-    await panel
-      .getByRole("radio", { name: change.relationType, exact: true })
-      .click();
+    // The model picks one of its metamodel's relationships and gets its kind (#565).
+    await panel.getByTestId("select-edge-relation").click();
+    await expect(page.getByRole("option")).toHaveText(["has a composition", "has a dependency", "has a realization"]);
+    await page.getByRole("option", { name: `has a ${change.relationType}`, exact: true }).click();
     await panel.getByRole("button", { name: "Apply" }).click();
     await expect(panel).toHaveCount(0);
 

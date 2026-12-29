@@ -8,6 +8,7 @@ import { apiRequest } from "@/lib/queryClient";
 import type { NodeData } from "../types";
 import { ELEMENT_KINDS, elementKindStyle } from "../nodes/element-kinds";
 import type { CustomEdgeData } from "../edges/CustomEdges";
+import type { LineLook } from "../utils/line-look";
 import { modelRuleSchema, type ModelRule, type ProjectType } from "@shared/contracts";
 import {
   getConfiguredMagicRelationTypes,
@@ -38,6 +39,8 @@ export type PartDefEdge = {
   attributes?: NodeAttribute[];
   /** On a Same as: which attributes of its two types correspond. */
   correspondences?: AttributeCorrespondence[];
+  /** The colour and thickness chosen for it; lines made from it are drawn the same. */
+  look?: LineLook;
 };
 
 type MetamodelEdgeLike = Pick<Edge, "id" | "source" | "target" | "data" | "type"> & {

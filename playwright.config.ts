@@ -33,7 +33,6 @@ export default defineConfig({
       HOST: "127.0.0.1",
       DATABASE_URL: "",
       SYMLIT_DATA_DIR: ":memory:",
-      SYMLIT_SEED_DEMO: "false",
       GEMINI_API_KEY: "e2e-placeholder",
     },
   },

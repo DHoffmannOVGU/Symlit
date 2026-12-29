@@ -97,6 +97,8 @@ export interface CustomEdgeData {
   route?: EdgeRoute;
   /** In a model: the metamodel relationship it was made from (that relationship's id). */
   relationId?: string;
+  /** For display only: the metamodel says what it can be, so its kind is not switched on the line. */
+  kindFixed?: boolean;
   /** The relationship's attributes: definitions in a metamodel, values in a model. */
   attributes?: NodeAttribute[];
   [key: string]: unknown;

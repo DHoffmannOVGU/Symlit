@@ -82,8 +82,6 @@ that its Agent set up, so `browser` or `oidc` is the safer choice.
 The limits per address need exactly one proxy in front of the server (as on Replit), which says who
 is calling. They are counted by each running server on its own.
 
-The demo project is not created when hosting: it would belong to nobody.
-
 ## Deploy on Replit
 
 The repository contains a `.replit` file (Node.js 20, PostgreSQL, Autoscale deployment,

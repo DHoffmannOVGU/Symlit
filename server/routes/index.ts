@@ -7,7 +7,7 @@ import { registerExportRoutes } from "./export";
 import { registerFlowRoutes } from "./flow";
 import { registerPatternRoutes } from "./patterns";
 import { registerProjectRoutes } from "./projects";
-import { registerProjectTemplateRoutes } from "./project-templates";
+import { registerMetamodelLibraryRoutes } from "./metamodel-library";
 import { registerSessionRoutes } from "./session";
 import { registerShareRoutes } from "./shares";
 import { registerTimelineRoutes } from "./timeline";
@@ -51,7 +51,7 @@ export async function registerRoutes(
   registerSessionRoutes(app, config);
   registerAiRoutes(app, config);
   registerProjectRoutes(app);
-  registerProjectTemplateRoutes(app);
+  registerMetamodelLibraryRoutes(app);
   registerTutorialRoutes(app);
   registerExportRoutes(app);
   registerViewRoutes(app);

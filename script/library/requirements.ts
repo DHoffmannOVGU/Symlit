@@ -1,4 +1,4 @@
-import { attribute, ExampleDiagram, libraryFile, type Attribute, type LibraryDef, type TypeDef } from "./common";
+import { attribute, ExampleDiagram, libraryFile, type Attribute, type LibraryDef, type SheetDef, type TypeDef } from "./common";
 
 /*
  * Library metamodel "Requirements": stakeholder, need, system requirement,
@@ -83,12 +83,93 @@ const TYPES: TypeDef[] = [
   },
 ];
 
+const SHEETS: SheetDef[] = [
+  {
+    id: "fulfilment",
+    name: "Requirements fulfilment",
+    description: "Every stakeholder need with the requirements that refine it, what satisfies and verifies each, and where it stands.",
+    levels: [
+      {
+        type: "Stakeholder need",
+        columns: [
+          { header: "Stakeholder need", value: "name" },
+          { header: "Stated by", value: 'list([name] of incoming "states")' },
+          { header: "Fulfilled %", value: "[fulfilment]" },
+        ],
+      },
+      {
+        type: "System requirement",
+        relationship: "refined by",
+        direction: "outgoing",
+        sortBy: "[id]",
+        columns: [
+          { header: "ID", value: "[id]" },
+          { header: "System requirement", value: "name" },
+          { header: "Priority", value: "[priority]" },
+          { header: "Satisfied by", value: 'list([name] of "satisfied by")' },
+          { header: "Status", value: "[status]" },
+        ],
+      },
+      {
+        type: "Verification",
+        relationship: "verified by",
+        direction: "outgoing",
+        columns: [
+          { header: "Verification", value: "name" },
+          { header: "Method", value: "[method]" },
+          { header: "Result", value: "[result]" },
+          { header: "Measured", value: "[measured]" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "allocation",
+    name: "Allocation by element",
+    description: "Every system element with the requirements allocated to it and what it contributes to each.",
+    levels: [
+      { type: "System element", columns: [{ header: "System element", value: "name" }] },
+      {
+        type: "System requirement",
+        relationship: "satisfied by",
+        direction: "incoming",
+        sortBy: "[id]",
+        columns: [
+          { header: "ID", value: "[id]" },
+          { header: "System requirement", value: "name" },
+          { header: "Contribution", value: "[contribution]" },
+          { header: "Status", value: "[status]" },
+        ],
+      },
+    ],
+  },
+  {
+    // Starts at the requirement, so one that no need leads to and nothing satisfies has its row too (#553).
+    id: "requirements",
+    name: "Requirements",
+    description: "Every system requirement with what satisfies it and where it stands, whether or not a stakeholder need leads to it.",
+    levels: [
+      {
+        type: "System requirement",
+        sortBy: "[id]",
+        columns: [
+          { header: "ID", value: "[id]" },
+          { header: "System requirement", value: "name" },
+          { header: "Priority", value: "[priority]" },
+          { header: "Satisfied by", value: 'list([name] of "satisfied by")' },
+          { header: "Status", value: "[status]" },
+        ],
+      },
+    ],
+  },
+];
+
 export const REQUIREMENTS: LibraryDef = {
   id: "library-requirements",
   name: "Requirements",
-  version: 2,
+  version: 3,
   description:
-    "Stakeholder needs refined into system requirements, allocated to system elements and verified. A requirement can hold a check, such as [mass] <= 25, that is read on the elements that satisfy it. Works out where every requirement stands and how far each need is fulfilled.",
+    "Stakeholder needs refined into system requirements, allocated to system elements and verified. A requirement can hold a check, such as [mass] <= 25, that is read on the elements that satisfy it. Works out where every requirement stands and how far each need is fulfilled, with sheets by need, by system element and for the requirements alone.",
   metamodel: {
     name: "Requirements",
     description:
@@ -106,6 +187,7 @@ export const REQUIREMENTS: LibraryDef = {
       },
       { label: "verified by", source: "System requirement", target: "Verification", sourceHandle: "bottom", targetHandle: "left" },
     ],
+    sheets: SHEETS,
     rules: [
       {
         id: "rule_req_failed",
@@ -146,7 +228,7 @@ export const REQUIREMENTS: LibraryDef = {
   },
   example: {
     name: "Cargo e-bike · Requirements",
-    description: "Stakeholder needs of a cargo e-bike, the system requirements that refine them, and what satisfies and verifies each.",
+    description: "Stakeholder needs of a cargo e-bike, the system requirements that refine them, and what satisfies and verifies each. Open Sheets for the fulfilment view.",
   },
 };
 

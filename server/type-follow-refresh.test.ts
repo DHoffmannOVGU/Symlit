@@ -3,8 +3,10 @@ import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { nodeViews, nodes } from "@shared/schema";
 import { createApp } from "./app";
+import { LOCAL_USERNAME } from "./auth";
 import type { AppConfig } from "./config";
 import { db, type DatabaseHandle } from "./db";
+import { storage } from "./storage";
 import { createTestDatabase } from "./testing/test-db";
 
 const config: AppConfig = {
@@ -12,7 +14,6 @@ const config: AppConfig = {
   port: 0,
   host: "127.0.0.1",
   database: { driver: "pglite", dataDir: null },
-  seedDemo: false,
   localUserName: "Test Engineer",
   allowedHosts: [],
   features: { ai: false },
@@ -25,11 +26,11 @@ let localUserId: number;
 
 before(async () => {
   database = await createTestDatabase();
-  const { httpServer, auth } = await createApp(config, { requestLogging: false });
+  const { httpServer } = await createApp(config, { requestLogging: false });
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   closeServer = () => new Promise((resolve) => httpServer.close(() => resolve()));
-  localUserId = (await auth.resolveSeedOwner!()).id;
+  localUserId = (await storage.getOrCreateUser(LOCAL_USERNAME)).id;
 });
 
 after(async () => {

@@ -2,16 +2,16 @@ import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { readXlsx } from "../server/testing/read-xlsx";
 import { createProjectWithViews } from "./support/create-project";
+import { openLibraryExample } from "./support/library";
 
 // Sheets (shared/sheets.ts): a table a metamodel defines, filled in from a
-// model along a spine of types, here the Process FMEA template's form.
+// model along a spine of types, here the form of the library's Process FMEA.
 
 test("the Process FMEA sheet shows one row per cause, can be changed beside the table, and exports to Excel", async ({
   page,
   request,
 }) => {
-  const created = await (await request.post("/api/project-templates/process-fmea/projects", { data: {} })).json();
-  await page.goto(`/project/${created.project.id}/view/${created.firstViewId}`);
+  await openLibraryExample(page, request, "library-process-fmea");
 
   await page.getByTestId("button-sheets").click();
   const table = page.getByTestId("sheet-table");
@@ -54,8 +54,7 @@ test("a model shows every sheet of its metamodel: requirements by need, and by e
   page,
   request,
 }) => {
-  const created = await (await request.post("/api/project-templates/requirements-fulfilment/projects", { data: {} })).json();
-  await page.goto(`/project/${created.project.id}/view/${created.firstViewId}`);
+  await openLibraryExample(page, request, "library-requirements");
   await page.getByTestId("button-sheets").click();
   const table = page.getByTestId("sheet-table");
   // Requirements of all three diagrams, ordered by their ids under each need.
@@ -71,8 +70,7 @@ test("a model shows every sheet of its metamodel: requirements by need, and by e
 });
 
 test("a requirement that no sheet row leads to is named above the table and in the Excel file (#515)", async ({ page, request }) => {
-  const created = await (await request.post("/api/project-templates/requirements-fulfilment/projects", { data: {} })).json();
-  await page.goto(`/project/${created.project.id}/view/${created.firstViewId}`);
+  await openLibraryExample(page, request, "library-requirements");
   await page.getByTestId("button-sheets").click();
   const table = page.getByTestId("sheet-table");
   await expect(table.locator("tbody tr")).toHaveCount(10);
@@ -176,8 +174,7 @@ test("a click on a sheet's cell opens its element, in the diagram that shows it 
 });
 
 test("the requirements have a list of their own, without a stakeholder need in front of them (#553)", async ({ page, request }) => {
-  const created = await (await request.post("/api/project-templates/requirements-fulfilment/projects", { data: {} })).json();
-  await page.goto(`/project/${created.project.id}/view/${created.firstViewId}`);
+  await openLibraryExample(page, request, "library-requirements");
   await page.getByTestId("button-sheets").click();
   await page.getByTestId("button-sheet-requirements").click();
   const rows = page.getByTestId("sheet-table").locator("tbody tr");

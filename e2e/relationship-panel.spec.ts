@@ -1,11 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
 import { card, openRelationship, saveDiagram, saveRelationship } from "./support/tutorial";
 
-// The relationship panel: how a relationship looks (colour, line style, arrow
-// heads, path type, thickness, animation), its Delete button, and its details
-// (multiplicity, description, variability, role names, the attributes its
-// metamodel relationship defines). Each change is checked on the drawn line and
+// The relationship panel: how a relationship looks (colour, thickness, and what
+// it holds from before that is no longer offered), its Delete button, its
+// details in a metamodel (multiplicity, description, variability, role names),
+// and in a model which of the metamodel's relationships it is. Each change is checked on the drawn line and
 // in what was saved, and again after a reload.
 
 type SavedEdge = { id: string; source: string; target: string; edgeType: string; data: Record<string, unknown> };
@@ -16,6 +16,8 @@ async function pickOption(page: Page, trigger: string, option: string) {
   await page.getByTestId(trigger).click();
   await page.getByRole("option", { name: option, exact: true }).click();
 }
+
+const RED = "rgb(239, 68, 68)";
 
 /** What the drawn line looks like. */
 const drawn = (page: Page) =>
@@ -32,28 +34,20 @@ const drawn = (page: Page) =>
     };
   });
 
-test("how a relationship looks is set in its panel, drawn, saved and kept after a reload", async ({ page, request }) => {
+/** A model without a metamodel: one line from Pump to Tank. */
+async function pumpAndTank(page: Page, request: APIRequestContext, data: Record<string, unknown>) {
   const created = await createProjectWithViews(request, {
     name: "Relationship style",
     projectType: "instance",
     views: [
       {
         name: "Main",
-        // Not level with each other, so a stepped path differs from a straight one.
         nodes: [
           { id: "pump", type: "part", position: { x: 0, y: 0 }, data: { label: "Pump", type: "Object", attributes: [] } },
-          { id: "tank", type: "part", position: { x: 500, y: 300 }, data: { label: "Tank", type: "Object", attributes: [] } },
+          { id: "tank", type: "part", position: { x: 500, y: 0 }, data: { label: "Tank", type: "Object", attributes: [] } },
         ],
         edges: [
-          {
-            id: "feeds",
-            source: "pump",
-            target: "tank",
-            edgeType: "association",
-            sourceHandle: "right",
-            targetHandle: "left",
-            data: { edgeType: "association", label: "feeds" },
-          },
+          { id: "feeds", source: "pump", target: "tank", edgeType: "association", sourceHandle: "right", targetHandle: "left", data: { edgeType: "association", label: "feeds", ...data } },
         ],
       },
     ],
@@ -61,66 +55,167 @@ test("how a relationship looks is set in its panel, drawn, saved and kept after 
   const { project, firstViewId } = await created.json();
   await page.goto(`/project/${project.id}/view/${firstViewId}`);
   await expect(card(page, "Pump")).toBeVisible();
+  const saved = async (): Promise<SavedEdge> => (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).edges[0];
+  return { saved };
+}
 
+test("colour and thickness are set in the panel, drawn, saved, kept after a reload and taken back", async ({ page, request }) => {
+  const { saved } = await pumpAndTank(page, request, {});
   const before = await drawn(page);
-  // The defaults: a straight, solid line, an arrow head at the end only, not animated.
-  expect(before.d).toMatch(/^M[^A-Z]*L[^A-Z]*$/);
-  expect(before.dash).toBe("");
-  expect(before.markerStart).toBeNull();
-  expect(before.markerEnd).not.toBeNull();
-  expect(before.animated).toBe(0);
+  const panel = page.getByTestId("edge-attribute-panel");
+
+  // A label alone leaves the line as it was (#519).
+  await openRelationship(page);
+  await expect(panel.getByRole("tab")).toHaveText(["Content", "Styling"]);
+  await panel.getByTestId("input-edge-label").fill("fills");
+  await saveRelationship(page);
+  await page.locator(".react-flow__pane").click({ position: { x: 5, y: 300 } });
+  await expect.poll(async () => (await drawn(page)).stroke).toBe(before.stroke);
 
   await openRelationship(page);
-  const panel = page.getByTestId("edge-attribute-panel");
   await panel.getByRole("tab", { name: "Styling" }).click();
   // Thicker by three steps (2 px to 5 px), with the keyboard on the slider.
   await panel.getByTestId("slider-edge-stroke-width").getByRole("slider").focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
-  await expect(panel.getByText("5px")).toBeVisible();
-  await pickOption(page, "select-edge-style", "Dashed");
-  await pickOption(page, "select-edge-source-arrow", "Arrow (Open)");
-  await pickOption(page, "select-edge-target-arrow", "None");
-  await pickOption(page, "select-edge-path-type", "Smooth Step");
-  await panel.getByTestId("checkbox-edge-animated").check();
+  await expect(panel.getByTestId("text-edge-width")).toHaveText("5px");
   await panel.getByTestId("button-edge-color-destructive").click();
   await saveRelationship(page);
-
   const expectStyled = async () => {
-    await expect.poll(async () => (await drawn(page)).dash).toBe("5, 5");
-    const after = await drawn(page);
-    expect(after.stroke).toBe("rgb(239, 68, 68)");
-    expect(after.strokeWidth).toBe("5");
-    expect(after.markerStart).not.toBeNull();
-    expect(after.markerEnd).toBeNull();
-    // A stepped path has corners: more than one straight piece.
-    expect(after.d).not.toMatch(/^M[^A-Z]*L[^A-Z]*$/);
-    expect(after.animated).toBe(1);
+    await expect.poll(async () => (await drawn(page)).stroke).toBe(RED);
+    expect((await drawn(page)).strokeWidth).toBe("5");
   };
   await expectStyled();
-
   await saveDiagram(page);
-  const saved: SavedEdge = (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).edges[0];
-  expect(saved.data).toMatchObject({
-    strokeColor: "#ef4444",
-    strokeWidth: 5,
-    lineStyle: "dashed",
-    sourceArrow: "arrow",
-    targetArrow: "none",
-    pathType: "smoothstep",
-    animated: true,
-    label: "feeds",
-  });
-
-  // Drawn the same after a reload, from what was saved.
+  expect((await saved()).data).toMatchObject({ strokeColor: "#ef4444", strokeWidth: 5, label: "fills" });
   await page.reload();
   await expect(card(page, "Pump")).toBeVisible();
   await expectStyled();
-  // The panel shows the saved choices.
+
   await openRelationship(page);
   await panel.getByRole("tab", { name: "Styling" }).click();
-  await expect(panel.getByTestId("select-edge-style")).toHaveText("Dashed");
-  await expect(panel.getByTestId("select-edge-path-type")).toHaveText("Smooth Step");
-  await expect(panel.getByTestId("checkbox-edge-animated")).toBeChecked();
+  await panel.getByTestId("button-edge-color-default").click();
+  await panel.getByTestId("button-edge-width-default").click();
+  await saveRelationship(page);
+  await saveDiagram(page);
+  const { data } = await saved();
+  expect(data.strokeColor).toBeUndefined();
+  expect(data.strokeWidth).toBeUndefined();
+});
+
+test("a line keeps the settings that are no longer offered until they are removed", async ({ page, request }) => {
+  const { saved } = await pumpAndTank(page, request, { lineStyle: "dashed", sourceArrow: "arrow", animated: true, multiplicity: "1..*" });
+  await expect.poll(async () => (await drawn(page)).dash).toBe("5, 5");
+  expect((await drawn(page)).animated).toBe(1);
+  const panel = page.getByTestId("edge-attribute-panel");
+  const notice = panel.getByTestId("relationship-retired-settings");
+
+  // Another edit leaves them alone.
+  await openRelationship(page);
+  await expect(notice).toContainText("multiplicity 1..*, dashed line, other arrow heads, animated");
+  await panel.getByTestId("input-edge-description").fill("Through the main pipe");
+  await saveRelationship(page);
+  await saveDiagram(page);
+  expect((await saved()).data).toMatchObject({ lineStyle: "dashed", sourceArrow: "arrow", animated: true, multiplicity: "1..*" });
+
+  await openRelationship(page);
+  await panel.getByTestId("button-drop-retired-settings").click();
+  await expect(notice).toHaveCount(0);
+  await saveRelationship(page);
+  await expect.poll(async () => (await drawn(page)).dash).toBe("");
+  const after = await drawn(page);
+  expect(after.markerStart).toBeNull();
+  expect(after.markerEnd).not.toBeNull();
+  expect(after.animated).toBe(0);
+  await saveDiagram(page);
+  const { data } = await saved();
+  expect(data).toMatchObject({ lineStyle: "solid", sourceArrow: "none", description: "Through the main pipe" });
+  expect(data.multiplicity).toBeUndefined();
+});
+
+test("in a model, the panel chooses among the metamodel's relationships, and the line looks as that one does", async ({ page, request }) => {
+  const type = (id: string, label: string, x: number) => ({ id, type: "partdef", position: { x, y: 0 }, data: { label, type: "Object" } });
+  const metamodel = await createProjectWithViews(request, {
+    name: "Pipes",
+    projectType: "metamodel",
+    views: [
+      {
+        name: "Types",
+        nodes: [type("pump", "Pump", 0), type("tank", "Tank", 500)],
+        edges: [
+          { id: "fills", source: "pump", target: "tank", edgeType: "association", sourceHandle: "right", targetHandle: "left", data: { edgeType: "association", label: "fills", strokeColor: "#ef4444", strokeWidth: 4 } },
+          {
+            id: "drains",
+            source: "pump",
+            target: "tank",
+            edgeType: "dependency",
+            sourceHandle: "bottom",
+            targetHandle: "bottom",
+            data: { edgeType: "dependency", label: "drains", attributes: [{ id: "rate", name: "rate", type: "number", value: "7", unit: "L/s" }] },
+          },
+        ],
+      },
+    ],
+  });
+  const { project: meta, firstViewId: metaViewId } = await metamodel.json();
+  const types = await (await request.get(`/api/views/${metaViewId}/flow`)).json();
+  const typeId = (label: string) => `mm:${meta.id}:${types.nodes.find((node: { data: { label: string } }) => node.data.label === label).id}`;
+  const relationId = (label: string) => types.edges.find((edge: SavedEdge) => edge.data.label === label).id;
+  const element = (id: string, label: string, of: string, x: number) => ({ id, type: "part", position: { x, y: 0 }, data: { label, type: of, typeId: typeId(of), attributes: [] } });
+  const model = await createProjectWithViews(request, {
+    name: "Plant",
+    projectType: "instance",
+    referencedMetamodels: [meta.id],
+    views: [
+      {
+        name: "Plant",
+        nodes: [element("p1", "P1", "Pump", 0), element("t1", "T1", "Tank", 500)],
+        edges: [
+          // Grey and 2 px as every Apply stored them before: nobody's choice.
+          { id: "line", source: "p1", target: "t1", edgeType: "association", sourceHandle: "right", targetHandle: "left", data: { edgeType: "association", label: "fills", relationId: relationId("fills"), strokeColor: "#94a3b8", strokeWidth: 2 } },
+        ],
+      },
+    ],
+  });
+  const { project, firstViewId } = await model.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await expect(card(page, "P1")).toBeVisible();
+  await expect.poll(async () => (await drawn(page)).stroke).toBe(RED);
+  expect((await drawn(page)).strokeWidth).toBe("4");
+  // Drawn only: opening the model changes nothing in it.
+  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+
+  await openRelationship(page);
+  const panel = page.getByTestId("edge-attribute-panel");
+  await expect(panel.getByTestId("select-edge-relation")).toHaveText("fills");
+  await expect(panel.getByTestId("toggle-edge-type")).toHaveCount(0);
+  await expect(panel.getByRole("tab")).toHaveText(["Content", "Styling"]);
+
+  // A name the metamodel does not have is none of its relationships; one it has is that relationship.
+  await panel.getByTestId("input-edge-label").fill("empties");
+  await expect(panel.getByTestId("text-edge-relation")).toContainText("none of the relationships");
+  await panel.getByTestId("input-edge-label").fill("drains");
+  await expect(panel.getByTestId("select-edge-relation")).toHaveText("drains");
+  await panel.getByTestId("input-edge-label").fill("fills");
+
+  await pickOption(page, "select-edge-relation", "drains");
+  await expect(panel.getByTestId("input-edge-label")).toHaveValue("drains");
+  await saveRelationship(page);
+  await expect.poll(async () => (await drawn(page)).dash).toBe("5, 5");
+  expect((await drawn(page)).stroke).not.toBe(RED);
+  await expect(page.getByTitle("Edit relationship", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("Switch relationship type")).toHaveCount(0);
+
+  await saveDiagram(page);
+  const saved: SavedEdge = (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).edges[0];
+  expect(saved.edgeType).toBe("dependency");
+  expect(saved.data).toMatchObject({ label: "drains", relationId: relationId("drains"), attributes: [{ name: "rate", value: "7", unit: "L/s" }] });
+  expect(saved.data.strokeColor).toBeUndefined();
+
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByText("No issues in this diagram").first()).toBeVisible();
+  // In the table its kind is shown, not chosen.
+  await page.getByTestId("button-toolbar-table").click();
+  await expect(page.getByTestId("relationship-kind-fixed")).toHaveText("Dependency");
 });
 
 test("Delete in the relationship panel removes the relationship and keeps its elements", async ({ page, request }) => {

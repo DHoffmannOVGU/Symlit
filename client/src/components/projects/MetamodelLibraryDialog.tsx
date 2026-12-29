@@ -160,6 +160,17 @@ export function MetamodelLibraryDialog({ open, onOpenChange, onCopied, onError }
                   </section>
                 )}
 
+                {selected.sheets.length > 0 && (
+                  <section className="space-y-1.5">
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sheets it fills in, also for Excel</h4>
+                    <ul className="list-disc space-y-0.5 pl-4 text-xs">
+                      {selected.sheets.map((sheet) => (
+                        <li key={sheet}>{sheet}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
                 <form
                   className="space-y-3 rounded-xl border border-border bg-muted/30 p-3"
                   onSubmit={(event) => {

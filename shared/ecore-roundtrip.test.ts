@@ -28,7 +28,7 @@ const sources = (file: ProjectFileInput) => {
 const strip = (xml: string) => xml.replace(/<!--.*-->\n/g, "");
 
 const templates = path.resolve(import.meta.dirname, "../server/templates");
-const templateBundles = readdirSync(templates)
+const templateBundles = readdirSync(templates, { recursive: true, encoding: "utf8" })
   .filter((name) => name.endsWith(".json"))
   .map((name) => {
     const bundle = JSON.parse(readFileSync(path.join(templates, name), "utf8"));
@@ -69,11 +69,11 @@ test("a model comes back from its XMI export unchanged", () => {
 const metamodelsOf = (template: (typeof templateBundles)[number]) =>
   template.main.project.projectType === "metamodel" ? [template.main, ...template.referenced] : template.referenced;
 
-test("every template but the plain system context has a metamodel to round-trip", () => {
+test("every template has a metamodel to round-trip", () => {
   assert.ok(templateBundles.length >= 8, `only ${templateBundles.length} templates were found`);
   assert.deepEqual(
     templateBundles.filter((template) => metamodelsOf(template).length === 0).map((template) => template.name),
-    ["system-context.json"],
+    [],
   );
 });
 
