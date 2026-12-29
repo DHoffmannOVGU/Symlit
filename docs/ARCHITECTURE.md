@@ -27,8 +27,7 @@ shared/   Database schema, API contract and domain logic used by both sides
    in `migrations/`**.
 3. `createApp()` (`server/app.ts`) builds the Express app: JSON parsing, request logging
    (method/path/status/duration only), local identity, authorization, and routes.
-4. On first start, `seedDemoProject()` (`server/seed.ts`) creates a demo project.
-5. In development, Vite middleware serves the client with hot reload; in production
+4. In development, Vite middleware serves the client with hot reload; in production
    `server/static.ts` serves `dist/public`. Everything is served on one port.
 
 `createApp()` does not listen or serve the client, so tests can start it on a random port.

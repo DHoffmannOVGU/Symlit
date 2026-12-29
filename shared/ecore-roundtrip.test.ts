@@ -67,11 +67,11 @@ test("a model comes back from its XMI export unchanged", () => {
 const metamodelsOf = (template: (typeof templateBundles)[number]) =>
   template.main.project.projectType === "metamodel" ? [template.main, ...template.referenced] : template.referenced;
 
-test("every template but the plain system context has a metamodel to round-trip", () => {
+test("every template has a metamodel to round-trip", () => {
   assert.ok(templateBundles.length >= 8, `only ${templateBundles.length} templates were found`);
   assert.deepEqual(
     templateBundles.filter((template) => metamodelsOf(template).length === 0).map((template) => template.name),
-    ["system-context.json"],
+    [],
   );
 });
 

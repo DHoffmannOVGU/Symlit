@@ -2,16 +2,6 @@ import { DEFAULT_LOCAL_USER_NAME } from "@shared/authorization";
 import path from "node:path";
 import { z } from "zod";
 
-const booleanFlag = (defaultValue: boolean) =>
-  z
-    .enum(["true", "false", "1", "0", "yes", "no", ""])
-    .optional()
-    .transform((value) =>
-      value === undefined || value === ""
-        ? defaultValue
-        : ["true", "1", "yes"].includes(value),
-    );
-
 const optionalUrl = z.string().url().optional().or(z.literal("").transform(() => undefined));
 
 /** Where the source code of this version is offered (AGPL-3.0 section 13). */
@@ -25,7 +15,6 @@ const envSchema = z.object({
   HOST: z.string().min(1).default("127.0.0.1"),
   DATABASE_URL: z.string().url().optional().or(z.literal("").transform(() => undefined)),
   SYMLIT_DATA_DIR: z.string().min(1).default("./data"),
-  SYMLIT_SEED_DEMO: booleanFlag(true),
   SYMLIT_USER_NAME: z.string().trim().min(1).max(80).default(DEFAULT_LOCAL_USER_NAME),
   SYMLIT_ALLOWED_HOSTS: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
@@ -87,7 +76,6 @@ export interface AppConfig {
   port: number;
   host: string;
   database: DatabaseConfig;
-  seedDemo: boolean;
   localUserName: string;
   /** Host names (besides localhost and IP addresses) the app may be reached under. */
   allowedHosts: string[];
@@ -190,7 +178,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
               : path.resolve(values.SYMLIT_DATA_DIR, "pg"),
         },
     // A demo seeded at startup would belong to nobody when people sign in.
-    seedDemo: auth.mode === "local" ? values.SYMLIT_SEED_DEMO : false,
     localUserName: values.SYMLIT_USER_NAME,
     allowedHosts: [
       ...splitList(values.SYMLIT_ALLOWED_HOSTS),

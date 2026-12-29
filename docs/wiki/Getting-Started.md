@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5000. On first start Symlit creates a demo project.
+Open http://localhost:5000. The project list starts empty and shows ways to begin.
 
 ## Take a tutorial
 

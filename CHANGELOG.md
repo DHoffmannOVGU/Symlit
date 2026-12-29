@@ -401,6 +401,9 @@
   models leave it out.
 
 ### Removed
+- **The Demo Project and the template System context** (#603): Validate marked every element and relationship in both,
+  and the start screen and the tutorials show more. A new workspace starts empty; projects that exist stay as they
+  are. The setting `SYMLIT_SEED_DEMO` is gone and ignored where it is still set.
 - Flow mode: playing a diagram's behaviour (the Flow button, start and end
   marks, the run's times on the elements), the *Flow diagram* setting of a
   diagram and Validate's flow checks. Symlit calculates over a model's

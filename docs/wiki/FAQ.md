@@ -24,8 +24,7 @@ The recovery dialog explains what is wrong and offers a repair. If that does not
 [open an issue](https://github.com/DHoffmannOVGU/Symlit/issues).
 
 **How do I start from scratch?**
-Stop Symlit and delete the `./data/` folder (embedded database). The demo project is created
-again on the next start unless `SYMLIT_SEED_DEMO=false`.
+Stop Symlit and delete the `./data/` folder (embedded database).
 
 **How do I enable the AI assistant?**
 Set `GEMINI_API_KEY`. See [AI metamodel assistant](AI-Assistant).

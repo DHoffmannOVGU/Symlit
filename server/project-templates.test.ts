@@ -3,9 +3,11 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 import type { ProjectFileInput } from "@shared/project-file";
 import { createApp } from "./app";
+import { LOCAL_USERNAME } from "./auth";
 import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
 import { importProjectFile } from "./services/project-import";
+import { storage } from "./storage";
 import { projectContent, storedProject } from "./testing/project-content";
 import { readXlsx } from "./testing/read-xlsx";
 import { createTestDatabase } from "./testing/test-db";
@@ -21,7 +23,6 @@ const config: AppConfig = {
   port: 0,
   host: "127.0.0.1",
   database: { driver: "pglite", dataDir: null },
-  seedDemo: false,
   localUserName: "Test Engineer",
   allowedHosts: [],
   features: { ai: false },
@@ -34,11 +35,11 @@ let userId: number;
 
 before(async () => {
   database = await createTestDatabase();
-  const { httpServer, auth } = await createApp(config, { requestLogging: false });
+  const { httpServer } = await createApp(config, { requestLogging: false });
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   closeServer = () => new Promise((resolve) => httpServer.close(() => resolve()));
-  userId = (await auth.resolveSeedOwner!()).id;
+  userId = (await storage.getOrCreateUser(LOCAL_USERNAME)).id;
 });
 
 after(async () => {
@@ -172,19 +173,22 @@ describe("built-in project templates", () => {
   test("T1: listed templates are offered with what they create; the tutorial's is not listed", async () => {
     const templates = (await ok("GET", "/api/project-templates")) as Json[];
     const ids = templates.map((t) => t.id);
-    assert.deepEqual(ids, ["system-context", "requirements-baseline", "requirements-fulfilment", "process-fmea"]);
-    const systemContext = templates.find((t) => t.id === "system-context");
-    assert.equal(systemContext.projectType, "instance");
-    assert.equal(systemContext.projectName, "System Context");
-    assert.deepEqual(systemContext.includedMetamodels, []);
+    assert.deepEqual(ids, ["requirements-baseline", "requirements-fulfilment", "process-fmea"]);
+    const baseline = templates.find((t) => t.id === "requirements-baseline");
+    assert.equal(baseline.projectType, "metamodel");
+    assert.equal(baseline.projectName, "Requirements Baseline");
+    assert.deepEqual(baseline.includedMetamodels, []);
+    const fmea = templates.find((t) => t.id === "process-fmea");
+    assert.equal(fmea.projectType, "instance");
+    assert.equal(fmea.includedMetamodels.length, 1);
   });
 
   test("T2/T3: creating from a template creates fresh projects each time and records the template", async () => {
-    const first = await ok("POST", "/api/project-templates/system-context/projects", {});
-    const second = await ok("POST", "/api/project-templates/system-context/projects", { name: "My context" });
+    const first = await ok("POST", "/api/project-templates/requirements-baseline/projects", {});
+    const second = await ok("POST", "/api/project-templates/requirements-baseline/projects", { name: "My requirements" });
     assert.notEqual(first.project.id, second.project.id);
-    assert.equal(first.project.templateId, "system-context");
-    assert.equal(second.project.name, "My context");
+    assert.equal(first.project.templateId, "requirements-baseline");
+    assert.equal(second.project.name, "My requirements");
     const a = await flowOf(first.firstViewId);
     const b = await flowOf(second.firstViewId);
     assert.equal(a.nodes.length, 3);

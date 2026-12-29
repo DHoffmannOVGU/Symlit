@@ -78,8 +78,6 @@ that its Agent set up, so `browser` or `oidc` is the safer choice.
 | `SYMLIT_ALLOWED_EMAILS` | `oidc`, `replit` | Addresses and `@domains` that may sign in; empty allows all. |
 | `SYMLIT_SOURCE_URL` | all | The "Source code" link; see below. |
 
-The demo project is not created when hosting: it would belong to nobody.
-
 ## Deploy on Replit
 
 The repository contains a `.replit` file (Node.js 20, PostgreSQL, Autoscale deployment,

@@ -13,7 +13,7 @@ let closeServer: () => Promise<void>;
 before(async () => {
   database = await createTestDatabase();
   const { httpServer } = await createApp(
-    { env: "test", port: 0, host: "127.0.0.1", database: { driver: "pglite", dataDir: null }, seedDemo: false, localUserName: "Test Engineer", allowedHosts: [], features: { ai: false } },
+    { env: "test", port: 0, host: "127.0.0.1", database: { driver: "pglite", dataDir: null }, localUserName: "Test Engineer", allowedHosts: [], features: { ai: false } },
     { requestLogging: false },
   );
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));

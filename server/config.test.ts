@@ -11,7 +11,6 @@ test("runs with no environment at all: embedded database, loopback, AI off", () 
     driver: "pglite",
     dataDir: path.resolve("./data", "pg"),
   });
-  assert.equal(config.seedDemo, true);
   assert.deepEqual(config.features, { ai: false });
 });
 
@@ -34,10 +33,8 @@ test(":memory: data dir keeps the embedded database in RAM", () => {
 test("enables optional features from the environment", () => {
   const config = loadConfig({
     GEMINI_API_KEY: "key",
-    SYMLIT_SEED_DEMO: "0",
   });
   assert.deepEqual(config.features, { ai: true });
-  assert.equal(config.seedDemo, false);
 });
 
 test("a blank AI key does not enable the assistant", () => {
@@ -46,7 +43,10 @@ test("a blank AI key does not enable the assistant", () => {
 
 test("rejects invalid values with a readable message", () => {
   assert.throws(() => loadConfig({ PORT: "not-a-port" }), /Invalid Symlit configuration:[\s\S]*PORT/);
-  assert.throws(() => loadConfig({ SYMLIT_SEED_DEMO: "maybe" }), /SYMLIT_SEED_DEMO/);
+});
+
+test("a setting of an earlier version, such as SYMLIT_SEED_DEMO, does not stop the start", () => {
+  assert.deepEqual(loadConfig({ SYMLIT_SEED_DEMO: "maybe" }), loadConfig({}));
 });
 
 test("migrations are found next to the entry point when not in the working directory", async () => {
@@ -68,10 +68,9 @@ test("migrations are found next to the entry point when not in the working direc
 
 const secret = "z".repeat(32);
 
-test("SYMLIT_AUTH=browser: an account per browser, no demo, a secret is required", () => {
-  const config = loadConfig({ SYMLIT_AUTH: "browser", SYMLIT_SESSION_SECRET: secret, SYMLIT_SEED_DEMO: "true" });
+test("SYMLIT_AUTH=browser: an account per browser, a secret is required", () => {
+  const config = loadConfig({ SYMLIT_AUTH: "browser", SYMLIT_SESSION_SECRET: secret });
   assert.deepEqual(config.auth, { mode: "browser", sessionSecret: secret, newWorkspacesPerHour: 20 });
-  assert.equal(config.seedDemo, false, "a demo seeded at startup would belong to nobody");
   assert.throws(() => loadConfig({ SYMLIT_AUTH: "browser", SYMLIT_SESSION_SECRET: "short" }), /SYMLIT_SESSION_SECRET/);
 });
 

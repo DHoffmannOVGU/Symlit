@@ -3,11 +3,11 @@ import { recordRelationshipLinks } from "./services/relationship-links";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 import { createApp } from "./app";
+import { LOCAL_USERNAME } from "./auth";
 import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
 import { projectContent, storedProject } from "./testing/project-content";
 import { createTestDatabase } from "./testing/test-db";
-import { seedDemoProject } from "./seed";
 import { storage } from "./storage";
 import { metamodelToEcore, modelToXmi } from "@shared/ecore-export";
 import { baseMetamodel, metamodel as ecoreMetamodel, model as ecoreModel } from "@shared/ecore-export.fixture";
@@ -17,7 +17,6 @@ const config: AppConfig = {
   port: 0,
   host: "127.0.0.1",
   database: { driver: "pglite", dataDir: null },
-  seedDemo: false,
   localUserName: "Test Engineer",
   allowedHosts: [],
   features: { ai: false },
@@ -30,11 +29,11 @@ let localUserId: number;
 
 before(async () => {
   database = await createTestDatabase();
-  const { httpServer, auth } = await createApp(config, { requestLogging: false });
+  const { httpServer } = await createApp(config, { requestLogging: false });
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   closeServer = () => new Promise((resolve) => httpServer.close(() => resolve()));
-  localUserId = (await auth.resolveSeedOwner!()).id;
+  localUserId = (await storage.getOrCreateUser(LOCAL_USERNAME)).id;
 });
 
 after(async () => {
@@ -676,36 +675,6 @@ describe("API routing", () => {
   });
 });
 
-describe("demo seed", () => {
-  test("creates the demo project once for an empty workspace", async () => {
-    const owner = await storage.getOrCreateUser("seed-owner");
-    assert.equal(await seedDemoProject(owner.id), true);
-    assert.equal(await seedDemoProject(owner.id), false);
-    const projects = await storage.getProjectsByUser(owner.id);
-    assert.equal(projects.length, 1);
-    const [view] = await storage.getViews(projects[0].id);
-    const flow = await storage.getFlow(view.id);
-    assert.equal(flow.nodes.length, 2);
-    assert.equal(flow.edges.length, 1);
-  });
-
-  test("seeding two workspaces does not collide on node ids", async () => {
-    const other = await storage.getOrCreateUser("seed-owner-2");
-    assert.equal(await seedDemoProject(other.id), true);
-    // Each workspace has its own two elements and their relationship: the second seed took none of the first's.
-    const seeded = [];
-    for (const username of ["seed-owner", "seed-owner-2"]) {
-      const [project] = await storage.getProjectsByUser((await storage.getOrCreateUser(username)).id);
-      const [view] = await storage.getViews(project.id);
-      const flow = await storage.getFlow(view.id);
-      assert.deepEqual(flow.nodes.map((node) => (node.data as { label: string }).label).sort(), ["External Entity", "System"]);
-      assert.equal(flow.edges.length, 1);
-      seeded.push(...flow.nodes.map((node) => node.id));
-    }
-    assert.equal(new Set(seeded).size, 4);
-  });
-});
-
 describe("element identity and lifecycle", () => {
   test("an element is deleted once it is removed from its last diagram", async () => {
     const project = await createProject();
@@ -1031,18 +1000,6 @@ describe("export of nested metamodel references", () => {
     assert.equal(res.status, 200, res.text);
     const names = JSON.parse(res.text).referencedMetamodels.map((entry: { project: { name: string } }) => entry.project.name);
     assert.deepEqual(names.sort(), ["Base vocabulary", "Derived vocabulary"]);
-  });
-});
-
-describe("demo seed connection points", () => {
-  test("the demo relationship connects side handles", async () => {
-    const owner = await storage.getOrCreateUser("seed-handles");
-    await seedDemoProject(owner.id);
-    const [project] = await storage.getProjectsByUser(owner.id);
-    const [view] = await storage.getViews(project.id);
-    const flow = await storage.getFlow(view.id);
-    assert.equal(flow.edges[0].sourceHandle, "right");
-    assert.equal(flow.edges[0].targetHandle, "left");
   });
 });
 

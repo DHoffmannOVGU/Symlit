@@ -8,15 +8,15 @@ test("create a project from a template", async ({ page }) => {
   await page.getByTestId("button-new-project").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByTestId("select-start-template").click();
-  await dialog.getByTestId("select-template-system-context").click();
-  await expect(dialog.getByTestId("input-project-name")).toHaveValue("System Context");
-  await dialog.getByTestId("input-project-name").fill("Context from template");
+  await dialog.getByTestId("select-template-requirements-baseline").click();
+  await expect(dialog.getByTestId("input-project-name")).toHaveValue("Requirements Baseline");
+  await dialog.getByTestId("input-project-name").fill("Requirements from template");
   await dialog.getByTestId("button-create-project").click();
 
   await expect(page).toHaveURL(/\/project\/\d+\/view\/\d+$/);
   await expect(page.locator(".react-flow__node")).toHaveCount(3);
   await expect(page.locator(".react-flow__edge")).toHaveCount(2);
-  await expect(page.getByText("Context from template").first()).toBeVisible();
+  await expect(page.getByText("Requirements from template").first()).toBeVisible();
 });
 
 test("start a model from a metamodel's card; it opens on its first diagram with the metamodel's types", async ({
@@ -52,7 +52,7 @@ test("start a model from a metamodel's card; it opens on its first diagram with 
 
 test("duplicate a project: the copy opens and keeps its diagrams", async ({ page, request }) => {
   const created = await (
-    await request.post("/api/project-templates/system-context/projects", { data: { name: `Original ${Date.now()}` } })
+    await request.post("/api/project-templates/requirements-baseline/projects", { data: { name: `Original ${Date.now()}` } })
   ).json();
 
   await page.goto("/projects");
