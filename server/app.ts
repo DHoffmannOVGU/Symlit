@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { registerRoutes } from "./routes/index";
 import { authorizeWorkspaceApi, createLocalAuth, type AuthProvider } from "./auth";
 import type { AppConfig } from "./config";
-import { catchAsyncRouteErrors, guardLocalApi, rejectInvalidIds } from "./http-guards";
+import { catchAsyncRouteErrors, guardLocalApi, rejectInvalidIds, setSecurityHeaders } from "./http-guards";
 import { log } from "./log";
 import { hasTooManyValues, IMPORT_LIMIT_MB, REQUEST_LIMIT_MB } from "@shared/import-limits";
 import { api } from "@shared/routes";
@@ -19,7 +19,7 @@ export interface CreatedApp {
 
 /** An import, and the question that comes before it: both send the whole file. */
 const IMPORT_PATHS: string[] = [api.projects.import.path, api.projects.checkImport.path];
-const isImport = (req: Request) => req.method === "POST" && IMPORT_PATHS.includes(req.path.replace(/\/$/, "").toLowerCase());
+const isImport = (req: Request) => req.method === "POST" && IMPORT_PATHS.includes(`${req.baseUrl}${req.path}`.replace(/\/$/, "").toLowerCase());
 
 const tooLargeMessage = (req: Request) =>
   isImport(req)
@@ -52,11 +52,7 @@ export async function createApp(
   rejectInvalidIds(app);
   // The whole app (pages included) is guarded, so a rebound domain gets nothing.
   app.use(guardLocalApi(config.allowedHosts));
-  // JSON only: form-encoded bodies are what other sites can post without a
-  // CORS preflight, and no client of this API sends them.
-  // An import can be larger; it is read below, once the user is known.
-  const readJson = express.json({ limit: `${REQUEST_LIMIT_MB}mb` });
-  app.use((req, res, next) => (isImport(req) ? next() : readJson(req, res, next)));
+  app.use(setSecurityHeaders(auth.kind));
 
   if (options.requestLogging ?? true) {
     // Log method, path, status and duration only. Response bodies contain
@@ -78,10 +74,16 @@ export async function createApp(
     next();
   });
   app.use("/api", authorizeWorkspaceApi(auth.signInUrl));
+  // What a request holds is read once its user is known, and as it was sent: no client of
+  // this API compresses it. JSON only: form-encoded bodies are what other sites can post
+  // without a CORS preflight. An import can be larger than the rest.
+  const readJson = express.json({ limit: `${REQUEST_LIMIT_MB}mb`, inflate: false });
+  app.use("/api", (req, res, next) => (isImport(req) ? next() : readJson(req, res, next)));
   app.post(
     IMPORT_PATHS,
     express.json({
       limit: `${IMPORT_LIMIT_MB}mb`,
+      inflate: false,
       verify: (_req, _res, body) => {
         if (hasTooManyValues(body)) throw Object.assign(new Error("The file holds too much to import at once. Import its projects in several files."), { status: 413 });
       },

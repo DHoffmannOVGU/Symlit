@@ -17,6 +17,9 @@ const optionalUrl = z.string().url().optional().or(z.literal("").transform(() =>
 /** Where the source code of this version is offered (AGPL-3.0 section 13). */
 export const DEFAULT_SOURCE_URL = "https://github.com/DHoffmannOVGU/Symlit";
 
+/** Requests to the AI assistant from one address, in a hosted edition: they use its key. */
+export const DEFAULT_AI_REQUESTS_PER_HOUR = 20;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
@@ -42,6 +45,7 @@ const envSchema = z.object({
   SYMLIT_OIDC_SCOPES: z.string().optional(),
   SYMLIT_ALLOWED_EMAILS: z.string().optional(),
   SYMLIT_NEW_WORKSPACES_PER_HOUR: z.coerce.number().int().min(1).default(20),
+  SYMLIT_AI_REQUESTS_PER_HOUR: z.coerce.number().int().min(1).default(DEFAULT_AI_REQUESTS_PER_HOUR),
   SYMLIT_SOURCE_URL: optionalUrl,
   // Set by Replit.
   REPL_ID: z.string().optional(),
@@ -94,6 +98,8 @@ export interface AppConfig {
   features: {
     ai: boolean;
   };
+  /** Requests to the AI assistant one address may send per hour (hosted editions only). */
+  aiRequestsPerHour?: number;
   /** Left out (local edition, tests) it is `{ mode: "local" }`. */
   auth?: AuthConfig;
   /** Shown in the app as "Source code" (AGPL-3.0 section 13). */
@@ -202,6 +208,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     features: {
       ai: Boolean(values.GEMINI_API_KEY?.trim()),
     },
+    aiRequestsPerHour: values.SYMLIT_AI_REQUESTS_PER_HOUR,
     auth,
     sourceUrl: values.SYMLIT_SOURCE_URL ?? DEFAULT_SOURCE_URL,
   };

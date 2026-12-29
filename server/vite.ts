@@ -9,7 +9,10 @@ import { randomUUID } from "node:crypto";
 const viteLogger = createLogger();
 
 export async function setupVite(server: Server, app: Express) {
+  const root = path.resolve(import.meta.dirname, "..");
   const serverOptions = {
+    // Only what the pages are made of.
+    fs: { allow: ["client", "shared", "node_modules"].map((folder) => path.join(root, folder)) },
     middlewareMode: true,
     hmr: { server, path: "/vite-hmr" },
     allowedHosts: true as const,
@@ -18,13 +21,8 @@ export async function setupVite(server: Server, app: Express) {
   const vite = await createViteServer({
     ...viteConfig,
     configFile: false,
-    customLogger: {
-      ...viteLogger,
-      error: (msg, options) => {
-        viteLogger.error(msg, options);
-        process.exit(1);
-      },
-    },
+    // An error is logged and shown in the page; the server goes on.
+    customLogger: viteLogger,
     server: serverOptions,
     appType: "custom",
   });
