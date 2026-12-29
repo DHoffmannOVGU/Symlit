@@ -48,3 +48,12 @@ test("a graph with new results takes over the calculator of the one they came fr
   assert.notEqual(edited, calculator);
   assert.equal(edited.calculatedValues("tank").get("level"), "12");
 });
+
+test("a calculator that has used up half of what it may do is not handed on", () => {
+  const before = graph([number("5"), stock()]);
+  const calculator = calculatorFor(before);
+  calculator.work.spend(calculator.work.limit * 0.6);
+  const after = calculatorAfter(graph([number("5"), stock("10")]), [before]);
+  assert.notEqual(after, calculator);
+  assert.equal(after.calculatedValues("tank").get("level"), "10");
+});

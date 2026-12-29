@@ -217,7 +217,8 @@ export const calculatorAfter = (graph: RelatedGraph, earlier: Iterable<RelatedGr
   if (!calculators.has(graph)) {
     for (const before of earlier) {
       const known = calculators.get(before);
-      if (!known || !sameCalculation(before, graph)) continue;
+      // What it did so far counts towards its limit: one handed on for long enough would reach it.
+      if (!known || known.work.spent > known.work.limit / 2 || !sameCalculation(before, graph)) continue;
       calculators.set(graph, known);
       break;
     }
