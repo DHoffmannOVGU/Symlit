@@ -5,7 +5,6 @@ import { loadConfig } from "./config";
 import { loadDotEnv } from "./env";
 import { initDatabase } from "./db";
 import { log } from "./log";
-import { seedDemoProject } from "./seed";
 import { serveStatic } from "./static";
 
 async function main() {
@@ -29,11 +28,6 @@ async function main() {
     if (recorded > 0) log(`linked ${recorded} relationships to their metamodel relationships`, "db");
   } catch (error) {
     console.error("Could not link relationships to their metamodel relationships:", error);
-  }
-
-  if (config.seedDemo && auth.resolveSeedOwner) {
-    const owner = await auth.resolveSeedOwner();
-    if (await seedDemoProject(owner.id)) log("created demo project", "db");
   }
 
   // Vite (dev) and static serving come last so their catch-all routes do not

@@ -13,7 +13,7 @@ the line, not me. Then I want to change the filler to 5 kW and see the total fol
 tomorrow, so it has to still be there when I come back."
 
 ## Given
-A fresh Symlit with its demo project, opened for the first time.
+A fresh Symlit, opened for the first time.
 
 ## Then
 - A model holds a line and three machines, connected, with 5, 1.5 and 0.8 kW as numbers.

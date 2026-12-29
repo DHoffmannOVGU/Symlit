@@ -424,6 +424,9 @@
   sessions, and a session can now be started at an earlier step. Sessions that were in a group keep its name in front
   of their own ("Workshop week: Design review", migration 0016). API: `/timeline/session-groups` and
   `/timeline/move-steps` are gone; `fromStepId` on `POST /timeline/sessions` and `PATCH /timeline/groups/:groupId` is new.
+- **The Demo Project and the template System context** (#603): Validate marked every element and relationship in both,
+  and the start screen and the tutorials show more. A new workspace starts empty; projects that exist stay as they
+  are. The setting `SYMLIT_SEED_DEMO` is gone and ignored where it is still set.
 - Flow mode: playing a diagram's behaviour (the Flow button, start and end
   marks, the run's times on the elements), the *Flow diagram* setting of a
   diagram and Validate's flow checks. Symlit calculates over a model's

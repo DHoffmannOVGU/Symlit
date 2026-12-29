@@ -3,7 +3,6 @@ import type { MetamodelSetup } from "@shared/metamodel-setup";
 import processFmea from "../templates/process-fmea.json";
 import requirementsFulfilment from "../templates/requirements-fulfilment.json";
 import requirementsBaseline from "../templates/requirements-baseline.json";
-import systemContext from "../templates/system-context.json";
 import tutorial from "../templates/tutorial.json";
 import tutorialCalc from "../templates/tutorial-calc.json";
 import tutorialClassify from "../templates/tutorial-classify.json";
@@ -20,7 +19,7 @@ import { importProjectFile } from "./project-import";
  * docs/decisions/project-templates.md.
  */
 
-const BUILT_IN: unknown[] = [systemContext, requirementsBaseline, requirementsFulfilment, processFmea, tutorial, tutorialPpr, tutorialCalc, tutorialClassify, tutorialStructure, tutorialReuse];
+const BUILT_IN: unknown[] = [requirementsBaseline, requirementsFulfilment, processFmea, tutorial, tutorialPpr, tutorialCalc, tutorialClassify, tutorialStructure, tutorialReuse];
 
 const templates: Array<ProjectFile & { template: NonNullable<ProjectFile["template"]> }> =
   BUILT_IN.map((raw) => {

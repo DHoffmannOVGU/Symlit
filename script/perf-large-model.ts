@@ -19,7 +19,6 @@ const config: AppConfig = {
   port: 0,
   host: "127.0.0.1",
   database: { driver: "pglite", dataDir: null },
-  seedDemo: false,
   localUserName: "Perf",
   allowedHosts: [],
   features: { ai: false },

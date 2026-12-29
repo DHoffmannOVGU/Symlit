@@ -816,7 +816,7 @@ export default function ProjectList() {
   const hasProjects = !!visibleProjects?.length;
   const tutorials = tutorialOverview(projects);
   // Nothing to continue yet: no project, or only ones that were never opened
-  // here (the demo project) and no tutorial begun. The page then leads with how to start.
+  // here and no tutorial begun. The page then leads with how to start.
   const showStart = !isLoading && (!hasProjects || (tutorials.newcomer && recentProjects.length === 0));
   // The tutorials come before the projects while someone is learning, and after them otherwise.
   const tutorialsFirst = showStart || tutorials.running;

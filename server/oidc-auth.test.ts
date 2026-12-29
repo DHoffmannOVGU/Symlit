@@ -103,7 +103,6 @@ before(async () => {
     port,
     host: "127.0.0.1",
     database: { driver: "pglite", dataDir: null },
-    seedDemo: false,
     localUserName: "Test Engineer",
     allowedHosts: [],
     features: { ai: false },

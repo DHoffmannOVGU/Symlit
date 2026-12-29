@@ -13,7 +13,7 @@ the tool to point out by itself which requirement nobody takes care of, because 
 them. I close the browser in the evening, so it must still be there when I open it again."
 
 ## Given
-A fresh Symlit with its demo project, opened for the first time.
+A fresh Symlit, opened for the first time.
 
 ## Then
 - A model holds four requirements, three parts and three relationships between them.
