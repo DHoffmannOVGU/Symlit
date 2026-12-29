@@ -110,6 +110,13 @@
   its place, so that a second click does not hit the bin of the attribute below.
 - **The same value on several relationships** (#567): **On other relationships: + weight, kg** adds an attribute that
   others in the diagram have, with its unit, ready for the value. Elements offer what was added by hand to others.
+- **What stands behind an element** (#623): an element's panel lists, under **Everything behind it**, the
+  elements it leads to and those that lead to it, over any number of steps and in all diagrams. **Add as
+  attribute** keeps counting them. The sheet editor and the help say how to write it in a formula.
+- **Selecting several and duplicating** (#507): the first time the empty canvas is dragged, a line says to
+  hold Shift to select several elements. `Ctrl/Cmd + D` duplicates the selected ones.
+- **Save pattern takes the whole diagram** (part of #517) when nothing is selected, and offers it when only a
+  part is. **Complete with pattern** lists all patterns when the element fits no slot, to insert a copy beside it.
 - **Duplicate an attribute** (part of #537), with its formula, unit and range; the copy only needs its name.
 - **Saving a pattern** (part of #517) says where the pattern is, and the dialog says how `{name}` gives the parts of
   each copy their own names.

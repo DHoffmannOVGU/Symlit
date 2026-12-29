@@ -20,6 +20,8 @@ export interface PatternInsertRequest {
   patternId: number | null;
   /** Patterns offered when none is picked yet. */
   choices: PatternListing[];
+  /** None of them has a slot the element fits: they are all there are, and go in beside it (#517). */
+  noneFits?: boolean;
   /** Slot element id -> element of this diagram, or NEW_FOR_SLOT. */
   bindings: Record<string, string>;
   /** The slot the drop target or selected element took; the copy is laid out around it. */
@@ -195,9 +197,10 @@ export function usePatternInsertFlow(
     (nodeId: string) => {
       const node = modelElements().find((candidate) => candidate.id === nodeId);
       if (!node) return;
-      const choices = patterns.filter((pattern) => pattern.slots.some((slot) => fitsSlot(slot, node, fitMap)));
+      const fitting = patterns.filter((pattern) => pattern.slots.some((slot) => fitsSlot(slot, node, fitMap)));
+      const noneFits = fitting.length === 0;
       setName("");
-      setRequest({ patternId: null, choices, bindings: {}, startNodeId: node.id });
+      setRequest({ patternId: null, choices: noneFits ? patterns : fitting, noneFits, bindings: {}, startNodeId: node.id });
     },
     [modelElements, fitMap, patterns],
   );

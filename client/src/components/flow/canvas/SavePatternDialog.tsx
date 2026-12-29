@@ -22,11 +22,14 @@ export interface SavePatternDialogProps {
   patternDescription: string;
   setPatternDescription: React.Dispatch<React.SetStateAction<string>>;
   patternSnapshot: { nodes: Node[]; edges: DiagramEdge[]; } | null;
-  setPatternSnapshot: React.Dispatch<React.SetStateAction<{ nodes: Node[]; edges: DiagramEdge[]; } | null>>;
+  /** How many elements were selected when the dialog opened, how many the diagram has, and which of the two are saved. */
+  extent: { selected: number; all: number; takes: "selection" | "diagram"; setTakes: (takes: "selection" | "diagram") => void };
   /** Whether the saved elements become the pattern's first copy; `following` of them keep following another pattern. */
   firstCopy: { offered: boolean; following: number; checked: boolean; setChecked: (checked: boolean) => void };
   handleCreatePattern: () => Promise<void>;
 }
+
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 export function SavePatternDialog({
   patternDialogOpen,
@@ -36,7 +39,7 @@ export function SavePatternDialog({
   patternDescription,
   setPatternDescription,
   patternSnapshot,
-  setPatternSnapshot,
+  extent,
   firstCopy,
   handleCreatePattern,
 }: SavePatternDialogProps) {
@@ -68,6 +71,30 @@ export function SavePatternDialog({
                     rows={3}
                   />
                 </div>
+                {extent.selected > 0 && extent.selected < extent.all ? (
+                  <fieldset className="space-y-1 text-sm" data-testid="pattern-extent">
+                    <legend className="mb-1 font-medium">What the pattern takes</legend>
+                    {(["selection", "diagram"] as const).map((takes) => (
+                      <label key={takes} className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="pattern-extent"
+                          checked={extent.takes === takes}
+                          onChange={() => extent.setTakes(takes)}
+                          data-testid={`radio-pattern-${takes}`}
+                        />
+                        {takes === "diagram"
+                          ? `The whole diagram, ${extent.all} elements`
+                          : `What is selected, ${extent.selected === 1 ? "1 element" : `${extent.selected} elements`}`}
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : extent.selected === 0 && extent.all > 1 ? (
+                  <p className="text-xs text-muted-foreground" data-testid="text-pattern-whole-diagram">
+                    Nothing is selected, so the pattern takes the whole diagram. For a part of it, select that part first: hold
+                    Shift and drag a box around it.
+                  </p>
+                ) : null}
                 {firstCopy.offered ? (
                   <div className="flex items-start gap-2">
                     <Checkbox
@@ -96,17 +123,14 @@ export function SavePatternDialog({
                   &quot;Pump {PATTERN_NAME_PLACEHOLDER}&quot;. Inserting then asks for the name, such as North.
                 </p>
                 <div className="text-xs text-muted-foreground">
-                  Saving {patternSnapshot?.nodes.length ?? 0} elements and{" "}
-                  {patternSnapshot?.edges.length ?? 0} relationships.
+                  Saving {counted(patternSnapshot?.nodes.length ?? 0, "element")} and{" "}
+                  {counted(patternSnapshot?.edges.length ?? 0, "relationship")}.
                 </div>
               </div>
               <DialogFooter>
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    setPatternDialogOpen(false);
-                    setPatternSnapshot(null);
-                  }}
+                  onClick={() => setPatternDialogOpen(false)}
                 >
                   Cancel
                 </Button>

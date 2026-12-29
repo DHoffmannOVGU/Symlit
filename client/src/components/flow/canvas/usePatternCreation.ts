@@ -13,15 +13,12 @@ import { apiRequest } from "@/lib/queryClient";
 
 export interface UsePatternCreationParams {
   selectedNodes: Node[];
-  canSavePattern: boolean;
-  selectedNodeIds: string[];
 }
 
 export function usePatternCreation({
   selectedNodes,
-  canSavePattern,
-  selectedNodeIds,
 }: UsePatternCreationParams) {
+  const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
   const { projectId, projectType, isPatternView } = useDiagramModel();
   const diagramStore = useDiagramStoreApi();
@@ -30,10 +27,16 @@ export function usePatternCreation({
   const [patternDialogOpen, setPatternDialogOpen] = useState(false);
   const [patternName, setPatternName] = useState("");
   const [patternDescription, setPatternDescription] = useState("");
-  const [patternSnapshot, setPatternSnapshot] = useState<{
-    nodes: typeof selectedNodes;
-    edges: typeof edges;
-  } | null>(null);
+  /** The diagram and its selection when the dialog opened. */
+  const [opened, setOpened] = useState<{ nodes: Node[]; edges: typeof edges; selected: Node[] } | null>(null);
+  const [takes, setTakes] = useState<"selection" | "diagram">("selection");
+  /** What will be saved: the elements and the relationships between them. */
+  const patternSnapshot = useMemo(() => {
+    if (!opened) return null;
+    const taken = takes === "diagram" ? opened.nodes : opened.selected;
+    const ids = new Set(taken.map((node) => node.id));
+    return { nodes: taken, edges: opened.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
+  }, [opened, takes]);
   /** The saved elements become the pattern's first copy, unless the modeller says no (F1, #536). */
   const [asCopy, setAsCopy] = useState(true);
 
@@ -63,17 +66,13 @@ export function usePatternCreation({
   }, [asCopy, follows, isPatternView, patternSnapshot, projectType]);
 
   const openPatternDialog = useCallback(() => {
-    if (!canSavePattern) return;
-    const nodeSet = new Set(selectedNodeIds);
-    const snapshotEdges = edges.filter(
-      (edge) => nodeSet.has(edge.source) && nodeSet.has(edge.target),
-    );
-    setPatternSnapshot({ nodes: selectedNodes, edges: snapshotEdges });
+    setOpened({ nodes, edges, selected: selectedNodes });
+    setTakes(selectedNodes.length > 0 ? "selection" : "diagram");
     setPatternName("");
     setPatternDescription("");
     setAsCopy(true);
     setPatternDialogOpen(true);
-  }, [canSavePattern, edges, selectedNodeIds, selectedNodes]);
+  }, [edges, nodes, selectedNodes]);
 
   const handleCreatePattern = useCallback(async () => {
     if (!patternName.trim()) return;
@@ -131,7 +130,7 @@ export function usePatternCreation({
       queryKey: [api.patterns.list.path, projectId],
     });
     setPatternDialogOpen(false);
-    setPatternSnapshot(null);
+    setOpened(null);
     emitTutorialSignal("pattern-saved");
     toast({
       title: `Saved as the pattern "${patternName.trim()}"`,
@@ -161,7 +160,12 @@ export function usePatternCreation({
     patternDescription,
     setPatternDescription,
     patternSnapshot,
-    setPatternSnapshot,
+    extent: {
+      selected: opened?.selected.length ?? 0,
+      all: opened?.nodes.length ?? 0,
+      takes,
+      setTakes,
+    },
     firstCopy,
     handleCreatePattern,
   };

@@ -199,15 +199,27 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     setFocusValueOf(id);
   };
 
+  /** The name, or the name with a number where an attribute has it already. */
+  const freeName = (base: string) => {
+    const taken = new Set(readable.map((attr) => attr.name.trim().toLowerCase()));
+    let name = base;
+    for (let count = 2; taken.has(name.toLowerCase()); count += 1) name = `${base} ${count}`;
+    return name;
+  };
+
+  /** Adds a Related Formula that is written already, and opens it to name it or change it (#623). */
+  const handleAddRelatedFormula = (name: string, formula: string) => {
+    const id = `attr_${Date.now()}`;
+    setEditingAttribute({ id, isNew: true, before: attributes });
+    update((previous) => [...previous, normalizeAttribute({ id, name: freeName(name), type: "related", value: "", unit: "", formula })]);
+  };
+
   /** Copies an attribute, formula and unit included, and opens the copy to give it its name (#537). */
   const handleDuplicateAttribute = (id: string) => {
     const source = attributes.find((attr) => attr.id === id);
     if (!source) return;
     const copyId = `attr_${Date.now()}`;
-    const taken = new Set(readable.map((attr) => attr.name.trim().toLowerCase()));
-    const base = `${source.name.trim() || "attribute"} copy`;
-    let name = base;
-    for (let count = 2; taken.has(name.toLowerCase()); count += 1) name = `${base} ${count}`;
+    const name = freeName(`${source.name.trim() || "attribute"} copy`);
     // The copy is this element's own, not its type's. A Stock that reads its own amount reads the copy's.
     const { inheritedFrom: _from, ...rest } = source;
     const copy: NodeAttribute = {
@@ -469,6 +481,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     handleAddAttribute,
     handleAddLike,
     handleDuplicateAttribute,
+    handleAddRelatedFormula,
     handleRemoveAttribute,
     handleAttributeChange,
     handlePerChange,

@@ -218,6 +218,96 @@ test("pasting connected elements keeps the relationships between them (#466)", a
   expect(pasted.data.copyOf).toBeUndefined();
 });
 
+test("Ctrl+D duplicates the selection and leaves the clipboard alone (#507)", async ({ page, request }) => {
+  const part = (id: string, label: string, x: number) => ({ id, type: "part", position: { x, y: 100 }, data: { label, type: "Object", attributes: [] } });
+  const created = await createProjectWithViews(request, {
+    name: "Duplicate",
+    projectType: "instance",
+    views: [
+      {
+        name: "Main",
+        nodes: [part("lens", "Lens", 60), part("glass", "Glass", 360)],
+        edges: [{ id: "made-of", source: "lens", target: "glass", edgeType: "association", data: { edgeType: "association", label: "made of" } }],
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await waitForCanvasToSettle(page);
+
+  // Nothing selected: nothing to duplicate.
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(page.locator(".react-flow__node")).toHaveCount(2);
+
+  await card(page, "Glass").click();
+  await page.keyboard.press("ControlOrMeta+c");
+  await card(page, "Lens").click({ modifiers: ["ControlOrMeta"] });
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(card(page, "Lens (copy)")).toHaveClass(/selected/);
+  await expect(card(page, "Glass (copy)")).toHaveClass(/selected/);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+
+  // The clipboard still holds the glass alone.
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(card(page, "Glass (copy)")).toHaveCount(2);
+  await expect(card(page, "Lens (copy)")).toHaveCount(1);
+
+  // One undo takes a duplicate back; in an open panel the shortcut does nothing to the diagram.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(2);
+  await card(page, "Lens").dblclick();
+  await expect(page.getByTestId("node-attribute-panel")).toBeVisible();
+  await page.getByTestId("button-reach").focus();
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(page.locator(".react-flow__node")).toHaveCount(2);
+});
+
+test("the first drag of the empty canvas says how to select several, once (#507)", async ({ page, request }) => {
+  const part = (id: string, label: string, x: number) => ({ id, type: "part", position: { x, y: 100 }, data: { label, type: "Object", attributes: [] } });
+  const created = await createProjectWithViews(request, {
+    name: "Drag hint",
+    projectType: "instance",
+    views: [{ name: "Main", nodes: [part("lens", "Lens", 60), part("glass", "Glass", 460)], edges: [] }],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await waitForCanvasToSettle(page);
+  const hint = page.getByTestId("hint-select-several");
+  const lens = (await card(page, "Lens").boundingBox())!;
+  const glass = (await card(page, "Glass").boundingBox())!;
+  const drag = async () => {
+    await page.mouse.move(lens.x - 20, lens.y - 30);
+    await page.mouse.down();
+    await page.mouse.move(glass.x + glass.width + 20, glass.y + glass.height + 30, { steps: 8 });
+    await page.mouse.up();
+  };
+
+  // With Shift it selects, and there is nothing to say.
+  await page.keyboard.down("Shift");
+  await drag();
+  await page.keyboard.up("Shift");
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+  await expect(hint).toBeHidden();
+  // Neither for a click on the empty canvas.
+  await page.mouse.click(lens.x - 20, lens.y - 30);
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+  await expect(hint).toBeHidden();
+
+  await drag();
+  await expect(hint).toContainText("hold Shift and drag a box around them");
+  expect((await card(page, "Lens").boundingBox())!.x).toBeGreaterThan(lens.x + 100);
+  await hint.getByRole("button", { name: "Close hint" }).click();
+  await expect(hint).toBeHidden();
+
+  await page.reload();
+  await waitForCanvasToSettle(page);
+  await drag();
+  await expect.poll(async () => (await card(page, "Lens").boundingBox())!.x).toBeGreaterThan(lens.x + 100);
+  await expect(hint).toBeHidden();
+});
+
 test("Ctrl+V in a text field pastes text there, not elements", async ({ page, request }) => {
   const created = await createProjectWithViews(request, {
     name: "Clipboard fields",
