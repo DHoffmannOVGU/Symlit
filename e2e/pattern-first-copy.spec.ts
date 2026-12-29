@@ -98,3 +98,41 @@ test("elements that follow a pattern already are not asked about again", async (
   await expect(page.getByTestId("text-pattern-already-following")).toHaveText("2 elements already follow another pattern and will keep doing so.");
   await expect(page.getByTestId("checkbox-pattern-first-copy")).toHaveCount(0);
 });
+
+test("a pattern can take the whole diagram, with nothing or one element selected (#517)", async ({ page }) => {
+  const { project } = await drawnStation(page);
+  const dialog = page.getByRole("dialog");
+  // One element selected: that one, or all of them.
+  await element(page, "Pump").click({ position: { x: 12, y: 12 } });
+  await page.getByTestId("button-toolbar-save-pattern").click();
+  await expect(page.getByTestId("radio-pattern-selection")).toBeChecked();
+  await expect(dialog).toContainText("Saving 1 element and 0 relationships.");
+  await page.getByTestId("radio-pattern-diagram").check();
+  await expect(dialog).toContainText("Saving 2 elements and 1 relationship.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+
+  // Nothing selected: the whole diagram, and it says so.
+  await page.keyboard.press("Escape");
+  await page.locator(".react-flow__pane").click({ position: { x: 15, y: 300 } });
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+  await page.getByTestId("button-toolbar-save-pattern").click();
+  await expect(page.getByTestId("text-pattern-whole-diagram")).toBeVisible();
+  await dialog.getByLabel("Name").fill("Station");
+  await savePattern(page);
+  const patterns = await (await page.request.get(`/api/projects/${project.id}/patterns`)).json();
+  const saved = await (await page.request.get(`/api/views/${patterns[0].id}/flow`)).json();
+  expect(saved.nodes.map((node: { data: { label: string } }) => node.data.label).sort()).toEqual(["Motor", "Pump"]);
+  expect(saved.edges).toHaveLength(1);
+
+  // The puzzle button finds the pattern although it has no slot, and inserts a copy (#517).
+  await element(page, "Pump").click({ position: { x: 12, y: 12 } });
+  await page.getByTestId("button-toolbar-complete-with-pattern").click();
+  const insert = page.getByTestId("pattern-insert-dialog");
+  await expect(insert).toContainText("No pattern has a slot this element fits, so a copy goes in beside it.");
+  await page.getByTestId("select-pattern-to-complete").selectOption({ label: "Station" });
+  await page.getByTestId("button-insert-named-pattern").click();
+  await expect(insert).toBeHidden();
+  await expect(element(page, "Pump")).toHaveCount(2);
+  await expect(element(page, "Motor")).toHaveCount(2);
+});

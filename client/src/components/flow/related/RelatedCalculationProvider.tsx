@@ -41,6 +41,8 @@ export interface RelationshipSummary {
   count: number;
 }
 
+export type Reach = Record<"outgoing" | "incoming", Array<{ id: string; name: string }>>;
+
 /** An attribute calculated as edited, with the unit it works out and units that do not fit. */
 export type RelatedPreview = CalculationResult & {
   units: { unit: string; problems: string[] };
@@ -84,6 +86,12 @@ interface RelatedCalculation {
   /** The named relationships an element takes part in. */
   relationshipsOf: (nodeId: string) => RelationshipSummary[];
   /**
+   * The elements an element leads to and those that lead to it, over any number of steps of one
+   * relationship or of all (null), as `along` finds them (#623). Null until the project's relationships
+   * are loaded.
+   */
+  reachOf: (nodeId: string, relationship: string | null) => Reach | null;
+  /**
    * What linking a Related Formula's references needs: the element's
    * attributes as edited, the attributes its aggregates reach, and every
    * attribute known by id (also the types of the metamodels a model uses).
@@ -104,6 +112,7 @@ const RelatedCalculationContext = createContext<RelatedCalculation>({
   preview: () => null,
   previewRelationship: () => null,
   relationshipsOf: () => [],
+  reachOf: () => null,
   formulaContext: (nodeId, attributes, attributeId) => relatedFormulaContext(null, nodeId, attributes, attributeId),
   ruleGraph: null,
   requestGraph: () => undefined,
@@ -331,6 +340,16 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     [graph],
   );
 
+  const reachOf = useCallback(
+    (nodeId: string, relationship: string | null): Reach | null => {
+      if (!calculator) return null;
+      const reached = (direction: "outgoing" | "incoming") =>
+        calculator.related(nodeId, { along: true, direction, relationship }).map(({ id, name }) => ({ id, name }));
+      return { outgoing: reached("outgoing"), incoming: reached("incoming") };
+    },
+    [calculator],
+  );
+
   const knownAttributes = useMemo(
     () =>
       availablePartDefNodes.flatMap((type) =>
@@ -356,8 +375,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
 
   const requestGraph = useCallback(() => setWanted(true), []);
   const value = useMemo(
-    () => ({ preview, previewRelationship, relationshipsOf, formulaContext, ruleGraph, requestGraph }),
-    [formulaContext, preview, previewRelationship, relationshipsOf, requestGraph, ruleGraph],
+    () => ({ preview, previewRelationship, relationshipsOf, reachOf, formulaContext, ruleGraph, requestGraph }),
+    [formulaContext, preview, previewRelationship, reachOf, relationshipsOf, requestGraph, ruleGraph],
   );
   return <RelatedCalculationContext.Provider value={value}>{children}</RelatedCalculationContext.Provider>;
 }
