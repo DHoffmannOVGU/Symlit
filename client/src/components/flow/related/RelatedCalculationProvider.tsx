@@ -129,8 +129,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
   // Types that are Same as each other: rules for one look at elements of the other (#68).
   const sameAs = useMemo(() => {
     const types = new Map(availablePartDefNodes.map((type) => [type.id, type.data?.attributes]));
-    return sameAsOf(availablePartDefEdges, (typeId) => types.get(typeId));
-  }, [availablePartDefEdges, availablePartDefNodes]);
+    return sameAsOf(availablePartDefEdges, (typeId) => types.get(typeId), parentMap);
+  }, [availablePartDefEdges, availablePartDefNodes, parentMap]);
   // Types define the formula; their elements, in models, calculate it.
   const calculates = projectType === "instance";
   // Formulas and rules depend on what the elements are, not where they are: moving one recalculates nothing.

@@ -88,13 +88,14 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
       }
     }
   }
+  const parentMap = typeParentMap(relations, specializations);
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
-    parentMap: typeParentMap(relations, specializations),
+    parentMap,
     typeNames,
     lists,
     attributeNames: Array.from(attributeNames),
-    sameAs: sameAsOf(relations, (typeId) => typeAttributes.get(typeId)),
+    sameAs: sameAsOf(relations, (typeId) => typeAttributes.get(typeId), parentMap),
   };
 }
 

@@ -115,7 +115,7 @@ export type TypeParents = ReadonlyMap<string, ReadonlySet<string>>;
 export type TypeNames = ReadonlyMap<string, string>;
 
 /** The element's type and every type it specializes, through Generalization. */
-function typesOf(element: Pick<GraphElement, "id" | "typeId">, parents?: TypeParents): Set<string> {
+export function typesOf(element: Pick<GraphElement, "id" | "typeId">, parents?: TypeParents): Set<string> {
   const own = element.typeId ?? element.id;
   if (!parents || parents.size === 0) return new Set([own]);
   return getTypeAncestors(own, parents as Map<string, Set<string>>);
@@ -365,7 +365,7 @@ const readableFrom = <A extends GraphAttribute>(attributes: A[], currentAttribut
   attributes.filter((candidate) => candidate.id !== currentAttributeId || candidate.type === "stock");
 
 /** Whether a reference names one of these attributes (by stored id or by name), never the formula's own. */
-function namesAnAttribute(reference: string, attributes: GraphAttribute[], currentAttributeId?: string): boolean {
+export function namesAnAttribute(reference: string, attributes: GraphAttribute[], currentAttributeId?: string): boolean {
   const trimmed = reference.trim();
   const candidates = readableFrom(attributes, currentAttributeId);
   if (trimmed.startsWith(ATTRIBUTE_REFERENCE_PREFIX)) {
@@ -4015,10 +4015,11 @@ export function metamodelRelationsOf(
       ...(relationship.correspondences ? { correspondences: relationship.correspondences } : {}),
     }));
   const typeById = new Map(graph.elements.map((element) => [element.id, element]));
+  const parentMap = typeParentMap(relations);
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
-    parentMap: typeParentMap(relations),
-    sameAs: sameAsOf(relations, (id) => typeById.get(id)?.attributes),
+    parentMap,
+    sameAs: sameAsOf(relations, (id) => typeById.get(id)?.attributes, parentMap),
     // In a metamodel its elements are the types.
     typeNames: new Map(graph.elements.map((element) => [element.id, element.name])),
   };

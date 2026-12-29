@@ -29,6 +29,7 @@ const sameAs = sameAsOf(
     { edgeType: "association", sourceTypeId: "material", targetTypeId: "third" },
   ],
   (id) => types[id],
+  new Map(),
 );
 const element = (id: string, typeId: string, type: string, attributes: GraphAttribute[]) => ({ id, name: id, type, typeId, attributes });
 const elements = [
@@ -101,4 +102,44 @@ test("a drawn relationship is linked to the Same as type's only when its own typ
     ).relationships[0].relationId;
   assert.equal(linked([relation("a", "material")]), "a");
   assert.equal(linked([relation("a", "material"), relation("b", "substance")]), "b");
+});
+
+/** The elements a rule for Material holds for, and what Validate says it could not check. */
+const checkedBy = (expression: string, elements: ReturnType<typeof element>[], graph: RelatedGraph) => {
+  const rule = { id: "r", name: "Rule", enabled: true, targetType: "node:material", expression, outcome: { kind: "issue", severity: "error" } } as ModelRule;
+  const nodes = elements.map(({ id, name, type, typeId }) => ({ id, type: "part", data: { label: name, type, typeId } }));
+  return modelRuleIssues([rule], nodes, [], graph, { projectType: "instance" }).map((issue) => issue.message);
+};
+
+test("a rule reads what its type inherits by name too, where its text names the attribute by id", () => {
+  // Material specializes Thing, which defines the mass; a Substance has a mass of its own.
+  const parents = new Map([["material", new Set(["thing"])]]);
+  const withThing: Record<string, GraphAttribute[]> = { ...types, thing: [number("t-mass", "mass")], substance: [number("s-mass", "mass")] };
+  const same = sameAsOf([{ edgeType: "equivalence", sourceTypeId: "material", targetTypeId: "substance" }], (id) => withThing[id], parents);
+  const both = [
+    element("steel", "material", "Material", [number("t-mass", "mass", "5")]),
+    element("oil", "substance", "Substance", [number("s-mass", "mass", "9")]),
+  ];
+  const linked = linkRelationships({ elements: both, relationships: [] }, [], parents, names, same);
+  const expected = ["Model rule · Rule: steel matches this condition.", "Model rule · Rule: oil matches this condition."];
+  assert.deepEqual(checkedBy("[mass] > 1", both, linked), expected);
+  assert.deepEqual(checkedBy("[attr:t-mass] > 1", both, linked), expected);
+});
+
+test("a Same as between other types says nothing about an element", () => {
+  // Elsewhere a Crate's "weight" is the same as a Box's "load"; an oil's load is not its weight.
+  const elsewhere: Record<string, GraphAttribute[]> = { ...types, crate: [number("c-weight", "weight")], box: [number("b-load", "load")] };
+  const same = sameAsOf(
+    [
+      { edgeType: "equivalence", sourceTypeId: "material", targetTypeId: "substance" },
+      { edgeType: "equivalence", sourceTypeId: "crate", targetTypeId: "box", correspondences: [{ sourceAttributeId: "c-weight", targetAttributeId: "b-load", match: "same" }] },
+    ],
+    (id) => elsewhere[id],
+    new Map(),
+  );
+  const oil = [element("oil", "substance", "Substance", [number("s-load", "load", "3")])];
+  const linked = linkRelationships({ elements: oil, relationships: [] }, [], new Map(), names, same);
+  assert.deepEqual(checkedBy("[weight] > 1", oil, linked), [
+    'Model rule · Rule: could not be checked for oil: it reads "weight" of oil (Substance has no attribute said to be the same).',
+  ]);
 });

@@ -6,11 +6,11 @@
  * name in a rule (#382); attributes are not inherited, and nothing is converted.
  */
 import { isEquivalenceEdgeType, type AttributeCorrespondence } from "./equivalence";
-import type { ParentMap } from "./metamodel-inheritance";
+import { getTypeAncestors, type ParentMap } from "./metamodel-inheritance";
 
 type NamedAttribute = { id: string; name: string };
 
-/** One Same as: the two types, what each defines, and which attributes are the same (the first type's id, the second's). */
+/** One Same as: the two types, what each has (its own and what it inherits), and which attributes are the same (the first type's id, the second's). */
 export interface SameAs {
   types: readonly [string, string];
   attributes: readonly [NamedAttribute[], NamedAttribute[]];
@@ -25,14 +25,15 @@ interface RelationLike {
   correspondences?: AttributeCorrespondence[];
 }
 
-/** The Same as among a metamodel's relationships. */
-export function sameAsOf(relations: RelationLike[], attributesOf: (typeId: string) => NamedAttribute[] | undefined): SameAs[] {
+/** The Same as among a metamodel's relationships; `parentMap` says what a type inherits from. */
+export function sameAsOf(relations: RelationLike[], attributesOf: (typeId: string) => NamedAttribute[] | undefined, parentMap: ParentMap): SameAs[] {
+  const allOf = (typeId: string) => Array.from(getTypeAncestors(typeId, parentMap)).flatMap((type) => attributesOf(type) ?? []);
   return relations.flatMap(({ edgeType, sourceTypeId: a, targetTypeId: b, correspondences = [] }) => {
     if (!isEquivalenceEdgeType(edgeType) || !a || !b || a === b) return [];
     const same = correspondences
       .filter((pair) => pair.match === "same")
       .map((pair) => [pair.sourceAttributeId, pair.targetAttributeId] as const);
-    return [{ types: [a, b] as const, attributes: [attributesOf(a) ?? [], attributesOf(b) ?? []] as const, same }];
+    return [{ types: [a, b] as const, attributes: [allOf(a), allOf(b)] as const, same }];
   });
 }
 
@@ -54,4 +55,4 @@ export function withSameAs(parentMap: ParentMap, sameAs: ReadonlyArray<Pick<Same
 
 /** Which types an element of a type fits, from a metamodel's relationships. */
 export const fittingTypes = (relations: RelationLike[], parentMap: ParentMap): ParentMap =>
-  withSameAs(parentMap, sameAsOf(relations, () => undefined));
+  withSameAs(parentMap, sameAsOf(relations, () => undefined, parentMap));
