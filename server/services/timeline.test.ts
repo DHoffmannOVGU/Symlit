@@ -10,11 +10,9 @@ import { FlowConflictError, getFlow, insertNodeIntoView, syncFlow } from "./flow
 import { createView, deleteView } from "./view-mutations";
 import { canonical } from "./timeline-engine";
 import {
-  createSessionGroup,
   deleteGroup,
   endGroup,
   getTimeline,
-  moveSteps,
   restoreTimeline,
   startDomain,
   startSession,
@@ -145,7 +143,7 @@ async function rejects(action: () => Promise<unknown>, status: number, message?:
 describe("recording steps", () => {
   test("a new project has an empty timeline", async () => {
     const project = await makeProject();
-    assert.deepEqual(await getTimeline(project.id), { steps: [], totalSteps: 0, sessions: [], sessionGroups: [], domains: [], currentDomainId: null });
+    assert.deepEqual(await getTimeline(project.id), { steps: [], totalSteps: 0, sessions: [], domains: [], currentDomainId: null });
   });
 
   test("creating a diagram and saving it are steps, one per element and relationship", async () => {
@@ -443,7 +441,7 @@ describe("steps that merge", () => {
 // Sessions
 // ---------------------------------------------------------------------------
 
-describe("session groups", () => {
+describe("sessions", () => {
   test("the first step starts the first session", async () => {
     const { project, view } = await setup();
     const timeline = await getTimeline(project.id);
@@ -480,7 +478,7 @@ describe("session groups", () => {
   test("a session can be started by hand, with or without a name, and renamed", async () => {
     const { project, view, id } = await setup();
     await save(view.id, [el(id("a"), "A")]);
-    const review = await startSession(project.id, "Design review");
+    const review = await startSession(project.id, { name: "Design review" });
     assert.equal(review.kind, "session");
     assert.equal(review.name, "Design review");
     await save(view.id, [el(id("a"), "A"), el(id("b"), "B", 100)], [], 2000);
@@ -500,7 +498,7 @@ describe("session groups", () => {
 
   test("a session started by hand waits for its first step, however long", async () => {
     const { project, view, id } = await setup();
-    const waiting = await startSession(project.id, "Tomorrow");
+    const waiting = await startSession(project.id, { name: "Tomorrow" });
     await save(view.id, [el(id("a"), "A")], [], SESSION_IDLE_MS * 10);
     const timeline = await getTimeline(project.id);
     assert.equal(timeline.steps.at(-1)!.sessionId, waiting.id);
@@ -544,7 +542,7 @@ describe("session groups", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Session groups and moving steps
+// Sessions that begin at an earlier step
 // ---------------------------------------------------------------------------
 
 /** A project with three sessions (kick-off, design, review) of one step each after the diagram's creation. */
@@ -552,7 +550,7 @@ async function threeSessions() {
   const { project, view, id } = await setup();
   const names = ["a", "b", "c"];
   for (let index = 0; index < names.length; index += 1) {
-    if (index > 0) await startSession(project.id, ["Design", "Review"][index - 1]);
+    if (index > 0) await startSession(project.id, { name: ["Design", "Review"][index - 1] });
     await save(view.id, names.slice(0, index + 1).map((name, position) => el(id(name), name.toUpperCase(), position * 100)));
   }
   const timeline = await getTimeline(project.id);
@@ -561,231 +559,113 @@ async function threeSessions() {
   return { project, view, id, sessions: timeline.sessions, steps: timeline.steps };
 }
 
-describe("session groups", () => {
-  test("sessions are grouped under a name and stay sessions of their own", async () => {
-    const { project, sessions, steps: before } = await threeSessions();
-    const group = await createSessionGroup(project.id, { name: "Workshop week", sessionIds: [sessions[0].id, sessions[1].id] });
-    assert.equal(group.kind, "session-group");
-    assert.equal(group.name, "Workshop week");
-    assert.equal(group.parentId, null);
+/** The names of the sessions the steps are in, in the order of the steps. */
+const sessionNames = async (projectId: number) => {
+  const timeline = await getTimeline(projectId);
+  const names = new Map(timeline.sessions.map((session) => [session.id, session.name]));
+  return timeline.steps.map((step) => names.get(step.sessionId));
+};
 
-    const timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessionGroups.map((entry) => [entry.id, entry.name]), [[group.id, "Workshop week"]]);
-    assert.deepEqual(timeline.sessions.map((session) => [session.name, session.parentId]), [
-      ["Session 1", group.id],
-      ["Design", group.id],
-      ["Review", null],
-    ]);
-    assert.deepEqual(timeline.steps, before, "the steps are untouched");
-    assert.deepEqual(timeline.domains, []);
-  });
-
-  test("sessions that are apart can be grouped, and one session is a group too", async () => {
-    const { project, sessions } = await threeSessions();
-    const ends = await createSessionGroup(project.id, { name: "With the customer", sessionIds: [sessions[2].id, sessions[0].id] });
-    const single = await createSessionGroup(project.id, { name: "Alone", sessionIds: [sessions[1].id] });
-    const timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessions.map((session) => session.parentId), [ends.id, single.id, ends.id]);
-  });
-
-  test("a session is in one group at a time; a group that loses all its sessions is gone", async () => {
-    const { project, sessions } = await threeSessions();
-    const first = await createSessionGroup(project.id, { name: "First", sessionIds: [sessions[0].id, sessions[1].id] });
-    const second = await createSessionGroup(project.id, { name: "Second", sessionIds: [sessions[1].id, sessions[2].id] });
-    let timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessions.map((session) => session.parentId), [first.id, second.id, second.id]);
-    assert.deepEqual(timeline.sessionGroups.map((entry) => entry.name), ["First", "Second"]);
-
-    const third = await createSessionGroup(project.id, { name: "Third", sessionIds: [sessions[0].id] });
-    timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessionGroups.map((entry) => entry.name), ["Second", "Third"], "First lost its last session");
-    assert.equal(timeline.sessions[0].parentId, third.id);
-  });
-
-  test("a session is put into a group, moved to another and taken out again", async () => {
-    const { project, sessions } = await threeSessions();
-    const one = await createSessionGroup(project.id, { name: "One", sessionIds: [sessions[0].id] });
-    const two = await createSessionGroup(project.id, { name: "Two", sessionIds: [sessions[1].id] });
-
-    assert.equal((await updateGroup(project.id, sessions[2].id, { sessionGroupId: one.id })).parentId, one.id);
-    assert.equal((await updateGroup(project.id, sessions[2].id, { sessionGroupId: two.id, name: "Final review" })).parentId, two.id);
-    let timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessions.map((session) => [session.name, session.parentId]), [["Session 1", one.id], ["Design", two.id], ["Final review", two.id]]);
-
-    assert.equal((await updateGroup(project.id, sessions[2].id, { sessionGroupId: null })).parentId, null);
-    assert.equal((await getTimeline(project.id)).sessionGroups.length, 2, "Two still has a session");
-    await updateGroup(project.id, sessions[1].id, { sessionGroupId: null });
-    timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessionGroups.map((entry) => entry.name), ["One"], "Two had only that session left");
-    // Taking a session out that is in no group changes nothing.
-    await updateGroup(project.id, sessions[1].id, { sessionGroupId: null });
-    assert.deepEqual((await getTimeline(project.id)).sessionGroups.map((entry) => entry.name), ["One"]);
-  });
-
-  test("a group is renamed and dissolved; its sessions and their steps stay", async () => {
-    const { project, sessions, steps: before } = await threeSessions();
-    const group = await createSessionGroup(project.id, { name: "Sprint", sessionIds: sessions.map((session) => session.id) });
-    assert.equal((await updateGroup(project.id, group.id, { name: "Sprint 12" })).name, "Sprint 12");
-
-    await deleteGroup(project.id, group.id);
-    const timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessionGroups, []);
-    assert.deepEqual(timeline.sessions.map((session) => [session.name, session.parentId]), [["Session 1", null], ["Design", null], ["Review", null]]);
-    assert.deepEqual(timeline.steps, before);
-  });
-
-  test("new work is not put into a group by itself, and a group does not get in the way of sessions", async () => {
-    const { project, view, id, sessions } = await threeSessions();
-    const group = await createSessionGroup(project.id, { name: "All so far", sessionIds: sessions.map((session) => session.id) });
-    // The open session is in the group: the next step still belongs to it.
-    await save(view.id, [el(id("a"), "A"), el(id("b"), "B", 100), el(id("c"), "C", 200), el(id("d"), "D", 300)]);
-    assert.equal((await lastStep(project.id)).sessionId, sessions[2].id);
-    // After a break a new session starts, outside the group.
-    await save(view.id, [el(id("a"), "A")], [], SESSION_IDLE_MS + 1000);
-    const timeline = await getTimeline(project.id);
-    assert.equal(timeline.sessions.length, 4);
-    assert.equal(timeline.sessions[3].parentId, null);
-    assert.equal(timeline.sessions[3].name, "Session 4");
-    assert.equal(timeline.sessionGroups[0].id, group.id);
-    assert.equal(timeline.sessionGroups[0].endedAt, null);
-  });
-
-  test("what a session group cannot do", async () => {
-    const { project, sessions } = await threeSessions();
-    const other = await threeSessions();
-    const domain = await startDomain(project.id, { name: "Conceptual" });
-    const group = await createSessionGroup(project.id, { name: "Mine", sessionIds: [sessions[0].id] });
-    const theirs = await createSessionGroup(other.project.id, { name: "Theirs", sessionIds: [other.sessions[0].id] });
+describe("sessions that begin at an earlier step", () => {
+  test("a session split off the open one takes the steps from there on and is the open one", async () => {
+    const { project, view, id } = await setup();
+    await save(view.id, [el(id("a"), "A")]);
+    await save(view.id, [el(id("a"), "A"), el(id("b"), "B", 100)]);
     const before = await getTimeline(project.id);
-
-    // Only sessions of this project can be grouped: not a domain phase, not a group, not someone else's session.
-    await rejects(() => createSessionGroup(project.id, { name: "X", sessionIds: [sessions[1].id, other.sessions[1].id] }), 404, /Session not found/);
-    await rejects(() => createSessionGroup(project.id, { name: "X", sessionIds: [domain.id] }), 404, /Session not found/);
-    await rejects(() => createSessionGroup(project.id, { name: "X", sessionIds: [group.id] }), 404, /Session not found/);
-    await rejects(() => createSessionGroup(project.id, { name: "X", sessionIds: [987654321] }), 404, /Session not found/);
-    await rejects(() => createSessionGroup(987654321, { name: "X", sessionIds: [sessions[1].id] }), 404, /Project not found/);
-    // A session goes into a session group of its own project, nothing else.
-    await rejects(() => updateGroup(project.id, sessions[1].id, { sessionGroupId: theirs.id }), 404, /Session group not found/);
-    await rejects(() => updateGroup(project.id, sessions[1].id, { sessionGroupId: domain.id }), 404, /Session group not found/);
-    await rejects(() => updateGroup(project.id, sessions[1].id, { sessionGroupId: sessions[0].id }), 404, /Session group not found/);
-    await rejects(() => updateGroup(project.id, sessions[1].id, { sessionGroupId: 987654321 }), 404, /Session group not found/);
-    // Only sessions go into groups.
-    await rejects(() => updateGroup(project.id, domain.id, { sessionGroupId: group.id }), 400, /Only a session/);
-    await rejects(() => updateGroup(project.id, group.id, { sessionGroupId: group.id }), 400, /Only a session/);
-    await rejects(() => updateGroup(project.id, group.id, { color: "#112233" }), 400, /colour/);
-    await rejects(() => endGroup(project.id, group.id), 400, /does not end/);
-    await rejects(() => deleteGroup(other.project.id, group.id), 404);
-
-    assert.deepEqual(await getTimeline(project.id), before, "a refused request changes nothing");
-    assert.deepEqual((await getTimeline(other.project.id)).sessionGroups.map((entry) => entry.name), ["Theirs"]);
-  });
-});
-
-describe("moving steps to another session", () => {
-  test("steps move into an existing session and keep their place in the timeline", async () => {
-    const { project, view, sessions, steps: before } = await threeSessions();
     const content = await stored(view.id);
-    const result = await moveSteps(project.id, { stepIds: [before[1].id], sessionId: sessions[1].id });
-    assert.equal(result.moved, 1);
-    assert.equal(result.session.id, sessions[1].id);
 
+    const review = await startSession(project.id, { name: "Review", fromStepId: before.steps[1].id });
+    assert.equal(review.kind, "session");
+    assert.equal(review.startedAt, before.steps[1].createdAt);
+    assert.equal(review.endedAt, null);
     const timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.steps.map((step) => step.id), before.map((step) => step.id), "same steps, same order");
-    assert.deepEqual(timeline.steps.map((step) => step.sessionId), [sessions[0].id, sessions[1].id, sessions[1].id, sessions[2].id]);
-    assert.deepEqual(timeline.steps.map((step) => [step.title, step.createdAt, step.domainId]), before.map((step) => [step.title, step.createdAt, step.domainId]));
-    assert.deepEqual(await stored(view.id), content, "the model is untouched");
-    // Earlier states are what they were: sessions are a grouping, not history.
-    assert.deepEqual((await timelineFlowAt(project.id, view.id, before[1].id)).nodes.length, 1);
+    assert.deepEqual(await sessionNames(project.id), ["Session 1", "Review", "Review"]);
+    assert.equal(timeline.sessions[0].endedAt, before.steps[0].createdAt, "the session before ends at the last step it kept");
+    // Only the session changed: same steps, same order, same model.
+    assert.deepEqual(timeline.steps.map((step) => ({ ...step, sessionId: 0 })), before.steps.map((step) => ({ ...step, sessionId: 0 })));
+    assert.deepEqual(await stored(view.id), content);
+
+    await save(view.id, [el(id("a"), "A")], [], 2000);
+    assert.equal((await lastStep(project.id)).sessionId, review.id, "new steps go into it");
   });
 
-  test("several steps move at once, also from different sessions; those already there do not count", async () => {
+  test("later sessions stay as they are, and a session split off an earlier one is closed", async () => {
     const { project, sessions, steps: before } = await threeSessions();
-    const result = await moveSteps(project.id, { stepIds: [before[3].id, before[0].id, before[2].id], sessionId: sessions[1].id });
-    assert.equal(result.moved, 2);
-    assert.deepEqual((await steps(project.id)).map((step) => step.sessionId), [sessions[1].id, sessions[0].id, sessions[1].id, sessions[1].id]);
-
-    const again = await moveSteps(project.id, { stepIds: [before[2].id], sessionId: sessions[1].id });
-    assert.equal(again.moved, 0);
-  });
-
-  test("a closed session that loses all its steps is removed; the open one stays and waits", async () => {
-    const { project, view, id, sessions, steps: before } = await threeSessions();
-    // "Design" is closed and has one step.
-    await moveSteps(project.id, { stepIds: [before[2].id], sessionId: sessions[0].id });
-    let timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessions.map((session) => session.name), ["Session 1", "Review"]);
-
-    // "Review" is open: emptied, it stays and takes the next step.
-    await moveSteps(project.id, { stepIds: [before[3].id], sessionId: sessions[0].id });
-    timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessions.map((session) => session.name), ["Session 1", "Review"]);
-    assert.ok(timeline.steps.every((step) => step.sessionId === sessions[0].id));
-    await save(view.id, [el(id("a"), "A"), el(id("z"), "Z", 500)], [], SESSION_IDLE_MS * 3);
-    assert.equal((await lastStep(project.id)).sessionId, sessions[2].id);
-  });
-
-  test("a session group that was only the removed session goes with it", async () => {
-    const { project, sessions, steps: before } = await threeSessions();
-    await createSessionGroup(project.id, { name: "Only design", sessionIds: [sessions[1].id] });
-    const both = await createSessionGroup(project.id, { name: "Start", sessionIds: [sessions[0].id] });
-    await moveSteps(project.id, { stepIds: [before[2].id], sessionId: sessions[0].id });
+    const kickOff = await startSession(project.id, { name: "Kick-off", fromStepId: before[1].id });
+    assert.equal(kickOff.startedAt, before[1].createdAt);
+    assert.equal(kickOff.endedAt, before[1].createdAt);
+    assert.deepEqual(await sessionNames(project.id), ["Session 1", "Kick-off", "Design", "Review"]);
     const timeline = await getTimeline(project.id);
-    assert.deepEqual(timeline.sessionGroups.map((entry) => entry.id), [both.id]);
-    assert.deepEqual(timeline.sessions.map((session) => session.name), ["Session 1", "Review"]);
+    assert.deepEqual(timeline.sessions.filter((session) => session.endedAt === null).map((session) => session.id), [sessions[2].id]);
+    assert.deepEqual(timeline.sessions.slice(1, 3), sessions.slice(1), "Design and Review are untouched");
   });
 
-  test("steps move into a new session made for them, which spans them and is closed", async () => {
-    const { project, sessions, steps: before } = await threeSessions();
-    const result = await moveSteps(project.id, { stepIds: [before[1].id, before[2].id], newSessionName: "Pairing with Rainer" });
-    assert.equal(result.moved, 2);
-    assert.equal(result.session.name, "Pairing with Rainer");
-    assert.equal(result.session.kind, "session");
-    assert.equal(result.session.startedAt, before[1].createdAt);
-    assert.equal(result.session.endedAt, before[2].createdAt);
-
-    const timeline = await getTimeline(project.id);
-    // "Design" lost its only step and is gone; "Session 1" keeps the diagram's creation.
-    assert.deepEqual(timeline.sessions.map((session) => session.name), ["Session 1", "Review", "Pairing with Rainer"]);
-    assert.deepEqual(timeline.steps.map((step) => step.sessionId), [sessions[0].id, result.session.id, result.session.id, sessions[2].id]);
-    assert.equal(timeline.sessions.filter((session) => session.endedAt === null).length, 1, "the open session is still the open one");
+  test("a session that keeps no step is replaced; without a name the new one is numbered", async () => {
+    const { project, steps: before } = await threeSessions();
+    await startSession(project.id, { name: "Workshop", fromStepId: before[2].id });
+    assert.deepEqual((await getTimeline(project.id)).sessions.map((session) => session.name).sort(), ["Review", "Session 1", "Workshop"]);
+    const unnamed = await startSession(project.id, { fromStepId: before[3].id });
+    assert.equal(unnamed.name, "Session 4");
+    assert.equal(unnamed.endedAt, null, "Review was the open one");
+    assert.deepEqual(await sessionNames(project.id), ["Session 1", "Session 1", "Workshop", "Session 4"]);
   });
 
-  test("new steps go on into the open session after a move, and merge as before", async () => {
-    const { project, view, id, sessions, steps: before } = await threeSessions();
-    await moveSteps(project.id, { stepIds: [before[3].id], newSessionName: "Split off" });
-    await save(view.id, [el(id("a"), "A", 7), el(id("b"), "B", 100), el(id("c"), "C", 200)], [], 2000);
-    await save(view.id, [el(id("a"), "A", 9), el(id("b"), "B", 100), el(id("c"), "C", 200)], [], 2000);
-    const timeline = await getTimeline(project.id);
-    assert.equal(timeline.steps.length, before.length + 1, "the two moves of A are one step");
-    assert.equal(timeline.steps.at(-1)!.sessionId, sessions[2].id);
+  test("a session waiting for its first step still gets the next one", async () => {
+    const { project, view, id, steps: before } = await threeSessions();
+    const waiting = await startSession(project.id, { name: "Tomorrow" });
+    const split = await startSession(project.id, { name: "Late", fromStepId: before[3].id });
+    assert.notEqual(split.endedAt, null);
+    await save(view.id, [el(id("a"), "A")], [], 2000);
+    assert.equal((await lastStep(project.id)).sessionId, waiting.id);
   });
 
-  test("restoring still works across moved steps", async () => {
+  test("a session begins earlier: it takes the last steps of the session before it", async () => {
     const { project, view, sessions, steps: before } = await threeSessions();
+    const design = await updateGroup(project.id, sessions[1].id, { fromStepId: before[1].id });
+    assert.equal(design.name, "Design");
+    assert.equal(design.startedAt, before[1].createdAt);
+    assert.equal(design.endedAt, sessions[1].endedAt);
+    assert.deepEqual(await sessionNames(project.id), ["Session 1", "Design", "Design", "Review"]);
+    assert.equal((await getTimeline(project.id)).sessions[0].endedAt, before[0].createdAt);
+
+    // From its first step on: the session before is gone.
+    await updateGroup(project.id, sessions[1].id, { fromStepId: before[0].id, name: "Design week" });
+    assert.deepEqual((await getTimeline(project.id)).sessions.map((session) => session.name), ["Design week", "Review"]);
+    // Earlier states and restoring do not depend on sessions.
     const atSecond = await asOf(project.id, view.id, before[1].id);
-    await moveSteps(project.id, { stepIds: [before[1].id, before[3].id], sessionId: sessions[1].id });
     await restoreTimeline(project.id, before[1].id);
     assert.deepEqual(await stored(view.id), atSecond);
     await assertProjectValid(project.id);
   });
 
-  test("what moving steps cannot do", async () => {
+  test("steps that are not neighbours, from when single steps could be moved, stay where they are", async () => {
+    const { project, sessions, steps: before } = await threeSessions();
+    // Session 1 holds steps 1, 2 and 4; Design step 3. Review is open and has none.
+    await db.update(timelineSteps).set({ sessionId: sessions[0].id }).where(eq(timelineSteps.id, before[3].id));
+    await startSession(project.id, { name: "Split", fromStepId: before[1].id });
+    assert.deepEqual(await sessionNames(project.id), ["Session 1", "Split", "Design", "Session 1"]);
+    assert.equal((await getTimeline(project.id)).sessions.find((session) => session.name === "Session 1")!.endedAt, before[3].createdAt);
+  });
+
+  test("what cannot begin at a step", async () => {
     const { project, sessions, steps: before } = await threeSessions();
     const other = await threeSessions();
     const domain = await startDomain(project.id, { name: "Conceptual" });
-    const group = await createSessionGroup(project.id, { name: "Group", sessionIds: [sessions[0].id] });
+    const waiting = await startSession(project.id, { name: "Tomorrow" });
     const snapshot = await getTimeline(project.id);
 
-    await rejects(() => moveSteps(project.id, { stepIds: [before[1].id, other.steps[1].id], sessionId: sessions[1].id }), 404, /Step not found/);
-    await rejects(() => moveSteps(project.id, { stepIds: [987654321], sessionId: sessions[1].id }), 404, /Step not found/);
-    await rejects(() => moveSteps(project.id, { stepIds: [before[1].id], sessionId: other.sessions[0].id }), 404, /Session not found/);
-    await rejects(() => moveSteps(project.id, { stepIds: [before[1].id], sessionId: domain.id }), 404, /Session not found/);
-    await rejects(() => moveSteps(project.id, { stepIds: [before[1].id], sessionId: group.id }), 404, /Session not found/);
-    await rejects(() => moveSteps(project.id, { stepIds: [before[1].id], sessionId: 987654321 }), 404, /Session not found/);
-    await rejects(() => moveSteps(project.id, { stepIds: [other.steps[0].id], newSessionName: "Stolen" }), 404, /Step not found/);
-    await rejects(() => moveSteps(987654321, { stepIds: [before[1].id], sessionId: sessions[1].id }), 404, /Project not found/);
+    await rejects(() => startSession(project.id, { fromStepId: other.steps[1].id }), 404, /Step not found/);
+    await rejects(() => startSession(project.id, { fromStepId: 987654321 }), 404, /Step not found/);
+    await rejects(() => startSession(987654321, { fromStepId: before[1].id }), 404, /Project not found/);
+    await rejects(() => updateGroup(project.id, sessions[1].id, { fromStepId: other.steps[1].id }), 404, /Step not found/);
+    await rejects(() => updateGroup(project.id, other.sessions[1].id, { fromStepId: before[1].id }), 404, /Group not found/);
+    await rejects(() => updateGroup(project.id, domain.id, { fromStepId: before[1].id }), 400, /Only a session/);
+    await rejects(() => updateGroup(project.id, sessions[1].id, { fromStepId: before[2].id }), 400, /before the session's first/);
+    await rejects(() => updateGroup(project.id, sessions[1].id, { fromStepId: before[3].id }), 400, /before the session's first/);
+    await rejects(() => updateGroup(project.id, waiting.id, { fromStepId: before[1].id }), 400, /before the session's first/);
+    await rejects(() => updateGroup(project.id, sessions[2].id, { fromStepId: before[1].id, name: "All" }), 400, /Another session lies between/);
 
-    assert.deepEqual(await getTimeline(project.id), snapshot, "a refused move moves nothing and makes no session");
+    assert.deepEqual(await getTimeline(project.id), snapshot, "a refused request changes nothing");
     assert.deepEqual((await getTimeline(other.project.id)).steps, other.steps);
   });
 });

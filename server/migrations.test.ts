@@ -188,3 +188,39 @@ test("both tutorial projects are marked with the one tutorial template", async (
   const rows = (await run(`SELECT id, template_id FROM projects ORDER BY id`)).rows as Array<{ template_id: string | null }>;
   assert.deepEqual(rows.map((row) => row.template_id), ["tutorial", "tutorial", null, "system-context"]);
 });
+
+test("sessions of a session group keep the group's name in front of their own", async (t) => {
+  const upTo0015 = await mkdtemp(path.join(tmpdir(), "symlit-migrations-"));
+  t.after(() => rm(upTo0015, { recursive: true, force: true }));
+  await cp(MIGRATIONS_DIR, upTo0015, { recursive: true });
+  const journalPath = path.join(upTo0015, "meta", "_journal.json");
+  const journal = JSON.parse(await readFile(journalPath, "utf8"));
+  journal.entries = journal.entries.filter((entry: { tag: string }) => entry.tag < "0016");
+  await writeFile(journalPath, JSON.stringify(journal));
+
+  const db = await openDatabase({ driver: "pglite", dataDir: null }, { migrationsDir: upTo0015 });
+  t.after(() => db.close());
+  const run = (query: string) => db.db.execute(sql.raw(query));
+  await run(`INSERT INTO users (id, username) VALUES (1, 'local')`);
+  await run(`INSERT INTO projects (id, user_id, name) VALUES (1, 1, 'p')`);
+  await run(`INSERT INTO timeline_groups (id, project_id, kind, name, parent_id) VALUES
+    (1, 1, 'session-group', 'Workshop week', NULL), (2, 1, 'session', 'Kick-off', 1), (3, 1, 'session', 'Design review', 1),
+    (4, 1, 'session', 'Session 3', NULL), (5, 1, 'domain', 'Conceptual', NULL)`);
+  await run(`INSERT INTO timeline_steps (id, project_id, kind, title, ops, session_id, domain_id) VALUES
+    (1, 1, 'layout', 'one', '[]', 2, 5), (2, 1, 'layout', 'two', '[]', 3, 5), (3, 1, 'layout', 'three', '[]', 4, NULL)`);
+
+  const { migrate } = await import("drizzle-orm/pglite/migrator");
+  await migrate(db.db as never, { migrationsFolder: MIGRATIONS_DIR });
+
+  assert.deepEqual((await run(`SELECT id, kind, name FROM timeline_groups ORDER BY id`)).rows, [
+    { id: 2, kind: "session", name: "Workshop week: Kick-off" },
+    { id: 3, kind: "session", name: "Workshop week: Design review" },
+    { id: 4, kind: "session", name: "Session 3" },
+    { id: 5, kind: "domain", name: "Conceptual" },
+  ]);
+  assert.deepEqual((await run(`SELECT id, session_id, domain_id FROM timeline_steps ORDER BY id`)).rows, [
+    { id: 1, session_id: 2, domain_id: 5 },
+    { id: 2, session_id: 3, domain_id: 5 },
+    { id: 3, session_id: 4, domain_id: null },
+  ]);
+});

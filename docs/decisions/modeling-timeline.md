@@ -42,12 +42,14 @@ documentation: `docs/wiki/Timeline.md`.
 - **Groups.** Every step belongs to one session and at most one domain phase; both are rows of
   `timeline_groups`. Sessions roll over on the server after `SESSION_IDLE_MS` without a step.
   Domain phases are sequential: starting one ends the one before, optionally from an earlier step.
-- **Session groups and moved steps are bookkeeping, not history.** A session group is a
-  `timeline_groups` row of kind `session-group`; a session points to it with `parent_id`. Moving a
-  step changes its `session_id` and nothing else: the order of steps is their `id`, so every earlier
-  state stays what it was. Both can leave a group without content (a session group without
-  sessions, a closed session without steps); such a group is removed in the same transaction. The
-  open session is kept when emptied, because it is where the next step goes.
+- **Two kinds of groups are enough (#580).** Session groups and moving single steps were removed: a phase
+  takes any name and spans several sessions. Migration 0016 puts a group's name in front of the names
+  of its sessions.
+- **Where a session begins is bookkeeping, not history.** A session can be started at an earlier step:
+  it takes the steps from there to the next session, so later sessions keep their names (a phase
+  takes every later step). A session can also be made to begin at a step of the session before it.
+  Only the `session_id` of steps changes: their order is their `id`, so every earlier state stays what it
+  was. A closed session left without steps is removed in the same transaction.
 - **Looking back replaces the editor.** While the marker is moved back, `ProjectView` renders
   `TimelinePreviewCanvas` (its own diagram store, nothing editable) instead of `DiagramCanvas`,
   and asks for unsaved changes to be saved first. The editor remounts from the stored diagram on
@@ -75,6 +77,5 @@ Tested in `server/services/timeline-engine.test.ts` (pure), `server/services/tim
   keeps its steps.
 - **T8** Requests for steps, groups or diagrams of another project answer 403/404 and change
   nothing.
-- **T9** Moving steps to another session changes neither their order nor the model nor any
-  earlier state; a session is in at most one session group, and dissolving a group keeps its
-  sessions.
+- **T9** Starting a session at an earlier step, or letting one begin there, changes neither the order of
+  the steps nor the model nor any earlier state, and leaves later sessions as they are.

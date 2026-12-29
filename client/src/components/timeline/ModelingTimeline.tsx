@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { formatDayAndTime } from "@/lib/dates";
 import {
   ArrowLeftRight,
@@ -12,7 +12,6 @@ import {
   Flag,
   History,
   Link2,
-  ListChecks,
   Loader2,
   MinusSquare,
   Move,
@@ -49,7 +48,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useRestoreTimeline, useTimeline } from "@/hooks/use-timeline";
 import { modelChangeNotes } from "@/lib/model-change-notes";
 import { cn } from "@/lib/utils";
-import { DomainPhaseMenu, GroupEditor, MoveStepsMenu, SessionMenu } from "./TimelineGroupForms";
+import { DomainPhaseMenu, GroupEditor, SessionMenu } from "./TimelineGroupForms";
 
 /** Width of one step on the track, in pixels. */
 const SLOT = 28;
@@ -107,11 +106,6 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [confirmingRestore, setConfirmingRestore] = useState(false);
   const [hovered, setHovered] = useState<number | null>(null);
-  /** Choosing steps (to move them to another session) instead of moving the marker. */
-  const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<number[]>([]);
-  /** The step chosen last: Shift-click chooses everything from it to the clicked step. */
-  const selectionAnchor = useRef<number | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
 
   const steps = useMemo(() => timeline?.steps ?? [], [timeline]);
@@ -119,17 +113,11 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
   /** Older steps exist that are not listed: the first listed step is not the project's first. */
   const hasEarlier = totalSteps > steps.length;
   const numberOffset = totalSteps - steps.length;
-  const sessions = useMemo(() => timeline?.sessions ?? [], [timeline]);
-  const sessionGroups = useMemo(() => timeline?.sessionGroups ?? [], [timeline]);
   const sessionSpans = useMemo(() => timelineSpans(steps, "session"), [steps]);
-  const sessionGroupSpans = useMemo(() => timelineSpans(steps, "session-group", sessions), [steps, sessions]);
-  // The lane of session groups is only there when there are any: one lane less to look at otherwise.
-  const hasSessionGroups = sessionGroups.length > 0;
-  const laneOffset = hasSessionGroups ? LANE : 0;
   const domainSpans = useMemo(() => timelineSpans(steps, "domain"), [steps]);
   const groupsById = useMemo(() => {
     const map = new Map<number, TimelineGroup>();
-    for (const group of [...(timeline?.sessions ?? []), ...(timeline?.sessionGroups ?? []), ...(timeline?.domains ?? [])]) {
+    for (const group of [...(timeline?.sessions ?? []), ...(timeline?.domains ?? [])]) {
       map.set(group.id, group);
     }
     return map;
@@ -140,6 +128,9 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
   // Index of the step the marker stands after: -1 before the first, the last one in the present.
   const markerIndex = marker === null ? steps.length - 1 : marker === 0 ? -1 : steps.findIndex((step) => step.id === marker);
   const markerStep = marker !== null && marker !== 0 ? (steps[markerIndex] ?? null) : null;
+  /** The session after the marker's: it can be made to begin at the marker's step. */
+  const nextSessionStep = markerStep ? steps.slice(markerIndex).find((step) => step.sessionId !== markerStep.sessionId) : undefined;
+  const nextSession = nextSessionStep ? groupsById.get(nextSessionStep.sessionId) : undefined;
   const rolledBack = rolledBackCount(steps, marker);
   const lookingBack = marker !== null;
 
@@ -168,49 +159,12 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
     });
   };
 
-  // Steps that are gone (merged away) cannot stay chosen.
-  const selectedNow = useMemo(() => selected.filter((id) => steps.some((step) => step.id === id)), [selected, steps]);
-
-  const stopSelecting = () => {
-    setSelecting(false);
-    setSelected([]);
-    selectionAnchor.current = null;
-  };
-
-  /** Chooses or un-chooses a step; with `range`, every step from the last chosen one to this one. */
-  const toggleSelected = (index: number, range: boolean) => {
-    const anchor = selectionAnchor.current;
-    if (range && anchor !== null && anchor !== index) {
-      const [from, to] = anchor < index ? [anchor, index] : [index, anchor];
-      const ids = steps.slice(from, to + 1).map((step) => step.id);
-      setSelected((current) => Array.from(new Set([...current, ...ids])));
-    } else {
-      const id = steps[index].id;
-      setSelected((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
-    }
-    selectionAnchor.current = index;
-  };
-
-  const startSelecting = (index?: number) => {
-    // Choosing steps is done in the present: the canvas goes back to the editor.
-    onMarkerChange(null);
-    setSelecting(true);
-    if (index !== undefined) toggleSelected(index, false);
-  };
-
   const move = (direction: -1 | 1) => onMarkerChange(moveTimelineMarker(steps, marker, direction, hasEarlier));
   const selectStep = (index: number) => onMarkerChange(index >= steps.length - 1 ? null : steps[index].id);
 
   const onTrackKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // Keys pressed in a group's popover reach here too (it is rendered from the track): they are not for the marker.
     if (!trackRef.current?.contains(event.target as Node)) return;
-    if (selecting) {
-      if (event.key === "Escape") {
-        stopSelecting();
-        event.preventDefault();
-      }
-      return;
-    }
     if (event.key === "ArrowLeft") move(-1);
     else if (event.key === "ArrowRight") move(1);
     else if (event.key === "Home") onMarkerChange(hasEarlier ? (steps[0]?.id ?? null) : steps.length ? 0 : null);
@@ -328,19 +282,6 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
             >
               <SkipForward className="h-3.5 w-3.5" />
             </Button>
-            <Button
-              variant={selecting ? "secondary" : "ghost"}
-              size="icon"
-              className="h-7 w-7"
-              onClick={() => (selecting ? stopSelecting() : startSelecting())}
-              disabled={steps.length === 0}
-              title={selecting ? "Stop choosing steps" : "Choose steps (to move them to another session)"}
-              aria-label={selecting ? "Stop choosing steps" : "Choose steps"}
-              aria-pressed={selecting}
-              data-testid="button-timeline-select"
-            >
-              <ListChecks className="h-3.5 w-3.5" />
-            </Button>
             <span className="ml-1 text-[11px] text-muted-foreground" data-testid="timeline-step-count">
               {stepCount}
             </span>
@@ -376,11 +317,7 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
               <div className="font-medium text-foreground">Before the first step</div>
             ) : (
               <div className="text-muted-foreground">
-                {steps.length === 0
-                  ? "Saved changes appear here as steps."
-                  : selecting
-                    ? "Choosing steps. Shift-click takes a range."
-                    : "Now. Click a step to look back."}
+                {steps.length === 0 ? "Saved changes appear here as steps." : "Now. Click a step to look back."}
               </div>
             )}
           </div>
@@ -408,21 +345,11 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
               </Button>
             </div>
           ) : (
-            <div className="relative" style={{ width: (steps.length + 1) * SLOT + 8, height: 68 + laneOffset }} data-selecting={selecting}>
+            <div className="relative" style={{ width: (steps.length + 1) * SLOT + 8, height: 68 }}>
               <GroupLane kind="domain" top={0} spans={domainSpans} groupsById={groupsById} projectId={projectId} />
-              {hasSessionGroups && (
-                <GroupLane kind="session-group" top={LANE} spans={sessionGroupSpans} groupsById={groupsById} projectId={projectId} />
-              )}
-              <GroupLane
-                kind="session"
-                top={LANE + laneOffset}
-                spans={sessionSpans}
-                groupsById={groupsById}
-                projectId={projectId}
-                sessionGroups={sessionGroups}
-              />
+              <GroupLane kind="session" top={LANE} spans={sessionSpans} groupsById={groupsById} projectId={projectId} />
 
-              <div className="absolute left-0 flex h-[28px] items-center" style={{ top: 38 + laneOffset }}>
+              <div className="absolute left-0 flex h-[28px] items-center" style={{ top: 38 }}>
                 <button
                   type="button"
                   className={cn(
@@ -448,12 +375,7 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
                     isMarker={lookingBack && index === markerIndex}
                     rolledBack={index > markerIndex}
                     inOtherDiagram={viewId !== undefined && step.viewId !== null && step.viewId !== viewId}
-                    selected={selectedNow.includes(step.id)}
-                    onSelect={(event) => {
-                      if (selecting) toggleSelected(index, event.shiftKey);
-                      else if (event.ctrlKey || event.metaKey) startSelecting(index);
-                      else selectStep(index);
-                    }}
+                    onSelect={() => selectStep(index)}
                     onHover={setHovered}
                   />
                 ))}
@@ -479,14 +401,7 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
         {/* Looking back: restore or return. Otherwise: the groups new steps go into. */}
         <div className="order-2 flex shrink-0 flex-col justify-between gap-1 md:order-3 md:w-[15rem]">
           <div className="flex items-center justify-end gap-1">
-            {selecting ? (
-              <>
-                <MoveStepsMenu projectId={projectId} stepIds={selectedNow} sessions={sessions} onMoved={stopSelecting} />
-                <Button variant="outline" size="sm" className="h-7 min-h-0 px-2.5" onClick={stopSelecting} data-testid="button-timeline-select-done">
-                  Done
-                </Button>
-              </>
-            ) : lookingBack ? (
+            {lookingBack ? (
               <>
                 <Button
                   size="sm"
@@ -504,7 +419,7 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
               </>
             ) : (
               <>
-                <SessionMenu projectId={projectId} current={currentSession} sessions={sessions} />
+                <SessionMenu projectId={projectId} current={currentSession} />
                 <DomainPhaseMenu projectId={projectId} current={currentDomain} />
               </>
             )}
@@ -521,19 +436,18 @@ export function ModelingTimeline({ projectId, viewId, marker, onMarkerChange, vi
               <ChevronDown className="h-4 w-4" />
             </Button>
           </div>
-          <div className="flex items-center justify-end gap-2 text-[11px] text-muted-foreground">
-            {selecting ? (
-              <span className="truncate text-sky-700" data-testid="timeline-selected-count">
-                {selectedNow.length === 0
-                  ? "Click steps to choose them"
-                  : `${selectedNow.length} ${selectedNow.length === 1 ? "step" : "steps"} chosen`}
-              </span>
-            ) : lookingBack ? (
+          <div className="flex flex-col items-end gap-0.5 text-[11px] text-muted-foreground">
+            {lookingBack ? (
               <>
                 <span className="truncate text-violet-700" data-testid="timeline-rolled-back">
                   {rolledBack} {rolledBack === 1 ? "later step" : "later steps"} hidden
                 </span>
-                {markerStep && <DomainPhaseMenu projectId={projectId} current={currentDomain} fromStep={markerStep} compact />}
+                {markerStep && (
+                  <div className="flex items-center gap-2">
+                    <SessionMenu projectId={projectId} current={currentSession} fromStep={markerStep} next={nextSession} />
+                    <DomainPhaseMenu projectId={projectId} current={currentDomain} fromStep={markerStep} compact />
+                  </div>
+                )}
               </>
             ) : (
               hasEarlier && <span className="truncate">Showing the newest {steps.length}</span>
@@ -578,7 +492,6 @@ function StepButton({
   isMarker,
   rolledBack,
   inOtherDiagram,
-  selected,
   onSelect,
   onHover,
 }: {
@@ -587,9 +500,7 @@ function StepButton({
   isMarker: boolean;
   rolledBack: boolean;
   inOtherDiagram: boolean;
-  /** Chosen, while steps are being chosen. */
-  selected: boolean;
-  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+  onSelect: () => void;
   onHover: (stepId: number | null) => void;
 }) {
   const look = STEP_LOOK[step.kind] ?? STEP_LOOK.layout;
@@ -605,7 +516,6 @@ function StepButton({
           rolledBack && "opacity-35 grayscale",
           inOtherDiagram && !rolledBack && "opacity-70",
           isMarker && "ring-2 ring-violet-500 ring-offset-1",
-          selected && "opacity-100 ring-2 ring-sky-500 ring-offset-1",
         )}
         onClick={onSelect}
         onMouseEnter={() => onHover(step.id)}
@@ -615,8 +525,6 @@ function StepButton({
         title={label}
         aria-label={label}
         aria-current={isMarker ? "step" : undefined}
-        aria-pressed={selected || undefined}
-        data-selected={selected}
         data-testid="timeline-step"
         data-step-id={step.id}
         data-step-kind={step.kind}
@@ -640,15 +548,12 @@ function GroupLane({
   spans,
   groupsById,
   projectId,
-  sessionGroups,
 }: {
-  kind: "session" | "domain" | "session-group";
+  kind: "session" | "domain";
   top: number;
   spans: ReturnType<typeof timelineSpans>;
   groupsById: Map<number, TimelineGroup>;
   projectId: number;
-  /** For the lane of sessions: the groups a session can be put in. */
-  sessionGroups?: TimelineGroup[];
 }) {
   return (
     <>
@@ -663,7 +568,7 @@ function GroupLane({
           ...(kind === "domain" && group.color ? { backgroundColor: `${group.color}33`, borderColor: group.color } : {}),
         };
         return (
-          <GroupEditor key={`${group.id}-${span.start}`} projectId={projectId} group={group} sessionGroups={sessionGroups}>
+          <GroupEditor key={`${group.id}-${span.start}`} projectId={projectId} group={group}>
             <button
               type="button"
               className={cn(
@@ -672,12 +577,10 @@ function GroupLane({
                   ? index % 2 === 0
                     ? "border-slate-300 bg-slate-200 text-slate-700"
                     : "border-slate-300 bg-slate-100 text-slate-700"
-                  : kind === "session-group"
-                    ? "border-slate-600 bg-slate-600 text-white"
-                    : "border-slate-300 bg-slate-100 text-slate-800",
+                  : "border-slate-300 bg-slate-100 text-slate-800",
               )}
               style={style}
-              title={`${kind === "domain" ? "Domain phase" : kind === "session" ? "Session" : "Session group"}: ${group.name}`}
+              title={`${kind === "domain" ? "Domain phase" : "Session"}: ${group.name}`}
               data-testid={`timeline-${kind}-group`}
               data-group-id={group.id}
             >
