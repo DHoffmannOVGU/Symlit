@@ -40,6 +40,29 @@ test("a line let go on the empty canvas makes an ordinary element, and Ctrl+A se
   await expect(page.getByTestId("help-words")).toContainText("A type is a kind of thing");
 });
 
+test("a line let go beside a handle relates the two elements and does not ask for a new one", async ({ page, request }) => {
+  const created = await createProjectWithViews(request, {
+    name: unique("Pumps"), projectType: "instance",
+    views: [{ name: "Main", nodes: [part("Tank", 0), part("Pump", 500)], edges: [] }],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await waitForStillCanvas(page);
+  const middle = async (name: string, side: string) => {
+    const box = (await card(page, name).locator(`.react-flow__handle[data-handlepos="${side}"]`).first().boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const [from, to] = [await middle("Tank", "right"), await middle("Pump", "left")];
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  // Near enough for the line to snap to the handle, on the empty canvas all the same.
+  await page.mouse.move(to.x - 18, to.y, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+  await expect(page.getByText("Create element", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".react-flow__node")).toHaveCount(2);
+});
+
 test("the table says it shows one diagram, and stays open in the next", async ({ page, request }) => {
   const created = await createProjectWithViews(request, {
     name: unique("Wind farm"), projectType: "instance",

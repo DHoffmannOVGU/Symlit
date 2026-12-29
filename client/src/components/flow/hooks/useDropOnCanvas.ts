@@ -102,7 +102,7 @@ export function useDropOnCanvas() {
   }, [connectingFromNodeId]);
 
   const handleConnectEnd = useCallback(
-    (event: MouseEvent | TouchEvent) => {
+    (event: MouseEvent | TouchEvent, connected = false) => {
       setConnectingFromNodeId(null);
       const target = event?.target as Element | null;
       const overCanvas = !!target?.closest?.(".react-flow, .react-flow__renderer, .react-flow__pane");
@@ -113,7 +113,7 @@ export function useDropOnCanvas() {
       const point = { x: at.clientX, y: at.clientY };
       const start = startPointRef.current;
       const led = !!start && Math.hypot(point.x - start.x, point.y - start.y) >= EDGE_CREATE_DISTANCE_PX;
-      if (!overCanvas || overElement || !source || !(rested || led)) {
+      if (connected || !overCanvas || overElement || !source || !(rested || led)) {
         setSource(null);
         return;
       }

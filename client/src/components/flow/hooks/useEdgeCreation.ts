@@ -93,7 +93,8 @@ export function useEdgeCreation(options: {
     (event: MouseEvent | TouchEvent, state?: FinalConnectionState) => {
       const onCard = connectionToCard(event, state);
       if (onCard) handleConnect(onCard);
-      endOnCanvas(event);
+      // Let go beside a handle, the line has snapped to it and is drawn: nothing to create.
+      endOnCanvas(event, state?.isValid === true);
     },
     [endOnCanvas, handleConnect],
   );
