@@ -3,6 +3,7 @@ import type { Request, RequestHandler, Response } from "express";
 import type { AuthProvider } from "./auth";
 import type { User } from "@shared/schema";
 import type { BrowserAuthConfig } from "./config";
+import { hourlyLimit } from "./hourly-limit";
 import { readCookie, returnPath, setCookie, sign, userKey, verify } from "./session-cookie";
 import { storage } from "./storage";
 
@@ -30,23 +31,7 @@ type WorkspaceCookie = { uid: number; key?: string; iat: number; exp: number };
  */
 export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
   // New workspaces per address and hour, so a script cannot fill the database.
-  const created = new Map<string, number[]>();
-  const mayCreate = (address: string) => {
-    const now = Date.now();
-    const recent = (created.get(address) ?? []).filter((at) => now - at < 3_600_000);
-    if (recent.length >= config.newWorkspacesPerHour) {
-      created.set(address, recent);
-      return false;
-    }
-    recent.push(now);
-    created.set(address, recent);
-    if (created.size > 10_000) {
-      for (const [key, times] of created) {
-        if (times.every((at) => now - at >= 3_600_000)) created.delete(key);
-      }
-    }
-    return true;
-  };
+  const mayCreate = hourlyLimit(config.newWorkspacesPerHour);
 
   const writeCookie = (req: Request, res: Response, user: User) => {
     const now = Date.now();
@@ -83,7 +68,7 @@ export function createBrowserAuth(config: BrowserAuthConfig): AuthProvider {
       const existing = readWorkspace(req);
       const then = returnPath(req.query.then);
       if (await userOf(existing)) return res.redirect(then);
-      if (!mayCreate(req.ip ?? "unknown")) {
+      if (!mayCreate(req.ip)) {
         return res
           .status(429)
           .type("text/plain")

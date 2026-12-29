@@ -71,12 +71,16 @@ that its Agent set up, so `browser` or `oidc` is the safer choice.
 | `HOST` / `PORT` | all hosted | `0.0.0.0` and the port the platform gives. |
 | `SYMLIT_ALLOWED_HOSTS` | all hosted | The public host name(s). Replit's `REPLIT_DOMAINS` and `REPLIT_DEV_DOMAIN` and the host of `SYMLIT_PUBLIC_URL` are added on their own. |
 | `SYMLIT_NEW_WORKSPACES_PER_HOUR` | `browser` | Default 20 per address. |
+| `SYMLIT_AI_REQUESTS_PER_HOUR` | with `GEMINI_API_KEY` | Requests to the [AI assistant](AI-Assistant) one address may send per hour, default 20: everybody uses the server's key. |
 | `SYMLIT_PUBLIC_URL` | `oidc` | The address people open, e.g. `https://symlit.example.org`. |
 | `SYMLIT_OIDC_ISSUER` | `oidc` | The provider's issuer URL. |
 | `SYMLIT_OIDC_CLIENT_ID` / `SYMLIT_OIDC_CLIENT_SECRET` | `oidc` | The client registered for Symlit. Leave the secret empty for a public (PKCE-only) client. |
 | `SYMLIT_OIDC_SCOPES` | `oidc` | Default `openid email profile`. |
 | `SYMLIT_ALLOWED_EMAILS` | `oidc`, `replit` | Addresses and `@domains` that may sign in; empty allows all. |
 | `SYMLIT_SOURCE_URL` | all | The "Source code" link; see below. |
+
+The limits per address need exactly one proxy in front of the server (as on Replit), which says who
+is calling. They are counted by each running server on its own.
 
 The demo project is not created when hosting: it would belong to nobody.
 
