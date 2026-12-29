@@ -432,7 +432,8 @@ export function displayRuleCondition(
   } catch {
     // Not readable: show what can be shown.
     return stored
-      .replace(/\[attr:([^\]]+)\]/g, (match, id: string) => {
+      .replace(ATTRIBUTE_REFERENCES, (match, id: string) => {
+        if (!match.endsWith("]")) return match;
         const name = attributeName(id, null);
         return name ? `[${name}]` : match;
       })
@@ -464,6 +465,9 @@ export function displayRuleCondition(
   ]);
 }
 
+/** `[attr:<id>]` in a text; an unclosed one takes the rest, so that its end is looked for once. */
+const ATTRIBUTE_REFERENCES = /\[attr:([^\]]+)(?:\]|$)/g;
+
 /**
  * Rewrites the ids a stored condition holds (types, relationships), for a
  * rule that is copied or read from another project.
@@ -479,7 +483,8 @@ export function remapRuleIds(
 ): string {
   let next = stored;
   if (map.attributeName) {
-    next = next.replace(/\[attr:([^\]]+)\]/g, (match, id: string) => {
+    next = next.replace(ATTRIBUTE_REFERENCES, (match, id: string) => {
+        if (!match.endsWith("]")) return match;
       const name = map.attributeName!(id);
       return name === undefined ? match : `[${name}]`;
     });

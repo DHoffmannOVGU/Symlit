@@ -17,6 +17,7 @@
  * attribute without a unit fits anything. Nothing here changes a value: the
  * findings are warnings Validate shows.
  */
+import { unlessTooMuch, weightOf, Work } from "./calculation-work";
 import { literalValue, readFormula, readOptionsOf, scopedComparisons, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ReferenceScope, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
@@ -344,7 +345,11 @@ export class FormulaUnits {
   private memo = new Map<string, { result: InferredUnit; problems: string[] }>();
   private busy = new Set<string>();
 
-  constructor(private calculator: RelatedCalculator) {}
+  constructor(
+    private calculator: RelatedCalculator,
+    /** Counted apart from the calculator's, so that looking at the units leaves no value empty. */
+    private work = new Work(),
+  ) {}
 
   /** The unit an attribute's values are in: as entered, or worked out from its formula. */
   attributeUnit: AttributeUnit = (owner, attribute) => {
@@ -377,7 +382,11 @@ export class FormulaUnits {
       const warn = (message: string) => {
         if (!problems.includes(message)) problems.push(message);
       };
-      const result = inferUnit(node, this.sourcesOf(owner, attribute.id), warn);
+      // Where it takes too much, nothing is said about the units.
+      const result = unlessTooMuch(() => {
+        this.work.spend(weightOf(node));
+        return inferUnit(node, this.sourcesOf(owner, attribute.id), warn);
+      }, UNKNOWN);
       this.memo.set(key, { result, problems });
       return { result, problems };
     } finally {
@@ -393,7 +402,7 @@ export class FormulaUnits {
   /** What does not fit in a rule's condition, for an element it looks at (#410). */
   conditionProblems(owner: GraphElement, condition: Expr): string[] {
     const problems = new Set<string>();
-    checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message));
+    unlessTooMuch(() => checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message)), undefined);
     return Array.from(problems);
   }
 
@@ -414,12 +423,12 @@ export class FormulaUnits {
       related: (path, said) => this.related(isFollowed(path.path[0].selector) ? requirement : element, path, own, said),
       time: () => this.calculator.timeUnitOf(element.id),
     }));
-    for (const each of sources) checkCondition(check, each, warn);
+    for (const each of sources) unlessTooMuch(() => checkCondition(check, each, warn), undefined);
     for (const { left, right } of scopedComparisons(check).flatMap(({ node, related }) => (related ? [] : [node]))) {
       if (!right || fitsAnyUnit(left) === fitsAnyUnit(right)) continue;
       const read = fitsAnyUnit(left) ? right : left;
       const units = sources.flatMap((each, index) => {
-        const unit = inferUnit(read, each, () => {});
+        const unit = unlessTooMuch(() => inferUnit(read, each, () => {}), UNKNOWN);
         return unit.kind === "unit" ? [{ unit: unit.unit, element: elements[index] }] : [];
       });
       const [first] = units;
@@ -480,7 +489,10 @@ export class FormulaUnits {
     const nested = this.nested(own, warn);
     for (const condition of [step.where, node.kind === "quantified" ? node.has : null]) {
       if (!condition) continue;
-      for (const candidate of related) checkCondition(condition, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn);
+      for (const candidate of related) {
+        this.work.spend(4 + weightOf(condition));
+        checkCondition(condition, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn);
+      }
     }
     if (node.kind === "quantified") return UNKNOWN;
     if (node.fn === "count") return plain();
@@ -552,10 +564,10 @@ export class FormulaUnits {
   ): InferredUnit {
     // Each related element's value, in its units; they must agree to be added up.
     const nested = this.nested(own, warn);
-    const values = related.map((candidate) => ({
-      candidate,
-      unit: inferUnit(value, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn),
-    }));
+    const values = related.map((candidate) => {
+      this.work.spend(4 + weightOf(value));
+      return { candidate, unit: inferUnit(value, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn) };
+    });
     const withUnit = values.filter((value): value is { candidate: RelatedElement; unit: InferredUnit & { kind: "unit" } } => value.unit.kind === "unit");
     if (withUnit.length === 0) return values.some((value) => value.unit.kind === "plain") ? plain(values[0].unit.kind === "plain" ? values[0].unit.factor : 1) : UNKNOWN;
     const first = withUnit[0];

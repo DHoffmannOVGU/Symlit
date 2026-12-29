@@ -920,7 +920,9 @@ export function readAttributeKeys(
 ): Set<string> {
   const keys = new Set<string>();
   const addReferences = (text: string | undefined) => {
-    for (const match of (text ?? "").matchAll(/\[([^\]]+)\]/g)) {
+    // An unclosed bracket takes the rest, so that it is looked for once; the formula does not read then.
+    for (const match of (text ?? "").matchAll(/\[([^\]]+)(?:\]|$)/g)) {
+      if (!match[0].endsWith("]")) break;
       const reference = match[1].trim();
       if (reference.startsWith("attr:")) keys.add(`id:${reference.slice("attr:".length)}`);
       else if (reference) keys.add(`name:${reference.toLowerCase()}`);
