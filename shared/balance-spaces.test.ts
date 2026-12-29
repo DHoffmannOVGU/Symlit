@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { balanceIssues, balanceOf, notCountedText, readBalanceSpaces, type BalanceSpace } from "./balance-spaces";
+import { balanceIssues, balanceOf, formatCurveNumber, notCountedText, readBalanceSpaces, type BalanceSpace } from "./balance-spaces";
 import type { GraphAttribute, RelatedGraph } from "./related-formula";
 
 const number = (name: string, value: number | string, unit = "t/h"): GraphAttribute =>
@@ -92,6 +92,12 @@ test("balance spaces are read leniently from a file", () => {
   const spaces = readBalanceSpaces([loop, { id: "x" }, loop, { id: "second", name: "B" }]);
   assert.deepEqual(spaces.map((space) => space.id), ["loop", "second"]);
   assert.deepEqual(spaces[1].members, []);
+});
+
+test("what calculating in steps leaves of 0 reads 0 on a curve (#557)", () => {
+  const points = [{ value: 40 }, { value: null }, { value: 3e-12 }];
+  assert.equal(formatCurveNumber(3e-12, points), "0");
+  assert.notEqual(formatCurveNumber(3e-12, [{ value: 5e-12 }]), "0", "a small value among small ones is one");
 });
 
 test("a relationship at the edge without the attribute is named, with and without a loss (#605)", () => {

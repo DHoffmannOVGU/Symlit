@@ -7,6 +7,7 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import {
+  EDGE_CREATE_DISTANCE_PX,
   EDGE_CREATE_MARKER_DELAY_MS,
   EDGE_CREATE_MARKER_MOVE_THRESHOLD_PX,
 } from "../utils/edge-create";
@@ -65,13 +66,15 @@ export const ConnectionPreviewLine = ({
       ? "hsl(var(--muted-foreground))"
       : "hsl(var(--muted-foreground) / 0.35)";
   const [markerVisible, setMarkerVisible] = useState(false);
-  const { flowToScreenPosition } = useReactFlow();
+  const { flowToScreenPosition, getZoom } = useReactFlow();
+  // Far enough from its element, letting go asks at once; nearer, after a rest.
+  const led = Math.hypot(toX - fromX, toY - fromY) * getZoom() >= EDGE_CREATE_DISTANCE_PX;
   // Over a card, letting go relates to that card (connectionToCard) instead of creating an element.
   const isOverCard = () => {
     const point = flowToScreenPosition({ x: toX, y: toY });
     return !!document.elementFromPoint(point.x, point.y)?.closest(".react-flow__node");
   };
-  const showCreateMarker = inProgress && isValid !== true && markerVisible && !isOverCard();
+  const showCreateMarker = inProgress && isValid !== true && (markerVisible || led) && !isOverCard();
   const markerFill = "hsl(var(--background))";
   const markerStroke = "hsl(var(--muted-foreground))";
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);

@@ -327,6 +327,16 @@ export function unitPower(unit: Unit, power: number): Unit {
 /** The factor that turns a value in `from` into one in `to` (MWh to kWh: 1000). */
 export const conversionFactor = (from: Unit, to: Unit) => from.scale / to.scale;
 
+/** A value in one unit as one in another; null when they measure different things. */
+export function convertedValue(value: number, from: Unit, to: Unit): number | null {
+  if (!sameDimension(from, to)) return null;
+  if (from.temperature && to.temperature && from.temperature !== to.temperature) {
+    const kelvin = from.temperature === "K" ? value : from.temperature === "°C" ? value + 273.15 : ((value + 459.67) * 5) / 9;
+    return to.temperature === "K" ? kelvin : to.temperature === "°C" ? kelvin - 273.15 : (kelvin * 9) / 5 - 459.67;
+  }
+  return value * conversionFactor(from, to);
+}
+
 /**
  * A factor as a message writes it, in a form a formula reads as it stands,
  * because a unit warning says "multiply by …" and people type it in: 1000,

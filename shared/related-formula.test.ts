@@ -832,7 +832,7 @@ test("Validate reports an aggregate over a misspelt relationship or attribute, w
     typo.map((issue) => issue.message),
     [
       '"total" of Phone adds up nothing: none of the 2 elements related by "consists of" has an attribute "mas". Is a name misspelt? Formula: sum([mas] of "consists of")',
-      '"parts" of Phone adds up nothing: no relationship is named "consist of". Is a name misspelt? Formula: count(of "consist of")',
+      '"parts" of Phone adds up nothing: no relationship is named "consist of" (did you mean "consists of"?). Is a name misspelt? Formula: count(of "consist of")',
     ],
   );
   // Two attributes in one aggregate: only the misspelt one is named.

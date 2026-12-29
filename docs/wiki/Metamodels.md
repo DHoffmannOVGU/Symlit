@@ -36,6 +36,9 @@ Double-click a type to edit it:
   an element or a relationship. A range changed on a type reaches its elements that still have the
   type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
+  A range keeps the unit it was given in: when one element's unit becomes kPa, its type's limit of
+  125 mmHg stays 125 mmHg, and the value is converted to compare it. The range's window can turn the
+  bounds into the new unit.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of eleven kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, Choice (one choice from options), Multiselect (any number of choices from options),
@@ -134,7 +137,8 @@ element:
   says to subtract 32, then multiply by 5/9. A difference of two temperatures fits K as well as °C,
   and a value in K added to or taken from one in °C counts as a difference. Money converts between
   €, k€, M€ and bn€ (also "Mio. €", "Mrd. €"), not between currencies. Units can be written as standards
-  write them (`W/m²K`, `kWh/m²a`, `kKh/a`); `mK` on its own is a millikelvin, within a unit metre kelvin.
+  write them (`W/m²K`, `kWh/m²a`, `kKh/a`), powers also as `m3` or `m^3`; a number can be typed with its unit
+  (`1000 kg`), and one in another unit than the attribute's is asked about. `mK` on its own is a millikelvin, within a unit metre kelvin.
   Pressures can also be in mmHg, Torr, atm and inHg.
   `T` is the tesla (a tonne is `t`), `C` the coulomb, `S` the siemens and `H` the henry.
   A unit word Symlit does not know ("doses", "vials") counts as a quantity of its own. Warnings

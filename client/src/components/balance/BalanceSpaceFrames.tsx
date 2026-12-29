@@ -133,6 +133,7 @@ export function BalanceSpaceFrames() {
       {frames.map(({ balance, inside, x, y, width, height }, index) => (
         <div key={balance.id} data-testid={`balance-space-${balance.id}`}>
           <div
+            data-balance-frame
             className="pointer-events-none absolute rounded-2xl border-2 border-dashed border-sky-600/70"
             style={{ transform: `translate(${x}px, ${y}px)`, width, height, zIndex: -1 }}
           />

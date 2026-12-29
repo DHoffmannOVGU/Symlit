@@ -543,3 +543,74 @@ test("a formula changed on the type reaches its elements; one changed on purpose
   await openElement(page, "Own pack");
   await expect(page.getByTestId("attribute-summary-1")).toContainText("Value: 40 Wh");
 });
+
+test("a type's limit keeps its unit when one element is given in another (#621)", async ({ page, request }) => {
+  const metamodel = await createProjectWithViews(request, {
+    name: "Pump types",
+    projectType: "metamodel",
+    views: [{
+      name: "Types",
+      nodes: [{
+        id: "pump",
+        type: "partdef",
+        position: { x: 80, y: 80 },
+        data: { label: "Suction pump", type: "Object", attributes: [{ id: "suction", name: "suction", type: "number", value: "", unit: "mmHg", range: { max: "125" } }] },
+      }],
+      edges: [],
+    }],
+  });
+  const { project: meta, firstViewId: metaViewId } = await metamodel.json();
+  const typeId = `mm:${meta.id}:${(await (await request.get(`/api/views/${metaViewId}/flow`)).json()).nodes[0].id}`;
+  const created = await createProjectWithViews(request, {
+    name: "Ward pumps",
+    projectType: "instance",
+    referencedMetamodels: [meta.id],
+    views: [{
+      name: "Main",
+      nodes: [{
+        id: "birk",
+        type: "part",
+        position: { x: 0, y: 0 },
+        data: {
+          label: "Birk", type: "Suction pump", typeId,
+          attributes: [{ id: "suction", name: "suction", type: "number", value: "", unit: "mmHg", range: { max: "125" }, inheritedFrom: { nodeId: typeId, attrId: "suction" } }],
+        },
+      }],
+      edges: [],
+    }],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await openEditor(page, "Birk");
+  await page.getByTestId("button-attr-edit-0").click();
+  await page.locator('[data-testid^="unit-picker"], [data-testid*="unit"]').filter({ hasText: "mmHg" }).first().click();
+  await page.getByPlaceholder("Search: kg, energy, metre…").fill("kPa");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  await page.getByTestId("input-attr-value-0").fill("18");
+  await expect(page.getByTestId("attribute-range-text-0")).toHaveText("Range: ≤ 125 mmHg");
+  await expect(page.getByTestId("attribute-range-warning-0")).toHaveText("18 kPa (135.011 mmHg) is above its highest value, 125 mmHg.");
+  // It still is the type's range, not one of its own.
+  await expect(page.getByTestId("attribute-own-range-suction")).toHaveCount(0);
+  await page.getByTestId("button-save-attributes").click();
+
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByTestId("validation-results")).toContainText('"suction": 18 kPa (135.011 mmHg) is above its highest value, 125 mmHg.');
+  await saveDiagram(page);
+  const flow = await (await request.get(`/api/views/${firstViewId}/flow`)).json();
+  expect(flow.nodes[0].data.attributes[0]).toMatchObject({ unit: "kPa", range: { max: "125", unit: "mmHg" } });
+
+  // The bounds are edited in the unit they are in, or turned into the attribute's.
+  await openEditor(page, "Birk");
+  await page.getByTestId("button-attr-range-0").click();
+  const popover = page.getByTestId("attribute-range-0");
+  await expect(popover).toContainText("The bounds are in mmHg, the value in kPa.");
+  await popover.getByTestId("button-range-own-unit").click();
+  await expect(popover.getByTestId("input-range-max")).toHaveValue("16.6653");
+  await popover.getByTestId("button-range-done").click();
+  await expect(page.getByTestId("attribute-range-text-0")).toHaveText("Range: ≤ 16.6653 kPa");
+  await expect(page.getByTestId("attribute-own-range-suction")).toContainText("has a range of its own; Suction pump's is ≤ 125 mmHg.");
+  await page.getByTestId("button-use-type-range-suction").click();
+  await expect(page.getByTestId("attribute-range-text-0")).toHaveText("Range: ≤ 125 mmHg");
+});

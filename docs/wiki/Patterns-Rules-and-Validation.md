@@ -148,7 +148,7 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
 - the [checks](Metamodels#checks-what-a-requirement-demands) of requirements: a broken one is reported with the
   requirement, its limit and the value of each element that breaks it; one that cannot be decided with what it waits for,
 - your model rules, and that each is for a type there is: a rule for a relationship, or for a
-  misspelt or deleted type, checks nothing and is named,
+  misspelt or deleted type, checks nothing and is named, as is a rule that asks for a relationship nothing here has,
 - that every attribute is of a kind Symlit knows (a file can hold any),
 - in a metamodel, that no entered attribute takes the place of one the type inherits as a
   calculation; its elements would hold, and the rules read, whatever is entered,
@@ -195,7 +195,8 @@ are checked as last saved.
 In a model without a metamodel, elements have the built-in types, and any relationship between them
 is allowed.
 
-Pressed while the metamodel is still loading, Validate waits for it.
+Pressed while the metamodel is still loading, Validate waits for it. When the diagram is changed while
+the list of issues is open, the list says that it is from before the change.
 
 The results appear in a panel beside the canvas, so you can fix things while the list stays open.
 

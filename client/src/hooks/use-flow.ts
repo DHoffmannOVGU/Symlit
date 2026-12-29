@@ -70,6 +70,8 @@ export function useSyncFlow() {
       void queryClient.invalidateQueries({ queryKey: [api.flow.get.path] });
       // Related Formulas calculate over the whole project's saved relationships.
       void queryClient.invalidateQueries({ queryKey: [api.projects.graph.path] });
+      // The list of patterns shows how many elements each has: a pattern is a diagram too (#540).
+      void queryClient.invalidateQueries({ queryKey: [api.patterns.list.path] });
       // So do the balance spaces.
       void queryClient.invalidateQueries({ queryKey: [api.projects.balancesPreview.path] });
       // The project list shows and sorts by when a project was last edited.

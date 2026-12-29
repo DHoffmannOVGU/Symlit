@@ -30,3 +30,9 @@ test("the exact symbol comes first, for every unit in the catalog (#484)", () =>
   assert.equal(searchUnits("kw")[0].units[0].symbol, "kW");
   assert.equal(searchUnits("metre")[0].units[0].symbol, "m");
 });
+
+test("powers are read as people type them (#555)", () => {
+  assert.equal(findUnit("m3")?.unit.symbol, "m³");
+  assert.equal(findUnit("m^2")?.unit.symbol, "m²");
+  assert.ok(searchUnits("m3").some((group) => group.units.some((unit) => unit.symbol === "m³")));
+});

@@ -189,7 +189,7 @@ export function DiagramToolbar(props: Props) {
         <ToolbarButton icon={Redo2} label="Redo" onClick={onRedo} disabled={!canRedo} />
       </Panel>
       {/* Width is relative to the canvas (not the window, which includes the sidebar) and leaves room for undo/redo. */}
-      <Panel position="top-right" className="flex max-w-[min(calc(100%-7.5rem),900px)] flex-wrap items-start justify-end gap-2">
+      <Panel position="top-right" data-canvas-toolbar className="flex max-w-[min(calc(100%-7.5rem),900px)] flex-wrap items-start justify-end gap-2">
         <>
           {onDisplayModeChange && (
             <div className="flex items-center gap-1">

@@ -124,7 +124,7 @@ export function useCanvasTableRows({
           name:
             data?.label ||
             data?.name ||
-            [edge.source, edge.target].join(" -> "),
+            "",
           type: data?.edgeType || edge.type || "",
           source: edge.source,
           target: edge.target,

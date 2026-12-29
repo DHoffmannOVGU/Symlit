@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { relationshipText, type CheckRelationship, type CheckResult } from "@shared/requirement-check";
-import { failingText, undecidedText } from "@shared/requirement-check-issues";
+import { describeCheck } from "@shared/requirement-check-issues";
 import { nameAsWritten } from "@shared/related-formula";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -18,29 +18,6 @@ export interface CheckState {
   error?: string;
   note?: string;
   check?: CheckResult;
-}
-
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-
-/** What a check gives, in one or two sentences. */
-function describe(result: CheckResult): { text: string; tone: "good" | "bad" | "open" } {
-  const { state, elements, leftOut, follows } = result;
-  const left = leftOut.length > 0 ? ` Left out, because the check reads nothing they have: ${leftOut.map(({ name }) => name).join(", ")}.` : "";
-  const open = undecidedText(result);
-  switch (state) {
-    case "passed":
-      return { text: `Passed by ${elements.length === 1 ? elements[0].name : plural(elements.length - leftOut.length, "element")}.${left}`, tone: "good" };
-    case "failed":
-      return { text: `Failed: broken by ${failingText(result)}.${open ? ` Not decided yet: ${open}.` : ""}${left}`, tone: "bad" };
-    case "undecided":
-      return { text: `Not decided yet: ${open}.${left}`, tone: "open" };
-    case "unallocated":
-      return { text: `Nothing satisfies it yet: no element is joined to it by ${relationshipText(follows)}.`, tone: "open" };
-    case "units":
-      return { text: `Not decided, because the units do not fit: ${result.problems.join("; ")}.`, tone: "bad" };
-    case "mistake":
-      return { text: result.problems.map((problem) => `${problem[0]?.toUpperCase()}${problem.slice(1).replace(/\.$/, "")}${problem.endsWith("?") ? "" : "."}`).join(" "), tone: "bad" };
-  }
 }
 
 /** The check of a requirement: a condition read on each element that satisfies it, and what it gives. */
@@ -70,14 +47,14 @@ export function CheckEditor({
     if (!Array.from(choices.keys()).some((known) => known.toLowerCase() === key(given).toLowerCase())) choices.set(key(given), given);
   }
   const result = state?.check;
-  const described = result && check.trim() ? describe(result) : null;
+  const described = result && check.trim() ? describeCheck(result) : null;
   // What the elements that satisfy it have, to pick from.
   const names = Array.from(new Set((result?.elements ?? []).flatMap((element) => element.attributes.map((attribute) => nameAsWritten(attribute).trim())))).filter(Boolean);
   return (
     <div className="space-y-3">
       <div className="space-y-1">
         <Label className="text-xs" htmlFor={`check-${index}`}>
-          What each element that satisfies it must keep
+          What the elements that satisfy it must keep
         </Label>
         <Textarea
           id={`check-${index}`}

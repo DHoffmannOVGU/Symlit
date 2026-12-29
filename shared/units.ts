@@ -99,9 +99,13 @@ for (const group of UNIT_CATALOG) {
   for (const unit of group.units) bySymbol.set(unit.symbol, { unit, quantity: group.quantity });
 }
 
+/** Powers as the catalog writes them: m3 and m^3 are m³ (#555). */
+const withPowers = (typed: string) =>
+  typed.trim().replace(/(\p{L})\^?([23])(?!\d)/gu, (_, letter: string, power: string) => letter + (power === "2" ? "²" : "³"));
+
 /** The catalog entry for a stored unit symbol, or undefined for a custom unit. */
 export function findUnit(symbol: string): { unit: UnitDefinition; quantity: string } | undefined {
-  return bySymbol.get(symbol.trim());
+  return bySymbol.get(symbol.trim()) ?? bySymbol.get(withPowers(symbol));
 }
 
 /** How well a unit answers what was typed: its symbol exactly, in any case, the start of its symbol, its name, or less. */
@@ -124,9 +128,10 @@ const searchRank = (unit: UnitDefinition, typed: string) => {
  * (#484). Empty search: everything, in the catalog's order.
  */
 export function searchUnits(query: string): QuantityGroup[] {
-  const q = query.trim().toLowerCase();
+  const typed = withPowers(query);
+  const q = typed.toLowerCase();
   if (!q) return UNIT_CATALOG;
-  const rank = (unit: UnitDefinition) => searchRank(unit, query.trim());
+  const rank = (unit: UnitDefinition) => searchRank(unit, typed);
   return UNIT_CATALOG.map((group) => {
     const found = group.quantity.toLowerCase().includes(q)
       ? group.units

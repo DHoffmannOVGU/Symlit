@@ -70,5 +70,5 @@ export function useDiagramSaving() {
   const currentSignature = useMemo(() => diagramSignature(nodes, edges, projectType), [nodes, edges, projectType]);
   const isDirty = savedSignature !== "" && currentSignature !== savedSignature;
 
-  return { save, saveAsync, saveRecovered, isSaving: syncMutation.isPending, isDirty };
+  return { save, saveAsync, saveRecovered, isSaving: syncMutation.isPending, isDirty, currentSignature };
 }

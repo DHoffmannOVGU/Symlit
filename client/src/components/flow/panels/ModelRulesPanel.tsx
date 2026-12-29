@@ -42,6 +42,7 @@ import {
   MODEL_RULE_OPERATOR_LABELS,
 } from "../rules/model-rules";
 import { ownTotalAdvice } from "@shared/comparison-advice";
+import { relationshipNameCheck, unknownRelationshipsIn } from "@shared/unknown-relationships";
 import { calculatorFor, diagramGraph, nodeMatchesTarget } from "@shared/model-rules";
 import { graphElementOf } from "@shared/related-formula";
 import { ruleConditionOf } from "@shared/rule-evaluation";
@@ -265,7 +266,7 @@ const RULE_EXAMPLES = [
 ];
 
 export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightChange, onUnsavedChange, handleRef }: Props) {
-  const { viewId, projectId, projectType, localModelRules: initialRules, rulesOfWholeModel, referencedModelRules, referencedMetamodels, reloadMetamodels, typeMetaById } = useDiagramModel();
+  const { viewId, projectId, projectType, localModelRules: initialRules, rulesOfWholeModel, referencedModelRules, referencedMetamodels, reloadMetamodels, typeMetaById, relationEdges, isPatternView } = useDiagramModel();
   const inheritedRules = projectType === "instance" ? referencedModelRules : NO_RULES;
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
@@ -285,6 +286,15 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   const [movingRuleId, setMovingRuleId] = useState<string | null>(null);
   const { toast } = useToast();
   const [asking, setAsking] = useState(false);
+  // A new rule stands below the others and the help: it is brought into view, with the cursor in its text (#558).
+  const [addedRuleId, setAddedRuleId] = useState<string | null>(null);
+  const addedRule = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!addedRuleId || !addedRule.current) return;
+    addedRule.current.scrollIntoView({ block: "nearest" });
+    addedRule.current.querySelector("textarea")?.focus({ preventScroll: true });
+    setAddedRuleId(null);
+  }, [addedRuleId]);
   const reset = () => {
     setRules(initialRules);
     setBuilders(new Map());
@@ -341,13 +351,18 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   const allRules = useMemo(() => [...inheritedRules, ...rules], [inheritedRules, rules]);
   const inheritedRuleIds = useMemo(() => new Set(inheritedRules.map((rule) => rule.id)), [inheritedRules]);
   const results = useMemo(() => evaluateModelRuleResults(allRules, nodes, edges, ruleGraph), [allRules, nodes, edges, ruleGraph]);
-  /** Said while the rule is written: that it adds up nothing but the element's own value (#566). */
-  const totalAdvice = (rule: ModelRule): string[] => {
+  /** Said while the rule is written: that it adds up nothing but the element's own value (#566), or names a relationship nothing has (#622). */
+  const ruleAdvice = (rule: ModelRule): string[] => {
     try {
       const condition = ruleConditionOf(rule);
       const graph = ruleGraph ?? diagramGraph(nodes, edges);
       const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames)).map(graphElementOf);
-      return condition ? ownTotalAdvice(condition, targets, calculatorFor(graph), isInstanceEditor) : [];
+      if (!condition) return [];
+      const unknown = unknownRelationshipsIn(condition, relationshipNameCheck(graph, relationEdges.map((edge) => edge.label)));
+      return [
+        ...unknown.map((problem) => problem.charAt(0).toUpperCase() + problem.slice(1)),
+        ...ownTotalAdvice(condition, targets, calculatorFor(graph), isInstanceEditor),
+      ];
     } catch {
       return [];
     }
@@ -446,7 +461,12 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       } else {
         await updateView.mutateAsync({ id: viewId, projectId, modelRules: rules });
       }
-      toast({ title: "Model rules saved", description: rulesOfWholeModel ? `${count} for all diagrams of this model.` : `${count} stored for this ${isInstanceEditor ? "pattern" : "diagram"}.` });
+      toast({ title: "Model rules saved", description: rulesOfWholeModel
+          ? `${count} for all diagrams of this model.`
+          : projectType === "metamodel" && !isPatternView
+            ? `${count} in this diagram. ${rules.length === 1 ? "It applies" : "They apply"} to every model that uses this metamodel.`
+            : `${count} stored for this pattern.`,
+      });
       return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "The diagram could not be updated.";
@@ -494,6 +514,11 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
 
   if (!open) return null;
 
+  // Without a metamodel there is no Drone or Street network to be for (#624).
+  const examples = isInstanceEditor && referencedMetamodels.length === 0
+    ? RULE_EXAMPLES.map((example) => example.replace(/^for .+? where/, `for ${ALL_ELEMENTS} where`))
+    : RULE_EXAMPLES;
+
   return (
     <section className="absolute inset-x-0 bottom-0 z-30 flex flex-col border-t bg-background shadow-[0_-12px_30px_rgba(0,0,0,0.16)]" style={{ height: panelHeight }} data-testid="model-rules-panel">
       <div
@@ -527,7 +552,11 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
           <p className="text-xs text-muted-foreground">{isInstanceEditor ? `Rules from the metamodels apply here and are read-only. ${rulesOfWholeModel ? "Rules you add apply to all diagrams of this model." : "Rules you add apply to this pattern only."}` : "Describe elements by their attributes and relationships, then add a tag or report an issue."} Write a rule as text, or build it with the lists: both stay in step.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => setRules((current) => [...current, createRule()])} data-testid="button-add-rule"><Plus className="mr-1 h-4 w-4" />Add rule</Button>
+          <Button size="sm" variant="outline" onClick={() => {
+            const rule = createRule();
+            setRules((current) => [...current, rule]);
+            setAddedRuleId(rule.id);
+          }} data-testid="button-add-rule"><Plus className="mr-1 h-4 w-4" />Add rule</Button>
           <Button size="sm" onClick={save} disabled={saving || !rulesValid} data-testid="button-save-rules"><Save className="mr-1 h-4 w-4" />Save</Button>
           <Button size="icon" variant="ghost" onClick={requestClose} aria-label="Close model rules"><X className="h-4 w-4" /></Button>
         </div>
@@ -551,7 +580,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
               <p>Compare with <code>= != &lt; &gt; &lt;= &gt;=</code> or <code>contains</code>, or check with <code>is set</code>, <code>is not set</code>, <code>is true</code>, <code>is false</code>. Both sides can be values or calculations, also over related elements as in a Related Formula. Combine with <code>and</code>, <code>or</code>, <code>not</code> and parentheses.</p>
               <p>About related elements: <code>any of</code>, <code>all of</code> or <code>none of</code> a relationship (<code>"consists of"</code>, <code>incoming "executes"</code>, <code>all</code>), then <code>where</code> to keep some and <code>has</code> for what they must meet. <code>any along</code> instead of <code>any of</code> goes on over any number of steps: <code>any along incoming "feeds" has [nitrate] &gt; 50</code>. Relationships count from all diagrams of the project.</p>
               <p data-testid="rule-help-several">A limit for several elements together, such as at most 2000 W for all streets: a rule looks at one element at a time, so add an element for the whole (Street network), relate it to each of them (<code>"consists of"</code>), and give the whole the rule: <code>sum([power] of "consists of") &gt; 2000</code>.</p>
-              <ul className="space-y-0.5 font-mono">{RULE_EXAMPLES.map((example) => <li key={example}>{example}</li>)}</ul>
+              <ul className="space-y-0.5 font-mono">{examples.map((example) => <li key={example}>{example}</li>)}</ul>
             </div>
           </details>
           {rules.length === 0 ? <div className="flex min-h-28 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground"><span className="max-w-md px-4 text-center">No rules yet. A rule looks like: every Battery whose capacity is below 100 Wh gets the tag “small” (for Battery where [capacity] &lt; 100), or: report an issue for every Drone without a Battery. For a limit on several elements together, such as their total power, see “How a rule is written”.</span></div> : <div className="space-y-3">
@@ -567,15 +596,15 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
                   textProblem = (error as Error).message;
                 }
               }
-              return <div key={rule.id} className="space-y-3 rounded-lg border bg-muted/10 p-3" data-testid="model-rule">
-              <div className="grid grid-cols-[auto_minmax(180px,1fr)_minmax(160px,0.7fr)_auto] items-center gap-2">
+              return <div key={rule.id} ref={rule.id === addedRuleId ? addedRule : undefined} className="space-y-3 rounded-lg border bg-muted/10 p-3" data-testid="model-rule">
+              <div className="flex flex-wrap items-center gap-2">
                 <Switch checked={rule.enabled} onCheckedChange={(enabled) => updateRule(rule.id, { enabled })} aria-label={`Enable ${rule.name}`} />
-                <Input value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} aria-label="Rule name" />
-                <TargetSelect value={rule.targetType} onChange={(targetType) => {
+                <Input value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} aria-label="Rule name" className="min-w-[160px] flex-[1.4]" />
+                <div className="min-w-[150px] flex-1"><TargetSelect value={rule.targetType} onChange={(targetType) => {
                   setMapEntry(setDrafts, rule.id, undefined);
                   updateRule(rule.id, legacy ? { targetType } : { targetType, expression: storedExpression(rule), condition: undefined });
-                }} options={selectOptions} />
-                <div className="flex items-center">
+                }} options={selectOptions} /></div>
+                <div className="ml-auto flex items-center">
                 {rulesOfWholeModel && referencedMetamodels.length > 0 ? <Button size="sm" variant="ghost" className="whitespace-nowrap" disabled={saving} onClick={() => void startMove(rule)} title="Use this rule in every model of the metamodel" data-testid="button-move-rule"><Share2 className="mr-1 h-4 w-4" />Move to metamodel</Button> : null}
                 <Button size="icon" variant="ghost" onClick={() => {
                   setRules((current) => current.filter((item) => item.id !== rule.id));
@@ -604,16 +633,16 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
                     : !builder
                       ? <p className="text-xs text-muted-foreground" data-testid="rule-text-only">The lists cannot show this condition (it compares two values, calculates, or uses not). It is edited as text.</p>
                       : null}
-                  {textProblem ? null : totalAdvice(rule).map((advice) => <p key={advice} className="text-xs text-amber-700 dark:text-amber-400" data-testid="rule-text-advice">{advice}.</p>)}
+                  {textProblem ? null : ruleAdvice(rule).map((advice) => <p key={advice} className="text-xs text-amber-700 dark:text-amber-400" data-testid="rule-text-advice">{advice}.</p>)}
                 </div>
                 {builder ? <ConditionEditor condition={builder} onChange={(next) => changeBuilder(rule, next as RuleBuilderGroup)} onDelete={() => undefined} targetOptions={selectOptions} attributesFor={attributesFor} ruleTarget={rule.targetType} relationships={relationshipsFor(rule.targetType)} /> : null}
-                <div className="grid grid-cols-[70px_150px_minmax(140px,1fr)_130px] items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-medium">Then</span>
                   <Select value={rule.outcome.kind} onValueChange={(kind) => updateRule(rule.id, { outcome: kind === "tag" ? { kind: "tag", label: "New tag", color: "#6366f1" } : { kind: "issue", severity: "warning" } })}>
-                    <SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="tag">add a tag</SelectItem><SelectItem value="issue">report an issue</SelectItem></SelectContent>
+                    <SelectTrigger className="h-8 w-[150px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="tag">add a tag</SelectItem><SelectItem value="issue">report an issue</SelectItem></SelectContent>
                   </Select>
-                  {rule.outcome.kind === "tag" ? <Input className="h-8" value={rule.outcome.label} placeholder="e.g. Heavy" onChange={(event) => updateRule(rule.id, { outcome: { kind: "tag", label: event.target.value, color: rule.outcome?.kind === "tag" ? rule.outcome.color : undefined } })} /> : <Input className="h-8" value={rule.outcome.message ?? ""} placeholder="Issue message (optional)" onChange={(event) => updateRule(rule.id, { outcome: { kind: "issue", severity: rule.outcome?.kind === "issue" ? rule.outcome.severity : "warning", message: event.target.value } })} />}
-                  {rule.outcome.kind === "tag" ? <div className="flex items-center gap-2"><input type="color" value={rule.outcome.color ?? "#6366f1"} onChange={(event) => updateRule(rule.id, { outcome: { kind: "tag", label: rule.outcome?.kind === "tag" ? rule.outcome.label : "New tag", color: event.target.value } })} className="h-8 w-10 rounded border bg-transparent" /><span>Tag color</span></div> : <Select value={rule.outcome.severity} onValueChange={(severity) => updateRule(rule.id, { outcome: { kind: "issue", message: rule.outcome?.kind === "issue" ? rule.outcome.message : undefined, severity: severity as "warning" | "error" } })}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="warning">Warning</SelectItem><SelectItem value="error">Error</SelectItem></SelectContent></Select>}
+                  {rule.outcome.kind === "tag" ? <Input className="h-8 min-w-[180px] flex-1" value={rule.outcome.label} placeholder="e.g. Heavy" onChange={(event) => updateRule(rule.id, { outcome: { kind: "tag", label: event.target.value, color: rule.outcome?.kind === "tag" ? rule.outcome.color : undefined } })} /> : <Input className="h-8 min-w-[180px] flex-1" value={rule.outcome.message ?? ""} placeholder="Issue message (optional)" onChange={(event) => updateRule(rule.id, { outcome: { kind: "issue", severity: rule.outcome?.kind === "issue" ? rule.outcome.severity : "warning", message: event.target.value } })} />}
+                  {rule.outcome.kind === "tag" ? <div className="flex items-center gap-2"><input type="color" value={rule.outcome.color ?? "#6366f1"} onChange={(event) => updateRule(rule.id, { outcome: { kind: "tag", label: rule.outcome?.kind === "tag" ? rule.outcome.label : "New tag", color: event.target.value } })} className="h-8 w-10 rounded border bg-transparent" /><span>Tag color</span></div> : <Select value={rule.outcome.severity} onValueChange={(severity) => updateRule(rule.id, { outcome: { kind: "issue", message: rule.outcome?.kind === "issue" ? rule.outcome.message : undefined, severity: severity as "warning" | "error" } })}><SelectTrigger className="h-8 w-[110px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="warning">Warning</SelectItem><SelectItem value="error">Error</SelectItem></SelectContent></Select>}
                 </div>
               </> : <div className="grid grid-cols-[1fr_180px_130px] items-center gap-2 rounded-md border bg-background p-2 text-xs"><span><Badge variant="outline" className="mr-2">Legacy check</Badge>{rule.check ? MODEL_RULE_CHECK_LABELS[rule.check] : "Incomplete rule"}</span><Select value={rule.check} onValueChange={(check) => updateRule(rule.id, { check: check as ModelRule["check"] })}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(MODEL_RULE_CHECK_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select><Select value={rule.severity ?? "warning"} onValueChange={(severity) => updateRule(rule.id, { severity: severity as "warning" | "error" })}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="warning">Warning</SelectItem><SelectItem value="error">Error</SelectItem></SelectContent></Select></div>}
             </div>;

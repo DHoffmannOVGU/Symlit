@@ -29,7 +29,7 @@ import { useMissingTypeAttributes } from "../hooks/useMissingTypeAttributes";
 import { attributeSuggestions } from "../utils/attribute-suggestions";
 import { useAttributeList } from "./node-attribute/useAttributeList";
 import { isCalculatedKind } from "@shared/attribute-kinds";
-import { rangeText } from "@shared/attribute-range";
+import { rangeForUnit, rangeText, rangeWithUnit } from "@shared/attribute-range";
 import { formulasOwnToElement, missingTypeAttributes, rangesOwnToElement } from "@/lib/type-attributes";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialog";
@@ -455,7 +455,7 @@ export function NodeAttributePanel({
   const applyTypeRange = (attributeId: string) => {
     const own = ownRanges.find((entry) => entry.attribute.id === attributeId);
     if (!own) return;
-    updateAttributes((prev) => prev.map((attr) => (attr.id === attributeId ? { ...attr, range: own.typeAttribute.range } : attr)));
+    updateAttributes((prev) => prev.map((attr) => (attr.id === attributeId ? { ...attr, range: rangeForUnit(rangeWithUnit(own.typeAttribute), attr.unit) } : attr)));
   };
 
   const hasDerivedFormulaErrors = attributeList.hasFormulaErrors;
@@ -703,6 +703,7 @@ export function NodeAttributePanel({
             <AttributeListSection
               list={attributeList}
               ownerId={node.id}
+              onEnter={applyOnEnter}
               ownerLabel={label}
               valueEditable={node.type === "part"}
               valueLabel={attributeValueLabel}

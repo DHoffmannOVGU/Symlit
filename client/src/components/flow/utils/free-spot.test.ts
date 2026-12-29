@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { covers, findFreeSpot, movedToFreeSpot, occupiedBy, type Rect } from "./free-spot";
+import { covers, findFreeSpot, freeSpot, movedToFreeSpot, occupiedBy, type Rect } from "./free-spot";
 
 const size = { width: 200, height: 100 };
 
@@ -68,4 +68,12 @@ test("elements inserted together move together, off what is there (#516)", () =>
     for (const a of occupiedBy(next)) for (const b of occupiedBy(placed)) assert.equal(covers(a, b), false);
     placed.push(...next);
   }
+});
+
+test("a spot is looked for in sight, and null says there is none", () => {
+  const view = { x: 0, y: 0, width: 700, height: 260 };
+  const occupied = [{ x: 250, y: 80, ...size }];
+  const spot = freeSpot({ x: 350, y: 130 }, size, occupied, 24, view)!;
+  assert.ok(spot.y >= 0 && spot.y + size.height <= view.height && spot.x >= 0 && spot.x + size.width <= view.width, JSON.stringify(spot));
+  assert.equal(freeSpot({ x: 350, y: 130 }, size, occupied, 80, view), null, "no place with that much room around it");
 });

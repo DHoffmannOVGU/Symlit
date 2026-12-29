@@ -1,6 +1,9 @@
+import type { KeyboardEvent } from "react";
 import { DateInput } from "./DateInput";
 import { Copy, Pencil, Trash2 } from "lucide-react";
 import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
+import type { CheckResult } from "@shared/requirement-check";
+import { describeCheck } from "@shared/requirement-check-issues";
 import { displayAttributeValue } from "@shared/attribute-values";
 import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "./MultiselectValue";
@@ -25,13 +28,17 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult> };
+  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult>; check?: CheckResult };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
   /** The lists attributes can have values for, and a change of those values. */
   lists: ValueList[];
   onEntryValuesChange: (values: Record<string, string>) => void;
   onValueChange: (value: string) => void;
+  /** A number typed with a unit, which becomes the attribute's. */
+  onQuantityChange: (value: string, unit: string) => void;
+  /** Enter in the value's field, which finishes the work as in the name field. */
+  onEnter?: (event: KeyboardEvent) => void;
   onEdit: () => void;
   /** Adds a copy of the attribute under another name. */
   onDuplicate: () => void;
@@ -68,6 +75,8 @@ export function AttributeSummaryRow({
   lists,
   onEntryValuesChange,
   onValueChange,
+  onQuantityChange,
+  onEnter,
   onEdit,
   onDuplicate,
   onRemove,
@@ -96,6 +105,11 @@ export function AttributeSummaryRow({
   const ranged = canHaveRange(attr.type);
   const range = ranged ? rangeText(attr.range, unit) : "";
   const outOfRange = !ranged ? null : perEntry ? entriesRangeProblem(derived?.entries ? { ...attr, unit, values: Object.fromEntries(Object.entries(derived.entries).map(([id, { value }]) => [id, value ?? ""])) } : { ...attr, unit }, lists) : rangeProblem(calculated ? { ...attr, unit, value: derived?.value } : attr);
+
+  // Of a field that is typed in: Enter on a list or a switch chooses there.
+  const enter = (event: KeyboardEvent) => {
+    if (event.target instanceof HTMLInputElement && event.target.type !== "checkbox" && ["number", "string", "date"].includes(attr.type)) onEnter?.(event);
+  };
 
   const valueField = () => {
     if (attr.type === "boolean") {
@@ -161,7 +175,7 @@ export function AttributeSummaryRow({
     return (
       <div className="flex items-center gap-1.5">
         {attr.type === "number" ? (
-          <NumberInput value={attr.value} onValueChange={onValueChange} className="h-8 w-[110px] text-sm" {...field} />
+          <NumberInput value={attr.value} onValueChange={onValueChange} unit={attr.unit} onQuantityChange={onQuantityChange} className="h-8 w-[110px] text-sm" {...field} />
         ) : (
           <Input
             type="text"
@@ -206,6 +220,12 @@ export function AttributeSummaryRow({
             {unit && shown !== "–" ? ` ${unit}` : ""}
           </p>
         ) : null}
+        {/* Why it failed, where the red tag leads to (#585). */}
+        {derived?.check && attr.formula?.trim() && !derived.error ? (
+          <p className={cn("mt-1 text-xs", derived.check.state === "failed" ? "text-destructive" : "text-muted-foreground")} data-testid={`attribute-check-result-${index}`}>
+            {describeCheck(derived.check).text}
+          </p>
+        ) : null}
         {range ? (
           <p className="mt-1 text-xs text-muted-foreground" data-testid={`attribute-range-text-${index}`}>
             Range: {range}
@@ -223,7 +243,7 @@ export function AttributeSummaryRow({
         ) : null}
       </button>
       {entryFields ? (
-        <div className="order-last w-full">
+        <div className="order-last w-full" onKeyDown={calculated ? undefined : enter}>
           <EntryValues
             attr={attr}
             list={list}
@@ -236,7 +256,7 @@ export function AttributeSummaryRow({
           {unit ? <p className="mt-1 text-[11px] text-muted-foreground">In {unit}</p> : null}
         </div>
       ) : null}
-      {inline ? <div className="shrink-0 pt-0.5">{valueField()}</div> : null}
+      {inline ? <div className="shrink-0 pt-0.5" onKeyDown={enter}>{valueField()}</div> : null}
       <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
         {ranged ? (
           <AttributeRangeButton attributeName={attr.name} range={attr.range} unit={unit} index={index} onChange={onRangeChange} />
