@@ -137,6 +137,8 @@ export interface QuantityBalance {
   /** Whether the difference is within the tolerance of what crosses. */
   balanced: boolean;
   crossings: BalanceCrossing[];
+  /** Relationships across the edge that are not counted, because nothing at them has the attribute. */
+  notCounted: BalanceCrossing[];
   /** The balance at every moment of the space's time span. */
   over?: BalanceOverTime;
   /** What keeps the balance from being trusted, in plain sentences. */
@@ -411,6 +413,7 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
         ? { over: { points, ...totals(), off: points.find((point) => !close(point.out + point.kept - point.in)) ?? null } }
         : {}),
       crossings: carrying,
+      notCounted: crossings.filter((crossing) => crossing.readFrom === null),
       problems,
     };
   });
@@ -450,6 +453,26 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
   };
 }
 
+/** A relationship across the edge, read the way it points. */
+export const crossingName = ({ direction, relationship, inside, outside }: BalanceCrossing) =>
+  (direction === "in" ? [outside, relationship, inside] : [inside, relationship, outside]).filter((part) => part.trim()).join(" ");
+
+const NAMED_CROSSINGS = 3;
+
+/**
+ * Which relationships across the edge a balance does not count (#605), as a
+ * sentence; null when it counts all. One may rightly carry nothing (a
+ * "delivers" beside the streams), or it was forgotten: only the reader knows.
+ */
+export function notCountedText({ attribute, crossings, notCounted }: QuantityBalance): string | null {
+  // Where none has it, the balance says that instead.
+  if (notCounted.length === 0 || crossings.length === 0) return null;
+  const named = notCounted.slice(0, NAMED_CROSSINGS).map((crossing) => `"${crossingName(crossing)}"`);
+  const more = notCounted.length - named.length;
+  const list = more > 0 ? `${named.join(", ")} and ${more} more` : named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}` : named[0];
+  return `${list} ${notCounted.length === 1 ? "has" : "have"} no "${attribute}" and ${notCounted.length === 1 ? "is" : "are"} not counted.`;
+}
+
 /** A number as a balance shows it: six significant digits, no trailing zeros. */
 export function formatBalanceNumber(value: number): string {
   if (!Number.isFinite(value)) return "";
@@ -485,10 +508,11 @@ export function balanceIssues(balances: SpaceBalance[]): BalanceIssue[] {
         const amount = (value: number) => `${formatBalanceNumber(value)}${unit}`;
         const when = quantity.over && balance.time ? ` at ${formatBalanceNumber(quantity.over.off!.time)} ${balance.time.unit}` : "";
         // Nothing says what the space holds, and that is what a balance over time turns on.
+        const left = notCountedText(quantity);
         const hint = quantity.over && !quantity.over.held ? " If the elements inside come to hold more or less of it, say which attribute holds it." : "";
         issue(
           "error",
-          `Balance space "${balance.name}" does not balance "${quantity.attribute}"${when}: ${amount(off.in)} goes in${off.kept ? "," : " and"} ${amount(off.out)} comes out${off.kept ? ` and what is inside ${off.kept > 0 ? "grows" : "shrinks"} by ${amount(Math.abs(off.kept))}` : ""}, so ${amount(Math.abs(difference))} ${difference > 0 ? "appears" : "is lost"} inside.${hint}`,
+          `Balance space "${balance.name}" does not balance "${quantity.attribute}"${when}: ${amount(off.in)} goes in${off.kept ? "," : " and"} ${amount(off.out)} comes out${off.kept ? ` and what is inside ${off.kept > 0 ? "grows" : "shrinks"} by ${amount(Math.abs(off.kept))}` : ""}, so ${amount(Math.abs(difference))} ${difference > 0 ? "appears" : "is lost"} inside.${left ? ` ${left}` : ""}${hint}`,
         );
       }
     }

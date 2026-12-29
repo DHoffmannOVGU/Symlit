@@ -53,7 +53,9 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
             <DialogDescription>
               {pattern
                 ? "Elements already in this diagram can take a slot's place; the pattern's relationships then end at them."
-                : "Patterns with a slot this element fits. It takes that slot's place."}
+                : request?.noneFits
+                  ? "No pattern has a slot this element fits, so a copy goes in beside it."
+                  : "Patterns with a slot this element fits. It takes that slot's place."}
             </DialogDescription>
           </DialogHeader>
 
@@ -63,7 +65,8 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
                 <Label htmlFor="pattern-insert-choice">Pattern</Label>
                 {request.choices.length === 0 ? (
                   <p className="text-sm text-muted-foreground" data-testid="pattern-insert-no-choices">
-                    No pattern has a slot this element fits. Mark an element of a pattern as a slot first.
+                    There are no patterns yet. Select the elements that belong together, by holding Shift and dragging a box around
+                    them, and choose Save pattern.
                   </p>
                 ) : (
                   <select
@@ -83,6 +86,11 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
                     ))}
                   </select>
                 )}
+                {request.noneFits && request.choices.length > 0 ? (
+                  <p className="text-xs text-muted-foreground" data-testid="pattern-insert-none-fits">
+                    To let an element take a place in a pattern, open the pattern and tick Slot on the element it stands for.
+                  </p>
+                ) : null}
               </div>
             )}
 

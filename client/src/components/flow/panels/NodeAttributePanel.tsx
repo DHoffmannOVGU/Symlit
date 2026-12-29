@@ -73,6 +73,7 @@ const kindNamed = (typeLabel: string) => {
 };
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ReachSection } from "./node-attribute/ReachSection";
 import { SameAsSection } from "./equivalence/SameAsSection";
 import { ElementCompanionsSection, TypeCompanionsEditor } from "./node-attribute/CompanionSections";
 import { companionsOf, type Companion } from "@shared/patterns";
@@ -808,6 +809,10 @@ export function NodeAttributePanel({
                 ) : null
               }
             />
+
+            {node.type === "part" && projectType === "instance" && !isPatternView ? (
+              <ReachSection nodeId={node.id} onKeep={attributeList.handleAddRelatedFormula} />
+            ) : null}
 
             <SameAsSection nodeId={node.id} ownAttributes={attributes} />
           </TabsContent>

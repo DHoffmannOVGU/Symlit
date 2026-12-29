@@ -4,7 +4,11 @@
 
 - **JSON:** the whole project (elements, relationships, diagrams). This is the *project file*
   format; it is also what templates and Duplicate use.
-- **CSV:** elements and relationships as tables, for spreadsheets.
+- **Model elements (Excel):** a list to read or pass on. A row for each element with its name, type,
+  description and diagram, and a column for each attribute, headed with its name and unit. Numbers are
+  numbers. An element shown in several diagrams is one row.
+- **CSV:** elements and relationships as tables. The elements have the same columns as the Excel list;
+  ids, positions and the attributes as JSON follow at the end, for programs.
 - **Ecore (EMF, MOF):** a metamodel as an [Ecore](https://eclipse.dev/emf/) model, the EMOF
   dialect of OMG's Meta Object Facility that Eclipse EMF and many modelling tools read. From a
   model, this exports the metamodel it uses. See below.
