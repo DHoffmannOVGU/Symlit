@@ -105,10 +105,11 @@ test("Same as from type to type: a long row is followed to its end", { timeout: 
   // Said in the order that used to take one more round for each.
   const steps = Array.from({ length: 1000 }, (_, index) => 1000 - index);
   const sameAs = steps.map((step) => ({
+    types: ["Part", "Other"],
     attributes: [[{ id: `a${step}`, name: `n${step}` }, { id: `a${step - 1}`, name: `n${step - 1}` }]],
     same: [[`a${step}`, `a${step - 1}`]],
   }));
-  const graph = { elements: [], relationships: [], sameAs } as unknown as RelatedGraph;
-  const seen = asRuleSeesIt(element("e", [{ id: "a0", name: "n0", type: "number", value: "7" }]), "type:last", parseRuleCondition("[attr:a1000] > 0"), graph);
+  const graph = { elements: [], relationships: [], sameAs, typeParents: new Map() } as unknown as RelatedGraph;
+  const seen = asRuleSeesIt({ ...element("e", [{ id: "a0", name: "n0", type: "number", value: "7" }]), typeId: "Part" }, "type:last", parseRuleCondition("[attr:a1000] > 0"), graph);
   assert.equal(seen.attributes.find(({ id }) => id === "a1000")?.value, "7");
 });

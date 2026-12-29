@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PackagePlus, X } from "lucide-react";
 import { api } from "@shared/routes";
-import { getTypeAncestors } from "@shared/metamodel-inheritance";
+import { getTypeAncestors, plainTypeId } from "@shared/metamodel-inheritance";
 import type { Companion, CompanionListing } from "@shared/patterns";
 import { apiCall } from "@/lib/api-client";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
@@ -12,9 +12,6 @@ import { useDiagramModel } from "../../state/DiagramModelProvider";
 
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring";
-
-/** A type id without the `mm:<project>:` prefix models use for it. */
-const localId = (typeId: string) => /^mm:\d+:(.+)$/.exec(typeId)?.[1] ?? typeId;
 
 /**
  * On a metamodel type: the patterns its elements bring along (companions),
@@ -39,9 +36,9 @@ export function TypeCompanionsEditor({
     staleTime: 30_000,
   });
   const fitting = useMemo(() => {
-    const own = new Set([typeNodeId, ...getTypeAncestors(typeNodeId, fitMap)].map(localId));
+    const own = new Set([typeNodeId, ...getTypeAncestors(typeNodeId, fitMap)].map(plainTypeId));
     return (patternsQuery.data ?? []).filter((pattern) =>
-      pattern.slots.some((slot) => slot.typeId && own.has(localId(slot.typeId))),
+      pattern.slots.some((slot) => slot.typeId && own.has(plainTypeId(slot.typeId))),
     );
   }, [fitMap, patternsQuery.data, typeNodeId]);
   const nameOf = (id: number) => patternsQuery.data?.find((pattern) => pattern.id === id)?.name ?? "Deleted pattern";

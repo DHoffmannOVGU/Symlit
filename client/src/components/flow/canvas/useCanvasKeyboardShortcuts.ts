@@ -21,7 +21,7 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
  * - Delete/Backspace requests deletion of the current selection
  * - F2 renames the selected element on its card
  *
- * The Ctrl/Cmd+C/V clipboard shortcuts live in `useDiagramClipboard`.
+ * The Ctrl/Cmd+C, V and D shortcuts live in `useDiagramClipboard`.
  */
 export function useCanvasKeyboardShortcuts({
   deleteDialogOpen,

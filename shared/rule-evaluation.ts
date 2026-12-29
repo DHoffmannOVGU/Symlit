@@ -13,8 +13,10 @@ import {
   isCalculatedAttribute,
   isOfTargetType,
   nameAsWritten,
+  namesAnAttribute,
   resolveAttributeReference,
   resolveRelatedAttribute,
+  typesOf,
   type GraphAttribute,
   type GraphElement,
   type RelatedElement,
@@ -39,6 +41,8 @@ const ATTRIBUTE_ID_PREFIX = "attr:";
 
 /** Without `wanted`, any entry of an attribute with a value for each entry of a list: whether it is there. */
 const attributeOf = (element: GraphElement, name: string, wanted: WantedEntry = "any"): GraphAttribute | null => {
+  // Mostly there is none: said without an error thrown and caught, which costs a hundred times as much.
+  if (!namesAnAttribute(name, element.attributes)) return null;
   try {
     return resolveAttributeReference(name, element.attributes, undefined, wanted);
   } catch {
@@ -48,29 +52,30 @@ const attributeOf = (element: GraphElement, name: string, wanted: WantedEntry = 
 
 interface SameAttributes {
   nameOf: Map<string, string>;
-  /** Which attributes one is said to be the same as, by their ids. */
-  pairsOf: Map<string, string[]>;
+  /** Which attribute is said to be the same as which, by their ids, in both directions. */
+  same: Array<readonly [string, string]>;
 }
-const sameAttributes = new WeakMap<NonNullable<RelatedGraph["sameAs"]>, SameAttributes>();
+const sameAttributes = new WeakMap<RelatedGraph, { byType: Map<string, SameAttributes>; work: Work }>();
 
-/** What Same as says about attributes, worked out once for all elements. */
-function attributesOfSameAs(sameAs: NonNullable<RelatedGraph["sameAs"]>): SameAttributes {
-  let known = sameAttributes.get(sameAs);
-  if (!known) {
-    const pairsOf = new Map<string, string[]>();
-    const add = (from: string, to: string) => {
-      const others = pairsOf.get(from);
-      if (others) others.push(to);
-      else pairsOf.set(from, [to]);
+/** So often what is said to be the same is gone through as a matter of course: once for each type it goes on to. */
+const ROUNDS = 10;
+
+/** What the element's types say with Same as about attributes, worked out once for all elements of a type. What other types say of theirs is not about it, although an attribute may have the same name. */
+function attributesOfSameAs(element: GraphElement, graph: RelatedGraph): SameAttributes & { work: Work } {
+  const known = sameAttributes.get(graph) ?? { byType: new Map<string, SameAttributes>(), work: new Work() };
+  sameAttributes.set(graph, known);
+  const type = element.typeId ?? element.id;
+  let ofType = known.byType.get(type);
+  if (!ofType) {
+    const types = typesOf(element, graph.typeParents);
+    const sameAs = (graph.sameAs ?? []).filter((pair) => types.has(pair.types[0]));
+    ofType = {
+      nameOf: new Map(sameAs.flatMap((pair) => pair.attributes.flat().map(({ id, name }) => [id, name] as const))),
+      same: sameAs.flatMap((pair) => pair.same.flatMap(([a, b]) => [[a, b], [b, a]] as const)),
     };
-    for (const [a, b] of sameAs.flatMap((pair) => pair.same)) {
-      add(a, b);
-      add(b, a);
-    }
-    known = { nameOf: new Map(sameAs.flatMap((pair) => pair.attributes.flat().map(({ id, name }) => [id, name] as const))), pairsOf };
-    sameAttributes.set(sameAs, known);
+    known.byType.set(type, ofType);
   }
-  return known;
+  return { ...ofType, work: known.work };
 }
 
 /**
@@ -81,31 +86,41 @@ function attributesOfSameAs(sameAs: NonNullable<RelatedGraph["sameAs"]>): SameAt
  * checked for it, where "is not set" would report every such element.
  */
 export function asRuleSeesIt(element: GraphElement, target: string | undefined, condition: Expr | null, graph: RelatedGraph | null | undefined): GraphElement {
-  const { sameAs, generalizations, typeNames } = graph ?? {};
-  if (!condition || !target || !sameAs || isOfTargetType(element, target, generalizations, typeNames)) return element;
+  if (!condition || !target || !graph?.sameAs || !graph.typeParents || isOfTargetType(element, target, graph.generalizations, graph.typeNames)) return element;
   const attributes = [...element.attributes];
   const has = (name: string) => !!attributeOf({ ...element, attributes }, name);
   const byId = (id: string) => `${ATTRIBUTE_ID_PREFIX}${id}`;
-  const { nameOf, pairsOf } = attributesOfSameAs(sameAs);
-  const stoodFor = new Set<string>();
+  const { nameOf, same, work } = attributesOfSameAs(element, graph);
+  /** What stands for an attribute, by its id. */
+  const standIns = new Map<string, GraphAttribute>();
   const standFor = (own: GraphAttribute, id: string) => {
     const name = nameOf.get(id) ?? own.name;
-    attributes.push({ ...own, id, name: has(name) ? `${name} (${element.type})` : name });
+    const standIn = { ...own, id, name: has(name) ? `${name} (${element.type})` : name };
+    attributes.push(standIn);
+    standIns.set(id, standIn);
   };
-  // From what the element has itself on to what is said to be the same: Same as goes on from type to type.
-  const reached = new Map<string, GraphAttribute>();
-  for (const from of Array.from(pairsOf.keys())) {
-    const own = attributeOf(element, byId(from)) ?? attributeOf(element, nameOf.get(from) ?? "");
-    if (own) reached.set(from, own);
+  // Looked up once for each: the pairs are gone through again and again.
+  const ownById = new Map<string, GraphAttribute | null>();
+  const ownByName = new Map<string, GraphAttribute | null>();
+  for (const [id] of same) {
+    if (ownById.has(id)) continue;
+    ownById.set(id, attributeOf(element, byId(id)));
+    ownByName.set(id, attributeOf(element, nameOf.get(id) ?? ""));
   }
-  for (const [from, own] of reached) {
-    for (const to of pairsOf.get(from)!) {
-      if (attributeOf(element, byId(to)) || stoodFor.has(to)) continue;
-      stoodFor.add(to);
-      standFor(own, to);
-      if (!reached.has(to)) reached.set(to, own);
+  // Pair by pair until nothing is added: Same as goes on from type to type.
+  let left = same.filter(([, to]) => !ownById.get(to));
+  unlessTooMuch(() => {
+    for (let round = 0, before = -1; before < standIns.size; round += 1) {
+      before = standIns.size;
+      if (round >= ROUNDS) work.spend(left.length / 10);
+      left = left.filter(([from, to]) => {
+        if (standIns.has(to)) return false;
+        const own = ownById.get(from) ?? standIns.get(from) ?? ownByName.get(from);
+        if (own) standFor(own, to);
+        return !own;
+      });
     }
-  }
+  }, undefined);
   const reads = [
     ...formulaReferenceNames(condition),
     ...scopedReferences(condition).flatMap((reference) => (reference.within === null ? [reference.name] : [])),

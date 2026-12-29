@@ -346,7 +346,9 @@ function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) 
       </div>
       <p className="text-xs text-muted-foreground">
         The levels are the spine: one row per element of the last level, with the levels above merged. A column shows <code>name</code>, an
-        attribute such as <code>[severity]</code>, or a formula over related elements such as <code>list([name] of "leads to")</code>.{" "}
+        attribute such as <code>[severity]</code>, or a formula over related elements such as <code>list([name] of "leads to")</code>.
+        Everything behind an element, over any number of steps, is <code>list([name] along all outgoing)</code>, and how many that
+        are <code>count(along all outgoing)</code>; <code>along "leads to"</code> follows one relationship only.{" "}
         <code>above [severity]</code> reads the nearest level above in the same row that has the attribute.
       </p>
       {sheet.levels.map((level, index) => (
