@@ -562,6 +562,8 @@
   without a weight is not taken for a loss.
 - **Many Stocks over time** (part of #593): calculated again is only what depends on the amount that changed. A
   model with 45 Stocks is followed over a day in about a quarter of the time, with the same results.
+  The editor no longer calculates the model again to open a panel, for each formula of an element, or after
+  Apply when nothing but the results is new, and it waits for the metamodels before it calculates the first time.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
   once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
 - **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.
