@@ -115,3 +115,18 @@ export function guardLocalApi(allowedHosts: string[]): RequestHandler {
     next();
   };
 }
+
+/**
+ * Headers for every answer. Pages of the local edition are shown on their own,
+ * not inside other sites. A hosted edition's share link may be shown inside
+ * another page.
+ */
+export function setSecurityHeaders(authKind: string): RequestHandler {
+  return (req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (authKind === "local") res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
+    // Answers belong to one user: no cache between may keep them, and a browser asks again.
+    if (/^\/api(\/|$)/i.test(req.path)) res.setHeader("Cache-Control", "private, no-cache");
+    next();
+  };
+}

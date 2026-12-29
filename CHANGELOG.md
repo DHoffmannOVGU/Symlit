@@ -415,6 +415,10 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **Hosting**: requests to the AI assistant are limited to 20 per address and hour (`SYMLIT_AI_REQUESTS_PER_HOUR`),
+  and an IPv6 network counts as one address. What a request holds is read once its user is known; compressed
+  requests are not accepted. Every answer has `X-Content-Type-Options`, API answers also `Cache-Control`, and
+  the local edition's pages are not shown inside other sites. The development server goes on after an error.
 - **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
   and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
   In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a
