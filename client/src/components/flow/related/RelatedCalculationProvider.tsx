@@ -1,15 +1,15 @@
 import { isConstraining, parseRelationshipMultiplicity } from "@shared/multiplicity";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { readBalanceSpaces } from "@shared/balance-spaces";
-import { calculatorFor } from "@shared/model-rules";
+import { calculatorAfter, calculatorFor } from "@shared/model-rules";
 import { api } from "@shared/routes";
 import { useProject } from "@/hooks/use-projects";
 import {
   graphElementOf,
   hasRelatedFormulas,
   readsModel,
-  RelatedCalculator,
+  type RelatedCalculator,
   graphRelationshipOf,
   linkRelationships,
   metamodelRelationsOf,
@@ -118,6 +118,9 @@ const RelatedCalculationContext = createContext<RelatedCalculation>({
   requestGraph: () => undefined,
 });
 
+/** How many graphs keep their calculator: the diagram's, and those of the last changes typed. */
+const RECENT_GRAPHS = 3;
+
 const attributesOf = (data: unknown): NodeAttribute[] => {
   const attributes = (data as { attributes?: unknown } | null | undefined)?.attributes;
   return Array.isArray(attributes) ? (attributes as NodeAttribute[]) : [];
@@ -134,7 +137,7 @@ export const useRelatedCalculation = () => useContext(RelatedCalculationContext)
  * values are left out of the unsaved-changes signature).
  */
 export function RelatedCalculationProvider({ children }: { children: ReactNode }) {
-  const { projectId, viewId, projectType, availablePartDefNodes, availablePartDefEdges, relationEdges, parentMap, activeModelRules } = useDiagramModel();
+  const { projectId, viewId, projectType, availablePartDefNodes, availablePartDefEdges, relationEdges, parentMap, activeModelRules, metamodelStatus } = useDiagramModel();
   // Types that are Same as each other: rules for one look at elements of the other (#68).
   const sameAs = useMemo(() => {
     const types = new Map(availablePartDefNodes.map((type) => [type.id, type.data?.attributes]));
@@ -205,7 +208,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
 
   /** The saved project with the open diagram as it is now. */
   const graph = useMemo<RelatedGraph | null>(() => {
-    if (!graphQuery.data) return null;
+    // Without the metamodels' relationships and types yet, all of it would be calculated once more when they arrive (#593).
+    if (!graphQuery.data || metamodelStatus === "loading") return null;
     const elements = new Map<string, GraphElement>(
       graphQuery.data.elements.map((element) => [element.id, element as unknown as GraphElement]),
     );
@@ -222,9 +226,18 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
     ];
     // Which metamodel relationship each one is, where it does not say: worked out as validation does.
     return linkRelationships({ elements: Array.from(elements.values()), relationships, spaces }, relationEdges, parentMap, typeNames, sameAs, lists);
-  }, [edges, graphQuery.data, lists, nodes, parentMap, relationEdges, sameAs, spaces, typeNames, viewId]);
+  }, [edges, graphQuery.data, lists, metamodelStatus, nodes, parentMap, relationEdges, sameAs, spaces, typeNames, viewId]);
 
-  const calculator = useMemo(() => (graph ? calculatorFor(graph) : null), [graph]);
+  // The graphs calculated last, of the diagram and of what is typed in a panel. Writing the results into
+  // the diagram, opening a panel and applying it give a graph that calculates the same as one of them (#593).
+  const recent = useRef<RelatedGraph[]>([]);
+  const calculatorOf = useCallback((wantedGraph: RelatedGraph, diagram?: RelatedGraph) => {
+    const found = calculatorAfter(wantedGraph, diagram ? [diagram, ...recent.current] : recent.current);
+    const others = recent.current.filter((each) => calculatorFor(each) !== found);
+    recent.current = [wantedGraph, ...others].slice(0, RECENT_GRAPHS);
+    return found;
+  }, []);
+  const calculator = useMemo(() => (graph ? calculatorOf(graph) : null), [calculatorOf, graph]);
 
   const ruleGraph = useMemo<RelatedGraph>(() => {
     const base: RelatedGraph = graph ?? {
@@ -295,12 +308,13 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
         ...(node ? graphElementOf(node) : { id: nodeId, name: "", type: "" }),
         attributes: unfoldAttributes(attributes as GraphAttribute[], lists),
       };
-      const elements = [...graph.elements.filter((element) => element.id !== nodeId), draft];
-      const calculator = new RelatedCalculator({ ...graph, elements });
+      const known = graph.elements.some((element) => element.id === nodeId);
+      const elements = known ? graph.elements.map((element) => (element.id === nodeId ? draft : element)) : [...graph.elements, draft];
+      const calculator = calculatorOf({ ...graph, elements }, graph);
       // The unit it works out, and units that do not fit (#56).
       return previewOf(calculator, nodeId, attributeId);
     },
-    [calculates, graph, lists, nodes, wanted],
+    [calculatorOf, calculates, graph, lists, nodes, wanted],
   );
 
   const previewRelationship = useCallback(
@@ -310,11 +324,11 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       const relationships = graph.relationships.map((relationship) =>
         relationship.id === edgeId ? { ...relationship, attributes: unfoldAttributes(attributes as GraphAttribute[], lists) } : relationship,
       );
-      const calculator = new RelatedCalculator({ ...graph, relationships });
+      const calculator = calculatorOf({ ...graph, relationships }, graph);
       const link = calculator.link(edgeId);
       return link ? previewOf(calculator, link.id, attributeId) : null;
     },
-    [calculates, graph, lists, wanted],
+    [calculatorOf, calculates, graph, lists, wanted],
   );
 
   const relationshipsOf = useCallback(
