@@ -4,13 +4,14 @@ import { useReactFlow } from "@xyflow/react";
 import { normalizeHandleId } from "@shared/relationships";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { newEdgeId, newNodeId } from "@/lib/ids";
+import { magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { applyTypeStyle, pickElementStyle } from "@/lib/element-style";
 import { attributesForElementOfType } from "@/lib/type-attributes";
 import type { NodeData } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { OPPOSITE_SIDE } from "../utils/edge-utils";
-import { EDGE_CREATE_MARKER_DELAY_MS, EDGE_CREATE_MARKER_MOVE_THRESHOLD_PX } from "../utils/edge-create";
+import { EDGE_CREATE_DISTANCE_PX, EDGE_CREATE_MARKER_DELAY_MS, EDGE_CREATE_MARKER_MOVE_THRESHOLD_PX } from "../utils/edge-create";
 import { NODE_HEIGHT, NODE_WIDTH } from "../utils/node-size";
 import { defaultRelation, newRelationshipEdge, relationsToDraw, typeIdOf } from "../utils/relationship-defaults";
 import { useAddRelationship, useDrawnNotice } from "./useConnectElements";
@@ -22,9 +23,9 @@ type NewElementOptions = { typeId?: string; typeLabel?: string; icon?: string; c
 const MENU_SIZE = { width: 240, height: 260 };
 
 /**
- * Dragging a relationship from an element onto empty canvas: after the
- * pointer rests briefly, a placeholder element appears with a menu asking
- * which type of element to create. Choosing one turns the placeholder into
+ * Dragging a relationship from an element onto empty canvas: let go
+ * away from the element, or after a short rest near it, a placeholder element
+ * appears with a menu asking which type of element to create. Choosing one turns the placeholder into
  * that element and connects it (one undo step); cancelling removes it.
  */
 export function useDropOnCanvas() {
@@ -41,6 +42,7 @@ export function useDropOnCanvas() {
   const [pendingSource, setPendingSource] = useState<ConnectionSource | null>(null);
   const pendingSourceRef = useRef<ConnectionSource | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; ghostId: string } | null>(null);
+  const startPointRef = useRef<{ x: number; y: number } | null>(null);
   const lastMoveAtRef = useRef<number | null>(null);
   const lastMovePointRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -73,7 +75,9 @@ export function useDropOnCanvas() {
   }, [menu, closeMenu]);
 
   const handleConnectStart = useCallback(
-    (_event: unknown, params: { nodeId?: string | null; handleId?: string | null }) => {
+    (event: MouseEvent | TouchEvent, params: { nodeId?: string | null; handleId?: string | null }) => {
+      const at = "touches" in event ? event.touches[0] : event;
+      startPointRef.current = at ? { x: at.clientX, y: at.clientY } : null;
       lastMoveAtRef.current = Date.now();
       lastMovePointRef.current = null;
       setConnectingFromNodeId(params?.nodeId ?? null);
@@ -82,8 +86,7 @@ export function useDropOnCanvas() {
     [],
   );
 
-  // The menu only opens when the pointer has rested, so a quick drag-and-drop
-  // onto empty canvas does nothing.
+  // Near its element the menu only opens when the pointer has rested, so a slip does nothing.
   useEffect(() => {
     if (!connectingFromNodeId) return;
     const onPointerMove = (event: PointerEvent) => {
@@ -99,22 +102,22 @@ export function useDropOnCanvas() {
   }, [connectingFromNodeId]);
 
   const handleConnectEnd = useCallback(
-    (event: MouseEvent | TouchEvent) => {
+    (event: MouseEvent | TouchEvent, connected = false) => {
       setConnectingFromNodeId(null);
       const target = event?.target as Element | null;
       const overCanvas = !!target?.closest?.(".react-flow, .react-flow__renderer, .react-flow__pane");
       const overElement = !!target?.closest?.(".react-flow__node, .react-flow__handle");
       const source = pendingSourceRef.current;
       const rested = Date.now() - (lastMoveAtRef.current ?? Date.now()) >= EDGE_CREATE_MARKER_DELAY_MS;
-      if (!overCanvas || overElement || !source || !rested) {
+      const at = "changedTouches" in event && event.changedTouches?.[0] ? event.changedTouches[0] : (event as MouseEvent);
+      const point = { x: at.clientX, y: at.clientY };
+      const start = startPointRef.current;
+      const led = !!start && Math.hypot(point.x - start.x, point.y - start.y) >= EDGE_CREATE_DISTANCE_PX;
+      if (connected || !overCanvas || overElement || !source || !(rested || led)) {
         setSource(null);
         return;
       }
 
-      const point =
-        "touches" in event && event.touches?.[0]
-          ? { x: event.touches[0].clientX, y: event.touches[0].clientY }
-          : { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY };
       const flowPoint = screenToFlowPosition(point);
       const ghostId = newNodeId();
       const count = diagramStore.getState().nodes.length;
@@ -162,12 +165,14 @@ export function useDropOnCanvas() {
         current.map((node) => {
           if (node.id !== ghostId) return node;
           const data = (node.data as NodeData | undefined) ?? {};
+          // The default is an Object, as the sidebar makes one (#538).
           const typeId = options?.typeId;
+          const kindId = typeId ?? (projectType === "instance" ? magicNodeTypeCatalog[0].builtInTypeId : undefined);
           const nextData: NodeData = {
             ...data,
             label: data.label || `New ${typeLabel}`,
             type: projectType === "metamodel" || projectType === "instance" ? typeLabel : data.type,
-            typeId,
+            typeId: kindId,
             icon: projectType === "metamodel" ? options?.icon || data.icon : data.icon,
             color: projectType === "metamodel" ? options?.color || data.color : data.color,
             inheritStyle: undefined,

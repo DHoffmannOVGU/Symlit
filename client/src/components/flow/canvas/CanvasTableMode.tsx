@@ -41,7 +41,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ElementIcon } from "@/components/symbols/ElementIcon";
-import { ArrowDown as ArrowDownIcon, ArrowDownRight as ArrowDownRightIcon, ArrowUp as ArrowUpIcon, Boxes as BoxesIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Plus as PlusIcon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
+import { useViews } from "@/hooks/use-views";
+import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
+import { ArrowDown as ArrowDownIcon, ArrowDownRight as ArrowDownRightIcon, ArrowUp as ArrowUpIcon, Boxes as BoxesIcon, CircleHelp as CircleHelpIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Plus as PlusIcon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { newModelHref } from "@/lib/project-starts";
@@ -50,7 +52,7 @@ import { getConfiguredMagicNodeTypes, magicNodeTypeCatalog, magicRelationTypeCat
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
 import { elementInk, elementTint, withAlpha } from "@/lib/element-colors";
 import { isCalculatedAttribute, type GraphAttribute } from "@shared/related-formula";
-import { canHaveRange, rangeProblem, rangeText } from "@shared/attribute-range";
+import { canHaveRange, cleanRange, inUnit, rangeForUnit, rangeProblem, rangeText } from "@shared/attribute-range";
 
 export type NodeTableRow = {
   id: string;
@@ -85,6 +87,9 @@ export interface CanvasTableModeProps {
   projectType: ProjectType;
   displayMode: "graph" | "table";
   onDisplayModeChange: (mode: "graph" | "table") => void;
+  onOpenHelp: () => void;
+  /** What the model has beside this diagram, in words; empty when that is nothing (#539). */
+  elsewhere: string;
   nodeTableRows: NodeTableRow[];
   /** Attribute names that get a column each. */
   attributeColumns: string[];
@@ -95,7 +100,8 @@ export interface CanvasTableModeProps {
    * until another field is focused, are one undo step.
    */
   onBeginEdit: () => void;
-  onAttributeValueChange: (nodeId: string, attributeId: string, value: string) => void;
+  /** `unit`: a number typed with its unit gives the attribute that unit (#570). */
+  onAttributeValueChange: (nodeId: string, attributeId: string, value: string, unit?: string) => void;
   /** Gives the attribute of this column to every element whose type defines it. */
   onAddColumnToAll: (name: string) => void;
   filteredNodeTableRows: NodeTableRow[];
@@ -156,7 +162,7 @@ function AttributeCell({
   attribute: NodeAttribute | undefined;
   disabled: boolean;
   onBegin: () => void;
-  onChange: (attributeId: string, value: string) => void;
+  onChange: (attributeId: string, value: string, unit?: string) => void;
   /** Its type defines the attribute and the element does not have it yet. */
   offered: boolean;
   /** Why there is nothing to fill in where the attribute is not there. */
@@ -258,6 +264,9 @@ function AttributeCell({
         onClick={stop}
         onKeyDown={stop}
         onValueChange={(value) => onChange(attribute.id, value)}
+        unit={attribute.unit}
+        // The entries of a list share one unit.
+        onQuantityChange={(attribute as GraphAttribute).of ? undefined : (value, given) => onChange(attribute.id, value, given)}
         className={cn(fieldClass, "w-24")}
         aria-label={attribute.name}
       />
@@ -280,7 +289,8 @@ function AttributeCell({
   // A value the attribute cannot hold (an option that does not exist, an impossible date): shown as it is stored.
   const invalid = invalidAttributeValue(attribute);
   // A Number's range, and whether its value lies outside it.
-  const range = canHaveRange(attribute.type) ? rangeText(attribute.range) : "";
+  // Its unit stands beside the value; only a range in another unit names its own (#621).
+  const range = canHaveRange(attribute.type) ? rangeText(rangeForUnit(cleanRange(attribute.range), unit)) : "";
   const outOfRange = range ? rangeProblem(attribute) : null;
   return (
     <TableCell
@@ -552,7 +562,7 @@ const ElementRow = memo(function ElementRow({
           attribute={attributeInColumn(row, name) ?? named(row.offered, name)}
           disabled={isReadOnly}
           onBegin={onBeginEdit}
-          onChange={(attributeId, value) => onAttributeValueChange(row.id, attributeId, value)}
+          onChange={(attributeId, value, unit) => onAttributeValueChange(row.id, attributeId, value, unit)}
           offered={!attributeInColumn(row, name) && !!named(row.offered, name)}
           lacks={
             projectType === "metamodel"
@@ -630,6 +640,8 @@ const RelationshipRow = memo(function RelationshipRow({
           </div>
           <Input
             value={row.name}
+            placeholder="No label"
+            aria-label="Label"
             onFocus={onBeginEdit}
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
@@ -759,6 +771,8 @@ export function CanvasTableMode({
   projectType,
   displayMode,
   onDisplayModeChange,
+  onOpenHelp,
+  elsewhere,
   nodeTableRows,
   attributeColumns,
   offeredCounts,
@@ -850,6 +864,9 @@ export function CanvasTableMode({
             <TablePropertiesIcon className="h-4 w-4" />
             Table
           </Button>
+          <Button variant="outline" size="icon" className="h-9 w-9" title="Help and shortcuts" aria-label="Help and shortcuts" onClick={onOpenHelp} data-testid="button-toolbar-help">
+            <CircleHelpIcon className="h-4 w-4" />
+          </Button>
         </div>
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3">
@@ -866,6 +883,7 @@ export function CanvasTableMode({
             <CardDescription>
               {filteredNodeTableRows.length} of {nodeTableRows.length} {noun}
               {nodeTableRows.length === 1 ? "" : "s"}
+              {elsewhere ? ` in this diagram, ${elsewhere}` : ""}
               {attributeColumns.length > 0
                 ? isMetamodel
                   ? ". The values are what a new element of the type starts with; they can be edited in place."
@@ -1040,7 +1058,7 @@ export function ConnectedCanvasTableMode(
   > & { onAddElement: (options?: AddElementOptions) => string },
 ) {
   const { onAddElement } = props;
-  const { projectId, projectType, metamodelSetup, availablePartDefNodes } = useDiagramModel();
+  const { projectId, viewId, projectType, metamodelSetup, availablePartDefNodes, isPatternView } = useDiagramModel();
   const { instanceNodeTypeOptions } = props;
   // What can be placed: in a metamodel the kinds, in a model the types that are not abstract.
   const newRowTypes = useMemo(() => {
@@ -1100,7 +1118,7 @@ export function ConnectedCanvasTableMode(
   );
   const lists = useValueLists();
   const { missingOf, addToAll } = useMissingTypeAttributes();
-  const changeAttributeValue = useCallback((nodeId: string, attributeId: string, value: string) => {
+  const changeAttributeValue = useCallback((nodeId: string, attributeId: string, value: string, unit?: string) => {
     snapshotOnFirstChange();
     setNodes((current) =>
       current.map((node) => {
@@ -1114,12 +1132,26 @@ export function ConnectedCanvasTableMode(
             ...node.data,
             // Formulas that use this value give a new result at once:
             // the table, rules and exports read the stored result.
-            attributes: recalculateDerivedAttributes(withValue([...own, ...added], attributeId, value)),
+            attributes: recalculateDerivedAttributes(
+              withValue([...own, ...added], attributeId, value).map((attribute) => (unit !== undefined && attribute.id === attributeId ? inUnit(attribute, unit) : attribute)),
+            ),
           },
         };
       }),
     );
   }, [lists, missingOf, setNodes, snapshotOnFirstChange]);
+  const setHelpDialogOpen = useDiagramStore((state) => state.setHelpDialogOpen);
+  const { ruleGraph } = useRelatedCalculation();
+  const { data: views } = useViews(projectId);
+  const inModel = ruleGraph?.elements.length ?? 0;
+  const otherDiagrams = (views ?? []).filter((view) => view.id !== viewId).length;
+  const kinds = projectType === "metamodel" ? "metamodel" : "model";
+  const elsewhere =
+    inModel > rows.nodeTableRows.length
+      ? `${inModel} in the ${kinds}`
+      : otherDiagrams > 0 && !isPatternView
+        ? `one of ${otherDiagrams + 1} in the ${kinds}`
+        : "";
   const addColumnToAll = (name: string) =>
     addToAll((attribute) => named(unfoldAttributes([attribute] as GraphAttribute[], lists) as NodeAttribute[], name) !== undefined);
   return (
@@ -1129,6 +1161,8 @@ export function ConnectedCanvasTableMode(
       projectType={projectType}
       newRowTypes={newRowTypes}
       onAddRow={addRow}
+      onOpenHelp={() => setHelpDialogOpen(true)}
+      elsewhere={elsewhere}
       onNewModel={() => dispatchDiagramEvent("diagram-leave-request", { href: newModelHref(projectId) })}
       nodeTableFilter={nodeTableFilter}
       onNodeTableFilterChange={setNodeTableFilter}

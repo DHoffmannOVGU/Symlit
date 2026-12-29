@@ -346,7 +346,9 @@ function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) 
       </div>
       <p className="text-xs text-muted-foreground">
         The levels are the spine: one row per element of the last level, with the levels above merged. A column shows <code>name</code>, an
-        attribute such as <code>[severity]</code>, or a formula over related elements such as <code>list([name] of "leads to")</code>.{" "}
+        attribute such as <code>[severity]</code>, or a formula over related elements such as <code>list([name] of "leads to")</code>.
+        Everything behind an element, over any number of steps, is <code>list([name] along all outgoing)</code>, and how many that
+        are <code>count(along all outgoing)</code>; <code>along "leads to"</code> follows one relationship only.{" "}
         <code>above [severity]</code> reads the nearest level above in the same row that has the attribute.
       </p>
       {sheet.levels.map((level, index) => (
@@ -396,14 +398,30 @@ function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) 
             aria-label={`Type of level ${index + 1}`}
             data-testid={`input-sheet-type-${index}`}
           />
-          <Input
-            className="h-8 font-mono text-xs"
-            value={level.sortBy ?? ""}
-            onChange={(event) => setLevel(index, { sortBy: event.target.value || undefined })}
-            placeholder="ordered by name; or e.g. [id]"
-            aria-label={`Order of level ${index + 1}`}
-            data-testid={`input-sheet-sort-${index}`}
-          />
+          <div className="flex items-center gap-1">
+            <Input
+              className="h-8 font-mono text-xs"
+              value={level.sortBy ?? ""}
+              onChange={(event) => setLevel(index, { sortBy: event.target.value || undefined })}
+              placeholder="ordered by name; or e.g. [id]"
+              aria-label={`Order of level ${index + 1}`}
+              data-testid={`input-sheet-sort-${index}`}
+            />
+            {level.sortBy ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 px-2 text-xs"
+                aria-pressed={!!level.descending}
+                onClick={() => setLevel(index, { descending: level.descending ? undefined : true })}
+                title="Turn the order round"
+                data-testid={`button-sheet-sort-direction-${index}`}
+              >
+                {level.descending ? "Largest first" : "Smallest first"}
+              </Button>
+            ) : null}
+          </div>
           {level.columns.map((column, at) => {
             const setColumn = (change: Partial<typeof column>) =>
               setLevel(index, { columns: level.columns.map((entry, position) => (position === at ? { ...entry, ...change } : entry)) });

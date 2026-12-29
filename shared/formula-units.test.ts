@@ -249,3 +249,10 @@ test("units are checked through an aggregate inside another (#459)", () => {
   assert.deepEqual(check('count(of "consists of" where sum([stored energy] of "consists of") > own [budget])'), []);
   assert.deepEqual(check('sum(sum([stored energy] / own [budget] of "consists of") of "consists of")'), []);
 });
+
+test("a Stock's rate without a unit is meant in the Stock's own (#556)", () => {
+  const stock = (formula: string): GraphAttribute => ({ id: "level", name: "level", type: "stock", formula, value: "" });
+  assert.deepEqual(problemsOf([number("start", "5", "L"), number("in", "2"), stock("starts at [start] changes by [in] per h")], "level"), { unit: "L", problems: [] });
+  // One with a unit still has to fit.
+  assert.equal(problemsOf([number("start", "5", "L"), number("in", "2", "kg/h"), stock("starts at [start] changes by [in] per h")], "level").problems.length, 1);
+});

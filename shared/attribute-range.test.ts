@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canHaveRange, cleanRange, outOfRangeIssues, rangeProblem, rangeText } from "./attribute-range";
+import { canHaveRange, cleanRange, outOfRangeIssues, rangeAfterUnitChange, rangeBound, rangeProblem, rangeText, rangeUnitIssues } from "./attribute-range";
 
 test("a range keeps bounds that are numbers, trimmed, and is gone when neither is set", () => {
   assert.deepEqual(cleanRange({ min: " 400 ", max: "750" }), { min: "400", max: "750" });
@@ -111,4 +111,49 @@ test("lowest() and highest() parse, print and read a Number's range; without a b
   assert.equal(calculator.value("bike", "worst law"), 128);
   assert.equal(calculator.value("bike", "best law"), 200);
   assert.equal(calculator.value("bike", "worst of worst"), 68);
+});
+
+// #621: a limit of 125 mmHg stays one when the attribute's unit becomes kPa.
+
+test("a range keeps the unit it was given in when the attribute's unit changes", () => {
+  const suction = { type: "number", unit: "mmHg", value: "18", range: { max: "125" } };
+  assert.deepEqual(rangeAfterUnitChange(suction, "kPa"), { max: "125", unit: "mmHg" });
+  // Back to where it was, it names no unit; without any unit it still knows its own.
+  assert.deepEqual(rangeAfterUnitChange({ unit: "kPa", range: { max: "125", unit: "mmHg" } }, "mmHg"), { max: "125" });
+  assert.deepEqual(rangeAfterUnitChange(suction, ""), { max: "125", unit: "mmHg" });
+  // A range given before the attribute had a unit is in whichever it gets.
+  assert.deepEqual(rangeAfterUnitChange({ unit: "", range: { max: "125" } }, "kPa"), { max: "125" });
+});
+
+test("a value in another unit than its range is compared in the range's", () => {
+  const suction = { type: "number", unit: "kPa", range: { max: "125", unit: "mmHg" } };
+  assert.equal(rangeProblem({ ...suction, value: "18" }), "18 kPa (135.011 mmHg) is above its highest value, 125 mmHg");
+  assert.equal(rangeProblem({ ...suction, value: "16" }), null);
+  assert.equal(rangeText(suction.range, "kPa"), "≤ 125 mmHg");
+  // Exactly on the bound is inside, whatever the last digits of the conversion.
+  assert.equal(rangeProblem({ type: "number", unit: "km", value: "0.3", range: { max: "300", unit: "m" } }), null);
+  assert.equal(rangeProblem({ type: "number", unit: "K", value: "310", range: { min: "10", max: "30", unit: "°C" } }), "310 K (36.85 °C) is above its range 10 – 30 °C");
+  assert.equal(rangeProblem({ type: "number", unit: "K", value: "300", range: { max: "30", unit: "°C" } }), null);
+  assert.equal(rangeProblem({ ...suction, unit: "kg", value: "18" }), "its range ≤ 125 mmHg cannot be checked, because the value is in kg");
+  assert.equal(rangeProblem({ ...suction, unit: "", value: "18" }), "its range ≤ 125 mmHg cannot be checked, because the value has no unit");
+});
+
+test("highest() gives a bound in the attribute's unit", () => {
+  assert.equal(rangeBound({ type: "number", unit: "m", range: { max: "2", unit: "km" } }, "highest"), 2000);
+  assert.equal(rangeBound({ type: "number", unit: "m", range: { max: "2", unit: "km" } }, "lowest"), undefined);
+  assert.throws(() => rangeBound({ name: "suction", type: "number", unit: "kg", range: { max: "125", unit: "mmHg" } }, "highest"), /125 mmHg, which does not convert to the attribute's unit, kg/);
+});
+
+test("Validate names a range that has its type's numbers in another unit", () => {
+  const types = [{ id: "mm:1:pump", attributes: [{ id: "s", name: "suction", type: "number", unit: "mmHg", range: { min: "0", max: "125" } }] }];
+  const pump = (unit: string, range: object) => ({
+    id: "p",
+    attributes: [{ id: "s", name: "suction", type: "number", unit, value: "18", range, inheritedFrom: { nodeId: "mm:1:pump", attrId: "s" } }],
+  });
+  assert.match(rangeUnitIssues([pump("kPa", { min: "0", max: "125" })], types)[0].message, /^"suction": its range 0 – 125 kPa has the numbers of its type's range, 0 – 125 mmHg, but another unit\./);
+  // In the type's unit, with bounds of its own, with their unit, or without a unit: nothing to say.
+  assert.deepEqual(rangeUnitIssues([pump("mmHg", { min: "0", max: "125" }), pump("kPa", { max: "16" }), pump("kPa", { min: "0", max: "125", unit: "mmHg" }), pump("", { min: "0", max: "125" })], types), []);
+  // Zero is zero in both.
+  const atLeastZero = [{ id: "mm:1:pump", attributes: [{ id: "s", type: "number", unit: "mmHg", range: { min: "0" } }] }];
+  assert.deepEqual(rangeUnitIssues([pump("kPa", { min: "0" })], atLeastZero), []);
 });

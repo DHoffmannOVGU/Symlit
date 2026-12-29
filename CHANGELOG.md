@@ -19,6 +19,9 @@
 - **On and off with two levels** (#474): a Stock can switch,
   `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
   off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
+- **Model elements as an Excel list** (#606): **Export project** has *Model elements (Excel)*, a row for each
+  element and a column for each attribute, headed with its name and unit. The elements CSV has the same columns,
+  in front; ids, positions and the attributes as JSON now stand at the end. API: format `elements-xlsx`.
 - **Along a relationship** (part of #147): `along "feeds"` in the place of `of "feeds"` takes the elements any
   number of steps away, each once, and ends on a ring: `count(along "feeds" where [nitrate] > 50)` in a
   Related Formula, `any along incoming "feeds" has [nitrate] > 50` in a rule. Names after `along` are not
@@ -107,6 +110,13 @@
   its place, so that a second click does not hit the bin of the attribute below.
 - **The same value on several relationships** (#567): **On other relationships: + weight, kg** adds an attribute that
   others in the diagram have, with its unit, ready for the value. Elements offer what was added by hand to others.
+- **What stands behind an element** (#623): an element's panel lists, under **Everything behind it**, the
+  elements it leads to and those that lead to it, over any number of steps and in all diagrams. **Add as
+  attribute** keeps counting them. The sheet editor and the help say how to write it in a formula.
+- **Selecting several and duplicating** (#507): the first time the empty canvas is dragged, a line says to
+  hold Shift to select several elements. `Ctrl/Cmd + D` duplicates the selected ones.
+- **Save pattern takes the whole diagram** (part of #517) when nothing is selected, and offers it when only a
+  part is. **Complete with pattern** lists all patterns when the element fits no slot, to insert a copy beside it.
 - **Duplicate an attribute** (part of #537), with its formula, unit and range; the copy only needs its name.
 - **Saving a pattern** (part of #517) says where the pattern is, and the dialog says how `{name}` gives the parts of
   each copy their own names.
@@ -509,8 +519,35 @@
 ### Fixed
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
+- **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit
+  they were given in and the value is converted to compare it. A type's limit of 125 mmHg no longer reads as
+  125 kPa on an element given in kPa, and Validate names elements where that happened before. `lowest()` and
+  `highest()` give the bound in the attribute's unit.
+- **A relationship that nothing here has** (#622): a rule or a sheet's column that names one finds nothing, and now
+  says so, in Validate, under the rule while it is written, and above the sheet. Where the relationships have no
+  label, the message names what takes them: `of all outgoing`.
+- **Small things from the user tests**:
+  - Canvas: new elements leave room for a line between them, stay in sight and keep clear of balance spaces (#495, #568);
+    a diagram opens below the toolbar (#494); Ctrl+A selects all elements (#502); a line let go on empty canvas
+    offers a new element without a rest (#518), which is an ordinary Object (#538); a line let go on a card takes a
+    side it reaches without running behind other cards (#587).
+  - Table: a relationship without a label shows an empty field, not an id (#501); it says that it shows one diagram of
+    the model and stays open in the next (#539); the help is there too and begins with the words Symlit uses (#610).
+  - Validate: messages show names, not ids (#625); the all-clear stays beside a "Saved" (#504); the list says when it is
+    out of date and does not cover the element it leads to (#584). A requirement's panel says why its check failed,
+    with the unit of a total (#585).
+  - Values and units: `1000 kg` can be typed into a number (#570), Enter in a value applies (#569), `m3` finds m³ (#555),
+    a Stock's rate without a unit gives no warning (#556), and a curve shows 0 for what calculating leaves of it (#557).
+  - Rules, patterns, sheets: a new rule is scrolled to (#558), its line wraps (#571), examples fit a model without a metamodel
+    (#624), and a metamodel's rules are saved with a message about its models (#583); the pattern list counts anew after a save (#540),
+    **Update from pattern** names the elements of each copy (#586); a sheet can put the largest first (#626).
 - **Colours and symbols from a file**: a relationship is drawn in a plain colour (a name, `#rrggbb`, `rgb()`,
   `hsl()`), else in the default one. A symbol with more than 20,000 shapes, repeated ones included, shows the box.
+- **A forgotten value in a balance** (#605): relationships that cross the edge of a balance space without the
+  attribute it balances are named beside the balance and in Validate's message when it is off, so that a line
+  without a weight is not taken for a loss.
+- **Many Stocks over time** (part of #593): calculated again is only what depends on the amount that changed. A
+  model with 45 Stocks is followed over a day in about a quarter of the time, with the same results.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so
   once more after the update. Give each database its own `SYMLIT_SESSION_SECRET`.
 - **`divisor` with very large numbers** gives a result or a message: totals go up to 1e15.

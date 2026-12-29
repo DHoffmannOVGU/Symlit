@@ -1,5 +1,5 @@
 import { isCalculatedKind } from "@shared/attribute-kinds";
-import { cleanRange, sameRange } from "@shared/attribute-range";
+import { cleanRange, rangeWithUnit, sameBounds } from "@shared/attribute-range";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
 import type { NodeAttribute } from "@/components/flow/types";
 import { recalculateDerivedAttributes } from "@/components/flow/utils/attribute-formula";
@@ -193,7 +193,13 @@ export function rangesOwnToElement(
   parentMap: Map<string, Set<string>>,
 ): Array<{ attribute: NodeAttribute; typeAttribute: NodeAttribute }> {
   return withTypeAttributes(elementAttributes, typeId, types, parentMap).filter(
-    ({ attribute, typeAttribute }) => cleanRange(typeAttribute.range) && !sameRange(attribute.range, typeAttribute.range),
+    ({ attribute, typeAttribute }) => {
+      if (!cleanRange(typeAttribute.range)) return false;
+      if (!sameBounds(attribute.range, typeAttribute.range)) return true;
+      const [own, given] = [rangeWithUnit(attribute)?.unit, rangeWithUnit(typeAttribute)?.unit];
+      // The same numbers in another unit are another range (#621); without a unit there is none to compare.
+      return !!own && !!given && own !== given;
+    },
   );
 }
 

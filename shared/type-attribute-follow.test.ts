@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changedTypeAttributes, followTypeAttributeChanges } from "./type-attributes";
+import { changedTypeAttributes, followTypeAttributeChanges, linkedToTypeAttributes } from "./type-attributes";
 
 // #280: a formula or unit changed on a type reaches the elements that still have the type's previous one.
 
@@ -73,4 +73,24 @@ test("an element without an attribute the new formula reads keeps its formula un
   // Made before the type had an energy cost: the new formula would read nothing there.
   assert.equal(followTypeAttributeChanges(element(false), changes), null);
   assert.equal(followTypeAttributeChanges(element(true), changes)?.[2].formula, "[attr:machine] + [attr:energy]");
+});
+
+test("a type's new range reaches an element in another unit with its unit (#621)", () => {
+  const suction = (unit: string, range?: object) => ({ id: "s", name: "suction", type: "number", unit, value: "", ...(range ? { range } : {}) });
+  const element = (unit: string, range: object) => ({ ...suction(unit, range), inheritedFrom: { nodeId: "mm:3:pump", attrId: "s" } });
+  const changes = changedTypeAttributes(3, "pump", { attributes: [suction("mmHg", { max: "125" })] }, { attributes: [suction("mmHg", { max: "150" })] });
+  assert.deepEqual(followTypeAttributeChanges([element("kPa", { max: "125", unit: "mmHg" })], changes)?.[0].range, { max: "150", unit: "mmHg" });
+  assert.deepEqual(followTypeAttributeChanges([element("mmHg", { max: "125" })], changes)?.[0].range, { max: "150" });
+  assert.equal(followTypeAttributeChanges([element("kPa", { max: "16" })], changes), null);
+  // The type's unit changes and its limit stays 125 mmHg: nothing changes for its elements.
+  assert.deepEqual(changedTypeAttributes(3, "pump", { attributes: [suction("mmHg", { max: "125" })] }, { attributes: [suction("kPa", { max: "125", unit: "mmHg" })] }), []);
+  // The limit is given in the new unit: its elements still in mmHg take it with that unit.
+  const inKpa = changedTypeAttributes(3, "pump", { attributes: [suction("mmHg", { max: "125" })] }, { attributes: [suction("kPa", { max: "17" })] });
+  assert.deepEqual(followTypeAttributeChanges([element("mmHg", { max: "125" })], inKpa)?.[0].range, { max: "17", unit: "kPa" });
+});
+
+test("an attribute from a file takes its type's range with the unit when its own is another (#621)", () => {
+  const types = new Map<string, unknown>([["mm:3:pump", [{ id: "s", name: "suction", type: "number", unit: "mmHg", range: { max: "125" } }]]]);
+  const [linked] = linkedToTypeAttributes([{ id: "own", name: "suction", type: "number", unit: "kPa", value: "18" }], "mm:3:pump", types, new Map()) as Array<{ range?: unknown }>;
+  assert.deepEqual(linked.range, { max: "125", unit: "mmHg" });
 });

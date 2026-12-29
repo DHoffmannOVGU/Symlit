@@ -244,6 +244,9 @@ test("a level is ordered by a value, numbers as numbers, and an element without 
   };
   const ordered = sheet([{ type: "Part", sortBy: "[position]", columns: [{ header: "Part", value: "name" }] }]);
   assert.deepEqual(sheetTableRows(buildSheetTable(ordered, parts)).flat(), ["Bolt", "Disc", "Axle", "Clip"]);
+  // The largest first (#626): names still from A, and the one without it still last.
+  const turned = sheet([{ type: "Part", sortBy: "[position]", descending: true, columns: [{ header: "Part", value: "name" }] }]);
+  assert.deepEqual(sheetTableRows(buildSheetTable(turned, parts)).flat(), ["Axle", "Bolt", "Disc", "Clip"]);
   const broken = buildSheetTable(sheet([{ type: "Part", sortBy: "sum(", columns: [{ header: "Part", value: "name" }] }]), parts);
   assert.match(broken.problems[0], /^Level 1 is sorted by a value that does not read/);
   assert.deepEqual(sheetTableRows(broken).flat(), ["Axle", "Bolt", "Clip", "Disc"]);

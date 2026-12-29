@@ -4,7 +4,11 @@
 
 - **JSON:** the whole project (elements, relationships, diagrams). This is the *project file*
   format; it is also what Duplicate uses.
-- **CSV:** elements and relationships as tables, for spreadsheets.
+- **Model elements (Excel):** a list to read or pass on. A row for each element with its name, type,
+  description and diagram, and a column for each attribute, headed with its name and unit. Numbers are
+  numbers. An element shown in several diagrams is one row.
+- **CSV:** elements and relationships as tables. The elements have the same columns as the Excel list;
+  ids, positions and the attributes as JSON follow at the end, for programs.
 - **Ecore (EMF, MOF):** a metamodel as an [Ecore](https://eclipse.dev/emf/) model, the EMOF
   dialect of OMG's Meta Object Facility that Eclipse EMF and many modelling tools read. From a
   model, this exports the metamodel it uses. See below.
@@ -67,7 +71,8 @@ totals in one cell, and the table never multiplies rows by them.
 beside the table and the table follows as you type, before anything is saved. Types and
 relationships are given by name; a type takes in the types that specialize it; **reached
 against** follows a relationship from its target back to its source. A level's elements are
-ordered by name (2 before 10), or by the value given under the type, such as `[id]`. A sheet defined in a
+ordered by name (2 before 10), or by the value given under the type, such as `[id]`; the button beside it puts the
+largest first. A sheet defined in a
 metamodel is offered in every model that uses it; a model can also have sheets of its own. Open
 a model to see a metamodel's sheet filled in: the metamodel itself has no elements to show.
 What cannot be shown as defined (a type the model does not have, a formula that does not read)

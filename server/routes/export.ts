@@ -171,7 +171,7 @@ export function registerExportRoutes(app: Express) {
       );
       res.setHeader("Content-Type", file.contentType);
       res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
-      res.status(200).send(file.body);
+      res.status(200).send(file.bytes ?? file.body);
     } catch (err) {
       sendError(res, err, "Failed to export project");
     }

@@ -418,6 +418,7 @@ export function EdgeAttributePanel({
               <AttributeListSection
                 list={attributeList}
                 ownerId={edge.id}
+                onEnter={applyOnEnter}
                 ownerLabel={label ? `the "${label}" relationship` : "this relationship"}
                 ownerNoun="relationship"
                 valueEditable={isModel}

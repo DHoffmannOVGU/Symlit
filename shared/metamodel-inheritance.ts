@@ -21,6 +21,17 @@ export type MetamodelNodeLike = {
   data?: unknown;
 };
 
+/**
+ * How a model names a type of a metamodel: `mm:<metamodel>:<type>`. In a
+ * metamodel, `data.typeId` names one of its own types by its plain id, and a
+ * type of a metamodel it builds on in this way already.
+ */
+export const qualifiedTypeId = (typeId: string, ownerProjectId: number) =>
+  typeId.startsWith("mm:") ? typeId : `mm:${ownerProjectId}:${typeId}`;
+
+/** The type's plain id, as the metamodel that defines it has it. */
+export const plainTypeId = (typeId: string) => /^mm:\d+:(.+)$/.exec(typeId)?.[1] ?? typeId;
+
 const typeIdOf = (data: unknown) => {
   const typeId = data && typeof data === "object" ? (data as { typeId?: unknown }).typeId : undefined;
   return typeof typeId === "string" ? typeId : undefined;

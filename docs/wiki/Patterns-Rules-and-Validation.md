@@ -6,7 +6,9 @@ A pattern is a reusable snippet of elements and relationships.
 
 - **Save:** select one or more elements and save the selection as a pattern.
 - **New pattern:** the + next to *Patterns* (sidebar, *Diagrams* tab) creates an empty pattern that
-  opens as its own diagram; draw what it should insert.
+  opens as its own diagram; draw what it should insert. Or draw it in a model and click **Save
+  pattern** in the toolbar: it takes the selected elements, or the whole diagram when you choose so or
+  nothing is selected.
 - **Insert:** pick the pattern and insert it into a diagram; you get new copies of its elements.
   The list shows each pattern's elements on hover, and a search box once it is long.
 - **A name for each copy:** write `{name}` in an element's name or description (for example
@@ -17,7 +19,8 @@ A pattern is a reusable snippet of elements and relationships.
   element of the slot's type (or a type that specializes it): that element is used instead of a
   copy, and the pattern's relationships end at it. Its own values stay; only its empty attribute
   values are filled from the slot. With one element selected, **Complete with pattern** in the
-  toolbar lists the patterns it fits. When a pattern has other slots, you choose for each an
+  toolbar lists the patterns it fits; when it fits none, it lists them all and inserts a copy beside
+  it. When a pattern has other slots, you choose for each an
   element of the diagram or a new copy.
 - **The first copy:** when you save a pattern, the tick **These elements are the first copy** makes
   the elements you drew follow the pattern like the copies you insert, so that **Update from pattern**
@@ -145,7 +148,7 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
 - the [checks](Metamodels#checks-what-a-requirement-demands) of requirements: a broken one is reported with the
   requirement, its limit and the value of each element that breaks it; one that cannot be decided with what it waits for,
 - your model rules, and that each is for a type there is: a rule for a relationship, or for a
-  misspelt or deleted type, checks nothing and is named,
+  misspelt or deleted type, checks nothing and is named, as is a rule that asks for a relationship nothing here has,
 - that every attribute is of a kind Symlit knows (a file can hold any),
 - in a metamodel, that no entered attribute takes the place of one the type inherits as a
   calculation; its elements would hold, and the rules read, whatever is entered,
@@ -192,7 +195,8 @@ are checked as last saved.
 In a model without a metamodel, elements have the built-in types, and any relationship between them
 is allowed.
 
-Pressed while the metamodel is still loading, Validate waits for it.
+Pressed while the metamodel is still loading, Validate waits for it. When the diagram is changed while
+the list of issues is open, the list says that it is from before the change.
 
 The results appear in a panel beside the canvas, so you can fix things while the list stays open.
 

@@ -2,7 +2,7 @@ import { readBalanceSpaces } from "@shared/balance-spaces";
 import { useProject } from "@/hooks/use-projects";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
-import { outOfRangeIssues, outOfRangeRelationshipIssues } from "@shared/attribute-range";
+import { outOfRangeIssues, outOfRangeRelationshipIssues, rangeUnitIssues } from "@shared/attribute-range";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -17,6 +17,8 @@ import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormul
 import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { issuesByName } from "@shared/issue-names";
+import { ruleRelationshipIssues } from "@shared/unknown-relationships";
 import { undecidedRuleHints } from "@shared/rule-empty-values";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
@@ -38,6 +40,8 @@ interface UseDiagramValidationParams {
   inheritedModelRuleIds?: Set<string>;
   /** The open diagram has changes that are not saved: the other diagrams are checked without them. */
   isDirty?: boolean;
+  /** What the diagram holds: another one than when it was checked makes the list out of date (#584). */
+  signature?: string;
 }
 
 /** A diagram of the project other than the open one, with the number of issues in it. */
@@ -58,6 +62,7 @@ export function useDiagramValidation({
   modelRules = [],
   inheritedModelRuleIds = new Set(),
   isDirty = false,
+  signature = "",
 }: UseDiagramValidationParams) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
@@ -78,6 +83,7 @@ export function useDiagramValidation({
   // Validate checks the open diagram; these are the others that have issues too (#486).
   const [otherDiagrams, setOtherDiagrams] = useState<OtherDiagramIssues[]>([]);
   const checkRun = useRef(0);
+  const [checkedSignature, setCheckedSignature] = useState("");
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const openDiagram = useCallback((id: number) => navigate(`/project/${projectId}/view/${id}`), [navigate, projectId]);
@@ -135,13 +141,15 @@ export function useDiagramValidation({
    * issues, the confirmation says so and leads to them.
    */
   const showResult = useCallback(
-    (issues: ValidationIssue[], hints: ValidationIssue[] = []) => {
+    (found: ValidationIssue[], hints: ValidationIssue[] = []) => {
+      const issues = issuesByName(found, ruleGraph, lists);
       const run = ++checkRun.current;
       setOtherDiagrams([]);
       const others = apiCall(api.projects.diagramIssues, { params: { id: projectId } })
         .then((counts) => counts.filter((diagram) => diagram.viewId !== viewId))
         .then((diagrams) => (run === checkRun.current ? diagrams : null), () => null);
       setValidationIssues(issues);
+      setCheckedSignature(signature);
       setUndecidedRules(hints);
       emitTutorialSignal("validation-run");
       if (issues.length === 0) {
@@ -152,6 +160,7 @@ export function useDiagramValidation({
         const follows = projectType === "instance" ? "It follows its metamodels and all model rules." : "All model rules pass.";
         if (hints.length > 0) {
           const shown = toast({
+            keep: true,
             title: "No issues in this diagram",
             description: hints.length === 1 ? hints[0].message : `${hints[0].message} ${hints.length - 1} more like this.`,
             action: createElement(
@@ -169,7 +178,7 @@ export function useDiagramValidation({
           });
           return;
         }
-        const shown = toast({ title: "No issues in this diagram", description: follows });
+        const shown = toast({ keep: true, title: "No issues in this diagram", description: follows });
         void others.then((diagrams) => {
           if (!diagrams?.length) return;
           const withIssues = diagrams.filter((diagram) => diagram.issues > 0);
@@ -197,7 +206,7 @@ export function useDiagramValidation({
       setHighlightIssues(true);
       applyIssueHighlights(true, issues);
     },
-    [applyIssueHighlights, isDirty, openDiagram, projectId, projectType, toast, viewId],
+    [applyIssueHighlights, isDirty, lists, openDiagram, projectId, projectType, ruleGraph, signature, toast, viewId],
   );
 
   const validate = useCallback(() => {
@@ -223,7 +232,11 @@ export function useDiagramValidation({
     // A rule for a relationship, or for a type that is not there, checks nothing (#400).
     const targetIssues = () =>
       ruleGraph
-        ? unknownRuleTargetIssues(modelRules, ruleGraph, { firstNodeId: nodes[0]?.id, relationNames: relationEdges.map((edge) => edge.label) })
+        ? [
+            ...unknownRuleTargetIssues(modelRules, ruleGraph, { firstNodeId: nodes[0]?.id, relationNames: relationEdges.map((edge) => edge.label) }),
+            // Nor does one that asks for a relationship nothing here has (#622).
+            ...ruleRelationshipIssues(modelRules, ruleGraph, nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)),
+          ]
         : [];
     if (projectType === "metamodel") {
       showResult([
@@ -290,6 +303,8 @@ export function useDiagramValidation({
     const graph = ruleGraph ?? { elements: nodes.map(graphElementOf), relationships: [] };
     const calculator = calculatorFor(graph);
     issues.push(...outOfRangeIssues(nodes.map(rangeChecked), calculator));
+    // Its type's limit read in another unit (#621).
+    issues.push(...rangeUnitIssues(nodes.map(graphElementOf), typeNodes));
     issues.push(
       ...outOfRangeRelationshipIssues(
         edges.map((edge) => {
@@ -386,6 +401,7 @@ export function useDiagramValidation({
     highlightIssues,
     setHighlightIssues,
     validationIssues,
+    outOfDate: checkedSignature !== signature,
     undecidedRules,
     validationOpen,
     setValidationOpen,

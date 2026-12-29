@@ -47,6 +47,7 @@ import { nodeTypes } from "../nodes/nodeTypes";
 import { OverviewEdges } from "./OverviewEdges";
 import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 import { ConnectedCanvasTableMode } from "./CanvasTableMode";
+import { SelectSeveralHint, useSelectSeveralHint } from "./SelectSeveralHint";
 import { CanvasEdgeCreateMenu } from "./CanvasEdgeCreateMenu";
 import { useInheritedTypeStyles } from "./useInheritedTypeStyles";
 import { useSelectedNodes } from "./useSelectedNodes";
@@ -80,7 +81,7 @@ import { useCanvasKeyboardShortcuts } from "./useCanvasKeyboardShortcuts";
 import { useCanvasNodeSnapping } from "./useCanvasNodeSnapping";
 import type { ProjectType } from "@shared/schema";
 import type { MetamodelSetup } from "@shared/metamodel-setup";
-import { CANVAS_OVERLAY_CHANGED, canvasFitOptions } from "../utils/fit-options";
+import { CANVAS_OVERLAY_CHANGED, canvasFitOptions, MIN_ZOOM } from "../utils/fit-options";
 
 export interface DiagramCanvasProps {
   viewId: number;
@@ -144,6 +145,7 @@ function FlowInner({
     saveRecovered: handleSaveRecovered,
     isSaving,
     isDirty,
+    currentSignature,
   } = useDiagramSaving();
   const { autoLayout, isLayingOut, layoutSelected, centerSelected } = useLayoutActions(viewId);
   const handleAddNode = useAddElement();
@@ -192,6 +194,7 @@ function FlowInner({
     configuredRelationTypes,
   } = useDiagramModel();
   const isTableMode = displayMode === "table";
+  const selectSeveralHint = useSelectSeveralHint();
   const helpContent = useDiagramHelpContent(projectType);
 
   const {
@@ -249,6 +252,7 @@ function FlowInner({
     modelRules: activeModelRules,
     inheritedModelRuleIds,
     isDirty,
+    signature: currentSignature,
   });
   const {
     handleCanvasEdgeCreated,
@@ -306,13 +310,10 @@ function FlowInner({
   // Patterns hold instance-level elements. A metamodel's pattern is opened as
   // a model of it (projectType "instance"), so a selection there can be saved
   // too (docs/decisions/patterns.md).
-  const canSavePattern = projectType === "instance" && selectedNodes.length >= 1;
+  // With nothing selected, the whole diagram is saved (#517).
+  const canSavePattern = useDiagramStore((state) => projectType === "instance" && state.nodes.length > 0);
 
-  const patternCreation = usePatternCreation({
-    selectedNodes,
-    canSavePattern,
-    selectedNodeIds,
-  });
+  const patternCreation = usePatternCreation({ selectedNodes });
 
   useInheritedTypeStyles();
 
@@ -461,7 +462,7 @@ function FlowInner({
           connectionMode={ConnectionMode.Loose}
           connectionRadius={30}
           connectionLineComponent={ConnectionPreviewLine}
-          minZoom={0.1}
+          minZoom={MIN_ZOOM}
           // In a large diagram, only the elements and relationships in view are rendered.
           onlyRenderVisibleElements={displayNodes.length > LARGE_DIAGRAM_ELEMENTS}
           deleteKeyCode={null}
@@ -473,6 +474,7 @@ function FlowInner({
           onMoveStart={(event) => {
             if (event) userMovedViewport.current = true;
           }}
+          onMove={selectSeveralHint.onMove}
           fitViewOptions={fitViewOnMount ? canvasFitOptions(undefined, diagramStore.getState()) : undefined}
           className={`bg-canvas${overview ? " flow-overview" : ""}${isConnecting ? " flow-connecting" : ""}${isConnectionValid === true ? " flow-connecting-valid" : ""}${isConnectionValid === false ? " flow-connecting-invalid" : ""}`}
         >
@@ -488,6 +490,7 @@ function FlowInner({
           )}
           <CanvasAlignmentGuides guides={alignmentGuides} />
           <BalanceSpaceFrames />
+          {selectSeveralHint.shown && <SelectSeveralHint onClose={selectSeveralHint.close} />}
           {displayNodes.length === 0 && (
             // An empty diagram says how to begin; it lets every click through.
             <div

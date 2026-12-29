@@ -13,6 +13,8 @@ type ToasterToast = ToastProps & {
   title?: React.ReactNode
   description?: React.ReactNode
   action?: ToastActionElement
+  /** An answer someone asked for: the next message comes beside it, not in its place (#504). */
+  keep?: boolean
 }
 
 const actionTypes = {
@@ -76,7 +78,10 @@ export const reducer = (state: State, action: Action): State => {
     case "ADD_TOAST":
       return {
         ...state,
-        toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
+        toasts: [
+          action.toast,
+          ...state.toasts.filter((t, index) => (t.keep && !action.toast.keep && t.open !== false) || index < TOAST_LIMIT - 1).slice(0, TOAST_LIMIT),
+        ],
       }
 
     case "UPDATE_TOAST":

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isStoredNumber, pastedCells, readNumber } from "./number-text";
+import { convertedQuantity, readQuantity, isStoredNumber, pastedCells, readNumber } from "./number-text";
 
 test("a number is read in either notation (#483)", () => {
   const same: Record<string, string> = {
@@ -33,4 +33,15 @@ test("several cells are told from one", () => {
   assert.deepEqual(pastedCells("1200\r\n1000\r\n"), ["1200", "1000"]);
   assert.equal(pastedCells("1200\r\n"), null);
   assert.equal(pastedCells("1 200"), null);
+});
+
+test("a number typed with its unit is read as both (#570)", () => {
+  assert.deepEqual(readQuantity("1000 kg"), { value: "1000", unit: "kg" });
+  assert.deepEqual(readQuantity("3,2 m3"), { value: "3.2", unit: "m³" });
+  assert.deepEqual(readQuantity("-5.5 °C"), { value: "-5.5", unit: "°C" });
+  assert.equal(readQuantity("1000"), null, "a plain number has none");
+  assert.equal(readQuantity("12 apples"), null, "nor is every word a unit");
+  assert.equal(readQuantity("kg"), null);
+  assert.equal(convertedQuantity({ value: "135", unit: "mmHg" }, "kPa"), "17.998522");
+  assert.equal(convertedQuantity({ value: "1", unit: "kg" }, "m"), null, "they measure different things");
 });

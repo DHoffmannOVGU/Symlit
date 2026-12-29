@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { balanceIssues, balanceOf, readBalanceSpaces, type BalanceSpace } from "./balance-spaces";
+import { balanceIssues, balanceOf, formatCurveNumber, notCountedText, readBalanceSpaces, type BalanceSpace } from "./balance-spaces";
 import type { GraphAttribute, RelatedGraph } from "./related-formula";
 
 const number = (name: string, value: number | string, unit = "t/h"): GraphAttribute =>
@@ -92,4 +92,36 @@ test("balance spaces are read leniently from a file", () => {
   const spaces = readBalanceSpaces([loop, { id: "x" }, loop, { id: "second", name: "B" }]);
   assert.deepEqual(spaces.map((space) => space.id), ["loop", "second"]);
   assert.deepEqual(spaces[1].members, []);
+});
+
+test("what calculating in steps leaves of 0 reads 0 on a curve (#557)", () => {
+  const points = [{ value: 40 }, { value: null }, { value: 3e-12 }];
+  assert.equal(formatCurveNumber(3e-12, points), "0");
+  assert.notEqual(formatCurveNumber(3e-12, [{ value: 5e-12 }]), "0", "a small value among small ones is one");
+});
+
+test("a relationship at the edge without the attribute is named, with and without a loss (#605)", () => {
+  const graph: RelatedGraph = {
+    elements: [unit("Milk"), unit("Vat"), unit("Whey"), unit("Curd"), unit("Dairy")],
+    relationships: [
+      { ...rel("r1", "Milk", "Vat", "flows to"), attributes: [number("mass", 1000, "kg")] },
+      { ...rel("r2", "Vat", "Curd", "flows to"), attributes: [number("mass", 130, "kg")] },
+      rel("r3", "Vat", "Whey", "flows to"),
+      rel("r4", "Dairy", "Vat", "owns"),
+    ],
+  };
+  const vat: BalanceSpace = { id: "vatt", name: "Vat", members: ["Vat"], quantities: [{ attribute: "mass", conserved: true }] };
+  const balance = balanceOf(vat, graph);
+  assert.deepEqual(balance.quantities[0].notCounted.map((crossing) => crossing.relationship), ["flows to", "owns"]);
+  assert.match(
+    balanceIssues([balance])[0].message,
+    /so 870 kg is lost inside\. "Vat flows to Whey" and "Dairy owns Vat" have no "mass" and are not counted\.$/,
+  );
+  // The "owns" that rightly carries nothing does not make a balance an issue.
+  graph.relationships[2] = { ...graph.relationships[2], attributes: [number("mass", 870, "kg")] };
+  const whole = balanceOf(vat, graph);
+  assert.equal(notCountedText(whole.quantities[0]), '"Dairy owns Vat" has no "mass" and is not counted.');
+  assert.deepEqual(balanceIssues([whole]), []);
+  // Where none has the attribute, the balance says that instead.
+  assert.equal(notCountedText(balanceOf({ ...vat, quantities: [{ attribute: "energy", conserved: true }] }, graph).quantities[0]), null);
 });

@@ -334,9 +334,10 @@ export type ProjectExportOptions = z.infer<typeof projectExportInputSchema>;
 export const projectExportInputSchema = z.object({
   /**
    * `ecore`: a metamodel (or the metamodels a model uses) as an Ecore model;
-   * `xmi`: a model as XMI, its elements instances of that Ecore model.
+   * `xmi`: a model as XMI, its elements instances of that Ecore model;
+   * `elements-xlsx`: a model's elements as an Excel list, a column for each attribute.
    */
-  format: z.enum(["json", "elements-csv", "relationships-csv", "ecore", "xmi"]).default("json"),
+  format: z.enum(["json", "elements-xlsx", "elements-csv", "relationships-csv", "ecore", "xmi"]).default("json"),
   viewIds: z.array(z.number().int().positive()).optional(),
   includeProjectDetails: z.boolean().default(true),
   includeElements: z.boolean().default(true),

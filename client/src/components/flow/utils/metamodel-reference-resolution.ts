@@ -1,5 +1,6 @@
 import { isMagicNodeType } from "@shared/metamodel-setup";
 import { isEquivalenceEdgeType, readCorrespondences, type AttributeCorrespondence } from "@shared/equivalence";
+import { qualifiedTypeId } from "@shared/metamodel-inheritance";
 import { withRelationshipAttributes } from "@/lib/type-attributes";
 import type { NodeAttribute } from "../types";
 import type { CustomEdgeData } from "../edges/CustomEdges";
@@ -86,9 +87,7 @@ export function resolveReferencedMetamodelFlow({
       const rawData = node.data ?? {};
       const rawTypeId =
         typeof rawData.typeId === "string" ? rawData.typeId : undefined;
-      const mappedTypeId = rawTypeId
-        ? `mm:${ownerProjectId}:${rawTypeId}`
-        : undefined;
+      const mappedTypeId = rawTypeId ? qualifiedTypeId(rawTypeId, ownerProjectId) : undefined;
       const label = typeof rawData.label === "string" ? rawData.label : undefined;
       if (!label) return null;
 

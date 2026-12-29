@@ -152,6 +152,11 @@ const takenBy = (path: PathExpr): Expr | null => (path.kind === "quantified" ? p
 const once = (texts: string[]) => Array.from(new Set(texts));
 
 const unitsOf = new WeakMap<RelatedCalculator, FormulaUnits>();
+const unitsFor = (calculator: RelatedCalculator) => {
+  const units = unitsOf.get(calculator) ?? new FormulaUnits(calculator);
+  unitsOf.set(calculator, units);
+  return units;
+};
 
 /** Plays one requirement's check. Throws only when the check is in a loop of formulas with itself. */
 export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphElement, attribute: GraphAttribute): CheckResult {
@@ -256,7 +261,10 @@ export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphE
   const valueText = (side: Expr, focus: GraphElement): string[] => {
     if (literalValue(side) !== null) return [];
     try {
-      return [calculator.withValue(side, withTogether(side), focus, requirement)];
+      const text = calculator.withValue(side, withTogether(side), focus, requirement);
+      // A total has the unit of what it adds up, as a value read on its own has.
+      const unit = side.kind === "aggregate" && !text.endsWith("= nothing") ? unitsFor(calculator).unitTextOf(followed(side) ? requirement : focus, side) : "";
+      return [unit ? `${text} ${unit}` : text];
     } catch {
       return [];
     }
@@ -364,9 +372,7 @@ export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphE
   }
   const problems = unknownNames(check, related);
   if (problems.length > 0) return { ...result, state: "mistake", problems };
-  let units = unitsOf.get(calculator);
-  if (!units) unitsOf.set(calculator, (units = new FormulaUnits(calculator)));
-  const unfit = units.checkProblems(requirement, related, check, isFollowed);
+  const unfit = unitsFor(calculator).checkProblems(requirement, related, check, isFollowed);
   if (unfit.length > 0) return { ...result, state: "units", problems: unfit };
 
   const failing = new Map<string, CheckedElement>();

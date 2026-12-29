@@ -3,7 +3,13 @@ import { nodeSize } from "./node-size";
 
 /** Fitting never zooms in beyond 100%: a diagram with few elements keeps its real size. */
 export const FIT_MAX_ZOOM = 1;
+/** The canvas zooms out no further. */
+export const MIN_ZOOM = 0.1;
 const MARGIN = 48;
+
+/** Down to where the toolbar reaches while it is not drawn yet, and the space under it. */
+const TOOLBAR = 52;
+const TOOLBAR_GAP = 16;
 
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
 
@@ -53,31 +59,59 @@ export function routesBeyondElements(nodes: Node[], edges: Edge[], canvas: { wid
 }
 
 /**
+ * What floats over the canvas, in screen pixels: how far down the toolbar reaches, and how much of the
+ * right side the tutorial coach or Validate's list covers. A canvas without them, such as the timeline's, has all its room.
+ */
+function coveredSides(canvas: HTMLElement | null): { toolbar: number; right: number } {
+  // Not drawn yet.
+  if (!canvas) return { toolbar: TOOLBAR, right: 0 };
+  const area = canvas.getBoundingClientRect();
+  const bars = Array.from(canvas.querySelectorAll("[data-canvas-toolbar]"), (bar) => bar.getBoundingClientRect().bottom - area.top);
+  const covered = Array.from(document.querySelectorAll('[data-testid="tutorial-coach"], [data-testid="validation-results"]'), (element) => {
+    const overlay = element.getBoundingClientRect();
+    return overlay.width > 0 && overlay.top < area.bottom ? area.right - overlay.left : 0;
+    // Only when it sits over the canvas and leaves room for the diagram.
+  }).filter((width) => width > 0 && width < area.width * 0.6);
+  return { toolbar: Math.max(0, ...bars), right: Math.max(0, ...covered) };
+}
+
+/** The part of the canvas nothing floats over, on the screen; null without a canvas. */
+export function clearCanvasArea(): { left: number; top: number; right: number; bottom: number } | null {
+  const canvas = document.querySelector<HTMLElement>(".react-flow");
+  if (!canvas) return null;
+  const area = canvas.getBoundingClientRect();
+  const { toolbar, right } = coveredSides(canvas);
+  return { left: area.left, top: area.top + toolbar, right: area.right - right, bottom: area.bottom };
+}
+
+/** At the smallest zoom it needs the canvas's whole height: moved down from the toolbar, its last rows would be cut off. */
+function isLargerThanAnyFit(nodes: Node[] | undefined, canvas: HTMLElement | null): boolean {
+  if (!nodes?.length) return false;
+  const top = nodes.filter((node) => !node.parentId);
+  const height = Math.max(...top.map((node) => node.position.y + nodeSize(node).height)) - Math.min(...top.map((node) => node.position.y));
+  const room = (canvas?.getBoundingClientRect().height ?? window.innerHeight) - TOOLBAR - TOOLBAR_GAP - MARGIN;
+  return height * MIN_ZOOM > room;
+}
+
+/**
  * Options for fitting the diagram into the canvas. Overlays that float over
- * the canvas (the tutorial coach) are kept clear: the side they cover gets
+ * the canvas (the toolbar, the tutorial coach, Validate's list) are kept clear: the side they cover gets
  * extra padding, so elements are not fitted underneath them.
  */
 export function canvasFitOptions(duration?: number, diagram?: { nodes: Node[]; edges: Edge[] }): FitViewOptions {
   const canvas = typeof document === "undefined" ? null : document.querySelector<HTMLElement>(".react-flow");
   // React Flow fits the elements. Routes that run outside them get the room as padding.
   const beyond = diagram && canvas ? routesBeyondElements(diagram.nodes, diagram.edges, canvas.getBoundingClientRect()) : NONE;
+  const { toolbar, right } = coveredSides(canvas);
+  const room = toolbar > 0 && !isLargerThanAnyFit(diagram?.nodes, canvas) ? toolbar + TOOLBAR_GAP : 0;
   const padding = {
-    top: `${MARGIN + beyond.top}px`,
+    top: `${Math.round(Math.max(MARGIN, room) + beyond.top)}px`,
     right: `${MARGIN + beyond.right}px`,
     bottom: `${MARGIN + beyond.bottom}px`,
     left: `${MARGIN + beyond.left}px`,
   } as const;
   const options: FitViewOptions = { maxZoom: FIT_MAX_ZOOM, padding: { ...padding }, ...(duration ? { duration } : {}) };
-  if (typeof document === "undefined") return options;
-  const coach = document.querySelector<HTMLElement>('[data-testid="tutorial-coach"]');
-  if (!canvas || !coach) return options;
-  const area = canvas.getBoundingClientRect();
-  const overlay = coach.getBoundingClientRect();
-  const coveredRight = area.right - overlay.left;
-  // Only when the coach sits over the canvas and leaves room for the diagram.
-  if (coveredRight > 0 && coveredRight < area.width * 0.6 && overlay.top < area.bottom) {
-    options.padding = { ...padding, right: `${Math.round(coveredRight + 24 + beyond.right)}px` };
-  }
+  if (right > 0) options.padding = { ...padding, right: `${Math.round(right + 24 + beyond.right)}px` };
   return options;
 }
 

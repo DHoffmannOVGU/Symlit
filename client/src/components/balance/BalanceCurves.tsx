@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { formatBalanceNumber, type SpaceCurveValues } from "@shared/balance-spaces";
+import { formatBalanceNumber, formatCurveNumber, type SpaceCurveValues } from "@shared/balance-spaces";
 import type { TimeUnit } from "@shared/time-units";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -54,7 +54,10 @@ export function ticksOf(low: number, high: number, wanted = 4): number[] {
 const nameOf = (curve: SpaceCurveValues, all: SpaceCurveValues[]) =>
   all.every((other) => other.elementId === all[0].elementId) ? curve.attribute : `${curve.element}: ${curve.attribute}`;
 const short = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
-const shown = (value: number | null | undefined) => (value === null || value === undefined ? "no value" : formatBalanceNumber(value));
+const shown = (curve: SpaceCurveValues, index: number, none: string) => {
+  const value = curve.points[index]?.value;
+  return value === null || value === undefined ? none : formatCurveNumber(value, curve.points);
+};
 
 export function BalanceCurves({ curves, time, narrow }: { curves: SpaceCurveValues[]; time: { span: number; step: number; unit: TimeUnit }; narrow: boolean }) {
   const [at, setAt] = useState<number | null>(null);
@@ -99,7 +102,7 @@ export function BalanceCurves({ curves, time, narrow }: { curves: SpaceCurveValu
                   <td className="border px-2 py-0.5 text-right">{formatBalanceNumber(moment)}</td>
                   {curves.map((curve) => (
                     <td key={`${curve.elementId} ${curve.attributeId}`} className="border px-2 py-0.5 text-right">
-                      {curve.points[index].value === null ? "–" : formatBalanceNumber(curve.points[index].value!)}
+                      {shown(curve, index, "–")}
                     </td>
                   ))}
                 </tr>
@@ -278,7 +281,7 @@ function CurveChart({
               <div key={index} className="flex items-center gap-1.5 whitespace-nowrap">
                 <span className="inline-block h-0.5 w-3" style={{ background: `var(--curve-${index + 1})` }} aria-hidden />
                 <span className="font-semibold tabular-nums">
-                  {shown(curve.points[at!]?.value)} {unit}
+                  {shown(curve, at!, "no value")} {unit}
                 </span>
                 <span className="text-muted-foreground">{nameOf(curve, curves)}</span>
               </div>

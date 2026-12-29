@@ -64,6 +64,8 @@ test("review what changed in a pattern and apply it to its copy", async ({ page,
     "Seam A",
     "Weld → Seam A (produces)",
   ]);
+  // Which copy it is about (#586).
+  await expect(dialog.getByTestId("pattern-copy-elements")).toHaveText("Robot A, Weld");
   // Decline the rename, take the new element and its relationship.
   await dialog.getByTestId("checkbox-pattern-change").first().click();
   await page.getByTestId("button-apply-pattern-update").click();

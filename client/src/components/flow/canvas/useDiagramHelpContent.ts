@@ -10,6 +10,8 @@ type HelpItem = {
 export type DiagramHelpContent = {
   title: string;
   description: string;
+  /** What the words used everywhere mean; read before the shortcuts (#610). */
+  words: string[];
   shortcuts: HelpItem[];
   functions: string[];
   /** How calculated attributes work; shown where elements and types have attributes. */
@@ -35,9 +37,16 @@ const FORMULAS: string[] = [
   "A formula defined on a type is copied to each new element, which calculates with its own values. Changing the formula on the type later does not reach existing elements.",
   'An attribute of the type Related Formula is calculated over the elements this one is related to: count, sum, avg, min, max, list (the different values, also texts) or only (the one value they share), followed by the relationship, for example sum([mass] of "consists of"), count(of incoming "feeds"), list([country] of "made by") or count(of all). A where keeps some of them: where [status] = "released" and [mass] > 1, or type = "Pump", name contains "valve", [notes] is set.',
   "Like a Derived Formula, a Related Formula follows renamed attributes and relationships. Inside an aggregate this holds for attributes the related elements share because they got them from one type, and for relationships of the metamodel; anything else is matched by name, and the editor says so.",
-  "A Related Formula looks one step along the relationships, in all diagrams of the project; each related element counts once. With along instead of of it goes on over any number of steps and takes each element once: count(along \"feeds\" where [nitrate] > 50), or in a rule any along incoming \"feeds\" has [nitrate] > 50. For a total over several levels, let it read the related elements' own Related Formula: [mass] + sum([total mass] of \"consists of\").",
+  "A Related Formula looks one step along the relationships, in all diagrams of the project; each related element counts once. For a total over several levels, let it read the related elements' own Related Formula: [mass] + sum([total mass] of \"consists of\").",
+  'What stands behind an element, such as all that stops when it fails: open it and choose Everything behind it. In a formula, along instead of of goes on over any number of steps and takes each element once: count(along all outgoing), list([name] along "feeds"), or in a rule any along incoming "feeds" has [nitrate] > 50.',
   "Over no related elements, count and sum give 0 and avg, min and max are not calculated yet. Related elements without the attribute do not take part; one whose value is still empty makes the result not calculated yet. ifempty(x, default) gives a default instead: ifempty(max([end] of incoming \"followed by\"), 0). It does not when a related element's calculated value cannot be calculated, so a chain stays empty after a gap.",
   "Model rules can test a calculated value like any other, for example margin is less than 0.",
+];
+
+const WORDS: string[] = [
+  "A type is a kind of thing, such as Pump. Types are defined in a metamodel.",
+  "An element is one thing, such as pump P-101. Elements are drawn in a model, each made from a type.",
+  "An attribute is something known about it, such as its mass. A type says which attributes its elements have; each element has its own values.",
 ];
 
 /** How model rules are written: the same in metamodels and models. */
@@ -53,6 +62,8 @@ export function useDiagramHelpContent(
       { key: "Ctrl/Cmd + S", description: "Save the diagram." },
       { key: "Ctrl/Cmd + Z", description: "Undo. Add Shift (or use Ctrl + Y) to redo." },
       { key: "Ctrl/Cmd + C / V", description: "Copy and paste the selected elements." },
+      { key: "Ctrl/Cmd + D", description: "Duplicate the selected elements." },
+      { key: "Ctrl/Cmd + A", description: "Select all elements of the diagram." },
       { key: "F2", description: "Rename the selected element on its card (Enter confirms, Esc cancels)." },
       { key: "Delete / Backspace", description: "Delete the selected elements or relationships." },
       { key: "Double-click", description: "Open the editor of an element or relationship." },
@@ -65,6 +76,7 @@ export function useDiagramHelpContent(
       return {
         title: "Help: metamodels",
         description: "A metamodel defines the types and relationships that models can be built from.",
+        words: WORDS,
         shortcuts: editing,
         functions: [
           "Add elements tab: click a kind to place a new type in a free spot, or drag it to where you want it.",
@@ -80,6 +92,7 @@ export function useDiagramHelpContent(
     return {
       title: "Help: models",
       description: "A model is built from elements typed by the metamodels it references.",
+      words: WORDS,
       shortcuts: editing,
       functions: [
         "Add elements tab: click a type to place an element of it, or drag it to where you want it. Search finds types across all referenced metamodels.",

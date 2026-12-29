@@ -1,10 +1,10 @@
 import { readBalanceSpaces } from "@shared/balance-spaces";
 import { duplicateValueIssues } from "@shared/unique-values";
-import { outOfRangeIssues, outOfRangeRelationshipIssues, type RangeCheckAttribute } from "@shared/attribute-range";
+import { outOfRangeIssues, outOfRangeRelationshipIssues, rangeUnitIssues, type RangeCheckAttribute } from "@shared/attribute-range";
 import { storage } from "../storage";
 import { isMagicNodeType, isTypeLevelRelationType, magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
-import { typeParentMap } from "@shared/metamodel-inheritance";
+import { qualifiedTypeId, typeParentMap } from "@shared/metamodel-inheritance";
 import { invalidCheckIssues, requirementCheckIssues } from "@shared/requirement-check-issues";
 import {
   formulaLoopIssues,
@@ -37,6 +37,8 @@ import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { issuesByName } from "@shared/issue-names";
+import { ruleRelationshipIssues } from "@shared/unknown-relationships";
 import { unmatchedNameIssues } from "@shared/unmatched-name-advice";
 import { fittingTypes } from "@shared/same-as";
 import { uncountedElementIssues } from "@shared/counted-elements";
@@ -234,7 +236,7 @@ export async function resolveMetamodel(
           nodeProjectIdByRawId.set(n.id, ownerProjectId);
           const rawData = (n.data ?? {}) as Record<string, unknown>;
           const rawTypeId = rawData.typeId as string | undefined;
-          const mappedTypeId = rawTypeId ? `mm:${ownerProjectId}:${rawTypeId}` : undefined;
+          const mappedTypeId = rawTypeId ? qualifiedTypeId(rawTypeId, ownerProjectId) : undefined;
           const label = rawData.label as string | undefined;
           if (!label) return null;
           return {
@@ -365,10 +367,18 @@ export async function validateView(
   viewId: number,
   options: { wholeModelChecks?: boolean; context?: ProjectValidationContext } = {},
 ): Promise<ValidationIssue[] | null> {
+  const found = await viewIssues(viewId, options);
+  return found && issuesByName(found.issues, found.graph, found.lists);
+}
+
+type FoundIssues = { issues: ValidationIssue[]; graph?: RelatedGraph; lists?: ValueList[] };
+
+/** What validateView reports, with what names the ids its formulas hold. */
+async function viewIssues(viewId: number, options: { wholeModelChecks?: boolean; context?: ProjectValidationContext }): Promise<FoundIssues | null> {
   const view = await storage.getView(viewId);
   if (!view) return null;
   const project = await storage.getProject(view.projectId);
-  if (!project) return [];
+  if (!project) return { issues: [] };
   const context = options.context?.projectId === project.id ? options.context : projectValidationContext(project);
   const model = await storage.getFlow(viewId);
   // A model's rules apply to all its diagrams; a metamodel's rules, and a pattern's, are the diagram's own.
@@ -389,14 +399,21 @@ export async function validateView(
       ...(wholeModelChecks ? unknownKindIssues(model.nodes.map(graphElementOf)) : []),
       ...unknownKindIssues(relationshipKindsOf(model.edges), "edge"),
     ];
-    if (ownRules.length === 0) return formulaIssues;
-    return [
+    const graph = await context.graph();
+    if (ownRules.length === 0) return { issues: formulaIssues, graph, lists };
+    const issues = [
       ...modelRuleIssues(ownRules, model.nodes, model.edges, await context.graph(), {
         projectType: "metamodel",
       }),
-      ...(wholeModelChecks ? unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: model.nodes[0]?.id }) : []),
+      ...(wholeModelChecks
+        ? [
+            ...unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: model.nodes[0]?.id }),
+            ...ruleRelationshipIssues(ownRules, await context.graph(), model.nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)),
+          ]
+        : []),
       ...formulaIssues,
     ];
+    return { issues, graph, lists };
   }
 
   // A metamodel's pattern is a model of that metamodel.
@@ -406,7 +423,7 @@ export async function validateView(
       : view.viewType === "pattern"
         ? { id: null, projectType: "instance", referencedMetamodels: [project.id] }
         : null;
-  if (!modelOf) return [];
+  if (!modelOf) return { issues: [] };
 
   const { typeNodes, relationEdges, typeParents, modelRules } =
     modelOf === project ? await context.metamodel() : await resolveMetamodel(modelOf);
@@ -472,6 +489,8 @@ export async function validateView(
         firstNodeId: model.nodes[0]?.id,
         relationNames: relationEdges.map((edge) => edge.label),
       }),
+      // Nor does one that asks for a relationship nothing here has (#622).
+      ...ruleRelationshipIssues(rules, graph, model.nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)),
     );
   }
   issues.push(...unknownIconIssues(model.nodes, await context.symbolIds()));
@@ -479,6 +498,8 @@ export async function validateView(
   const calculator = calculatorFor(graph);
   // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
   issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf(lists)), calculator));
+  // Its type's limit read in another unit (#621).
+  issues.push(...rangeUnitIssues(model.nodes.map(graphElementOf), typeNodes));
   issues.push(...outOfRangeRelationshipIssues(model.edges.map(rangeCheckRelationshipOf(lists)), graph, calculator));
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   if (wholeModelChecks) {
@@ -509,7 +530,7 @@ export async function validateView(
     // A balance space whose conserved quantity does not come out as it goes in.
     issues.push(...balanceSpaceIssues(readBalanceSpaces(project.balanceSpaces), graph, calculator, ids));
   }
-  return issues;
+  return { issues, graph, lists };
 }
 
 /**
@@ -550,7 +571,9 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   issues.push(...unknownKindIssues(nodes.map(graphElementOf)));
   const ownRules = project.projectType === "instance" ? await context.modelRules() : diagrams.flatMap(rulesOf);
   if (project.projectType === "metamodel" && ownRules.length > 0) {
+    const { relationEdges } = await context.metamodel();
     issues.push(...unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: ids[0] }));
+    issues.push(...ruleRelationshipIssues(ownRules, await context.graph(), ids, relationEdges.map((edge) => edge.label)));
   }
   if (project.projectType === "instance") {
     const graph = await context.graph();
@@ -562,6 +585,7 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
         firstNodeId: ids[0],
         relationNames: relationEdges.map((edge) => edge.label),
       }),
+      ...ruleRelationshipIssues([...modelRules, ...ownRules], graph, ids, relationEdges.map((edge) => edge.label)),
     );
     // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
     issues.push(...unmatchedAggregateIssues(graph, calculator, ids, knownNamesOf(relationEdges, typeNodes)));
@@ -583,7 +607,7 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
     // Comparisons that cannot be meant (#410, #421) and a default never used (#415).
     issues.push(...comparisonAdviceIssues(graph, calculator, ids, [...modelRules, ...ownRules]));
   }
-  return issues;
+  return issuesByName(issues, await context.graph(), lists);
 }
 
 

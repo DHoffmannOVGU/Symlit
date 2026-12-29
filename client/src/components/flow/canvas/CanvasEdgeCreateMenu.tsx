@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
+import { magicNodeTypeCatalog } from "@shared/metamodel-setup";
+import { BUILT_IN_TYPE_IDS } from "@shared/model-validation";
 import { EdgeCreateMenu } from "../menus/EdgeCreateMenu";
 import type { NodeData } from "../types";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
@@ -50,7 +52,10 @@ export function CanvasEdgeCreateMenu({ menu, sourceNodeId, onCreate, onCancel }:
     return (source?.data as NodeData | undefined)?.typeId ?? null;
   }, [nodes, sourceNodeId]);
 
+  // Without a metamodel there are the built-in kinds only: any of them can be the target (#538).
+  const hasTypes = partTypeOptions.some((option) => !BUILT_IN_TYPE_IDS.has(option.id));
   const options = useMemo(() => {
+    if (!hasTypes) return partTypeOptions.filter((option) => option.id !== magicNodeTypeCatalog[0].builtInTypeId);
     if (!limitToValidTargets || !sourceTypeId) return partTypeOptions;
     const sourceAncestors = getTypeAncestors(sourceTypeId, fitMap);
     return partTypeOptions.filter((option) => {
@@ -59,7 +64,7 @@ export function CanvasEdgeCreateMenu({ menu, sourceNodeId, onCreate, onCancel }:
         (edge) => sourceAncestors.has(edge.sourceTypeId) && targetAncestors.has(edge.targetTypeId),
       );
     });
-  }, [limitToValidTargets, fitMap, partTypeOptions, relationEdges, sourceTypeId]);
+  }, [hasTypes, limitToValidTargets, fitMap, partTypeOptions, relationEdges, sourceTypeId]);
 
   return (
     <EdgeCreateMenu
@@ -67,6 +72,7 @@ export function CanvasEdgeCreateMenu({ menu, sourceNodeId, onCreate, onCancel }:
       position={menu ? { x: menu.x, y: menu.y } : undefined}
       projectType={projectType}
       partTypeOptions={options}
+      hasTypes={hasTypes}
       metamodelDefaultType={metamodelDefaultType}
       limitToValidTargets={limitToValidTargets}
       onLimitToValidTargetsChange={setLimitToValidTargets}

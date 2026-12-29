@@ -22,6 +22,29 @@ export const failingText = (result: CheckResult) =>
 export const undecidedText = (result: CheckResult) =>
   [...result.togetherUndecided, ...(result.undecided.length > 0 ? [listed(result.undecided, (one) => one.because.join(", ") || nameOf(one))] : [])].join("; ");
 
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/** What a check gives, in one or two sentences. */
+export function describeCheck(result: CheckResult): { text: string; tone: "good" | "bad" | "open" } {
+  const { state, elements, leftOut, follows } = result;
+  const left = leftOut.length > 0 ? ` Left out, because the check reads nothing they have: ${leftOut.map(({ name }) => name).join(", ")}.` : "";
+  const open = undecidedText(result);
+  switch (state) {
+    case "passed":
+      return { text: `Passed by ${elements.length === 1 ? elements[0].name : plural(elements.length - leftOut.length, "element")}.${left}`, tone: "good" };
+    case "failed":
+      return { text: `Failed: broken by ${failingText(result)}.${open ? ` Not decided yet: ${open}.` : ""}${left}`, tone: "bad" };
+    case "undecided":
+      return { text: `Not decided yet: ${open}.${left}`, tone: "open" };
+    case "unallocated":
+      return { text: `Nothing satisfies it yet: no element is joined to it by ${relationshipText(follows)}.`, tone: "open" };
+    case "units":
+      return { text: `Not decided, because the units do not fit: ${result.problems.join("; ")}.`, tone: "bad" };
+    case "mistake":
+      return { text: result.problems.map((problem) => `${problem[0]?.toUpperCase()}${problem.slice(1).replace(/\.$/, "")}${problem.endsWith("?") ? "" : "."}`).join(" "), tone: "bad" };
+  }
+}
+
 /**
  * What a model's requirements do not keep: one issue for each, naming the
  * requirement, its check with the limit, and the elements with their values.

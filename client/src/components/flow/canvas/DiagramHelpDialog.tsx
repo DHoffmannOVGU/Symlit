@@ -23,6 +23,12 @@ export function DiagramHelpDialog({
                   {helpContent.description}
                 </p>
     
+                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground" data-testid="help-words">
+                  {helpContent.words.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+
                 <div className="space-y-3">
                   <h3 className="text-sm font-semibold">Shortcuts</h3>
                   <div className="space-y-2">
