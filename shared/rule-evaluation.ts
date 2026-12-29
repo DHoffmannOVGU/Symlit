@@ -12,8 +12,10 @@ import {
   isCalculatedAttribute,
   isOfTargetType,
   nameAsWritten,
+  namesAnAttribute,
   resolveAttributeReference,
   resolveRelatedAttribute,
+  typesOf,
   type GraphAttribute,
   type GraphElement,
   type RelatedElement,
@@ -38,6 +40,8 @@ const ATTRIBUTE_ID_PREFIX = "attr:";
 
 /** Without `wanted`, any entry of an attribute with a value for each entry of a list: whether it is there. */
 const attributeOf = (element: GraphElement, name: string, wanted: WantedEntry = "any"): GraphAttribute | null => {
+  // Mostly there is none: said without an error thrown and caught, which costs a hundred times as much.
+  if (!namesAnAttribute(name, element.attributes)) return null;
   try {
     return resolveAttributeReference(name, element.attributes, undefined, wanted);
   } catch {
@@ -53,8 +57,11 @@ const attributeOf = (element: GraphElement, name: string, wanted: WantedEntry = 
  * checked for it, where "is not set" would report every such element.
  */
 export function asRuleSeesIt(element: GraphElement, target: string | undefined, condition: Expr | null, graph: RelatedGraph | null | undefined): GraphElement {
-  const { sameAs, generalizations, typeNames } = graph ?? {};
-  if (!condition || !target || !sameAs || isOfTargetType(element, target, generalizations, typeNames)) return element;
+  const { sameAs: everySameAs, typeParents, generalizations, typeNames } = graph ?? {};
+  if (!condition || !target || !everySameAs || !typeParents || isOfTargetType(element, target, generalizations, typeNames)) return element;
+  // What other types say of theirs is not about this element, although an attribute may have the same name.
+  const types = typesOf(element, typeParents);
+  const sameAs = everySameAs.filter((pair) => types.has(pair.types[0]));
   const attributes = [...element.attributes];
   const has = (name: string) => !!attributeOf({ ...element, attributes }, name);
   const byId = (id: string) => `${ATTRIBUTE_ID_PREFIX}${id}`;

@@ -22,7 +22,7 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
  * - Ctrl/Cmd+A selects all elements of the drawing
  * - F2 renames the selected element on its card
  *
- * The Ctrl/Cmd+C/V clipboard shortcuts live in `useDiagramClipboard`.
+ * The Ctrl/Cmd+C, V and D shortcuts live in `useDiagramClipboard`.
  */
 export function useCanvasKeyboardShortcuts({
   deleteDialogOpen,

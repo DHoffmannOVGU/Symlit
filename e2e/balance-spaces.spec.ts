@@ -102,3 +102,37 @@ test("spaces around others keep every label in sight, their frames outside (#607
   await page.getByTestId("balance-space-label-milkvat").click();
   await expect(page.getByTestId("dialog-balance-spaces")).toBeVisible();
 });
+
+test("a relationship without a value for the balance is named beside the loss (#605)", async ({ page, request }) => {
+  const flows = (id: string, source: string, target: string, mass?: string) => {
+    const drawn = edge(id, source, target);
+    return mass ? { ...drawn, data: { ...drawn.data, attributes: [{ id: `${id}-mass`, name: "mass", type: "number", value: mass, unit: "kg", visibility: "public" }] } } : drawn;
+  };
+  const vat = {
+    ...file,
+    project: { ...file.project, name: "Cheese vat", balanceSpaces: [{ id: "vatspace", name: "Vat", members: ["tank"], quantities: [{ attribute: "mass", conserved: true }] }] },
+    views: [{ ...file.views[0], nodes: [node("feed", "Milk", 0, []), node("tank", "Vat", 300, []), node("drain", "Whey", 600, [])], edges: [flows("in", "feed", "tank", "1000"), flows("out", "tank", "drain")] }],
+  };
+  const { project } = await (await request.post("/api/projects/import", { data: vat })).json();
+  const [view] = await (await request.get(`/api/projects/${project.id}/views`)).json();
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  await expect(page.getByTestId("balance-space-label-vatspace")).toContainText("1000 kg is lost inside; 1 relationship has no mass");
+  await page.getByTestId("balance-space-label-vatspace").click();
+  await expect(page.getByTestId("balance-not-counted")).toHaveText('"Vat flows to Whey" has no "mass" and is not counted.');
+  await page.keyboard.press("Escape");
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByTestId("validation-results")).toContainText('"Vat flows to Whey" has no "mass" and is not counted.');
+});
+
+test("a model's elements are downloaded as an Excel list (#606)", async ({ page, request }) => {
+  const { project } = await (await request.post("/api/projects/import", { data: file })).json();
+  const [view] = await (await request.get(`/api/projects/${project.id}/views`)).json();
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  await page.getByTestId("button-export-project").click();
+  await page.getByTestId("select-export-format").click();
+  await page.getByRole("option", { name: "Model elements (Excel)" }).click();
+  await expect(page.getByRole("dialog")).toContainText("a column for each attribute");
+  const download = page.waitForEvent("download");
+  await page.getByRole("dialog").getByRole("button", { name: "Download" }).click();
+  expect((await download).suggestedFilename()).toMatch(/elements-.*\.xlsx$/);
+});

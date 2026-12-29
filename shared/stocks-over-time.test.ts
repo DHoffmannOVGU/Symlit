@@ -320,3 +320,46 @@ test("a start at steady is found on the other side of 0", () => {
   assert.ok("values" in settled, JSON.stringify(settled));
   [89 / 9, 1 / 9, -8].forEach((expected, index) => near(settled.values[index], expected));
 });
+
+/** Tanks like `tank` with a flow that doubles at 3 h, the first with a loop of formulas; `idle` ones hold nothing and get nothing. */
+const tanks = (idle: number, count: () => void = () => {}) => {
+  const watched = (attribute: GraphAttribute): GraphAttribute => {
+    const { formula } = attribute;
+    return Object.defineProperty({ ...attribute }, "formula", { enumerable: true, get: () => (count(), formula) });
+  };
+  const names = ["tank", ...Array.from({ length: idle }, (_, index) => `idle${index}`)];
+  return model(
+    names.map((name, index) =>
+      element(name, [
+        number("in", index === 0 ? 10 : 0),
+        stock("level", "starts at 0 changes by if(time < 3, [in], 2 * [in]) - [out] per h"),
+        // Half of what is let out comes back round: out = 0.1 level + 0.5 out.
+        watched(derived("valve", index === 0 ? "0.1 * [level] + 0.5 * [out]" : "0.2 * [level]")),
+        watched(derived("out", "[valve]")),
+      ]),
+    ),
+    [over(6, 1, "h", names)],
+  );
+};
+
+test("stocks that stand still do not change what the others come to", () => {
+  const [alone, among] = [tanks(0), tanks(12)];
+  for (const time of [1, 3, 4.5, 6]) {
+    const level = (calculator: RelatedCalculator) => calculator.atMoment("space", time, () => calculator.value("tank", "a-level"));
+    const expected = time <= 3 ? 50 * (1 - Math.exp(-time / 5)) : 100 + (50 * (1 - Math.exp(-3 / 5)) - 100) * Math.exp(-(time - 3) / 5);
+    near(level(alone), expected, 1e-5);
+    assert.equal(level(among), level(alone));
+  }
+  assert.equal(among.value("idle3", "a-level"), 0);
+});
+
+test("twice as many stocks take about twice the calculations, not four times (#593)", () => {
+  const calculations = (idle: number) => {
+    let count = 0;
+    const calculator = tanks(idle, () => (count += 1));
+    calculator.value("tank", "a-level");
+    return count;
+  };
+  const [few, many] = [calculations(20), calculations(40)];
+  assert.ok(many < 2.5 * few, `${few} calculations with 20 idle stocks, ${many} with 40`);
+});

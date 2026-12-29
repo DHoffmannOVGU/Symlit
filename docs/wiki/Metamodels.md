@@ -224,7 +224,8 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 - `along` instead of `of` goes on from element to element, over any number of steps, and takes every
   element it reaches **once**, also when several ways lead to it:
   `count(along "feeds" where [nitrate] > 50)`, `max([nitrate] along incoming "feeds")`,
-  `list(name along "depends on")`.
+  `list(name along "depends on")`. In a model, an element's panel shows this without a formula, under **Everything
+  behind it**: the elements it leads to and those that lead to it; **Add as attribute** keeps the number.
   - It ends on a ring by itself. An element on the ring is then reached too, coming round, so it counts
     itself; `where name != own name` leaves it out.
   - It goes one way: with the relationship, against it (`along incoming "feeds"`), or over every

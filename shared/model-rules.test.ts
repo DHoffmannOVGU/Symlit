@@ -278,7 +278,8 @@ test("a rule for a type looks at elements of a type that is Same as it (#68)", a
     { id: "same", edgeType: "equivalence", sourceTypeId: "team", targetTypeId: "staff" },
     { id: "gen", edgeType: "generalization", sourceTypeId: "staff", targetTypeId: "person" },
   ];
-  const linked = linkRelationships(graph, [], new Map([["staff", new Set(["person"])]]), new Map([["staff", "Staff member"], ["team", "Nurse team"], ["person", "Person"]]), sameAsOf(relations, () => []));
+  const parents = new Map([["staff", new Set(["person"])]]);
+  const linked = linkRelationships(graph, [], parents, new Map([["staff", "Staff member"], ["team", "Nurse team"], ["person", "Person"]]), sameAsOf(relations, () => [], parents));
   const nodes = graph.elements.map((element) => ({ id: element.id, type: "part", data: { label: element.name, typeId: element.typeId, type: element.type } }));
   const rule = (targetType: string, expression = "[hours] > 40") =>
     ({ id: targetType, name: "Over 40 hours", enabled: true, targetType, expression, outcome: { kind: "issue", severity: "warning" } }) as ModelRule;

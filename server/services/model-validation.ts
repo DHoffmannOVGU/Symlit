@@ -4,7 +4,7 @@ import { outOfRangeIssues, outOfRangeRelationshipIssues, rangeUnitIssues, type R
 import { storage } from "../storage";
 import { isMagicNodeType, isTypeLevelRelationType, magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
-import { typeParentMap } from "@shared/metamodel-inheritance";
+import { qualifiedTypeId, typeParentMap } from "@shared/metamodel-inheritance";
 import { invalidCheckIssues, requirementCheckIssues } from "@shared/requirement-check-issues";
 import {
   formulaLoopIssues,
@@ -236,7 +236,7 @@ export async function resolveMetamodel(
           nodeProjectIdByRawId.set(n.id, ownerProjectId);
           const rawData = (n.data ?? {}) as Record<string, unknown>;
           const rawTypeId = rawData.typeId as string | undefined;
-          const mappedTypeId = rawTypeId ? `mm:${ownerProjectId}:${rawTypeId}` : undefined;
+          const mappedTypeId = rawTypeId ? qualifiedTypeId(rawTypeId, ownerProjectId) : undefined;
           const label = rawData.label as string | undefined;
           if (!label) return null;
           return {

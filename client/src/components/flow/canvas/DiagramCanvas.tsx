@@ -47,6 +47,7 @@ import { nodeTypes } from "../nodes/nodeTypes";
 import { OverviewEdges } from "./OverviewEdges";
 import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 import { ConnectedCanvasTableMode } from "./CanvasTableMode";
+import { SelectSeveralHint, useSelectSeveralHint } from "./SelectSeveralHint";
 import { CanvasEdgeCreateMenu } from "./CanvasEdgeCreateMenu";
 import { useInheritedTypeStyles } from "./useInheritedTypeStyles";
 import { useSelectedNodes } from "./useSelectedNodes";
@@ -193,6 +194,7 @@ function FlowInner({
     configuredRelationTypes,
   } = useDiagramModel();
   const isTableMode = displayMode === "table";
+  const selectSeveralHint = useSelectSeveralHint();
   const helpContent = useDiagramHelpContent(projectType);
 
   const {
@@ -308,13 +310,10 @@ function FlowInner({
   // Patterns hold instance-level elements. A metamodel's pattern is opened as
   // a model of it (projectType "instance"), so a selection there can be saved
   // too (docs/decisions/patterns.md).
-  const canSavePattern = projectType === "instance" && selectedNodes.length >= 1;
+  // With nothing selected, the whole diagram is saved (#517).
+  const canSavePattern = useDiagramStore((state) => projectType === "instance" && state.nodes.length > 0);
 
-  const patternCreation = usePatternCreation({
-    selectedNodes,
-    canSavePattern,
-    selectedNodeIds,
-  });
+  const patternCreation = usePatternCreation({ selectedNodes });
 
   useInheritedTypeStyles();
 
@@ -475,6 +474,7 @@ function FlowInner({
           onMoveStart={(event) => {
             if (event) userMovedViewport.current = true;
           }}
+          onMove={selectSeveralHint.onMove}
           fitViewOptions={fitViewOnMount ? canvasFitOptions(undefined, diagramStore.getState()) : undefined}
           className={`bg-canvas${overview ? " flow-overview" : ""}${isConnecting ? " flow-connecting" : ""}${isConnectionValid === true ? " flow-connecting-valid" : ""}${isConnectionValid === false ? " flow-connecting-invalid" : ""}`}
         >
@@ -490,6 +490,7 @@ function FlowInner({
           )}
           <CanvasAlignmentGuides guides={alignmentGuides} />
           <BalanceSpaceFrames />
+          {selectSeveralHint.shown && <SelectSeveralHint onClose={selectSeveralHint.close} />}
           {displayNodes.length === 0 && (
             // An empty diagram says how to begin; it lets every click through.
             <div

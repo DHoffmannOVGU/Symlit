@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { plainTypeId } from "./metamodel-inheritance";
 
 /*
  * The "Same as" relationship (edge type `equivalence`): two metamodel
@@ -213,7 +214,7 @@ export function conceptRelationshipsOf(nodeId: string, nodes: ConceptNode[], edg
     if (ancestors.has(current)) continue;
     ancestors.add(current);
     const typeId = dataOf(nodeById.get(current)?.data).typeId;
-    if (typeof typeId === "string" && typeId) stack.push(typeId);
+    if (typeof typeId === "string" && typeId) stack.push(plainTypeId(typeId));
     for (const edge of edges) {
       if (kindOfEdge(edge) === "generalization" && edge.source === current) stack.push(edge.target);
     }
