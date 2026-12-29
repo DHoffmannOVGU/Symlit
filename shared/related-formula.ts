@@ -561,6 +561,9 @@ export interface RouteExplanation {
   cutOff: number;
 }
 
+/** How the reason ends why a Stock has no value: the panel offers a balance space then (#552). */
+export const NO_BALANCE_SPACE = "is in no balance space.";
+
 /** How many routes an explanation lists. */
 export const ROUTES_SHOWN = 12;
 /** A route round a loop is followed until it counts for less than this. */
@@ -2143,7 +2146,7 @@ export class RelatedCalculator {
       return run.points[run.points.length - 1].values[run.stocks.findIndex((stock) => stock.key === key)];
     }
     const space = this.restingSpace.get(element.id);
-    if (!space) throw new FormulaPendingError(`${label} is a Stock, but ${element.name || "the element"} is in no balance space.`);
+    if (!space) throw new FormulaPendingError(`${label} is a Stock, but ${element.name || "the element"} ${NO_BALANCE_SPACE}`);
     return this.atRest(space, key);
   }
 

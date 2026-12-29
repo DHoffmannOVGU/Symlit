@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { entriesText, isPerEntry, type ValueList } from "@shared/value-lists";
 import { EntryValues, type EntryResult } from "./EntryValues";
+import { NewBalanceSpaceButton } from "./NewBalanceSpaceButton";
 import type { NodeAttribute } from "../../types";
 import { attributeTypes, sanitizeAttributeOptions } from "./style-presets";
 
@@ -28,7 +29,7 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult>; check?: CheckResult };
+  derived?: { value?: string; error?: string; pending?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult>; check?: CheckResult };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
   /** The lists attributes can have values for, and a change of those values. */
@@ -39,6 +40,8 @@ interface AttributeSummaryRowProps {
   onQuantityChange: (value: string, unit: string) => void;
   /** Enter in the value's field, which finishes the work as in the name field. */
   onEnter?: (event: KeyboardEvent) => void;
+  /** Opens a new balance space with the element inside (#552). */
+  onNewBalanceSpace?: () => void;
   onEdit: () => void;
   /** Adds a copy of the attribute under another name. */
   onDuplicate: () => void;
@@ -77,6 +80,7 @@ export function AttributeSummaryRow({
   onValueChange,
   onQuantityChange,
   onEnter,
+  onNewBalanceSpace,
   onEdit,
   onDuplicate,
   onRemove,
@@ -256,6 +260,7 @@ export function AttributeSummaryRow({
           {unit ? <p className="mt-1 text-[11px] text-muted-foreground">In {unit}</p> : null}
         </div>
       ) : null}
+      <NewBalanceSpaceButton pending={attr.type === "stock" ? derived?.pending : undefined} onClick={onNewBalanceSpace} />
       {inline ? <div className="shrink-0 pt-0.5" onKeyDown={enter}>{valueField()}</div> : null}
       <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
         {ranged ? (

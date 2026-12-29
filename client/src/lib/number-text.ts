@@ -10,7 +10,7 @@ import { findUnit } from "@shared/units";
 export type NumberReading = { text: string; problem?: undefined } | { text?: undefined; problem: string };
 
 const PLAIN = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
-const NOT_A_NUMBER = "Not a number: enter the number alone.";
+export const NOT_A_NUMBER = "Not a number: enter the number alone.";
 
 /** A number as Symlit stores it and calculates with it; an empty value is fine too. */
 export const isStoredNumber = (value: unknown): boolean => {

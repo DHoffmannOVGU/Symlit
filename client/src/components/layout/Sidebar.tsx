@@ -1,4 +1,4 @@
-import { BALANCES_EVENT } from "@/components/balance/balance-selection";
+import { BALANCES_EVENT, type BalanceSpaceStart } from "@/components/balance/balance-selection";
 import { SidebarProjectHeader } from "./sidebar-parts/SidebarProjectHeader";
 import { SidebarTabsContent } from "./sidebar-parts/SidebarTabsContent";
 import { SidebarFooterActions } from "./sidebar-parts/SidebarFooterActions";
@@ -118,10 +118,13 @@ export function Sidebar({
   const [balanceDialogOpen, setBalanceDialogOpen] = useState(false);
   const [listsDialogOpen, setListsDialogOpen] = useState(false);
   const [balanceSpaceId, setBalanceSpaceId] = useState<string | undefined>(undefined);
+  const [balanceSpaceStart, setBalanceSpaceStart] = useState<BalanceSpaceStart | undefined>(undefined);
   // A balance space's frame in the diagram opens the dialog on that space.
   useEffect(() => {
     const onOpen = (event: Event) => {
-      setBalanceSpaceId((event as CustomEvent<{ spaceId?: string }>).detail?.spaceId);
+      const { spaceId, start } = (event as CustomEvent<{ spaceId?: string; start?: BalanceSpaceStart }>).detail ?? {};
+      setBalanceSpaceId(spaceId);
+      setBalanceSpaceStart(start);
       setBalanceDialogOpen(true);
     };
     window.addEventListener(BALANCES_EVENT, onOpen);
@@ -494,6 +497,7 @@ export function Sidebar({
           canEdit={visibleRole !== "viewer"}
           onSaveDiagram={isDiagramDirty && currentViewId ? () => dispatchDiagramEvent("diagram-save-request", { viewId: currentViewId }) : undefined}
           initialSpaceId={balanceSpaceId}
+          start={balanceSpaceStart}
         />
       </MountWhenOpened>
 

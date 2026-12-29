@@ -39,6 +39,8 @@ Double-click a type to edit it:
   A range keeps the unit it was given in: when one element's unit becomes kPa, its type's limit of
   125 mmHg stays 125 mmHg, and the value is converted to compare it. The range's window can turn the
   bounds into the new unit.
+  Tick **above** or **below** beside a bound that is not allowed itself: "below 12 g/L" and "12 to 17 g/L" are then
+  two bands that do not both take 12.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of eleven kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, Choice (one choice from options), Multiselect (any number of choices from options),
@@ -90,6 +92,7 @@ element:
   **range** of a number, entered or calculated, for a best or worst case: `round([capacity] * 0.9 / highest([consumption]))`. In an
   aggregate they read the related element's range: `sum(highest([mass]) of "consists of")`. Where a
   bound is not set, the value itself counts: a value without a range is its own lowest and highest.
+  They give the number of a bound also where the bound itself is not allowed: compare with `>=` there.
   On an attribute of another kind they are a mistake.
 - a Date attribute counts in days, so the difference of two dates is a duration in days:
   `[end] - [start]`, in weeks `([end] - [start]) / 7`. A time of day counts as part of a day.
@@ -317,7 +320,8 @@ A stream carries several gases, a plant costs something every month. Instead of 
 
 1. **Lists** in a metamodel's sidebar: give the list a name (Gases) and its entries (H2, N2, NH3).
 2. In the attribute's editor, choose **Holds: A value for each of Gases**. Number, Derived Formula,
-   Related Formula and Stock can; the unit and the range are the same for every entry.
+   Related Formula and Stock can; the unit and the range are the same for every entry. Before there is a list, the
+   editor says where to make one.
 
 Models based on the metamodel follow it: their elements have a field, or a result, for each gas. A gas
 added to the list is there everywhere, and a formula is written once:

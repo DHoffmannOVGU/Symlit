@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useRelatedCalculation } from "../../related/RelatedCalculationProvider";
 import { unusedDefaultOf } from "@shared/comparison-advice";
 import { FormulaUnitNote } from "./FormulaUnitNote";
+import { NewBalanceSpaceButton } from "./NewBalanceSpaceButton";
 
 export interface RelatedFormulaState {
   value?: string;
@@ -64,6 +65,7 @@ export function RelatedFormulaEditor({
   onStoredChange,
   onAutoResize,
   entries = null,
+  onNewBalanceSpace,
 }: {
   nodeId: string | undefined;
   index: number;
@@ -79,6 +81,7 @@ export function RelatedFormulaEditor({
   onAutoResize: (element: HTMLTextAreaElement) => void;
   /** With a value for each entry of a list: what it gives for each, shown in place of one value. */
   entries?: ReactNode;
+  onNewBalanceSpace?: () => void;
 }) {
   const stock = attr.type === "stock";
   const { relationshipsOf, formulaContext } = useRelatedCalculation();
@@ -176,7 +179,10 @@ export function RelatedFormulaEditor({
         ) : entries ? (
           entries
         ) : state?.pending ? (
-          <p className="text-muted-foreground">Not calculated yet: {state.pending}</p>
+          <>
+            <p className="text-muted-foreground">Not calculated yet: {state.pending}</p>
+            <NewBalanceSpaceButton pending={stock ? state.pending : undefined} onClick={onNewBalanceSpace} />
+          </>
         ) : state?.value !== undefined ? (
           <p>
             Calculated value: <span className="font-medium">{state.value}</span>

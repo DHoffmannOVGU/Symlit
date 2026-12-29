@@ -36,6 +36,16 @@ gives it a free place in the diagram (in a metamodel, whose rows are types, it s
 from this metamodel** leads to where the things themselves are listed). `Enter` in the last row leads to the button, so a list of names goes in
 by keyboard alone: name, `Enter`, `Enter`, next name.
 
+**Paste rows from a spreadsheet** beside it takes a list out of Excel: copy the rows there, with their headings, and
+paste them. Each row becomes a new element of the type chosen; what is in the diagram already is not changed.
+- A column goes to the attribute its heading names (`mass`, `Mass [g]`), and the choice above each column changes
+  that. Without headings the first column is the name, and the others are the type's attributes in their order.
+- A heading that no attribute has can become a **New attribute** of the elements. Where the elements' type has no
+  attributes, it does so by itself.
+- Numbers are read as a number field reads them, also with a unit, which is converted. A cell that cannot be read is
+  marked, named below the rows, and its value stays empty.
+- Undo takes all of them back at once.
+
 ## Saving
 
 - **Save** in the header writes the diagram; its state is shown beside it. `Ctrl/Cmd + S` saves too.

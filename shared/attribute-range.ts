@@ -16,6 +16,9 @@ import type { GraphAttribute, RelatedCalculator, RelatedGraph } from "./related-
 export interface AttributeRange {
   min?: string;
   max?: string;
+  /** The bound itself is not in the range: "below 12", not "12 at most" (#445). */
+  minExclusive?: true;
+  maxExclusive?: true;
   /**
    * The unit of the bounds, where it is not the attribute's: a limit of
    * 125 mmHg stays one when the attribute's unit becomes kPa (#621).
@@ -35,6 +38,12 @@ const numberText = (raw: unknown): string | undefined => {
 
 const unitText = (raw: unknown) => (typeof raw === "string" ? raw.trim() : "");
 
+/** Which of the bounds that are set are not in the range themselves. */
+const openBounds = (raw: { minExclusive?: unknown; maxExclusive?: unknown }, min: unknown, max: unknown): Pick<AttributeRange, "minExclusive" | "maxExclusive"> => ({
+  ...(min !== undefined && raw.minExclusive === true ? { minExclusive: true } : {}),
+  ...(max !== undefined && raw.maxExclusive === true ? { maxExclusive: true } : {}),
+});
+
 /**
  * The range as stored: bounds that are numbers, trimmed, and their unit when
  * it is given; undefined when neither bound is set. Lenient about what it
@@ -46,13 +55,15 @@ export function cleanRange(raw: unknown): AttributeRange | undefined {
   const max = numberText((raw as { max?: unknown }).max);
   if (min === undefined && max === undefined) return undefined;
   const unit = unitText((raw as { unit?: unknown }).unit);
-  return { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(unit ? { unit } : {}) };
+  return { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...openBounds(raw, min, max), ...(unit ? { unit } : {}) };
 }
 
 /** Whether two ranges have the same bounds, whatever unit they are in. */
 export const sameBounds = (a: unknown, b: unknown) => {
   const [left, right] = [cleanRange(a), cleanRange(b)];
-  return left?.min === right?.min && left?.max === right?.max;
+  return (
+    left?.min === right?.min && left?.max === right?.max && left?.minExclusive === right?.minExclusive && left?.maxExclusive === right?.maxExclusive
+  );
 };
 
 /** An attribute's range with the unit its bounds are in, also where that is the attribute's own. */
@@ -98,7 +109,7 @@ export function convertedRange(range: AttributeRange, from: string | undefined, 
   };
   const [min, max] = [converted(range.min), converted(range.max)];
   if (min === null || max === null) return null;
-  return { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
+  return { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...openBounds(range, min, max) };
 }
 
 /** Whether a range names a unit of its own, other than its attribute's. */
@@ -109,15 +120,15 @@ function boundsInOwnUnit(range: AttributeRange, unit: unknown): AttributeRange |
   return inOtherUnit(range, unit) ? convertedRange(range, range.unit, unitText(unit)) : range;
 }
 
-/** The range as people read it: "400 – 750 Wh", "≥ 400 Wh", "≤ 750 Wh", or "" when there is none. */
+/** The range as people read it: "400 – 750 Wh", "≥ 400 Wh", "< 750 Wh", "12 – below 17 g/L", or "" when there is none. */
 export function rangeText(raw: unknown, unit?: string): string {
   const range = cleanRange(raw);
   if (!range) return "";
   const shownUnit = range.unit ?? unit?.trim();
   const suffix = shownUnit ? ` ${shownUnit}` : "";
-  if (range.min !== undefined && range.max !== undefined) return `${range.min} – ${range.max}${suffix}`;
-  if (range.min !== undefined) return `≥ ${range.min}${suffix}`;
-  return `≤ ${range.max}${suffix}`;
+  if (range.min !== undefined && range.max !== undefined) return `${range.minExclusive ? "above " : ""}${range.min} – ${range.maxExclusive ? "below " : ""}${range.max}${suffix}`;
+  if (range.min !== undefined) return `${range.minExclusive ? ">" : "≥"} ${range.min}${suffix}`;
+  return `${range.maxExclusive ? "<" : "≤"} ${range.max}${suffix}`;
 }
 
 /** An attribute as the range check reads it. */
@@ -142,6 +153,9 @@ export function rangeProblem(attribute: RangeCheckAttribute): string | null {
   const shown = rangeText(range, attribute.unit);
   if (range.min !== undefined && range.max !== undefined && Number(range.min) > Number(range.max)) {
     return `its range ${shown} runs backwards: the lowest value is above the highest`;
+  }
+  if (range.min !== undefined && range.max !== undefined && Number(range.min) === Number(range.max) && (range.minExclusive || range.maxExclusive)) {
+    return `its range ${shown} holds no value`;
   }
   const raw = attribute.value == null ? "" : String(attribute.value).trim();
   if (raw === "" || !Number.isFinite(Number(raw))) return null;
@@ -170,6 +184,11 @@ export function rangeProblem(attribute: RangeCheckAttribute): string | null {
   }
   if (max !== undefined && value > max + slack(max)) {
     return both ? `${written} is above its range ${shown}` : `${written} is above its highest value, ${range.max}${suffix}`;
+  }
+  // On a bound that is not in the range itself (#445).
+  const on = (bound: number | undefined) => bound !== undefined && Math.abs(value - bound) <= slack(bound);
+  if ((bounds.minExclusive && on(min)) || (bounds.maxExclusive && on(max))) {
+    return `${written} is not in its range ${shown}, which leaves out ${on(max) && bounds.maxExclusive ? range.max : range.min}${suffix} itself`;
   }
   return null;
 }
