@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
-import { typeParentMap } from "@shared/metamodel-inheritance";
+import { qualifiedTypeId, typeParentMap } from "@shared/metamodel-inheritance";
 import { deriveRelationId, graphElementOf, graphRelationshipOf, type GraphAttribute, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
 import { isQualifiedRelationId } from "@shared/relationships";
 import { sameAsOf } from "@shared/same-as";
@@ -69,8 +69,7 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
         for (const attribute of attributes) attributeNames.add(attribute.name);
         const parent = recordOf(node.data).typeId;
         if (typeof parent === "string" && parent) {
-          const owner = ownerOf.get(node.id) ?? metamodelId;
-          specializations.push({ id: typeIdOf(node.id), data: { typeId: parent.startsWith("mm:") ? parent : `mm:${owner}:${parent}` } });
+          specializations.push({ id: typeIdOf(node.id), data: { typeId: qualifiedTypeId(parent, ownerOf.get(node.id) ?? metamodelId) } });
         }
       }
       for (const edge of view.edges) {
