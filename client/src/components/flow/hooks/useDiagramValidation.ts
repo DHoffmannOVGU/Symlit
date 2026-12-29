@@ -2,7 +2,7 @@ import { readBalanceSpaces } from "@shared/balance-spaces";
 import { useProject } from "@/hooks/use-projects";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { duplicateValueIssues } from "@shared/unique-values";
-import { outOfRangeIssues, outOfRangeRelationshipIssues } from "@shared/attribute-range";
+import { outOfRangeIssues, outOfRangeRelationshipIssues, rangeUnitIssues } from "@shared/attribute-range";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -17,6 +17,7 @@ import { balanceSpaceIssues, formulaLoopIssues, formulaUnitIssues, invalidFormul
 import { graphElementOf, graphRelationshipOf } from "@shared/related-formula";
 import type { ModelRule } from "@shared/schema";
 import { calculatorFor, modelRuleIssues, unknownRuleTargetIssues } from "@shared/model-rules";
+import { ruleRelationshipIssues } from "@shared/unknown-relationships";
 import { undecidedRuleHints } from "@shared/rule-empty-values";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
@@ -223,7 +224,11 @@ export function useDiagramValidation({
     // A rule for a relationship, or for a type that is not there, checks nothing (#400).
     const targetIssues = () =>
       ruleGraph
-        ? unknownRuleTargetIssues(modelRules, ruleGraph, { firstNodeId: nodes[0]?.id, relationNames: relationEdges.map((edge) => edge.label) })
+        ? [
+            ...unknownRuleTargetIssues(modelRules, ruleGraph, { firstNodeId: nodes[0]?.id, relationNames: relationEdges.map((edge) => edge.label) }),
+            // Nor does one that asks for a relationship nothing here has (#622).
+            ...ruleRelationshipIssues(modelRules, ruleGraph, nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)),
+          ]
         : [];
     if (projectType === "metamodel") {
       showResult([
@@ -290,6 +295,8 @@ export function useDiagramValidation({
     const graph = ruleGraph ?? { elements: nodes.map(graphElementOf), relationships: [] };
     const calculator = calculatorFor(graph);
     issues.push(...outOfRangeIssues(nodes.map(rangeChecked), calculator));
+    // Its type's limit read in another unit (#621).
+    issues.push(...rangeUnitIssues(nodes.map(graphElementOf), typeNodes));
     issues.push(
       ...outOfRangeRelationshipIssues(
         edges.map((edge) => {

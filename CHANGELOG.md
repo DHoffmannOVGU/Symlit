@@ -502,6 +502,13 @@
 ### Fixed
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
+- **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit
+  they were given in and the value is converted to compare it. A type's limit of 125 mmHg no longer reads as
+  125 kPa on an element given in kPa, and Validate names elements where that happened before. `lowest()` and
+  `highest()` give the bound in the attribute's unit.
+- **A relationship that nothing here has** (#622): a rule or a sheet's column that names one finds nothing, and now
+  says so, in Validate, under the rule while it is written, and above the sheet. Where the relationships have no
+  label, the message names what takes them: `of all outgoing`.
 - **Colours and symbols from a file**: a relationship is drawn in a plain colour (a name, `#rrggbb`, `rgb()`,
   `hsl()`), else in the default one. A symbol with more than 20,000 shapes, repeated ones included, shows the box.
 - **Session cookies name their user** as well as the id. Browser workspaces are kept; people who sign in do so

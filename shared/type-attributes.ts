@@ -1,12 +1,12 @@
 import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
-import { cleanRange, sameRange, type AttributeRange } from "./attribute-range";
+import { rangeForUnit, rangeWithUnit, sameBounds, type AttributeRange } from "./attribute-range";
 import { formulaReferenceNames, readFormula, readOptionsOf } from "./expression";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { resolveAttributeReference, type GraphAttribute } from "./related-formula";
 import { givenRelationship, readCheck, type CheckRelationship } from "./requirement-check";
 
 /** An attribute as stored on a type or an element. */
-export type StoredAttribute = Record<string, unknown> & { id?: unknown; name?: unknown; inheritedFrom?: unknown };
+export type StoredAttribute = Record<string, unknown> & { id?: unknown; name?: unknown; unit?: unknown; range?: unknown; inheritedFrom?: unknown };
 
 const nameKey = (attribute: StoredAttribute) => (typeof attribute.name === "string" ? attribute.name.trim().toLowerCase() : "");
 
@@ -122,7 +122,7 @@ export function linkedToTypeAttributes(
     const definition = byId.get(attribute.id) ?? byName.get(nameKey(attribute));
     if (!definition || definition.attribute.type !== attribute.type) return raw;
     changed = true;
-    const range = "range" in attribute ? undefined : cleanRange(definition.attribute.range);
+    const range = "range" in attribute ? undefined : rangeForUnit(rangeWithUnit(definition.attribute), attribute.unit);
     const per = "per" in attribute ? undefined : definition.attribute.per;
     const checks = isCheckKind(attribute.type) && !("checks" in attribute) ? givenRelationship(definition.attribute) : null;
     return { ...attribute, ...(range ? { range } : {}), ...(per ? { per } : {}), ...(checks ? { checks } : {}), inheritedFrom: { nodeId: definition.nodeId, attrId: definition.attribute.id } };
@@ -137,6 +137,7 @@ export interface TypeAttributeChange {
   attrId: string;
   formula?: { before: string; after: string };
   unit?: { before: string; after: string };
+  /** Each with the unit its bounds are in. */
   range?: { before: AttributeRange | undefined; after: AttributeRange | undefined };
   /** The list it has a value for each entry of, by id; "" for none. */
   per?: { before: string; after: string };
@@ -166,9 +167,8 @@ export function changedTypeAttributes(
     const previous = before.get(attribute.id);
     if (!previous || isCalculatedKind(previous.type) !== isCalculatedKind(attribute.type)) continue;
     const change: TypeAttributeChange = { typeIds: [typeId, `mm:${metamodelId}:${typeId}`], attrId: attribute.id };
-    if (!sameRange(previous.range, attribute.range)) {
-      change.range = { before: cleanRange(previous.range), after: cleanRange(attribute.range) };
-    }
+    const [formerRange, range] = [rangeWithUnit(previous), rangeWithUnit(attribute)];
+    if (!sameBounds(formerRange, range) || formerRange?.unit !== range?.unit) change.range = { before: formerRange, after: range };
     const [formerFormula, formula] = [textOf(previous.formula), textOf(attribute.formula)];
     const [formerUnit, unit] = [textOf(previous.unit), textOf(attribute.unit)];
     if (isCalculatedKind(attribute.type) && formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
@@ -226,10 +226,6 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
     ) {
       updated = { ...updated, formula: change.formula.after };
     }
-    if (change.range && sameRange(attribute.range, change.range.before)) {
-      const { range: _previous, ...rest } = updated;
-      updated = change.range.after ? { ...rest, range: change.range.after } : rest;
-    }
     // What it held before stays with it, in case the list is taken away again.
     if (change.per && textOf(attribute.per) === change.per.before) {
       const { per: _former, ...rest } = updated;
@@ -241,6 +237,14 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
     }
     if (change.unit && isCalculatedKind(attribute.type) && textOf(attribute.unit) === change.unit.before) {
       updated = { ...updated, unit: change.unit.after };
+    }
+    // After the unit: a range names its unit only where the element has another one (#621).
+    if (change.range && sameBounds(attribute.range, change.range.before)) {
+      const { range: _previous, ...rest } = updated;
+      const range = rangeForUnit(change.range.after, updated.unit);
+      if (!sameBounds(range, attribute.range) || range?.unit !== rangeForUnit(rangeWithUnit(attribute), updated.unit)?.unit) {
+        updated = range ? { ...rest, range } : rest;
+      }
     }
     if (updated !== attribute) changed = true;
     return updated;

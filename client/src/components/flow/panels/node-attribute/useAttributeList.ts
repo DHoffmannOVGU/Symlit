@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
+import { cleanRange, rangeAfterUnitChange } from "@shared/attribute-range";
 import { formatMultiselectValue, parseMultiselectValue } from "@shared/attribute-values";
 import { formulaUnitsOf } from "@shared/formula-units";
 import { displayEntryNames, isCalculatedAttribute, readsModel, remapOwnReferences, storeEntryNames, RelatedCalculator, type GraphAttribute } from "@shared/related-formula";
@@ -244,7 +245,12 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
 
   const handleAttributeChange = (id: string, field: keyof NodeAttribute, value: string) => {
     const before = field === "name" ? followingRenameOf(id) : attributes;
-    const next = before.map((attr) => (attr.id === id ? normalizeAttribute({ ...attr, [field]: value }) : attr));
+    const next = before.map((attr) => {
+      if (attr.id !== id) return attr;
+      // A limit of 125 mmHg stays one when the values are given in kPa from now on (#621).
+      const range = field === "unit" && cleanRange(attr.range) ? { range: rangeAfterUnitChange(attr, value) } : {};
+      return normalizeAttribute({ ...attr, [field]: value, ...range });
+    });
     setAttributes(next);
     if (field !== "formula") setFormulaDrafts((previous) => syncFormulaDrafts(previous, readableOf(next)));
   };

@@ -1,6 +1,6 @@
 import { readBalanceSpaces } from "@shared/balance-spaces";
 import { duplicateValueIssues } from "@shared/unique-values";
-import { outOfRangeIssues, outOfRangeRelationshipIssues, type RangeCheckAttribute } from "@shared/attribute-range";
+import { outOfRangeIssues, outOfRangeRelationshipIssues, rangeUnitIssues, type RangeCheckAttribute } from "@shared/attribute-range";
 import { storage } from "../storage";
 import { isMagicNodeType, isTypeLevelRelationType, magicNodeTypeCatalog } from "@shared/metamodel-setup";
 import { modelRuleSchema, type ModelRule, type Project, type FlowNodeWithPosition, type FlowEdge } from "@shared/schema";
@@ -37,6 +37,7 @@ import { metamodelKnowledge, valueListsOf } from "./relationship-links";
 import { redefinedAttributeIssues } from "@shared/attribute-redefinition";
 import { unknownKindIssues } from "@shared/attribute-kinds";
 import { comparisonAdviceIssues } from "@shared/comparison-advice";
+import { ruleRelationshipIssues } from "@shared/unknown-relationships";
 import { unmatchedNameIssues } from "@shared/unmatched-name-advice";
 import { fittingTypes } from "@shared/same-as";
 import { uncountedElementIssues } from "@shared/counted-elements";
@@ -394,7 +395,12 @@ export async function validateView(
       ...modelRuleIssues(ownRules, model.nodes, model.edges, await context.graph(), {
         projectType: "metamodel",
       }),
-      ...(wholeModelChecks ? unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: model.nodes[0]?.id }) : []),
+      ...(wholeModelChecks
+        ? [
+            ...unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: model.nodes[0]?.id }),
+            ...ruleRelationshipIssues(ownRules, await context.graph(), model.nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)),
+          ]
+        : []),
       ...formulaIssues,
     ];
   }
@@ -472,6 +478,8 @@ export async function validateView(
         firstNodeId: model.nodes[0]?.id,
         relationNames: relationEdges.map((edge) => edge.label),
       }),
+      // Nor does one that asks for a relationship nothing here has (#622).
+      ...ruleRelationshipIssues(rules, graph, model.nodes.map((node) => node.id), relationEdges.map((edge) => edge.label)),
     );
   }
   issues.push(...unknownIconIssues(model.nodes, await context.symbolIds()));
@@ -479,6 +487,8 @@ export async function validateView(
   const calculator = calculatorFor(graph);
   // A number, entered or calculated, outside the range given for it, or a range that runs backwards.
   issues.push(...outOfRangeIssues(model.nodes.map(rangeCheckElementOf(lists)), calculator));
+  // Its type's limit read in another unit (#621).
+  issues.push(...rangeUnitIssues(model.nodes.map(graphElementOf), typeNodes));
   issues.push(...outOfRangeRelationshipIssues(model.edges.map(rangeCheckRelationshipOf(lists)), graph, calculator));
   // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
   if (wholeModelChecks) {
@@ -550,7 +560,9 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
   issues.push(...unknownKindIssues(nodes.map(graphElementOf)));
   const ownRules = project.projectType === "instance" ? await context.modelRules() : diagrams.flatMap(rulesOf);
   if (project.projectType === "metamodel" && ownRules.length > 0) {
+    const { relationEdges } = await context.metamodel();
     issues.push(...unknownRuleTargetIssues(ownRules, await context.graph(), { firstNodeId: ids[0] }));
+    issues.push(...ruleRelationshipIssues(ownRules, await context.graph(), ids, relationEdges.map((edge) => edge.label)));
   }
   if (project.projectType === "instance") {
     const graph = await context.graph();
@@ -562,6 +574,7 @@ export async function validateProject(projectId: number): Promise<ValidationIssu
         firstNodeId: ids[0],
         relationNames: relationEdges.map((edge) => edge.label),
       }),
+      ...ruleRelationshipIssues([...modelRules, ...ownRules], graph, ids, relationEdges.map((edge) => edge.label)),
     );
     // An aggregate over a misspelt relationship or attribute adds up nothing without a word (#179).
     issues.push(...unmatchedAggregateIssues(graph, calculator, ids, knownNamesOf(relationEdges, typeNodes)));

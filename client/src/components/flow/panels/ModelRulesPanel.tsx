@@ -42,6 +42,7 @@ import {
   MODEL_RULE_OPERATOR_LABELS,
 } from "../rules/model-rules";
 import { ownTotalAdvice } from "@shared/comparison-advice";
+import { relationshipNameCheck, unknownRelationshipsIn } from "@shared/unknown-relationships";
 import { calculatorFor, diagramGraph, nodeMatchesTarget } from "@shared/model-rules";
 import { graphElementOf } from "@shared/related-formula";
 import { ruleConditionOf } from "@shared/rule-evaluation";
@@ -265,7 +266,7 @@ const RULE_EXAMPLES = [
 ];
 
 export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightChange, onUnsavedChange, handleRef }: Props) {
-  const { viewId, projectId, projectType, localModelRules: initialRules, rulesOfWholeModel, referencedModelRules, referencedMetamodels, reloadMetamodels, typeMetaById } = useDiagramModel();
+  const { viewId, projectId, projectType, localModelRules: initialRules, rulesOfWholeModel, referencedModelRules, referencedMetamodels, reloadMetamodels, typeMetaById, relationEdges } = useDiagramModel();
   const inheritedRules = projectType === "instance" ? referencedModelRules : NO_RULES;
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
@@ -341,13 +342,18 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   const allRules = useMemo(() => [...inheritedRules, ...rules], [inheritedRules, rules]);
   const inheritedRuleIds = useMemo(() => new Set(inheritedRules.map((rule) => rule.id)), [inheritedRules]);
   const results = useMemo(() => evaluateModelRuleResults(allRules, nodes, edges, ruleGraph), [allRules, nodes, edges, ruleGraph]);
-  /** Said while the rule is written: that it adds up nothing but the element's own value (#566). */
-  const totalAdvice = (rule: ModelRule): string[] => {
+  /** Said while the rule is written: that it adds up nothing but the element's own value (#566), or names a relationship nothing has (#622). */
+  const ruleAdvice = (rule: ModelRule): string[] => {
     try {
       const condition = ruleConditionOf(rule);
       const graph = ruleGraph ?? diagramGraph(nodes, edges);
       const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames)).map(graphElementOf);
-      return condition ? ownTotalAdvice(condition, targets, calculatorFor(graph), isInstanceEditor) : [];
+      if (!condition) return [];
+      const unknown = unknownRelationshipsIn(condition, relationshipNameCheck(graph, relationEdges.map((edge) => edge.label)));
+      return [
+        ...unknown.map((problem) => problem.charAt(0).toUpperCase() + problem.slice(1)),
+        ...ownTotalAdvice(condition, targets, calculatorFor(graph), isInstanceEditor),
+      ];
     } catch {
       return [];
     }
@@ -604,7 +610,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
                     : !builder
                       ? <p className="text-xs text-muted-foreground" data-testid="rule-text-only">The lists cannot show this condition (it compares two values, calculates, or uses not). It is edited as text.</p>
                       : null}
-                  {textProblem ? null : totalAdvice(rule).map((advice) => <p key={advice} className="text-xs text-amber-700 dark:text-amber-400" data-testid="rule-text-advice">{advice}.</p>)}
+                  {textProblem ? null : ruleAdvice(rule).map((advice) => <p key={advice} className="text-xs text-amber-700 dark:text-amber-400" data-testid="rule-text-advice">{advice}.</p>)}
                 </div>
                 {builder ? <ConditionEditor condition={builder} onChange={(next) => changeBuilder(rule, next as RuleBuilderGroup)} onDelete={() => undefined} targetOptions={selectOptions} attributesFor={attributesFor} ruleTarget={rule.targetType} relationships={relationshipsFor(rule.targetType)} /> : null}
                 <div className="grid grid-cols-[70px_150px_minmax(140px,1fr)_130px] items-center gap-2 text-xs">

@@ -50,7 +50,7 @@ import { getConfiguredMagicNodeTypes, magicNodeTypeCatalog, magicRelationTypeCat
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";
 import { elementInk, elementTint, withAlpha } from "@/lib/element-colors";
 import { isCalculatedAttribute, type GraphAttribute } from "@shared/related-formula";
-import { canHaveRange, rangeProblem, rangeText } from "@shared/attribute-range";
+import { canHaveRange, cleanRange, rangeForUnit, rangeProblem, rangeText } from "@shared/attribute-range";
 
 export type NodeTableRow = {
   id: string;
@@ -280,7 +280,8 @@ function AttributeCell({
   // A value the attribute cannot hold (an option that does not exist, an impossible date): shown as it is stored.
   const invalid = invalidAttributeValue(attribute);
   // A Number's range, and whether its value lies outside it.
-  const range = canHaveRange(attribute.type) ? rangeText(attribute.range) : "";
+  // Its unit stands beside the value; only a range in another unit names its own (#621).
+  const range = canHaveRange(attribute.type) ? rangeText(rangeForUnit(cleanRange(attribute.range), unit)) : "";
   const outOfRange = range ? rangeProblem(attribute) : null;
   return (
     <TableCell

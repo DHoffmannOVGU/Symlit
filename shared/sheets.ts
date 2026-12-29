@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { KnownNames } from "./model-validation";
+import { relationshipNameCheck, unknownRelationshipsIn } from "./unknown-relationships";
 import { displayAttributeValue } from "./attribute-values";
 import { forRow, readFormula, type Expr } from "./expression";
 import { formatFormulaValue, isFormulaPending } from "./formula";
@@ -264,6 +265,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
 
   const lower = (name: string | undefined) => (name ?? "").trim().toLowerCase();
   const definedAttributes = new Set(Array.from(known.attributeNames ?? [], lower));
+  const unknownRelationship = relationshipNameCheck(graph, known.relationNames);
   const definedRelations = new Set(Array.from(known.relationNames ?? [], lower));
   sheet.levels.forEach((level, index) => {
     const elements = graph.elements.filter((element) => isOf(element, level.type));
@@ -302,6 +304,8 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     }
     for (const column of level.columns) {
       const reader = columnReader(column);
+      // A relationship nothing has leaves it empty as well (#622).
+      if ("formula" in reader) for (const unknown of unknownRelationshipsIn(reader.formula, unknownRelationship)) problem(`Column "${column.header}": ${unknown}.`);
       if (!("attribute" in reader) || has.has(reader.attribute) || definedAttributes.has(reader.attribute)) continue;
       const suggestion = closestName(reader.attribute, has.values());
       problem(`Column "${column.header}": no ${level.type} has an attribute ${column.value.trim()}${suggestion ? ` (did you mean [${suggestion}]?)` : ""}.`);

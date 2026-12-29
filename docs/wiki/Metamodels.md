@@ -36,6 +36,9 @@ Double-click a type to edit it:
   an element or a relationship. A range changed on a type reaches its elements that still have the
   type's previous one; an element with another range keeps it, and its panel offers **Use the type's**. Either bound may stay empty. Formulas and rules keep calculating with the value itself;
   the range is shown under it and in the table, and Validate says when the value lies outside it.
+  A range keeps the unit it was given in: when one element's unit becomes kPa, its type's limit of
+  125 mmHg stays 125 mmHg, and the value is converted to compare it. The range's window can turn the
+  bounds into the new unit.
   `lowest([x])` and `highest([x])` read the bounds in a formula or rule (see below).
 - **Attributes:** named values of eleven kinds: Text, Number (with a unit from the unit catalog),
   Yes/No, Date, Choice (one choice from options), Multiselect (any number of choices from options),

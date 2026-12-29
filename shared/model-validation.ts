@@ -1,3 +1,4 @@
+import { relationshipNameCheck } from "./unknown-relationships";
 import { isCheckKind } from "./attribute-kinds";
 import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
@@ -657,9 +658,7 @@ export function unmatchedAggregateIssues(
   known: KnownNames = {},
 ): ValidationIssue[] {
   const lower = (name: string | undefined) => (name ?? "").trim().toLowerCase();
-  const relationNames = new Set<string>();
-  for (const relationship of graph.relationships) relationNames.add(lower(relationship.name));
-  for (const name of Array.from(known.relationNames ?? [])) relationNames.add(lower(name));
+  const unknownRelationship = relationshipNameCheck(graph, known.relationNames);
   const attributeNames = new Set<string>();
   for (const element of graph.elements) for (const attribute of element.attributes) attributeNames.add(lower(nameAsWritten(attribute)));
   for (const relationship of graph.relationships) for (const attribute of relationship.attributes ?? []) attributeNames.add(lower(nameAsWritten(attribute)));
@@ -688,8 +687,9 @@ export function unmatchedAggregateIssues(
         const { selector } = path.path[0];
         const selected = selector.relationship;
         const over = selected === null ? "any relationship" : `"${selected}"`;
-        if (selected !== null && !selected.trim().startsWith("rel:") && !relationNames.has(lower(selected))) {
-          problems.push(`no relationship is named "${selected.trim()}"`);
+        const unknown = unknownRelationship(selector);
+        if (unknown) {
+          problems.push(unknown);
           continue;
         }
         // What one aggregate inside another reaches starts at a related element: only its names are looked for.

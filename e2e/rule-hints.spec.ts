@@ -78,3 +78,32 @@ test("a rule that adds up one value says so while it is written, and Validate to
   await page.getByTestId("button-toolbar-validate").click();
   await expect(page.getByTestId("validation-issue-0")).toContainText("may not be what is meant: sum([power]) is only the element's own power.");
 });
+
+test("a rule that names a relationship nothing has says so while it is written, and Validate too (#622)", async ({ page, request }) => {
+  const line = (id: string, target: string) => ({ id, source: "Network", target, edgeType: "association", data: {} });
+  const created = await createProjectWithViews(request, {
+    name: "Streets without labels",
+    projectType: "instance",
+    views: [{
+      name: "Streets",
+      nodes: [element("Network", "limit", "2000", 0), element("Harbour Street", "power", "1020", 300), element("Mill Lane", "power", "1020", 600)],
+      edges: [line("a", "Harbour Street"), line("b", "Mill Lane")],
+    }],
+  });
+  await open(page, created);
+  await page.getByTestId("button-model-rules").click();
+  const panel = page.getByTestId("model-rules-panel");
+  await panel.getByTestId("button-add-rule").click();
+  await panel.getByTestId("rule-text").fill('for all elements where sum([power] of "consists of") > 2000');
+  const problem = 'o relationship is named "consists of" (the relationships here have no label: of all outgoing takes them all)';
+  await expect(panel.getByTestId("rule-text-advice")).toContainText(`N${problem}`);
+  await panel.getByTestId("button-save-rules").click();
+  await expect(page.getByText(/^Model rules saved/).first()).toBeVisible();
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByTestId("validation-results")).toContainText(`Rule "New rule" finds nothing where it looks: n${problem}.`);
+
+  // The way it names finds them.
+  await panel.getByTestId("rule-text").fill("for all elements where sum([power] of all outgoing) > 2000");
+  await expect(panel.getByTestId("rule-text-advice")).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "Model rules" }).locator("..")).toContainText("1 match");
+});
