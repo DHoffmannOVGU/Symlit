@@ -15,4 +15,4 @@ A model with a type for parts and three parts in it. The Excel list is open besi
 - The list can go back to Excel.
 
 ## Covers
-Table mode, import, CSV and Excel export. #489
+Table mode, rows pasted from a spreadsheet, import, CSV and Excel export. #489

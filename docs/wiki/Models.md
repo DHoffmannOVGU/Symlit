@@ -91,6 +91,9 @@ a time span**, and give the span, its unit and how often a value is shown. The
 [Stocks](Metamodels#stocks-amounts-that-change) of the elements inside are followed over the span, and
 everything calculated from them changes with them, on relationships and elements outside too.
 
+A Stock whose element is in no balance space has no value yet. **Follow it over time** beside that message applies and
+saves the element, and opens a new space with it inside, over a time span in the unit of its rate.
+
 - **Curves** lists the attributes to draw. Curves with the same unit share a chart; pointing at one
   shows the values at that moment in it and marks the moment in all of them. **Show as table** gives the
   numbers.

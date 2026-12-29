@@ -13,6 +13,11 @@ import { sameTableRowProps } from "./table-row-equality";
 import { sortKeyOf, type TableSort } from "./table-sort";
 import { useSortedRows } from "./useSortedRows";
 import type { AddElementOptions } from "../hooks/useAddElement";
+import { useAddRows } from "../hooks/useAddRows";
+import { PasteRowsDialog } from "./PasteRowsDialog";
+import { useToast } from "@/hooks/use-toast";
+import type { PastedElement } from "@/lib/pasted-rows";
+import { attributesForElementOfType } from "@/lib/type-attributes";
 import { DateInput } from "../panels/node-attribute/DateInput";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -122,6 +127,8 @@ export interface CanvasTableModeProps {
   newRowTypes: Array<{ value: string; label: string }>;
   /** Adds an element of that type (undefined: of none) and gives its id. */
   onAddRow: (type: string | undefined) => string;
+  /** Asks for rows from a spreadsheet, which become elements (#489). */
+  onPasteRows?: (type: string | undefined) => void;
   /** Leads from a metamodel to a new model of it. */
   onNewModel: () => void;
   onSelectNode: (id: string) => void;
@@ -372,12 +379,15 @@ function AddRow({
   rows,
   types,
   onAdd,
+  onPaste,
 }: {
   /** What a row is: a type in a metamodel, an element in a model. */
   noun: string;
   rows: NodeTableRow[];
   types: Array<{ value: string; label: string }>;
   onAdd: (type: string | undefined) => void;
+  /** Asks for rows from a spreadsheet; only a model's elements come that way. */
+  onPaste?: (type: string | undefined) => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   // Until one is picked: the type of the last row that has one of these, so that a list goes on as it began.
@@ -403,6 +413,11 @@ function AddRow({
             </option>
           ))}
         </select>
+      ) : null}
+      {onPaste ? (
+        <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => onPaste(type)} data-testid="button-table-paste-rows">
+          Paste rows from a spreadsheet…
+        </Button>
       ) : null}
     </div>
   );
@@ -794,6 +809,7 @@ export function CanvasTableMode({
   metamodelNodeTypeOptions,
   newRowTypes,
   onAddRow,
+  onPasteRows,
   onNewModel,
   onSelectNode,
   onSelectEdge,
@@ -973,7 +989,7 @@ export function CanvasTableMode({
                   )}
                 </TableBody>
               </Table>
-              <AddRow noun={noun} rows={elements.rows} types={newRowTypes} onAdd={addRow} />
+              <AddRow noun={noun} rows={elements.rows} types={newRowTypes} onAdd={addRow} onPaste={onPasteRows} />
             </div>
           </CardContent>
         </Card>
@@ -1058,7 +1074,7 @@ export function ConnectedCanvasTableMode(
   > & { onAddElement: (options?: AddElementOptions) => string },
 ) {
   const { onAddElement } = props;
-  const { projectId, viewId, projectType, metamodelSetup, availablePartDefNodes, isPatternView } = useDiagramModel();
+  const { projectId, viewId, projectType, metamodelSetup, availablePartDefNodes, parentMap, isPatternView } = useDiagramModel();
   const { instanceNodeTypeOptions } = props;
   // What can be placed: in a metamodel the kinds, in a model the types that are not abstract.
   const newRowTypes = useMemo(() => {
@@ -1154,13 +1170,30 @@ export function ConnectedCanvasTableMode(
         : "";
   const addColumnToAll = (name: string) =>
     addToAll((attribute) => named(unfoldAttributes([attribute] as GraphAttribute[], lists) as NodeAttribute[], name) !== undefined);
+  const addRows = useAddRows();
+  const { toast } = useToast();
+  /** The type chosen beside the button, while rows are asked for. */
+  const [pasting, setPasting] = useState<{ type: string | undefined } | null>(null);
+  const attributesOf = useCallback(
+    (type: string | undefined) => (type ? attributesForElementOfType(type, availablePartDefNodes, parentMap) : []),
+    [availablePartDefNodes, parentMap],
+  );
+  const addPasted = (pasted: PastedElement[], type: string | undefined) => {
+    const ids = addRows(pasted, type ? { typeId: type, typeLabel: newRowTypes.find((option) => option.value === type)?.label ?? "" } : undefined);
+    // They are shown whatever the filter says.
+    setNodeTableFilter("");
+    setPasting(null);
+    toast({ title: `${ids.length} ${ids.length === 1 ? "element" : "elements"} added`, description: "Undo takes them back." });
+  };
   return (
+    <>
     <CanvasTableMode
       {...props}
       {...rows}
       projectType={projectType}
       newRowTypes={newRowTypes}
       onAddRow={addRow}
+      onPasteRows={projectType === "instance" ? (type) => setPasting({ type }) : undefined}
       onOpenHelp={() => setHelpDialogOpen(true)}
       elsewhere={elsewhere}
       onNewModel={() => dispatchDiagramEvent("diagram-leave-request", { href: newModelHref(projectId) })}
@@ -1180,5 +1213,16 @@ export function ConnectedCanvasTableMode(
       onOpenNodePanel={openNodePanel}
       onOpenEdgePanel={openEdgePanel}
     />
+    {pasting ? (
+      <PasteRowsDialog
+        onClose={() => setPasting(null)}
+        types={newRowTypes}
+        initialType={pasting.type}
+        attributesOf={attributesOf}
+        names={rows.nodeTableRows.map((row) => row.name)}
+        onAdd={addPasted}
+      />
+    ) : null}
+    </>
   );
 }

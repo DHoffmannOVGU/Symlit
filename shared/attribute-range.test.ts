@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canHaveRange, cleanRange, outOfRangeIssues, rangeAfterUnitChange, rangeBound, rangeProblem, rangeText, rangeUnitIssues } from "./attribute-range";
+import { canHaveRange, cleanRange, convertedRange, outOfRangeIssues, rangeAfterUnitChange, rangeBound, rangeProblem, rangeText, rangeUnitIssues, sameBounds } from "./attribute-range";
 
 test("a range keeps bounds that are numbers, trimmed, and is gone when neither is set", () => {
   assert.deepEqual(cleanRange({ min: " 400 ", max: "750" }), { min: "400", max: "750" });
@@ -156,4 +156,24 @@ test("Validate names a range that has its type's numbers in another unit", () =>
   // Zero is zero in both.
   const atLeastZero = [{ id: "mm:1:pump", attributes: [{ id: "s", type: "number", unit: "mmHg", range: { min: "0" } }] }];
   assert.deepEqual(rangeUnitIssues([pump("kPa", { min: "0" })], atLeastZero), []);
+});
+
+test("a bound can be left out of the range itself, so that neighbouring bands do not overlap (#445)", () => {
+  const brut = { type: "number", unit: "g/L", range: { min: "0", max: "12", maxExclusive: true } };
+  const extraDry = { type: "number", unit: "g/L", range: { min: "12", max: "17" } };
+  assert.deepEqual(cleanRange({ min: "0", max: "12", minExclusive: false, maxExclusive: true }), brut.range);
+  assert.deepEqual(cleanRange({ min: "0", maxExclusive: true }), { min: "0" }, "a bound that is not set has no such mark");
+  assert.equal(rangeText(brut.range, "g/L"), "0 – below 12 g/L");
+  assert.equal(rangeText({ min: "3", minExclusive: true }, "g/L"), "> 3 g/L");
+  assert.equal(rangeText({ max: "3", maxExclusive: true }), "< 3");
+  assert.equal(rangeProblem({ ...brut, value: "11.99" }), null);
+  assert.equal(rangeProblem({ ...extraDry, value: "12" }), null);
+  assert.equal(rangeProblem({ ...brut, value: "12" }), "12 g/L is not in its range 0 – below 12 g/L, which leaves out 12 g/L itself");
+  assert.match(rangeProblem({ ...brut, value: "13" })!, /above its range/);
+  assert.match(rangeProblem({ type: "number", value: "3", range: { min: "3", max: "3", minExclusive: true } })!, /holds no value/);
+  // In another unit, where the converted bound is not exact in its last digits.
+  const pressure = { type: "number", unit: "kPa", range: { max: "125", maxExclusive: true, unit: "mmHg" } };
+  assert.match(rangeProblem({ ...pressure, value: convertedRange({ max: "125" }, "mmHg", "kPa")!.max })!, /leaves out 125 mmHg itself/);
+  assert.equal(rangeProblem({ ...pressure, value: "16" }), null);
+  assert.equal(sameBounds(brut.range, { min: "0", max: "12" }), false);
 });

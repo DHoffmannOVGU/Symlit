@@ -33,6 +33,8 @@ interface AttributeListSectionProps {
   suggestions?: NodeAttribute[];
   /** A type's attributes can be marked unique within the type (#190). */
   allowUnique?: boolean;
+  /** Keeps what is edited and opens a new balance space with the element inside (#552); its reason when it cannot. */
+  onNewBalanceSpace?: (stock: NodeAttribute) => void;
   /** Enter in a value's field (#569). */
   onEnter?: (event: KeyboardEvent) => void;
 }
@@ -51,6 +53,7 @@ export function AttributeListSection({
   emptyText,
   suggestions = [],
   allowUnique = false,
+  onNewBalanceSpace,
   onEnter,
 }: AttributeListSectionProps) {
   const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
@@ -121,6 +124,7 @@ export function AttributeListSection({
               onValueChange={(value) => list.handleAttributeChange(attr.id, "value", value)}
               onQuantityChange={(value, unit) => list.handleQuantityChange(attr.id, value, unit)}
               onEnter={onEnter}
+              onNewBalanceSpace={onNewBalanceSpace && (() => onNewBalanceSpace(attr))}
               onEntryValuesChange={(values) => list.handleEntryValuesChange(attr.id, values)}
               onEdit={() => list.openAttributeEditor(attr.id)}
               autoFocusValue={list.focusValueOf === attr.id}
@@ -173,6 +177,7 @@ export function AttributeListSection({
               derivedAttributeState={list.derivedAttributeState}
               formulaTextareaRefs={list.formulaTextareaRefs}
               onAttributeChange={list.handleAttributeChange}
+              onNewBalanceSpace={onNewBalanceSpace && !editedAttributeProblem ? () => onNewBalanceSpace(editedAttribute) : undefined}
               onQuantityChange={list.handleQuantityChange}
               onAttributeTypeChange={list.handleAttributeTypeChange}
               lists={lists}

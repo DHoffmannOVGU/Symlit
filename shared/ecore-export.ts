@@ -1,4 +1,6 @@
 import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
+import { cleanMetadata, type AttributeMetadataEntry } from "./attribute-metadata";
+import { canHaveRange, cleanRange, rangeWithUnit, sameBounds, type AttributeRange } from "./attribute-range";
 import { givenRelationship, type CheckRelationship } from "./requirement-check";
 import { readProjectSymbols } from "./symbols";
 import { relationshipKey } from "./relationship-copies";
@@ -84,6 +86,10 @@ export interface EcoreSourceProject {
     referencedMetamodels?: number[] | null;
     /** Custom symbols (shared/symbols.ts), written once per package. */
     symbols?: unknown;
+    /** What neither file has a place for: counted at its top, so that nothing goes without a word (#388). */
+    sheets?: unknown;
+    balanceSpaces?: unknown;
+    valueLists?: unknown;
   };
   views: EcoreSourceView[];
 }
@@ -133,6 +139,20 @@ const claim = (wanted: string, taken: Set<string>) => {
   taken.add(name.toLowerCase());
   return name;
 };
+
+const countOf = (value: unknown) => (Array.isArray(value) ? value.length : 0);
+
+/** "3 sheets", "1 sheet". */
+const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** What of a project no Ecore or XMI file has a place for, a sentence for each kind. */
+const notWritten = ({ name, sheets, balanceSpaces, valueLists }: EcoreSourceProject["project"]): string[] => [
+  ...(countOf(sheets) ? [`${counted(countOf(sheets), "sheet")} of "${name}" left out.`] : []),
+  ...(countOf(balanceSpaces) ? [`${counted(countOf(balanceSpaces), "balance space")} of "${name}" left out.`] : []),
+  ...(countOf(valueLists) ? [`${counted(countOf(valueLists), "list")} of "${name}" left out: a value for each entry is an attribute of its own.`] : []),
+];
+
+const comment = (value: string) => `<!-- ${value.replace(/--/g, "–")} -->\n`;
 
 export const xmlEscape = (value: string) =>
   value
@@ -194,6 +214,11 @@ interface AttributePlan {
   formula?: string;
   /** The relationship a check is read over, when it is not one of the usual ones. */
   checks?: CheckRelationship;
+  /** What the element starts with, of a kind Ecore has no default value for: a date, a lookup table. */
+  start?: string;
+  unique?: boolean;
+  range?: AttributeRange;
+  metadata: AttributeMetadataEntry[];
   description?: string;
 }
 
@@ -480,6 +505,9 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       checks: isCheckKind(type) ? (givenRelationship(raw) ?? undefined) : undefined,
       unit: text(raw.unit) || undefined,
       formula: text(raw.formula) || undefined,
+      unique: raw.unique === true,
+      range: canHaveRange(type) ? cleanRange(raw.range) : undefined,
+      metadata: cleanMetadata(raw.metadata),
       description: text(raw.description) || undefined,
     };
     if (type === "list" || type === "multiselect") {
@@ -499,6 +527,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       else if (type === "boolean") plan.defaultValue = /^(true|yes|ja|1)$/i.test(value) ? "true" : "false";
       else if (type === "list") plan.defaultValue = plan.literals?.find((literal) => literal.original === value)?.name;
       else if (type === "string") plan.defaultValue = value;
+      else if (type === "date" || type === "table") plan.start = value;
     }
     return plan;
   };
@@ -672,6 +701,10 @@ function writeAttribute(plan: EcorePlan, owner: { packageKey: number }, attribut
     formula: attribute.formula,
     checkRelationship: attribute.checks?.relationship,
     checkDirection: attribute.checks?.direction,
+    start: attribute.start,
+    unique: attribute.unique ? "true" : undefined,
+    range: attribute.range ? JSON.stringify(attribute.range) : undefined,
+    metadata: attribute.metadata.length > 0 ? JSON.stringify(attribute.metadata) : undefined,
   };
   return (
     `<eStructuralFeatures xsi:type="ecore:EAttribute"${attrs({
@@ -747,6 +780,7 @@ function ruleAnnotations(plan: EcorePlan, main: EcoreSourceProject, referenced: 
           target: targetClass ? targetClass.name : rule.targetType,
           condition: ruleText(rule, context),
           outcome,
+          colour: rule.outcome?.kind === "tag" ? rule.outcome.color : undefined,
           enabled: rule.enabled === false ? "false" : undefined,
           diagram: view.name,
         });
@@ -840,7 +874,8 @@ export function metamodelToEcore(main: EcoreSourceProject, referenced: EcoreSour
     annotation(SYMLIT_SOURCE.metamodel, { name: pkg.original, project: String(pkg.key) }) +
     pkg.annotations.join("") +
     writeClassifiers(plan, pkg.key);
-  const notes = plan.notes.map((note) => `<!-- ${note.replace(/--/g, "–")} -->\n`).join("");
+  const written = [main, ...referenced].filter((entry) => plan.packages.has(entry.project.id));
+  const notes = [...plan.notes, ...written.flatMap((entry) => notWritten(entry.project))].map(comment).join("");
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<!-- Exported from Symlit: the metamodel "${root.original.replace(/--/g, "–")}" as an Ecore model. -->\n` +
@@ -870,7 +905,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   const plan = planEcore(first, rest);
   const prefixOf = (key: number) => (key === plan.root.key ? plan.root.nsPrefix : plan.packages.get(key)!.nsPrefix);
   const used = new Set<number>([plan.root.key]);
-  const skipped = { values: 0, relationships: 0, untyped: 0, containers: 0, repeated: 0 };
+  const skipped = { values: 0, relationships: 0, untyped: 0, containers: 0, repeated: 0, metadata: 0, ranges: 0, calculations: 0 };
 
   type Element = { node: EcoreSourceNode; cls?: ClassPlan };
   const elements = new Map<string, Element>();
@@ -984,7 +1019,11 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       attributesById.set(attribute.id, attribute);
       attributesByName.set(attribute.original.toLowerCase(), attribute);
     }
-    for (const raw of (Array.isArray(values) ? values : []).map(recordOf)) {
+    const given = (Array.isArray(values) ? values : []).map(recordOf);
+    // An element's formula names its own copies of the type's attributes.
+    const typeIds = new Map(given.map((raw) => [text(raw.id), text(recordOf(raw.inheritedFrom).attrId)]));
+    const typeFormula = (raw: Rec) => text(raw.formula).replace(/\[attr:([^\]]+)\]/g, (reference, id: string) => (typeIds.get(id) ? `[attr:${typeIds.get(id)}]` : reference));
+    for (const raw of given) {
       const inheritedId = text(recordOf(raw.inheritedFrom).attrId);
       const attribute =
         (inheritedId && attributesById.get(inheritedId)) || attributesById.get(text(raw.id)) || attributesByName.get(text(raw.name).toLowerCase());
@@ -993,6 +1032,12 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
         if (value) skipped.values += 1;
         continue;
       }
+      // The element's own, which the metamodel's file does not have.
+      const metadata = cleanMetadata(raw.metadata);
+      if (metadata.length > 0 && JSON.stringify(metadata) !== JSON.stringify(attribute.metadata)) skipped.metadata += 1;
+      if (canHaveRange(raw.type as string) && !sameBounds(rangeWithUnit(raw), rangeWithUnit(attribute))) skipped.ranges += 1;
+      const ownCalculation = isCalculatedKind(raw.type) && !isCheckKind(raw.type) && (raw.type !== attribute.type || typeFormula(raw) !== (attribute.formula ?? ""));
+      if (ownCalculation) skipped.calculations += 1;
       if (isCheckKind(attribute.type)) {
         const check = text(raw.formula);
         if (check) scalar[attribute.name] = check;
@@ -1006,7 +1051,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
         continue;
       }
       if (!value) {
-        const starts = attribute.defaultValue !== undefined || redefinedStarts.has(attribute.name.toLowerCase());
+        const starts = attribute.defaultValue !== undefined || attribute.start !== undefined || redefinedStarts.has(attribute.name.toLowerCase());
         if (starts && !attribute.many) children.push(`<${attribute.name} xsi:nil="true"/>`);
         continue;
       }
@@ -1096,11 +1141,16 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     skipped.relationships ? `${skipped.relationships} relationship(s) that the metamodel does not define were left out.` : "",
     skipped.repeated ? `${skipped.repeated} relationship(s) were left out: a reference names each element once.` : "",
     skipped.containers ? `${skipped.containers} composition(s) were left out: an element can have only one whole, and none can contain itself.` : "",
+    skipped.metadata ? `The metadata (such as the source) of ${counted(skipped.metadata, "value")} left out.` : "",
+    skipped.ranges ? `The range of ${counted(skipped.ranges, "attribute")} left out: it is not the one its type gives.` : "",
+    skipped.calculations ? `The formula of ${counted(skipped.calculations, "attribute")} left out: it is not the one its type gives.` : "",
+    model.views.length > 1 ? `${model.views.length} diagrams become one: their names and which elements each shows left out.` : "",
+    ...notWritten(model.project),
   ].filter(Boolean);
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<!-- Exported from Symlit: the model "${model.project.name.replace(/--/g, "–")}", an instance of ${plan.root.nsURI}. -->\n` +
-    comments.map((comment) => `<!-- ${comment} -->\n`).join("") +
+    comments.map(comment).join("") +
     `<xmi:XMI xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"${namespaces}>` +
     body +
     `</xmi:XMI>\n`;

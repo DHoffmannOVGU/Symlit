@@ -79,6 +79,8 @@ import { ElementCompanionsSection, TypeCompanionsEditor } from "./node-attribute
 import { companionsOf, type Companion } from "@shared/patterns";
 import { FEATURE_LINKS, featureOf, parsePresence, parseRepeat, parseValuesByOption, type FeatureLink } from "@shared/variability";
 import { useDiagramModel } from "../state/DiagramModelProvider";
+import { firstSpan, openBalanceSpaces } from "@/components/balance/balance-selection";
+import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { useUnappliedChanges } from "./useUnappliedChanges";
 
 export function NodeAttributePanel({ 
@@ -99,7 +101,7 @@ export function NodeAttributePanel({
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
   /** In a pattern: whether the element is a slot, and what the slot stands for. */
-  const { isPatternView, projectType, inheritedBy } = useDiagramModel();
+  const { viewId, isPatternView, projectType, inheritedBy } = useDiagramModel();
   const [isSlot, setIsSlot] = useState(false);
   /** In a pattern: one element per model, linked from every insert (catalog content). */
   const [isShared, setIsShared] = useState(false);
@@ -461,6 +463,14 @@ export function NodeAttributePanel({
   const hasDerivedFormulaErrors = attributeList.hasFormulaErrors;
   const hasDuplicateAttributeNames = attributeList.hasDuplicateNames;
 
+  /** Applies and saves the element, since a balance reads the model as saved, and opens a new balance space around it. */
+  const followOverTime = (stock: NodeAttribute) => {
+    if (!node) return;
+    handleSave();
+    dispatchDiagramEvent("diagram-save-request", { viewId });
+    openBalanceSpaces(undefined, { name: label.trim() || stock.name.trim(), members: [node.id], time: firstSpan(stock.formula) });
+  };
+
   const { requestClose, watch, applyOnEnter, question } = useUnappliedChanges({
     edited: [
       label, description, isAbstract, isSlot, slotLabel, isShared, companions, optionLink, presence, repeat, valuesByOption,
@@ -704,6 +714,11 @@ export function NodeAttributePanel({
               list={attributeList}
               ownerId={node.id}
               onEnter={applyOnEnter}
+              onNewBalanceSpace={
+                node.type === "part" && projectType === "instance" && !isPatternView && !hasDerivedFormulaErrors && !hasDuplicateAttributeNames
+                  ? followOverTime
+                  : undefined
+              }
               ownerLabel={label}
               valueEditable={node.type === "part"}
               valueLabel={attributeValueLabel}

@@ -116,13 +116,18 @@ elements, not in the table; a cause shared by two failure modes has one occurren
 
 Every class specializes a generated class `Element` with `name` and `description`, which every
 Symlit element has. What Ecore has no place for is kept in annotations whose source starts with
-`urn:symlit:`: kinds, style, units, formulas, relationship kinds (Aggregation, Dependency,
-Realization), Same as, and model rules with their condition and outcome. Names become valid
+`urn:symlit:`: kinds, style, units, formulas, ranges, **Unique within the type**, metadata (source, author), the
+date or lookup table an attribute starts with, relationship kinds (Aggregation, Dependency,
+Realization), Same as, and model rules with their condition, outcome and tag colour. Names become valid
 identifiers (`lead time` → `leadTime`); the original name is kept in an annotation when it differs.
 
 In the XMI file, an element that is part of another by Composition is written inside it.
 Elements without a type of the metamodel are written as `Element`; values and relationships the
 metamodel does not define are left out, and a comment at the top of the file counts them.
+
+Some things have no place in these files: sheets, balance spaces and lists, and of a model the metadata of its
+values, ranges and formulas that differ from the type's, and which diagram shows what. Comments at the top of the file
+count them, and the import repeats them. The JSON export keeps everything.
 
 ### Importing Ecore and XMI
 

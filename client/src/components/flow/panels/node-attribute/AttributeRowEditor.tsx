@@ -29,6 +29,7 @@ import { canBePerEntry, isPerEntry, type ValueList } from "@shared/value-lists";
 import { EntryValues, type EntryResult } from "./EntryValues";
 import type { CheckRelationship, CheckResult } from "@shared/requirement-check";
 import type { NodeAttribute } from "../../types";
+import { useDiagramModel } from "../../state/DiagramModelProvider";
 import { CheckEditor } from "./CheckEditor";
 import {
   attributeTypes,
@@ -117,6 +118,8 @@ export interface AttributeRowEditorProps {
   applyFormulaAutocomplete: (id: string, name: string) => void;
   /** Focus the name field when shown (a new attribute). */
   autoFocusName?: boolean;
+  /** Opens a new balance space with the element inside, for a Stock that is in none (#552). */
+  onNewBalanceSpace?: () => void;
   /** On a type: marks the attribute unique within the type, which Validate checks (#190). */
   onUniqueChange?: (id: string, unique: boolean) => void;
 }
@@ -152,6 +155,7 @@ export function AttributeRowEditor({
   applyFormulaAutocomplete,
   autoFocusName = false,
   onUniqueChange,
+  onNewBalanceSpace,
 }: AttributeRowEditorProps) {
   const formulaSuggestions =
     formulaAutocomplete?.attrId === attr.id
@@ -169,6 +173,7 @@ export function AttributeRowEditor({
           .slice(0, 8)
       : [];
 
+  const { projectType } = useDiagramModel();
   const list = lists.find(({ id }) => id === attr.per);
   const state = derivedAttributeState.get(attr.id);
   const entryFields = (calculated: boolean) =>
@@ -261,6 +266,19 @@ export function AttributeRowEditor({
               data-testid={`input-attr-description-${index}`}
             />
           </div>
+
+          {canBePerEntry(attr.type) && lists.length === 0 && !isPerEntry(attr) && !attr.inheritedFrom ? (
+            // Nothing else says that an attribute can hold more than one value (#537).
+            <div className="space-y-1" data-testid={`attr-holds-hint-${index}`}>
+              <Label className="text-xs">Holds</Label>
+              <p className="text-sm">One value</p>
+              <p className="text-[11px] leading-4 text-muted-foreground">
+                The same for each nutrient, month or load case? An attribute can hold a value for each entry of a list, and
+                one formula then calculates them all. Lists are made in {projectType === "metamodel" ? "this metamodel" : "a model's metamodel"},
+                under <strong>Lists</strong> in {projectType === "metamodel" ? "the" : "its"} sidebar.
+              </p>
+            </div>
+          ) : null}
 
           {canBePerEntry(attr.type) && (lists.length > 0 || isPerEntry(attr)) ? (
             <div className="space-y-1">
@@ -441,6 +459,7 @@ export function AttributeRowEditor({
               onStoredChange={(formula) => onAttributeChange(attr.id, "formula", formula)}
               onAutoResize={onAutoResize}
               entries={state?.entries ? entryFields(true) : null}
+              onNewBalanceSpace={onNewBalanceSpace}
             />
             {listSyntax}
             </>
