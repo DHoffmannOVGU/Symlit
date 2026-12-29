@@ -59,7 +59,7 @@ export function useRestoreTimeline(projectId: number) {
 export function useStartTimelineSession(projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (name?: string) => apiCall(api.timeline.startSession, { params: { projectId }, body: name ? { name } : {} }),
+    mutationFn: async (input: { name?: string; fromStepId?: number }) => apiCall(api.timeline.startSession, { params: { projectId }, body: input }),
     onSuccess: () => invalidateTimeline(queryClient),
   });
 }
@@ -76,7 +76,7 @@ export function useStartTimelineDomain(projectId: number) {
 export function useUpdateTimelineGroup(projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ groupId, ...input }: { groupId: number; name?: string; color?: string | null; sessionGroupId?: number | null }) =>
+    mutationFn: async ({ groupId, ...input }: { groupId: number; name?: string; color?: string | null; fromStepId?: number }) =>
       apiCall(api.timeline.updateGroup, { params: { projectId, groupId }, body: input }),
     onSuccess: () => invalidateTimeline(queryClient),
   });
@@ -96,26 +96,6 @@ export function useDeleteTimelineGroup(projectId: number) {
     mutationFn: async (groupId: number) => {
       await apiCall(api.timeline.deleteGroup, { params: { projectId, groupId } });
     },
-    onSuccess: () => invalidateTimeline(queryClient),
-  });
-}
-
-/** Groups sessions under a name. */
-export function useCreateTimelineSessionGroup(projectId: number) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { name: string; sessionIds: number[] }) =>
-      apiCall(api.timeline.createSessionGroup, { params: { projectId }, body: input }),
-    onSuccess: () => invalidateTimeline(queryClient),
-  });
-}
-
-/** Moves steps into another session, or into a new one made for them. */
-export function useMoveTimelineSteps(projectId: number) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { stepIds: number[]; sessionId?: number; newSessionName?: string }) =>
-      apiCall(api.timeline.moveSteps, { params: { projectId }, body: input }),
     onSuccess: () => invalidateTimeline(queryClient),
   });
 }

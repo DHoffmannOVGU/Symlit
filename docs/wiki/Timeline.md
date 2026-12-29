@@ -51,40 +51,29 @@ The lane above the steps shows **sessions**: stretches of work. A new session st
 when you continue after a break of 30 minutes. You can also start one yourself and give it a name
 ("Design review"); click a session on the timeline to rename it.
 
-### Moving steps to another session
+### A session that began earlier
 
-A step belongs to the session it was made in, but that is not always where it belongs: the last
-changes before lunch were already part of the review, say.
+Noticed too late that the last changes were already part of the review? Click the step where it
+began and choose **Start a session here**. That step and the steps after it, up to the next
+session, move into the new session.
 
-1. Click **Choose steps** (the checklist button next to the arrows), then click the steps.
-   `Shift`-click takes everything from the last chosen step to the clicked one. `Ctrl`-click
-   (`Cmd` on a Mac) on a step starts choosing right away.
-2. **Move to session** and pick the session, or **A new session** and give it a name.
+If the next session is the one that began there, choose **Begin "Design review" here** in the same
+place: it takes in these steps and keeps its name.
 
 The steps keep their place in the timeline and the model does not change; only the session they
-count to does. A closed session that loses all its steps disappears.
-
-### Grouping sessions
-
-Several sessions can be put under one name, for example the sessions of a workshop week. In the
-**session menu**, tick the sessions, enter a name and choose **Group**. Groups appear as a lane of
-their own above the sessions.
-
-- A session is in one group at a time. Click a session on the timeline to move it to another group
-  or take it out.
-- Click a group to rename it or to **Ungroup**. Ungrouping keeps the sessions and their steps.
-- New sessions start outside any group.
+count to does. A session that loses all its steps disappears.
 
 ## Domain phases
 
 The top lane shows **domain phases**: the engineering domain the work belongs to, for example
-*Conceptual* first and *Mechanical* once the mechanical model is integrated.
+*Conceptual* first and *Mechanical* once the mechanical model is integrated. A phase can span several
+sessions and take any name, so it also serves for a workshop week or a sprint.
 
 - **Phase** starts the next phase; the one before ends. *Conceptual*, *Mechanical*, *Electrical*,
   *Software* and *Automation* are suggested, and any other name works.
 - Noticed too late that the concept was finished three steps ago? Move the marker to the step
   where the new phase began and choose **Start a phase here**: that step and every step after it
-  move into the new phase.
+  move into the new phase, also those of a later phase.
 - Click a phase on the timeline to rename or recolour it, end it, or remove it. Removing a phase
   keeps its steps.
 
