@@ -9,11 +9,10 @@ import type { DatabaseHandle } from "./db";
 import { importProjectFile } from "./services/project-import";
 import { storage } from "./storage";
 import { projectContent, storedProject } from "./testing/project-content";
-import { readXlsx } from "./testing/read-xlsx";
 import { createTestDatabase } from "./testing/test-db";
 
 /*
- * Project templates and project files: the requirements in
+ * The tutorials' templates and project files: the requirements in
  * docs/decisions/project-templates.md. Ids in test names (T1, F2, ...) refer
  * to that list.
  */
@@ -169,71 +168,8 @@ function bundleFile(): ProjectFileInput {
   };
 }
 
-describe("built-in project templates", () => {
-  test("T1: listed templates are offered with what they create; the tutorial's is not listed", async () => {
-    const templates = (await ok("GET", "/api/project-templates")) as Json[];
-    const ids = templates.map((t) => t.id);
-    assert.deepEqual(ids, ["requirements-baseline", "requirements-fulfilment", "process-fmea"]);
-    const baseline = templates.find((t) => t.id === "requirements-baseline");
-    assert.equal(baseline.projectType, "metamodel");
-    assert.equal(baseline.projectName, "Requirements Baseline");
-    assert.deepEqual(baseline.includedMetamodels, []);
-    const fmea = templates.find((t) => t.id === "process-fmea");
-    assert.equal(fmea.projectType, "instance");
-    assert.equal(fmea.includedMetamodels.length, 1);
-  });
-
-  test("T2/T3: creating from a template creates fresh projects each time and records the template", async () => {
-    const first = await ok("POST", "/api/project-templates/requirements-baseline/projects", {});
-    const second = await ok("POST", "/api/project-templates/requirements-baseline/projects", { name: "My requirements" });
-    assert.notEqual(first.project.id, second.project.id);
-    assert.equal(first.project.templateId, "requirements-baseline");
-    assert.equal(second.project.name, "My requirements");
-    const a = await flowOf(first.firstViewId);
-    const b = await flowOf(second.firstViewId);
-    assert.equal(a.nodes.length, 3);
-    assert.equal(a.edges.length, 2);
-    const shared = a.nodes.filter((n: Json) => b.nodes.some((m: Json) => m.id === n.id));
-    assert.equal(shared.length, 0, "every creation has its own elements");
-  });
-
-  test("T3b: an untouched template passes Validate but for what its example shows, also in a new diagram (#488, #498)", async () => {
-    for (const { id } of (await ok("GET", "/api/project-templates")) as Json[]) {
-      const { project, projects } = await ok("POST", `/api/project-templates/${id}/projects`, {});
-      for (const created of projects ?? [project]) {
-        const { issues } = await ok("POST", `/api/projects/${created.id}/validate`);
-        assert.ok(!issues.some((issue: Json) => /unknown kind|checks nothing/.test(issue.message)), `${id}: ${JSON.stringify(issues)}`);
-      }
-      // Rules that every diagram repeats would not hold in the next one: they belong to the metamodel.
-      const names = (await viewsOf(project.id)).flatMap((view) => (view.modelRules ?? []).map((rule: Json) => rule.name));
-      assert.equal(new Set(names).size, names.length, `${id} repeats rules in its diagrams`);
-    }
-  });
-
-  test("T3c: the issues of each diagram are counted, as someone who opens it would see them (#486)", async () => {
-    const { project } = await ok("POST", "/api/project-templates/requirements-fulfilment/projects", {});
-    const counts = (await ok("GET", `/api/projects/${project.id}/diagram-issues`)) as Json[];
-    assert.deepEqual(counts.map(({ name }) => name), (await viewsOf(project.id)).map((view) => view.name));
-    for (const { viewId, issues } of counts) {
-      assert.equal(issues, (await ok("POST", `/api/views/${viewId}/validate`)).issues.length);
-    }
-    assert.ok(counts.some(({ issues }) => issues === 0) && counts.some(({ issues }) => issues > 0));
-    assert.equal((await request("GET", "/api/projects/999999/diagram-issues")).status, 404);
-  });
-
-  test("T4: a metamodel template keeps its setup unless one is chosen", async () => {
-    const plain = await ok("POST", "/api/project-templates/requirements-baseline/projects", {});
-    assert.equal(plain.project.projectType, "metamodel");
-    assert.equal(plain.project.metamodelSetup.purpose, "requirements");
-    const custom = await ok("POST", "/api/project-templates/requirements-baseline/projects", {
-      description: "Ours",
-      metamodelSetup: { version: 1, purpose: "custom", description: "", nodeTypes: ["partdef"], relationTypes: [] },
-    });
-    assert.equal(custom.project.description, "Ours");
-    assert.equal(custom.project.metamodelSetup.purpose, "custom");
-  });
-
-  test("T5: the tutorial is a template bundle: a metamodel and a model typed by it", async () => {
+describe("the tutorials' project templates", () => {
+  test("T1/T2: the tutorial is a template bundle: a metamodel and a model typed by it", async () => {
     const tutorial = await ok("POST", "/api/tutorial");
     assert.equal(tutorial.metamodel.templateId, "tutorial");
     assert.equal(tutorial.instance.templateId, "tutorial");
@@ -244,12 +180,6 @@ describe("built-in project templates", () => {
       "every element of the model has a type from the new metamodel",
     );
     await ok("DELETE", "/api/tutorial");
-  });
-
-  test("T6: an unknown template is a 404 and creates nothing", async () => {
-    const before = await projectCount();
-    assert.equal((await request("POST", "/api/project-templates/nope/projects", {})).status, 404);
-    assert.equal(await projectCount(), before);
   });
 });
 
@@ -432,46 +362,6 @@ describe("duplicating a project", () => {
 });
 
 describe("sheets", () => {
-  test("S1: a model shows the sheets of its metamodel, filled in over all its diagrams, also as Excel", async () => {
-    const created = await ok("POST", "/api/project-templates/process-fmea/projects", {});
-    const modelId = created.project.id as number;
-    const sheets = (await ok("GET", `/api/projects/${modelId}/sheets`)) as Json[];
-    assert.deepEqual(sheets.map((sheet) => [sheet.name, sheet.projectName, sheet.own]), [["Process FMEA", "Process FMEA types", false]]);
-
-    const table = await ok("GET", `/api/projects/${modelId}/sheets/${sheets[0].id}`);
-    assert.deepEqual(table.problems, []);
-    assert.equal(table.rows.length, 11);
-    const column = (name: string) => table.columns.findIndex((entry: Json) => entry.header === name);
-    // Three diagrams, one sheet: every process step has its rows.
-    assert.deepEqual(
-      table.rows.flatMap((row: Json[]) => (row[column("Process step")] ? [[row[column("Process step")].text, row[column("Process step")].rowSpan]] : [])),
-      [["10 Place gasket", 3], ["20 Screw cover", 5], ["30 Leak test", 3]],
-    );
-    const worn = table.rows.find((row: Json[]) => row[column("Cause")]?.text === "Worn bit");
-    assert.equal(worn[column("RPN")].number, 108);
-    // Action priority from the AP table, not from the RPN: the highest RPN (240) is only medium (#222).
-    assert.equal(worn[column("AP")].text, "H");
-    const crossThreaded = table.rows.find((row: Json[]) => row[column("Cause")]?.text === "Screw starts cross-threaded");
-    assert.equal(crossThreaded[column("RPN")].number, 240);
-    assert.equal(crossThreaded[column("AP")].text, "M");
-
-    const response = await fetch(`${baseUrl}/api/projects/${modelId}/sheets/${sheets[0].id}/xlsx`);
-    assert.equal(response.status, 200);
-    assert.match(response.headers.get("content-disposition") ?? "", /cover-assembly-process-fmea-process-fmea\.xlsx/);
-    const worksheet = readXlsx(await response.arrayBuffer());
-    assert.equal(worksheet.name, "Process FMEA");
-    assert.equal(worksheet.rowCount, 12);
-    assert.equal(worksheet.cells.get("A1"), "Process step");
-    assert.equal(worksheet.cells.get("A2"), "10 Place gasket");
-    // The step's cell covers its three rows; the RPN is a number.
-    assert.ok(worksheet.merges.includes("A2:A4"));
-    assert.equal(worksheet.cells.has("A4"), false);
-    const rpnCell = [...worksheet.cells].find(([, value]) => value === "RPN")![0];
-    assert.equal(typeof worksheet.cells.get(rpnCell.replace(/1$/, "2")), "number");
-
-    assert.equal((await request("GET", `/api/projects/${modelId}/sheets/nope`)).status, 404);
-  });
-
   test("S2: sheets are saved with the project and come along in a project file", async () => {
     const metamodel = await ok("POST", "/api/projects", { name: "Sheet types", projectType: "metamodel" });
     const sheet = {

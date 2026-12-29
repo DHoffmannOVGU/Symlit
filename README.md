@@ -54,8 +54,8 @@ account, no cloud service, and no external requests unless you turn on the optio
   pattern changes, **Update from pattern** reviews the changes for its copies. Types can bring
   patterns along (a PLC its security requirements) into their own concern diagram. Patterns can
   hold options (a small feature model with conditions on elements), chosen on insert.
-- **Projects.** Start empty, from a metamodel, or from a template (a template can bring its
-  metamodel along). Projects can be duplicated, exported and imported as JSON files, and exported
+- **Projects.** Start empty, from a metamodel, or from the library (PPR, requirements and Process FMEA,
+  ready to copy). Projects can be duplicated, exported and imported as JSON files, and exported
   as CSV tables.
 - **Six guided tutorials.** Each is built around one question and its own example:
   - *Symlit basics*: a delivery drone.

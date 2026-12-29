@@ -2,8 +2,7 @@
   "template": {
     "id": "tutorial-structure",
     "name": "Guided tutorial: Structure and views",
-    "description": "The Machine types metamodel and the Espresso machine E1 model used by the tutorial on structure and diagrams. The model has one diagram, Structure; the learner adds a second one that shows the same elements along the water path.",
-    "listed": false
+    "description": "The Machine types metamodel and the Espresso machine E1 model used by the tutorial on structure and diagrams. The model has one diagram, Structure; the learner adds a second one that shows the same elements along the water path."
   },
   "export": {
     "version": 1,

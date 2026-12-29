@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { insertProjectSchema, insertViewSchema, modelRuleSchema, type ModelRule } from './contracts';
-import { magicRelationTypeEnum, metamodelSetupSchema } from './metamodel-setup';
-import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema, projectTemplateSummarySchema } from './project-file';
+import { magicRelationTypeEnum } from './metamodel-setup';
+import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema } from './project-file';
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
 import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
@@ -299,13 +299,6 @@ const projectUpdateInputSchema = projectCreateInputSchema
   .pick({ name: true, description: true, metamodelSetup: true, symbols: true, sheets: true, balanceSpaces: true, valueLists: true })
   .partial()
   .extend({ referencedMetamodels: z.array(z.number().int().positive()).optional() });
-
-/** Choices for the main project when creating a project from a template. */
-const createFromTemplateInputSchema = z.object({
-  name: z.string().trim().min(1).optional(),
-  description: z.string().optional(),
-  metamodelSetup: metamodelSetupSchema.nullable().optional(),
-});
 
 /** A metamodel a model's rule could be moved to. */
 const modelRuleDestinationSchema = z.object({
@@ -977,35 +970,6 @@ export const api = {
       },
     },
   },
-  projectTemplates: {
-    list: {
-      method: 'GET' as const,
-      path: '/api/project-templates',
-      responses: {
-        200: z.array(projectTemplateSummarySchema),
-      },
-    },
-    /** Creates the template's projects (a bundle: e.g. a metamodel and a model typed by it). */
-    create: {
-      method: 'POST' as const,
-      path: '/api/project-templates/:templateId/projects',
-      input: createFromTemplateInputSchema,
-      responses: {
-        201: z.object({
-          project: z.custom<typeof projects.$inferSelect>(),
-          firstViewId: z.number().nullable(),
-          /** Everything created, including metamodels the template brings. */
-          projects: z.array(z.custom<typeof projects.$inferSelect>()),
-        }),
-        400: errorSchemas.validation,
-        404: errorSchemas.notFound,
-      },
-    },
-  },
-  /**
-   * The metamodel library: verified metamodels every user can copy into their
-   * own projects. A copy is independent: later versions never change it.
-   */
   metamodelLibrary: {
     list: {
       method: 'GET' as const,

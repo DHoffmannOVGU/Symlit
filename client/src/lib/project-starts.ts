@@ -1,22 +1,18 @@
-import type { ProjectTemplateSummary } from "@shared/project-file";
 import type { ProjectType } from "@shared/schema";
 
 /*
- * Ways to start a project: an empty metamodel or model, or a project template
- * (project files on the server, GET /api/project-templates).
+ * Ways to start a project: an empty metamodel or an empty model. Ready-made
+ * metamodels are in the metamodel library.
  */
 
 export const BLANK_METAMODEL = "blank-metamodel";
 export const BLANK_MODEL = "blank-instance";
 
 export interface ProjectStartOption {
-  /** `blank-metamodel`, `blank-instance` or a template id. */
   id: string;
   name: string;
   description: string;
   projectType: ProjectType;
-  /** Set for templates: the name and description they suggest. */
-  template?: Pick<ProjectTemplateSummary, "projectName" | "projectDescription" | "includedMetamodels">;
 }
 
 export const BLANK_OPTIONS: ProjectStartOption[] = [
@@ -33,26 +29,6 @@ export const BLANK_OPTIONS: ProjectStartOption[] = [
     projectType: "instance",
   },
 ];
-
-/** The blank options first, then the server's templates. */
-export function projectStartOptions(templates: ProjectTemplateSummary[] | undefined): ProjectStartOption[] {
-  return [
-    ...BLANK_OPTIONS,
-    ...(templates ?? []).map((template) => ({
-      id: template.id,
-      name: template.name,
-      description: template.description,
-      projectType: template.projectType,
-      template: {
-        projectName: template.projectName,
-        projectDescription: template.projectDescription,
-        includedMetamodels: template.includedMetamodels,
-      },
-    })),
-  ];
-}
-
-export const isBlankStart = (id: string) => id === BLANK_METAMODEL || id === BLANK_MODEL;
 
 const NEW_MODEL_PARAM = "newModelOf";
 

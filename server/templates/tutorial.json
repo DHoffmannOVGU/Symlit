@@ -2,8 +2,7 @@
   "template": {
     "id": "tutorial",
     "name": "Guided tutorial",
-    "description": "The Drone types metamodel and the Delivery drone model used by the guided tutorial. The model starts with one deliberate gap (Pack B has no capacity) and one model rule that finds it.",
-    "listed": false
+    "description": "The Drone types metamodel and the Delivery drone model used by the guided tutorial. The model starts with one deliberate gap (Pack B has no capacity) and one model rule that finds it."
   },
   "export": {
     "version": 1,

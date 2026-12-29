@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { z } from "zod";
+import type { sheetSchema } from "../../shared/sheets";
 
 /*
  * Helpers for writing the metamodel library (server/templates/library/): each
  * entry is a project file whose main project is an example model and whose one
- * referenced metamodel is the library metamodel. Its rules sit in the
- * metamodel, so a copy of the metamodel alone brings them along.
+ * referenced metamodel is the library metamodel. Its rules and
+ * sheets sit in the metamodel, so a copy of the metamodel alone brings them along.
  */
 
 export const MM = 1;
@@ -64,6 +66,9 @@ export interface RuleDef {
   outcome: Record<string, unknown>;
 }
 
+/** A sheet as it is written in a project file (shared/sheets.ts). */
+export type SheetDef = z.input<typeof sheetSchema>;
+
 interface FileNode {
   id: string;
   projectId: number;
@@ -88,7 +93,7 @@ export interface LibraryDef {
   name: string;
   description: string;
   version: number;
-  metamodel: { name: string; description: string; types: TypeDef[]; relations: RelationDef[]; rules: RuleDef[] };
+  metamodel: { name: string; description: string; types: TypeDef[]; relations: RelationDef[]; rules: RuleDef[]; sheets?: SheetDef[] };
   example: { name: string; description: string };
 }
 
@@ -209,7 +214,6 @@ export function libraryFile(library: LibraryDef, exampleViews: ReturnType<Exampl
       id: library.id,
       name: library.name,
       description: library.description,
-      listed: false,
       library: { version: library.version },
     },
     export: { version: 1, kind: "instance-model" },
@@ -232,6 +236,7 @@ export function libraryFile(library: LibraryDef, exampleViews: ReturnType<Exampl
           projectType: "metamodel",
           referencedMetamodels: [],
           metamodelSetup: null,
+          ...(metamodel.sheets ? { sheets: metamodel.sheets } : {}),
         },
         views: [
           {

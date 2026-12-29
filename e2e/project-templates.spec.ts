@@ -1,23 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { copyFromLibrary } from "./support/library";
 
-// Creating projects (docs/decisions/project-templates.md): from a template,
-// an empty model based on a metamodel, and duplicating a project.
-
-test("create a project from a template", async ({ page }) => {
-  await page.goto("/projects");
-  await page.getByTestId("button-new-project").click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByTestId("select-start-template").click();
-  await dialog.getByTestId("select-template-requirements-baseline").click();
-  await expect(dialog.getByTestId("input-project-name")).toHaveValue("Requirements Baseline");
-  await dialog.getByTestId("input-project-name").fill("Requirements from template");
-  await dialog.getByTestId("button-create-project").click();
-
-  await expect(page).toHaveURL(/\/project\/\d+\/view\/\d+$/);
-  await expect(page.locator(".react-flow__node")).toHaveCount(3);
-  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
-  await expect(page.getByText("Requirements from template").first()).toBeVisible();
-});
+// Creating projects (docs/decisions/project-templates.md): an empty model based
+// on a metamodel, and duplicating a project.
 
 test("start a model from a metamodel's card; it opens on its first diagram with the metamodel's types", async ({
   page,
@@ -51,17 +36,15 @@ test("start a model from a metamodel's card; it opens on its first diagram with 
 });
 
 test("duplicate a project: the copy opens and keeps its diagrams", async ({ page, request }) => {
-  const created = await (
-    await request.post("/api/project-templates/requirements-baseline/projects", { data: { name: `Original ${Date.now()}` } })
-  ).json();
+  const { project } = await copyFromLibrary(request, "library-requirements", `Original ${Date.now()}`);
 
   await page.goto("/projects");
-  const card = page.getByTestId(`card-project-${created.project.id}`);
+  const card = page.getByTestId(`card-project-${project.id}`);
   await card.hover();
-  await card.getByTestId(`button-duplicate-project-${created.project.id}`).click();
+  await card.getByTestId(`button-duplicate-project-${project.id}`).click();
 
   await expect(page).toHaveURL(/\/project\/\d+\/view\/\d+$/);
-  expect(page.url()).not.toContain(`/project/${created.project.id}/`);
-  await expect(page.locator(".react-flow__node")).toHaveCount(3);
-  await expect(page.getByText(`Copy of ${created.project.name}`).first()).toBeVisible();
+  expect(page.url()).not.toContain(`/project/${project.id}/`);
+  await expect(page.locator(".react-flow__node")).toHaveCount(5);
+  await expect(page.getByText(`Copy of ${project.name}`).first()).toBeVisible();
 });

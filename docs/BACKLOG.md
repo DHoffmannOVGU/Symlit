@@ -56,7 +56,7 @@ done is in the [changelog](../CHANGELOG.md) and the git history.
   edited in the relationship panel only: the canvas line and the table do not show them. Relationships have no
   Related Formulas, and a rule cannot target relationships themselves.
 - **A metamodel cannot be made to build on another in the UI.** The reference exists (`referencedMetamodels` on a
-  metamodel) and works, and the palette offers the other metamodel's types, but only a template or an imported file
+  metamodel) and works, and the palette offers the other metamodel's types, but only a tutorial or an imported file
   can set it. The metamodel selector is shown for models only.
 - **A metamodel's kinds and relationship kinds cannot be changed after creating it**, although the create dialog
   says it can be changed any time. The API supports it; there is no screen.

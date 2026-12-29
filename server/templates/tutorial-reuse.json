@@ -2,8 +2,7 @@
   "template": {
     "id": "tutorial-reuse",
     "name": "Guided tutorial: Reuse and variants",
-    "description": "The Sensor node types metamodel (with a pattern library), the Radio modules metamodel that builds on it, and the Sensor node S1 model used by the tutorial on reuse.",
-    "listed": false
+    "description": "The Sensor node types metamodel (with a pattern library), the Radio modules metamodel that builds on it, and the Sensor node S1 model used by the tutorial on reuse."
   },
   "export": {
     "version": 1,

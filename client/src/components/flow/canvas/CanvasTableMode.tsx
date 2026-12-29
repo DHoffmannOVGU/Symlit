@@ -51,7 +51,7 @@ import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { ArrowDown as ArrowDownIcon, ArrowDownRight as ArrowDownRightIcon, ArrowUp as ArrowUpIcon, Boxes as BoxesIcon, CircleHelp as CircleHelpIcon, Diamond as DiamondIcon, Equal as EqualIcon, GitBranchPlus as GitBranchPlusIcon, Link2 as Link2Icon, Plus as PlusIcon, Share2 as Share2Icon, TableProperties as TablePropertiesIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
-import { newModelHref } from "@/lib/project-templates";
+import { newModelHref } from "@/lib/project-starts";
 import type { ProjectType } from "@shared/schema";
 import { getConfiguredMagicNodeTypes, magicNodeTypeCatalog, magicRelationTypeCatalog } from "@shared/metamodel-setup";
 import { invalidAttributeValue, parseMultiselectValue } from "@shared/attribute-values";

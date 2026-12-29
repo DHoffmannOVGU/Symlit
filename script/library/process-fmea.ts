@@ -1,10 +1,41 @@
-import { attribute, ExampleDiagram, libraryFile, type LibraryDef, type TypeDef } from "./common";
+import { attribute, ExampleDiagram, libraryFile, type LibraryDef, type SheetDef, type TypeDef } from "./common";
 
 /*
  * Library metamodel "Process FMEA": process step, failure mode, effect,
  * cause, control and recommended action, with severity, occurrence and
- * detection, and the RPN calculated. Example: a cover assembly.
+ * detection, the RPN and the action priority calculated, and the FMEA form as
+ * a sheet. Example: a cover assembly.
  */
+
+/*
+ * Action Priority after the AIAG & VDA FMEA handbook (2019), Process FMEA:
+ * the first row that matches severity, occurrence and detection gives H, M
+ * or L. Rows are read from the top, so the last row of a block catches what
+ * the rows above it leave.
+ */
+const AP_TABLE = [
+  "S ; O ; D ; AP",
+  "9..10 ; 6..10 ; * ; H",
+  "9..10 ; 4..5 ; 2..10 ; H",
+  "9..10 ; 4..5 ; 1 ; M",
+  "9..10 ; 2..3 ; 7..10 ; H",
+  "9..10 ; 2..3 ; 5..6 ; M",
+  "9..10 ; * ; * ; L",
+  "7..8 ; 8..10 ; * ; H",
+  "7..8 ; 6..7 ; 2..10 ; H",
+  "7..8 ; 6..7 ; 1 ; M",
+  "7..8 ; 4..5 ; 7..10 ; H",
+  "7..8 ; 4..5 ; * ; M",
+  "7..8 ; 2..3 ; 5..10 ; M",
+  "7..8 ; * ; * ; L",
+  "4..6 ; 8..10 ; 5..10 ; H",
+  "4..6 ; 8..10 ; * ; M",
+  "4..6 ; 6..7 ; 2..10 ; M",
+  "4..6 ; 4..5 ; 7..10 ; M",
+  "4..6 ; * ; * ; L",
+  "2..3 ; 8..10 ; 5..10 ; M",
+  "* ; * ; * ; L",
+].join("\n");
 
 const TYPES: TypeDef[] = [
   {
@@ -55,6 +86,10 @@ const TYPES: TypeDef[] = [
       attribute("RPN", "related", "Risk priority number: severity × occurrence × detection", {
         formula: "[severity] * [occurrence] * [detection]",
       }),
+      attribute("AP table", "table", "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)", { value: AP_TABLE }),
+      attribute("AP", "related", "Action priority: H (high), M (medium) or L (low), looked up in the AP table", {
+        formula: "lookup([AP table], [severity], [occurrence], [detection])",
+      }),
     ],
   },
   {
@@ -84,16 +119,60 @@ const TYPES: TypeDef[] = [
   },
 ];
 
+const SHEET: SheetDef = {
+  id: "processfmea",
+  name: "Process FMEA",
+  description: "One row per cause and action; severity comes from the worst effect, detection from the best control.",
+  levels: [
+    { type: "Process step", columns: [{ header: "Process step", value: "name" }] },
+    {
+      type: "Failure mode",
+      relationship: "can fail as",
+      direction: "outgoing",
+      columns: [
+        { header: "Failure mode", value: "name" },
+        { header: "Effects", value: 'list([name] of "leads to")' },
+        { header: "S", value: "[severity]" },
+      ],
+    },
+    {
+      type: "Cause",
+      relationship: "caused by",
+      direction: "outgoing",
+      columns: [
+        { header: "Cause", value: "name" },
+        { header: "O", value: "[occurrence]" },
+        { header: "Controls", value: 'list([name] of "detected by")' },
+        { header: "D", value: "[detection]" },
+        // With the severity of this row's failure mode: a cause of several has its own RPN under each (#342).
+        { header: "RPN", value: "above [severity] * [occurrence] * [detection]" },
+        { header: "AP", value: "lookup([AP table], above [severity], [occurrence], [detection])" },
+      ],
+    },
+    {
+      type: "Recommended action",
+      relationship: "mitigated by",
+      direction: "outgoing",
+      columns: [
+        { header: "Action", value: "name" },
+        { header: "Responsible", value: "[responsible]" },
+        { header: "Due", value: "[due]" },
+        { header: "Status", value: "[status]" },
+      ],
+    },
+  ],
+};
+
 export const PROCESS_FMEA: LibraryDef = {
   id: "library-process-fmea",
   name: "Process FMEA",
-  version: 1,
+  version: 2,
   description:
-    "What can fail in a process step, what it leads to, why it happens, what detects it and what is done about it. Severity, detection and the risk priority number (RPN) are calculated.",
+    "What can fail in a process step, what it leads to, why it happens, what detects it and what is done about it. Severity, detection, the risk priority number (RPN) and the action priority are calculated, and a sheet shows it all as the FMEA form, also for Excel.",
   metamodel: {
     name: "Process FMEA",
     description:
-      "Metamodel for a Process FMEA: process steps, their failure modes with effects and causes, the controls that detect the causes and the actions that lower the risk. Severity, detection and the RPN are calculated.",
+      "Metamodel for a Process FMEA: process steps, their failure modes with effects and causes, the controls that detect the causes and the actions that lower the risk. Severity, detection, the RPN and the action priority are calculated.",
     types: TYPES,
     relations: [
       { label: "can fail as", source: "Process step", target: "Failure mode" },
@@ -102,6 +181,7 @@ export const PROCESS_FMEA: LibraryDef = {
       { label: "detected by", source: "Cause", target: "Control" },
       { label: "mitigated by", source: "Cause", target: "Recommended action" },
     ],
+    sheets: [SHEET],
     rules: [
       {
         id: "rule_fmea_high_rpn",
@@ -135,7 +215,7 @@ export const PROCESS_FMEA: LibraryDef = {
   },
   example: {
     name: "Cover assembly · Process FMEA",
-    description: "Process FMEA of a cover assembly: placing the gasket, screwing the cover, leak test.",
+    description: "Process FMEA of a cover assembly: placing the gasket, screwing the cover, leak test. Open Sheets for the FMEA form.",
   },
 };
 

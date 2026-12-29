@@ -22,14 +22,13 @@ import type { Project } from "@shared/schema";
 import { normalizeMetamodelSetup } from "@shared/metamodel-setup";
 import { cn } from "@/lib/utils";
 import { fullVocabularyDraft, MetamodelSetupFields, type MetamodelSetupDraft } from "./MetamodelSetupFields";
-import { BLANK_METAMODEL, BLANK_MODEL, isBlankStart, type ProjectStartOption } from "@/lib/project-templates";
-import { getProjectTypeMeta } from "./project-types";
+import { BLANK_METAMODEL, BLANK_MODEL } from "@/lib/project-starts";
 import type { CreateProjectRequest } from "./useProjectCreation";
 
 const NO_METAMODEL = "none";
 
-/** The three ways to start, side by side at the top of the dialog. */
-type StartKind = "metamodel" | "model" | "template";
+/** The two things to start with, side by side at the top of the dialog. */
+type StartKind = "metamodel" | "model";
 
 const START_KINDS: Array<{ kind: StartKind; label: string; testId: string; hint: string }> = [
   {
@@ -44,22 +43,14 @@ const START_KINDS: Array<{ kind: StartKind; label: string; testId: string; hint:
     testId: `select-template-${BLANK_MODEL}`,
     hint: "A concrete system, built from the types of a metamodel or the built-in ones.",
   },
-  {
-    kind: "template",
-    label: "From a template",
-    testId: "select-start-template",
-    hint: "A small ready-made project with a first diagram to build on.",
-  },
 ];
 
 export interface ProjectCreateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Blank options and templates (`projectStartOptions`). */
-  options: ProjectStartOption[];
   /** The user's metamodels, offered as the basis of a new model. */
   metamodels: Project[];
-  /** Opens on this start (e.g. "New model from this metamodel", or a template). */
+  /** Opens on this start (e.g. "New model from this metamodel"). */
   initialStart?: string;
   initialBasedOn?: number | null;
   isCreating: boolean;
@@ -69,14 +60,13 @@ export interface ProjectCreateDialogProps {
 }
 
 /**
- * Creating a project in one small step: what it is (a metamodel, a model, or
- * a project template), its name, and for a model the metamodel it uses.
+ * Creating a project in one small step: what it is (a metamodel or a model),
+ * its name, and for a model the metamodel it uses.
  * A new metamodel offers every kind; narrowing them is optional and folded away.
  */
 export function ProjectCreateDialog({
   open,
   onOpenChange,
-  options,
   metamodels,
   initialStart,
   initialBasedOn = null,
@@ -84,31 +74,14 @@ export function ProjectCreateDialog({
   onCreate,
   onOpenLibrary,
 }: ProjectCreateDialogProps) {
-  const templates = options.filter((option) => !isBlankStart(option.id));
   const [startKind, setStartKind] = useState<StartKind>("metamodel");
-  const [templateId, setTemplateId] = useState<string | null>(null);
   const [name, setName] = useState("");
-  // A template suggests a name; one the user typed is kept when they switch.
-  const [nameIsSuggested, setNameIsSuggested] = useState(false);
   const [basedOn, setBasedOn] = useState<number | null>(null);
   const [setup, setSetup] = useState<MetamodelSetupDraft>(fullVocabularyDraft);
   const nameRef = useRef<HTMLInputElement>(null);
 
-  const suggestName = (suggestion: string, force = false) => {
-    if (!force && name.trim() && !nameIsSuggested) return;
-    setName(suggestion);
-    setNameIsSuggested(suggestion !== "");
-  };
-
-  const chooseTemplate = (id: string, force = false) => {
-    setTemplateId(id);
-    suggestName(options.find((option) => option.id === id)?.template?.projectName ?? "", force);
-  };
-
   const chooseKind = (kind: StartKind) => {
     setStartKind(kind);
-    if (kind === "template") chooseTemplate(templateId ?? templates[0]?.id ?? "");
-    else suggestName("");
     nameRef.current?.focus();
   };
 
@@ -117,39 +90,18 @@ export function ProjectCreateDialog({
     if (!open) return;
     setSetup(fullVocabularyDraft());
     setBasedOn(initialBasedOn);
-    setTemplateId(null);
     setName("");
-    setNameIsSuggested(false);
-    if (initialStart && !isBlankStart(initialStart)) {
-      setStartKind("template");
-      chooseTemplate(initialStart, true);
-    } else {
-      setStartKind(initialStart === BLANK_MODEL ? "model" : "metamodel");
-    }
-    // `chooseTemplate` reads `options`; re-running when they load would reset the form.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setStartKind(initialStart === BLANK_MODEL ? "model" : "metamodel");
   }, [open, initialStart, initialBasedOn]);
 
-  const template = startKind === "template" ? templates.find((option) => option.id === templateId) : undefined;
-  const projectType = startKind === "template" ? template?.projectType : startKind === "metamodel" ? "metamodel" : "instance";
-  const kindLabel = projectType === "metamodel" ? "metamodel" : "model";
-  const canCreate = !!name.trim() && (startKind !== "template" || !!template);
+  const projectType = startKind === "metamodel" ? "metamodel" : "instance";
+  const canCreate = !!name.trim();
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canCreate) return;
-    if (startKind === "template" && template) {
-      onCreate({
-        kind: "template",
-        templateId: template.id,
-        name: name.trim(),
-        description: template.template?.projectDescription ?? "",
-      });
-      return;
-    }
     onCreate({
-      kind: "blank",
-      projectType: startKind === "metamodel" ? "metamodel" : "instance",
+      projectType,
       name: name.trim(),
       description: "",
       basedOn: startKind === "model" ? basedOn : null,
@@ -169,17 +121,16 @@ export function ProjectCreateDialog({
           </DialogHeader>
 
           <div className="space-y-2">
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label="What to create">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label="What to create">
               {START_KINDS.map((item) => (
                 <button
                   key={item.kind}
                   type="button"
                   role="radio"
                   aria-checked={startKind === item.kind}
-                  disabled={item.kind === "template" && templates.length === 0}
                   onClick={() => chooseKind(item.kind)}
                   className={cn(
-                    "rounded-md px-2 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                    "rounded-md px-2 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     startKind === item.kind
                       ? "bg-background text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground",
@@ -195,7 +146,7 @@ export function ProjectCreateDialog({
             </p>
           </div>
 
-          {startKind === "metamodel" && onOpenLibrary && (
+          {onOpenLibrary && initialBasedOn === null && (
             <button
               type="button"
               onClick={onOpenLibrary}
@@ -206,47 +157,10 @@ export function ProjectCreateDialog({
               <span>
                 <span className="font-medium">Copy a verified metamodel</span>
                 <span className="block text-xs text-muted-foreground">
-                  PPR, requirements or Process FMEA from the metamodel library, to change as your own.
+                  PPR, requirements or Process FMEA from the library, to change as your own, with an example model if you like.
                 </span>
               </span>
             </button>
-          )}
-
-          {startKind === "template" && (
-            <div className="grid gap-1.5" role="radiogroup" aria-label="Template">
-              {templates.map((option) => {
-                const meta = getProjectTypeMeta(option.projectType);
-                const Icon = meta.icon;
-                const selected = option.id === templateId;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => chooseTemplate(option.id)}
-                    className={cn(
-                      "flex w-full items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      selected ? "border-primary bg-primary/5" : "border-border hover:border-primary/40",
-                    )}
-                    data-testid={`select-template-${option.id}`}
-                  >
-                    <div className={`rounded-md p-1.5 ${meta.iconClassName}`}>
-                      <Icon className="h-3.5 w-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium leading-5">{option.name}</p>
-                      <p className="text-xs leading-4 text-muted-foreground">
-                        {option.description}
-                        {option.template && option.template.includedMetamodels.length > 0
-                          ? ` Comes with the metamodel ${option.template.includedMetamodels.join(", ")}.`
-                          : ""}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           )}
 
           <div className="space-y-2">
@@ -255,10 +169,7 @@ export function ProjectCreateDialog({
               id="project-name"
               ref={nameRef}
               value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                setNameIsSuggested(false);
-              }}
+              onChange={(event) => setName(event.target.value)}
               placeholder={projectType === "metamodel" ? "e.g. Drone types" : "e.g. Delivery drone"}
               autoFocus
               data-testid="input-project-name"
@@ -299,7 +210,7 @@ export function ProjectCreateDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={isCreating || !canCreate} data-testid="button-create-project">
-              {isCreating ? "Creating…" : `Create ${kindLabel}`}
+              {isCreating ? "Creating…" : `Create ${startKind}`}
             </Button>
           </DialogFooter>
         </form>

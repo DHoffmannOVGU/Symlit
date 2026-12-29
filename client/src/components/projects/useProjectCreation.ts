@@ -5,36 +5,26 @@ import type { Project, ProjectType } from "@shared/schema";
 import { apiCall } from "@/lib/api-client";
 
 /** What the create dialog asks for. */
-export type CreateProjectRequest =
-  | {
-      kind: "blank";
-      projectType: ProjectType;
-      name: string;
-      description: string;
-      metamodelSetup: MetamodelSetup | null;
-      /** Instance models: the metamodel whose types the model uses. */
-      basedOn: number | null;
-    }
-  | {
-      kind: "template";
-      templateId: string;
-      name: string;
-      description: string;
-    };
+export interface CreateProjectRequest {
+  projectType: ProjectType;
+  name: string;
+  description: string;
+  metamodelSetup: MetamodelSetup | null;
+  /** Instance models: the metamodel whose types the model uses. */
+  basedOn: number | null;
+}
 
 export interface CreatedProject {
   project: Project;
   firstViewId: number | null;
-  /** Further projects created along (metamodels a template brings). */
-  alongside: Project[];
 }
 
 /** The first diagram of a blank project, so it opens ready to model. */
 export const FIRST_DIAGRAM_NAME = "Main";
 
 /**
- * Creating projects: blank (with a first diagram), from a template, or as a
- * copy of an existing project.
+ * Creating projects: empty (with a first diagram), or as a copy of an
+ * existing project.
  */
 export function useProjectCreation() {
   const queryClient = useQueryClient();
@@ -42,17 +32,6 @@ export function useProjectCreation() {
 
   const create = useMutation({
     mutationFn: async (request: CreateProjectRequest): Promise<CreatedProject> => {
-      if (request.kind === "template") {
-        const result = await apiCall(api.projectTemplates.create, {
-          params: { templateId: request.templateId },
-          body: { name: request.name, description: request.description },
-        });
-        return {
-          project: result.project,
-          firstViewId: result.firstViewId,
-          alongside: result.projects.filter((project) => project.id !== result.project.id),
-        };
-      }
       const project = await apiCall(api.projects.create, {
         body: {
           name: request.name,
@@ -68,16 +47,14 @@ export function useProjectCreation() {
         params: { projectId: project.id },
         body: { name: FIRST_DIAGRAM_NAME },
       });
-      return { project, firstViewId: view.id, alongside: [] };
+      return { project, firstViewId: view.id };
     },
     onSuccess: refresh,
   });
 
   const duplicate = useMutation({
-    mutationFn: async (project: Project): Promise<CreatedProject> => {
-      const result = await apiCall(api.projects.duplicate, { params: { id: project.id }, body: {} });
-      return { ...result, alongside: [] };
-    },
+    mutationFn: async (project: Project): Promise<CreatedProject> =>
+      apiCall(api.projects.duplicate, { params: { id: project.id }, body: {} }),
     onSuccess: refresh,
   });
 

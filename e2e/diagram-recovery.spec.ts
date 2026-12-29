@@ -387,7 +387,7 @@ async function installRelationshipApi(page: Page) {
     const url = new URL(request.url());
     const { pathname } = url;
 
-    // A blank project is created directly (templates go through /api/project-templates).
+    // A blank project is created directly.
     if (request.method() === "POST" && pathname === "/api/projects") {
       created = true;
       createdSetup = (request.postDataJSON() as { metamodelSetup?: unknown })

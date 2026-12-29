@@ -32,20 +32,25 @@ export const unique = (name: string) => `${name} ${Math.random().toString(36).sl
 /** New project from the project list, as a person makes it. */
 export async function newProject(
   page: Page,
-  project: { name: string; kind: "Metamodel" | "Model"; types?: string } | { template: string },
+  project: { name: string; kind: "Metamodel" | "Model"; types?: string },
 ) {
   await page.goto("/projects");
   await page.getByRole("button", { name: "New project" }).first().click();
   const dialog = page.getByRole("dialog");
-  if ("template" in project) {
-    await dialog.getByText("From a template", { exact: true }).click();
-    await dialog.getByText(project.template, { exact: true }).click();
-  } else {
-    await dialog.getByText(project.kind, { exact: true }).click();
-    await dialog.getByRole("textbox").first().fill(project.name);
-    if (project.types) await dialog.locator("select").selectOption({ label: project.types });
-  }
+  await dialog.getByText(project.kind, { exact: true }).click();
+  await dialog.getByRole("textbox").first().fill(project.name);
+  if (project.types) await dialog.locator("select").selectOption({ label: project.types });
   await dialog.getByRole("button", { name: /^Create/ }).click();
+  await expect(page).toHaveURL(/\/project\/\d+\/view\/\d+/);
+}
+
+/** A metamodel of the library with its example model, copied as a person does; the example opens. */
+export async function fromLibrary(page: Page, metamodel: string) {
+  await page.goto("/projects");
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("listitem").filter({ hasText: metamodel }).first().click();
+  await dialog.getByRole("button", { name: "Copy to my projects" }).click();
   await expect(page).toHaveURL(/\/project\/\d+\/view\/\d+/);
 }
 

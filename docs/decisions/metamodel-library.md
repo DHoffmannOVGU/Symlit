@@ -20,17 +20,21 @@ description: Verified metamodels shipped with Symlit that every user can copy an
   project records the entry's id as `template_id`; later versions never
   change a copy. Nothing is shared between users, so it works the same in
   the local and the hosted edition (each workspace copies for itself).
-- Library entries are **not** listed among the project templates; they have
-  their own dialog (Library on the project list, and a link in the New
-  project dialog).
+- The library is the **one place** for ready-made metamodels (2026-12-29,
+  #514). It has its own dialog, reached from Library on the project list, the
+  start screen and the New project dialog. The templates Process FMEA,
+  Requirements fulfilment and Requirements baseline, which offered the same
+  metamodels with other contents, are gone; their sheets and the action
+  priority are in the entries.
+- An entry's **sheets sit in the metamodel**, like its rules.
 - **Verified** means: `server/metamodel-library.test.ts` copies each entry
   with its example, validates both (only the issues the example shows on
   purpose) and checks calculated values worked out by hand.
 
 ## Requirements (`server/metamodel-library.test.ts`, `e2e/metamodel-library.spec.ts`)
 - **L1** The library lists each metamodel with its version, types (and
-  what they calculate), relationships, rules and example.
-- **L2** Library entries are not offered among the project templates.
+  what they calculate), relationships, rules, sheets and example.
+- **L2** There is no list of templates beside the library.
 - **L3** A copy is a metamodel of the user's, named as asked (the library
   name otherwise), recording the entry's id; its rules target its own types.
 - **L4** Copies are independent of each other and of the library.
@@ -38,9 +42,9 @@ description: Verified metamodels shipped with Symlit that every user can copy an
 - **L6** With the example, the example model references the copy and opens.
 - **V1-V3** Each metamodel validates; its example validates with only its
   deliberate issues; its calculations give the expected values.
+- **V4-V6** An example shows its metamodel's sheets, also as Excel; its
+  issues are counted per diagram; no rule sits in the example's diagrams.
 
 ## Not done yet
 - Updating a copy to a newer library version (a diff and merge).
-- Sheets (PR #232) on the FMEA and requirements entries, and the AIAG-VDA
-  Action Priority table (PR #230), once those are merged.
 - Publishing a user's own metamodel to the library.

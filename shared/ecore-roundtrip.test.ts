@@ -28,7 +28,7 @@ const sources = (file: ProjectFileInput) => {
 const strip = (xml: string) => xml.replace(/<!--.*-->\n/g, "");
 
 const templates = path.resolve(import.meta.dirname, "../server/templates");
-const templateBundles = readdirSync(templates)
+const templateBundles = readdirSync(templates, { recursive: true, encoding: "utf8" })
   .filter((name) => name.endsWith(".json"))
   .map((name) => {
     const bundle = JSON.parse(readFileSync(path.join(templates, name), "utf8"));

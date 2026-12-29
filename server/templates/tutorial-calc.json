@@ -2,8 +2,7 @@
   "template": {
     "id": "tutorial-calc",
     "name": "Guided tutorial: Calculate with attributes",
-    "description": "The Quote types metamodel and the Orders in May model used by the tutorial on calculated attributes. The print jobs start without any cost attributes: the learner defines them, with formulas, on the type.",
-    "listed": false
+    "description": "The Quote types metamodel and the Orders in May model used by the tutorial on calculated attributes. The print jobs start without any cost attributes: the learner defines them, with formulas, on the type."
   },
   "export": {
     "version": 1,

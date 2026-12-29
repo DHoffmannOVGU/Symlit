@@ -1,5 +1,6 @@
 import { projectFileSchema, type LibraryMetamodelSummary, type ProjectFile } from "@shared/project-file";
 import { isCalculatedAttribute } from "@shared/related-formula";
+import { readProjectSheets } from "@shared/sheets";
 import ppr from "../templates/library/ppr.json";
 import processFmea from "../templates/library/process-fmea.json";
 import requirements from "../templates/library/requirements.json";
@@ -77,6 +78,7 @@ export function listLibraryMetamodels(): LibraryMetamodelSummary[] {
           target: nameOf.get(edge.target) ?? "",
         })),
       rules: metamodel.views.flatMap((view) => (view.modelRules ?? []).map((rule) => rule.name)),
+      sheets: readProjectSheets(metamodel.project.sheets).map((sheet) => sheet.name),
       example: { name: file.project.name, description: file.project.description ?? "", elements: exampleElements.size },
     };
   });
