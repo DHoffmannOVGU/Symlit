@@ -6,7 +6,7 @@ import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
 import { createTestDatabase } from "./testing/test-db";
 
-// What the export, import, sheet, template and library routes answer when a request cannot be
+// What the export, import, sheet and library routes answer when a request cannot be
 // served: the status and the message the client shows.
 
 const config: AppConfig = {
@@ -96,11 +96,7 @@ test("a file that is not a project file or not Ecore answers 400 with the reason
   assert.match(unreadable.json.message, /^The Ecore file cannot be read: /);
 });
 
-test("a template or library metamodel that does not exist answers 404", async () => {
-  assert.deepEqual(await call("POST", "/api/project-templates/no-such-template/projects", {}), {
-    status: 404,
-    json: { message: "Project template not found" },
-  });
+test("a library metamodel that does not exist answers 404", async () => {
   assert.deepEqual(await call("POST", "/api/metamodel-library/no-such-metamodel/copies", {}), {
     status: 404,
     json: { message: "This metamodel is not in the library" },

@@ -25,7 +25,7 @@ const sources = (file: ProjectFileInput) => {
 };
 
 const templates = path.resolve(import.meta.dirname, "../server/templates");
-const templateBundles = readdirSync(templates)
+const templateBundles = readdirSync(templates, { recursive: true, encoding: "utf8" })
   .filter((name) => name.endsWith(".json"))
   .map((name) => {
     const bundle = JSON.parse(readFileSync(path.join(templates, name), "utf8"));
@@ -84,7 +84,9 @@ for (const template of templateBundles.filter((entry) => metamodelsOf(entry).len
     if (template.main.project.projectType !== "instance") return;
     const xmi = modelToXmi(template.main, template.referenced);
     const model = sources(xmiToProjectFile(xmi, ecore, template.main.project.name).file);
-    assert.equal(modelToXmi(model.main, model.referenced), xmi);
+    // The same but for what the first export already left out, and counted in a comment.
+    const strip = (text: string) => text.replace(/<!--.*-->\n/g, "");
+    assert.equal(strip(modelToXmi(model.main, model.referenced)), strip(xmi));
   });
 }
 

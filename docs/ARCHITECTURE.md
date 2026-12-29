@@ -282,9 +282,11 @@ What keeps the editor usable with large diagrams (keep it that way):
   references and their patterns. `server/services/project-import.ts` imports one with fresh ids,
   rewiring references, types, rules (also the types and relationships their text names), pattern
   origins, and the relationship ids that formulas and recorded metamodel relationships point at.
-- Built-in project templates are project files in `server/templates/` (bundled into the server
-  build). `GET /api/project-templates` lists them, `POST /api/project-templates/:id/projects`
-  creates their projects. See `docs/decisions/project-templates.md`.
+- The tutorials' project templates are project files in `server/templates/` (bundled into the server
+  build). See `docs/decisions/project-templates.md`.
+- Ready-made metamodels are in the library, `server/templates/library/`, and nowhere else:
+  `GET /api/metamodel-library` lists them, `POST /api/metamodel-library/:id/copies` copies one.
+  See `docs/decisions/metamodel-library.md`.
 
 ## Guided tutorials
 

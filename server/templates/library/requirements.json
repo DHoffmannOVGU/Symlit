@@ -2,10 +2,9 @@
   "template": {
     "id": "library-requirements",
     "name": "Requirements",
-    "description": "Stakeholder needs refined into system requirements, allocated to system elements and verified. A requirement can hold a check, such as [mass] <= 25, that is read on the elements that satisfy it. Works out where every requirement stands and how far each need is fulfilled.",
-    "listed": false,
+    "description": "Stakeholder needs refined into system requirements, allocated to system elements and verified. A requirement can hold a check, such as [mass] <= 25, that is read on the elements that satisfy it. Works out where every requirement stands and how far each need is fulfilled, with sheets by need, by system element and for the requirements alone.",
     "library": {
-      "version": 2
+      "version": 3
     }
   },
   "export": {
@@ -15,7 +14,7 @@
   "project": {
     "id": 2,
     "name": "Cargo e-bike · Requirements",
-    "description": "Stakeholder needs of a cargo e-bike, the system requirements that refine them, and what satisfies and verifies each.",
+    "description": "Stakeholder needs of a cargo e-bike, the system requirements that refine them, and what satisfies and verifies each. Open Sheets for the fulfilment view.",
     "projectType": "instance",
     "referencedMetamodels": [
       1
@@ -2234,7 +2233,157 @@
         "description": "Requirements and their fulfilment: needs are refined by system requirements, which are satisfied by system elements and verified. Where a requirement stands is calculated.",
         "projectType": "metamodel",
         "referencedMetamodels": [],
-        "metamodelSetup": null
+        "metamodelSetup": null,
+        "sheets": [
+          {
+            "id": "fulfilment",
+            "name": "Requirements fulfilment",
+            "description": "Every stakeholder need with the requirements that refine it, what satisfies and verifies each, and where it stands.",
+            "levels": [
+              {
+                "type": "Stakeholder need",
+                "columns": [
+                  {
+                    "header": "Stakeholder need",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Stated by",
+                    "value": "list([name] of incoming \"states\")"
+                  },
+                  {
+                    "header": "Fulfilled %",
+                    "value": "[fulfilment]"
+                  }
+                ]
+              },
+              {
+                "type": "System requirement",
+                "relationship": "refined by",
+                "direction": "outgoing",
+                "sortBy": "[id]",
+                "columns": [
+                  {
+                    "header": "ID",
+                    "value": "[id]"
+                  },
+                  {
+                    "header": "System requirement",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Priority",
+                    "value": "[priority]"
+                  },
+                  {
+                    "header": "Satisfied by",
+                    "value": "list([name] of \"satisfied by\")"
+                  },
+                  {
+                    "header": "Status",
+                    "value": "[status]"
+                  }
+                ]
+              },
+              {
+                "type": "Verification",
+                "relationship": "verified by",
+                "direction": "outgoing",
+                "columns": [
+                  {
+                    "header": "Verification",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Method",
+                    "value": "[method]"
+                  },
+                  {
+                    "header": "Result",
+                    "value": "[result]"
+                  },
+                  {
+                    "header": "Measured",
+                    "value": "[measured]"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "allocation",
+            "name": "Allocation by element",
+            "description": "Every system element with the requirements allocated to it and what it contributes to each.",
+            "levels": [
+              {
+                "type": "System element",
+                "columns": [
+                  {
+                    "header": "System element",
+                    "value": "name"
+                  }
+                ]
+              },
+              {
+                "type": "System requirement",
+                "relationship": "satisfied by",
+                "direction": "incoming",
+                "sortBy": "[id]",
+                "columns": [
+                  {
+                    "header": "ID",
+                    "value": "[id]"
+                  },
+                  {
+                    "header": "System requirement",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Contribution",
+                    "value": "[contribution]"
+                  },
+                  {
+                    "header": "Status",
+                    "value": "[status]"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "requirements",
+            "name": "Requirements",
+            "description": "Every system requirement with what satisfies it and where it stands, whether or not a stakeholder need leads to it.",
+            "levels": [
+              {
+                "type": "System requirement",
+                "sortBy": "[id]",
+                "columns": [
+                  {
+                    "header": "ID",
+                    "value": "[id]"
+                  },
+                  {
+                    "header": "System requirement",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Priority",
+                    "value": "[priority]"
+                  },
+                  {
+                    "header": "Satisfied by",
+                    "value": "list([name] of \"satisfied by\")"
+                  },
+                  {
+                    "header": "Status",
+                    "value": "[status]"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "views": [
         {

@@ -1,7 +1,7 @@
 import { withKnownAttributeKinds } from "@shared/attribute-kinds";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { normalizeMetamodelSetup, type MetamodelSetup } from "@shared/metamodel-setup";
+import { normalizeMetamodelSetup } from "@shared/metamodel-setup";
 import { isWorkspaceBackup, projectFileSchema, workspaceBackupSchema, type ProjectFile } from "@shared/project-file";
 import { readProjectSymbols } from "@shared/symbols";
 import { readValueLists } from "@shared/value-lists";
@@ -38,7 +38,7 @@ export interface ImportOptions {
   /** Recorded on every created project (where it came from). */
   templateId?: string | null;
   /** Overrides for the main project (the one the file is about). */
-  main?: { name?: string; description?: string; metamodelSetup?: MetamodelSetup | null };
+  main?: { name?: string };
   /**
    * Metamodels outside the file that the imported projects may keep
    * referencing as they are (duplicating a model keeps using its metamodels).
@@ -358,19 +358,15 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         .values({
           userId: options.userId,
           name,
-          description: isMain && options.main?.description !== undefined
-            ? options.main.description
-            : (source.description ?? ""),
+          description: source.description ?? "",
           projectType: source.projectType,
           templateId: options.templateId ?? null,
           metamodelSetup:
             source.projectType !== "metamodel"
               ? null
-              : isMain && options.main?.metamodelSetup !== undefined
-                ? options.main.metamodelSetup
-                : source.metamodelSetup
-                  ? normalizeMetamodelSetup(source.metamodelSetup)
-                  : null,
+              : source.metamodelSetup
+                ? normalizeMetamodelSetup(source.metamodelSetup)
+                : null,
           symbols: readProjectSymbols(source.symbols),
           sheets: readProjectSheets(source.sheets),
           valueLists: readValueLists(source.valueLists),

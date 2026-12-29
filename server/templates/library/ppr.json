@@ -3,7 +3,6 @@
     "id": "library-ppr",
     "name": "PPR (product, process, resource)",
     "description": "Production described as products, the processes that turn them into other products and the resources that execute them, traced to the requirements they satisfy. Calculates the cost per part of each step.",
-    "listed": false,
     "library": {
       "version": 1
     }

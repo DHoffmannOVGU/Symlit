@@ -2,10 +2,9 @@
   "template": {
     "id": "library-process-fmea",
     "name": "Process FMEA",
-    "description": "What can fail in a process step, what it leads to, why it happens, what detects it and what is done about it. Severity, detection and the risk priority number (RPN) are calculated.",
-    "listed": false,
+    "description": "What can fail in a process step, what it leads to, why it happens, what detects it and what is done about it. Severity, detection, the risk priority number (RPN) and the action priority are calculated, and a sheet shows it all as the FMEA form, also for Excel.",
     "library": {
-      "version": 1
+      "version": 2
     }
   },
   "export": {
@@ -15,7 +14,7 @@
   "project": {
     "id": 2,
     "name": "Cover assembly · Process FMEA",
-    "description": "Process FMEA of a cover assembly: placing the gasket, screwing the cover, leak test.",
+    "description": "Process FMEA of a cover assembly: placing the gasket, screwing the cover, leak test. Open Sheets for the FMEA form.",
     "projectType": "instance",
     "referencedMetamodels": [
       1
@@ -163,6 +162,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -255,6 +271,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -404,6 +437,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -790,6 +840,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -882,6 +949,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -1031,6 +1115,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -1180,6 +1281,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -1639,6 +1757,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -1731,6 +1866,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -1901,6 +2053,23 @@
                 "value": "",
                 "description": "Risk priority number: severity × occurrence × detection",
                 "formula": "[severity] * [occurrence] * [detection]"
+              },
+              {
+                "id": "attr-ap-table",
+                "name": "AP table",
+                "type": "table",
+                "unit": "",
+                "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+              },
+              {
+                "id": "attr-ap",
+                "name": "AP",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                "formula": "lookup([AP table], [severity], [occurrence], [detection])"
               }
             ]
           },
@@ -2092,10 +2261,101 @@
       "project": {
         "id": 1,
         "name": "Process FMEA",
-        "description": "Metamodel for a Process FMEA: process steps, their failure modes with effects and causes, the controls that detect the causes and the actions that lower the risk. Severity, detection and the RPN are calculated.",
+        "description": "Metamodel for a Process FMEA: process steps, their failure modes with effects and causes, the controls that detect the causes and the actions that lower the risk. Severity, detection, the RPN and the action priority are calculated.",
         "projectType": "metamodel",
         "referencedMetamodels": [],
-        "metamodelSetup": null
+        "metamodelSetup": null,
+        "sheets": [
+          {
+            "id": "processfmea",
+            "name": "Process FMEA",
+            "description": "One row per cause and action; severity comes from the worst effect, detection from the best control.",
+            "levels": [
+              {
+                "type": "Process step",
+                "columns": [
+                  {
+                    "header": "Process step",
+                    "value": "name"
+                  }
+                ]
+              },
+              {
+                "type": "Failure mode",
+                "relationship": "can fail as",
+                "direction": "outgoing",
+                "columns": [
+                  {
+                    "header": "Failure mode",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Effects",
+                    "value": "list([name] of \"leads to\")"
+                  },
+                  {
+                    "header": "S",
+                    "value": "[severity]"
+                  }
+                ]
+              },
+              {
+                "type": "Cause",
+                "relationship": "caused by",
+                "direction": "outgoing",
+                "columns": [
+                  {
+                    "header": "Cause",
+                    "value": "name"
+                  },
+                  {
+                    "header": "O",
+                    "value": "[occurrence]"
+                  },
+                  {
+                    "header": "Controls",
+                    "value": "list([name] of \"detected by\")"
+                  },
+                  {
+                    "header": "D",
+                    "value": "[detection]"
+                  },
+                  {
+                    "header": "RPN",
+                    "value": "above [severity] * [occurrence] * [detection]"
+                  },
+                  {
+                    "header": "AP",
+                    "value": "lookup([AP table], above [severity], [occurrence], [detection])"
+                  }
+                ]
+              },
+              {
+                "type": "Recommended action",
+                "relationship": "mitigated by",
+                "direction": "outgoing",
+                "columns": [
+                  {
+                    "header": "Action",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Responsible",
+                    "value": "[responsible]"
+                  },
+                  {
+                    "header": "Due",
+                    "value": "[due]"
+                  },
+                  {
+                    "header": "Status",
+                    "value": "[status]"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "views": [
         {
@@ -2281,6 +2541,23 @@
                     "value": "",
                     "description": "Risk priority number: severity × occurrence × detection",
                     "formula": "[severity] * [occurrence] * [detection]"
+                  },
+                  {
+                    "id": "attr-ap-table",
+                    "name": "AP table",
+                    "type": "table",
+                    "unit": "",
+                    "value": "S ; O ; D ; AP\n9..10 ; 6..10 ; * ; H\n9..10 ; 4..5 ; 2..10 ; H\n9..10 ; 4..5 ; 1 ; M\n9..10 ; 2..3 ; 7..10 ; H\n9..10 ; 2..3 ; 5..6 ; M\n9..10 ; * ; * ; L\n7..8 ; 8..10 ; * ; H\n7..8 ; 6..7 ; 2..10 ; H\n7..8 ; 6..7 ; 1 ; M\n7..8 ; 4..5 ; 7..10 ; H\n7..8 ; 4..5 ; * ; M\n7..8 ; 2..3 ; 5..10 ; M\n7..8 ; * ; * ; L\n4..6 ; 8..10 ; 5..10 ; H\n4..6 ; 8..10 ; * ; M\n4..6 ; 6..7 ; 2..10 ; M\n4..6 ; 4..5 ; 7..10 ; M\n4..6 ; * ; * ; L\n2..3 ; 8..10 ; 5..10 ; M\n* ; * ; * ; L",
+                    "description": "Action priority by severity, occurrence and detection (AIAG & VDA 2019, Process FMEA)"
+                  },
+                  {
+                    "id": "attr-ap",
+                    "name": "AP",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "Action priority: H (high), M (medium) or L (low), looked up in the AP table",
+                    "formula": "lookup([AP table], [severity], [occurrence], [detection])"
                   }
                 ]
               },

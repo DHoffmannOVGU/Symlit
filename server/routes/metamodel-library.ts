@@ -3,13 +3,8 @@ import { api } from "@shared/routes";
 import { sendError } from "../http-guards";
 import { duplicateProject } from "../services/project-duplicate";
 import { copyLibraryMetamodel, listLibraryMetamodels } from "../services/metamodel-library";
-import { createProjectFromTemplate, listProjectTemplates } from "../services/project-templates";
 
-export function registerProjectTemplateRoutes(app: Express) {
-  app.get(api.projectTemplates.list.path, (_req, res) => {
-    res.json(listProjectTemplates());
-  });
-
+export function registerMetamodelLibraryRoutes(app: Express) {
   app.post(api.projects.duplicate.path, async (req, res) => {
     try {
       const input = api.projects.duplicate.input.parse(req.body ?? {});
@@ -17,24 +12,6 @@ export function registerProjectTemplateRoutes(app: Express) {
       res.status(201).json({ project: result.project, firstViewId: result.firstViewId });
     } catch (err) {
       sendError(res, err, "The project could not be duplicated. Nothing was saved.");
-    }
-  });
-
-  app.post(api.projectTemplates.create.path, async (req, res) => {
-    try {
-      const input = api.projectTemplates.create.input.parse(req.body ?? {});
-      const result = await createProjectFromTemplate(
-        String(req.params.templateId),
-        req.workspaceUser!.id,
-        input,
-      );
-      res.status(201).json({
-        project: result.project,
-        firstViewId: result.firstViewId,
-        projects: Array.from(result.projects.values()),
-      });
-    } catch (err) {
-      sendError(res, err, "The project could not be created. Nothing was saved.");
     }
   });
 

@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
-import { attributeRow, closeDialog, newProject, notYet, openAttribute, openFromSidebar, SOON, unique, validate } from "./support/scenarios";
+import { attributeRow, closeDialog, fromLibrary, newProject, notYet, openAttribute, openFromSidebar, SOON, unique, validate } from "./support/scenarios";
 import {
   addAttribute, addRule, card, connect, openEditor, openRelationship, saveDiagram, saveEditor, saveRelationship, setValues, tableCell,
 } from "./support/tutorial";
@@ -181,10 +181,10 @@ test("S03 does the tank run dry: the level hour by hour, before and after a chan
 });
 
 test("S04 a risk got worse: the form, the number and the Excel file follow", async ({ page }) => {
-  await newProject(page, { template: "Process FMEA" });
+  await fromLibrary(page, "Process FMEA");
   await expect(card(page, "Gasket missing").first()).toBeVisible();
   const untouched = await validate(page);
-  // The untouched template passes its own check (#488).
+  // The untouched example passes its own check (#488).
   expect(untouched.join("\n")).not.toContain("unknown kind");
 
   const row = page.getByTestId("sheet-table").getByRole("row").filter({ hasText: "Worn bit" });
@@ -208,7 +208,7 @@ test("S04 a risk got worse: the form, the number and the Excel file follow", asy
 });
 
 test("S05 which requirement is not covered: the answer is complete", async ({ page }) => {
-  await newProject(page, { template: "Requirements fulfilment" });
+  await fromLibrary(page, "Requirements");
   await expect(card(page, "Cargo box").first()).toBeVisible();
 
   // Pressed once, where the project opens. The uncovered requirement is in the next diagram.
@@ -228,7 +228,7 @@ test("S05 which requirement is not covered: the answer is complete", async ({ pa
 });
 
 test("P02 a requirement nobody covers: a diagram of one's own is checked too", async ({ page }) => {
-  await newProject(page, { template: "Requirements fulfilment" });
+  await fromLibrary(page, "Requirements");
   await page.getByRole("tab", { name: "Diagrams" }).click();
   await page.getByRole("button", { name: "Create diagram" }).click();
   await page.getByRole("dialog").getByRole("textbox").first().fill("Bike light");
@@ -239,7 +239,7 @@ test("P02 a requirement nobody covers: a diagram of one's own is checked too", a
   await expect(card(page, "New System requirement").first()).toBeVisible();
 
   const issues = await validate(page);
-  // The template's rules hold in a new diagram (#498).
+  // The metamodel's rules hold in a new diagram (#498).
   expect(issues.join("\n")).toContain("No system element satisfies this requirement yet");
 });
 
@@ -384,7 +384,7 @@ test("S08 changing my mind: what was deleted comes back", async ({ page, request
 
 test("S09 on a small laptop: the whole picture, nothing behind a button", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await newProject(page, { template: "Requirements fulfilment" });
+  await fromLibrary(page, "Requirements");
   await expect(card(page, "Cargo box").first()).toBeVisible();
   await page.getByRole("button", { name: "Fit view" }).click();
   await notYet(494, "no card lies under the toolbar", async () => {

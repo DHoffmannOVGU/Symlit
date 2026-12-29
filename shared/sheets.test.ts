@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import processFmea from "../server/templates/process-fmea.json";
-import requirementsFulfilment from "../server/templates/requirements-fulfilment.json";
+import processFmea from "../server/templates/library/process-fmea.json";
+import requirementsLibrary from "../server/templates/library/requirements.json";
 import { printExpression, readCondition, readFormula } from "./expression";
 import { projectFileSchema } from "./project-file";
 import { graphFromFlows, withCalculatedValues, type GraphElement, type RelatedGraph } from "./related-formula";
@@ -200,7 +200,7 @@ test("a sheet needs a relationship for every level after the first, and a column
   assert.deepEqual(readProjectSheets([{ id: "x" }, fmea, fmea]).map((entry) => entry.id), ["test"]);
 });
 
-test("the Process FMEA template's sheet shows the RPN of every cause", () => {
+test("the library's Process FMEA sheet shows the RPN of every cause", () => {
   const file = projectFileSchema.parse(processFmea);
   const [definition] = readProjectSheets((file.referencedMetamodels![0].project as { sheets?: unknown }).sheets);
   assert.equal(definition.name, "Process FMEA");
@@ -221,9 +221,15 @@ test("the Process FMEA template's sheet shows the RPN of every cause", () => {
   // Nothing detects it: detection counts as 10. Its two actions are two rows.
   const stripped = rows.filter((row) => read(row, "Cause") === "Screw starts cross-threaded");
   assert.deepEqual(stripped.map((row) => [read(row, "D"), read(row, "RPN"), read(row, "Status")]), [["10", "240", "open"], ["10", "240", "open"]]);
-  // A failure mode without a cause still has its row.
   const rejected = rows.find((row) => read(row, "Failure mode") === "Good unit rejected")!;
-  assert.deepEqual([read(rejected, "S"), read(rejected, "Cause"), read(rejected, "RPN")], ["3", "", ""]);
+  assert.deepEqual([read(rejected, "S"), read(rejected, "Cause"), read(rejected, "RPN")], ["3", "Leak limit set too tight", "18"]);
+  // A failure mode without a cause still has its row.
+  const causeless = file.views.map((view) => {
+    const mode = view.nodes.find((node) => (node.data as { label?: string }).label === "Good unit rejected")?.id;
+    return { ...view, edges: view.edges.filter((edge) => !(edge.source === mode && (edge.data as { label?: string }).label === "caused by")) };
+  });
+  const alone = sheetTableRows(buildSheetTable(definition, graphFromFlows(withCalculatedValues(causeless)))).find((row) => read(row, "Failure mode") === "Good unit rejected")!;
+  assert.deepEqual([read(alone, "S"), read(alone, "Cause"), read(alone, "RPN")], ["3", "", ""]);
 });
 
 test("a level is ordered by a value, numbers as numbers, and an element without it comes last", () => {
@@ -295,8 +301,8 @@ test("a formula of the type that gives nothing is said, not left as an empty cel
   assert.match(table.problems[0], /^Column "Deep" for Range: An aggregate follows one relationship only/);
 });
 
-test("the Requirements fulfilment template's sheets say where every requirement stands", () => {
-  const file = projectFileSchema.parse(requirementsFulfilment);
+test("the library's Requirements sheets say where every requirement stands", () => {
+  const file = projectFileSchema.parse(requirementsLibrary);
   const sheets = readProjectSheets((file.referencedMetamodels![0].project as { sheets?: unknown }).sheets);
   assert.deepEqual(sheets.map((entry) => entry.name), ["Requirements fulfilment", "Allocation by element", "Requirements"]);
   const graph = graphFromFlows(withCalculatedValues(file.views));

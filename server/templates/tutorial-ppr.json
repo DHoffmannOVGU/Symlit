@@ -2,8 +2,7 @@
   "template": {
     "id": "tutorial-ppr",
     "name": "Guided tutorial: PPR",
-    "description": "The PPR types metamodel (product, process, resource, requirement) and the Bracket production model used by the PPR tutorial. The model starts incomplete on purpose: no process produces the bracket, and one requirement is not satisfied.",
-    "listed": false
+    "description": "The PPR types metamodel (product, process, resource, requirement) and the Bracket production model used by the PPR tutorial. The model starts incomplete on purpose: no process produces the bracket, and one requirement is not satisfied."
   },
   "export": {
     "version": 1,
