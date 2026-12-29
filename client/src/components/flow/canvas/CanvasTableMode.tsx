@@ -80,6 +80,8 @@ export type EdgeTableRow = {
   id: string;
   name: string;
   type: string;
+  /** The metamodel says what it can be: its kind is shown, not chosen. */
+  kindFixed: boolean;
   source: string;
   target: string;
   sourceName: string;
@@ -673,6 +675,11 @@ const RelationshipRow = memo(function RelationshipRow({
       </TableCell>
       <TableCell className="whitespace-nowrap text-sm">{row.sourceName}</TableCell>
       <TableCell>
+        {row.kindFixed ? (
+          <span className="px-2 text-sm" data-testid="relationship-kind-fixed">
+            {magicRelationTypeCatalog.find((relation) => relation.id === row.type)?.label ?? row.type}
+          </span>
+        ) : (
         <Select
           value={row.type || "association"}
           onValueChange={(value) =>
@@ -693,6 +700,7 @@ const RelationshipRow = memo(function RelationshipRow({
             ))}
           </SelectContent>
         </Select>
+        )}
       </TableCell>
       <TableCell className="whitespace-nowrap text-sm">{row.targetName}</TableCell>
       <TableCell className="max-w-[380px]">

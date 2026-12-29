@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PartDefEdge } from "../hooks/useMetamodelParts";
 import type { DiagramNode } from "../types";
-import { allowedRelations, defaultRelation, drawnNotice, newRelationshipEdge, relationAfterReverse, relationOptions, relationsToDraw, typeIdOf } from "./relationship-defaults";
+import { allowedRelations, chosenRelation, defaultRelation, distinctRelations, drawnNotice, newRelationshipEdge, relationAfterReverse, relationChoice, relationOptions, relationsToDraw, typeIdOf } from "./relationship-defaults";
 
 // Metamodel: Drone --composition "powered by"--> Battery, Drone --association--> Payload,
 // and Camera is a kind of Payload (generalization).
@@ -104,4 +104,38 @@ test("a relationship made from a metamodel relationship starts with that relatio
   }).data ?? {}), false);
   const relation = { id: "mm:1:2:comes", edgeType: "association", label: "comesFrom", sourceTypeId: "p", targetTypeId: "q", attributes: [cost] };
   assert.deepEqual(relationOptions([relation], new Map())[0].attributes, [cost]);
+});
+
+test("in a model, the metamodel says what a relationship can be", () => {
+  const choice = (source: string | undefined, target: string | undefined) => {
+    const found = relationChoice(source, target, parentMap, relations);
+    return found.free ? "free" : { ids: found.relations.map((relation) => relation.id), otherWay: found.otherWay };
+  };
+  assert.deepEqual(choice("drone", "camera"), { ids: ["r2", "r3"], otherWay: [] });
+  assert.deepEqual(choice("battery", "drone"), { ids: [], otherWay: ["powered by"] });
+  assert.deepEqual(choice("battery", "payload"), { ids: [], otherWay: [] });
+  assert.equal(choice("__default_part__", "__default_action__"), "free");
+  assert.equal(choice(undefined, "drone"), "free");
+});
+
+test("a relationship is the one it was made from, else the one of its name and kind", () => {
+  const between = allowedRelations("drone", "payload", parentMap, relations);
+  assert.equal(chosenRelation({ label: "old name", relationId: "r3", edgeType: "aggregation" }, between)?.id, "r3", "renamed since");
+  assert.equal(chosenRelation({ label: "carries", edgeType: "aggregation" }, between)?.id, "r3");
+  assert.equal(chosenRelation({ label: "carries", edgeType: "association" }, between), undefined);
+  assert.equal(chosenRelation({ label: "holds", edgeType: "aggregation" }, between), undefined);
+});
+
+test("the list has a relationship drawn in two diagrams once, and tells two of one name apart", () => {
+  const types = new Map([...typeMeta, ["camera", { label: "Camera" }]]);
+  const again: PartDefEdge = { ...relations[2], id: "r3-copy" };
+  assert.deepEqual(distinctRelations([relations[1], relations[2], again], types).map((option) => [option.name, option.relations.length]), [
+    ["association, without a name", 1],
+    ["carries", 2],
+  ]);
+  const special: PartDefEdge = { ...relations[2], id: "r5", targetTypeId: "camera" };
+  assert.deepEqual(distinctRelations([relations[2], special], types).map((option) => option.name), [
+    "carries (Drone → Payload, aggregation)",
+    "carries (Drone → Camera, aggregation)",
+  ]);
 });

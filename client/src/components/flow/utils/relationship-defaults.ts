@@ -62,6 +62,58 @@ export function relationsToDraw(
   return { matches: [], turned: false, refused: known };
 }
 
+/**
+ * What a relationship of a model can be (#565): `free` when no metamodel says
+ * (its kind is chosen), else one of the metamodel's `relations` between its two
+ * elements, which may be none. `otherWay`: the names of those that lead the
+ * other way round, when there are none in its own direction.
+ */
+export type RelationChoice = { free: true } | { free: false; relations: PartDefEdge[]; otherWay: string[] };
+
+export function relationChoice(
+  sourceTypeId: string | undefined,
+  targetTypeId: string | undefined,
+  parentMap: ParentMap,
+  relations: PartDefEdge[],
+): RelationChoice {
+  const { matches, turned, refused } = relationsToDraw(sourceTypeId, targetTypeId, parentMap, relations);
+  if (matches.length === 0 && !refused) return { free: true };
+  if (!turned) return { free: false, relations: matches, otherWay: [] };
+  return { free: false, relations: [], otherWay: Array.from(new Set(matches.map((relation) => relation.label?.trim() || relation.edgeType))) };
+}
+
+/**
+ * The relations as a list to choose from: one shown in several diagrams of the
+ * metamodel stands there once, and two of the same name say between which types.
+ */
+export function distinctRelations(
+  relations: PartDefEdge[],
+  typeMetaById: Map<string, { label: string }>,
+): Array<{ name: string; relations: PartDefEdge[] }> {
+  const groups = new Map<string, PartDefEdge[]>();
+  for (const relation of relations) {
+    const key = JSON.stringify([relation.edgeType, (relation.label ?? "").trim(), relation.sourceTypeId, relation.targetTypeId]);
+    groups.set(key, [...(groups.get(key) ?? []), relation]);
+  }
+  const nameOf = (relation: PartDefEdge) => relation.label?.trim() || `${relation.edgeType}, without a name`;
+  const typeOf = (id: string) => typeMetaById.get(id)?.label || id;
+  const all = Array.from(groups.values());
+  return all.map((group) => {
+    const name = nameOf(group[0]);
+    const alone = all.every((other) => other === group || nameOf(other[0]) !== name);
+    return { name: alone ? name : `${name} (${typeOf(group[0].sourceTypeId)} → ${typeOf(group[0].targetTypeId)}, ${group[0].edgeType})`, relations: group };
+  });
+}
+
+/** Which of the relations a relationship is: the one it was made from, else the one of its name and kind, as in Validate. */
+export function chosenRelation(
+  data: { label?: string; relationId?: string; edgeType?: string } | undefined,
+  relations: PartDefEdge[],
+): PartDefEdge | undefined {
+  const byId = data?.relationId ? relations.find((relation) => metaRelationIdOf(relation.id) === data.relationId && relation.edgeType === data.edgeType) : undefined;
+  return byId ?? relations.find((relation) => relation.edgeType === data?.edgeType && (relation.label ?? "").trim() === (data?.label ?? "").trim());
+}
+
 /** What to say about a line the metamodel does not allow as it was drawn; null when there is nothing to say. */
 export function drawnNotice(
   drawn: { turned: boolean; refused: boolean },

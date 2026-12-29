@@ -449,6 +449,13 @@
   and an IPv6 network counts as one address. What a request holds is read once its user is known; compressed
   requests are not accepted. Every answer has `X-Content-Type-Options`, API answers also `Cache-Control`, and
   the local edition's pages are not shown inside other sites. The development server goes on after an error.
+- **The relationship panel asks only what counts** (#565): in a model, **Relationship** lists the relationships the
+  metamodel has between the two elements, and picking one gives the line its name, kind and attributes. Typing its
+  name does too. The kind and the Multiplicity tab, which a model does not decide, are gone there, as are the button on
+  the line that switched the kind and the kind's list in the table. Without a metamodel the kind is chosen as before.
+  **Styling** has colour and thickness, and a model's line follows the ones of its relationship in the metamodel until
+  it is given its own. Line style, arrow heads, path type and animation are no longer offered; lines that have
+  them keep them until **Remove** in the panel. **Straighten relationship** also works on a line that Auto layout drew.
 - **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
   and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
   In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a
@@ -538,6 +545,8 @@
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time
   can reach the limit: 50 tanks in a row over 24 steps are calculated, 100 are not.
+- Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
+  drawn in the usual colour again.
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
 - **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit

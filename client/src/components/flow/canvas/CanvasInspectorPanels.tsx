@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { metaRelationIdOf } from "@shared/relationships";
 import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // The panels load when first opened.
@@ -31,18 +30,16 @@ export function CanvasInspectorPanels({
   const edgePanelOpen = useDiagramStore((state) => state.edgePanelOpen);
   const closeNodePanel = useDiagramStore((state) => state.closeNodePanel);
   const closeEdgePanel = useDiagramStore((state) => state.closeEdgePanel);
-  const { availablePartDefs, availablePartDefNodes, availablePartDefEdges, configuredRelationTypes, parentMap, projectType, relationEdges } =
+  const { availablePartDefs, availablePartDefNodes, availablePartDefEdges, configuredRelationTypes, parentMap, projectType, relationChoiceBetween } =
     useDiagramModel();
 
   const node = selectedNodeId ? (nodes.find((n) => n.id === selectedNodeId) ?? null) : null;
   const edge = selectedEdgeId ? (edges.find((e) => e.id === selectedEdgeId) ?? null) : null;
 
-  // The metamodel relationship the selected relationship is made from, for the attributes it defines.
-  const edgeRelationId = (edge?.data as CustomEdgeData | undefined)?.relationId;
-  const edgeRelation = useMemo(
-    () => (edgeRelationId ? (relationEdges.find((relation) => metaRelationIdOf(relation.id) === edgeRelationId) ?? null) : null),
-    [edgeRelationId, relationEdges],
-  );
+  // What the metamodel lets the selected relationship be.
+  const edgeSource = edge ? nodes.find((candidate) => candidate.id === edge.source) : undefined;
+  const edgeTarget = edge ? nodes.find((candidate) => candidate.id === edge.target) : undefined;
+  const edgeChoice = useMemo(() => relationChoiceBetween(edgeSource, edgeTarget), [edgeSource, edgeTarget, relationChoiceBetween]);
 
   // The type the selected element is an instance of, for inherited attributes.
   const parentNodes = useMemo(() => {
@@ -88,7 +85,7 @@ export function CanvasInspectorPanels({
           onDelete={onDeleteEdge}
           allowedEdgeTypes={configuredRelationTypes}
           isModel={projectType === "instance"}
-          relation={edgeRelation}
+          choice={edgeChoice}
         />
       ) : null}
       </MountWhenOpened>
