@@ -6,6 +6,7 @@
  * rule adds is here: what it could not check, which related elements made
  * it hold, and which attributes it reads that are nowhere.
  */
+import { unlessTooMuch, Work } from "./calculation-work";
 import type { ModelRule } from "./contracts";
 import { formulaReferenceNames, frameReferences, printExpression, scopedReferences, wantedEntry, type Expr, type ReferenceExpr } from "./expression";
 import {
@@ -22,7 +23,7 @@ import {
   RelatedCalculator,
   type RelatedGraph,
 } from "./related-formula";
-import { closestName } from "./closest-name";
+import { closestName, LOOKING_FOR_NAMES } from "./closest-name";
 import type { WantedEntry } from "./value-lists";
 import { parseRuleCondition, ruleFromModelCondition } from "./rule-text";
 
@@ -49,6 +50,34 @@ const attributeOf = (element: GraphElement, name: string, wanted: WantedEntry = 
   }
 };
 
+interface SameAttributes {
+  nameOf: Map<string, string>;
+  /** Which attribute is said to be the same as which, by their ids, in both directions. */
+  same: Array<readonly [string, string]>;
+}
+const sameAttributes = new WeakMap<RelatedGraph, { byType: Map<string, SameAttributes>; work: Work }>();
+
+/** So often what is said to be the same is gone through as a matter of course: once for each type it goes on to. */
+const ROUNDS = 10;
+
+/** What the element's types say with Same as about attributes, worked out once for all elements of a type. What other types say of theirs is not about it, although an attribute may have the same name. */
+function attributesOfSameAs(element: GraphElement, graph: RelatedGraph): SameAttributes & { work: Work } {
+  const known = sameAttributes.get(graph) ?? { byType: new Map<string, SameAttributes>(), work: new Work() };
+  sameAttributes.set(graph, known);
+  const type = element.typeId ?? element.id;
+  let ofType = known.byType.get(type);
+  if (!ofType) {
+    const types = typesOf(element, graph.typeParents);
+    const sameAs = (graph.sameAs ?? []).filter((pair) => types.has(pair.types[0]));
+    ofType = {
+      nameOf: new Map(sameAs.flatMap((pair) => pair.attributes.flat().map(({ id, name }) => [id, name] as const))),
+      same: sameAs.flatMap((pair) => pair.same.flatMap(([a, b]) => [[a, b], [b, a]] as const)),
+    };
+    known.byType.set(type, ofType);
+  }
+  return { ...ofType, work: known.work };
+}
+
 /**
  * An element as a rule for `target` sees it. One the rule reaches only
  * because its type is Same as the rule's (#382) is read by the rule's names:
@@ -57,32 +86,41 @@ const attributeOf = (element: GraphElement, name: string, wanted: WantedEntry = 
  * checked for it, where "is not set" would report every such element.
  */
 export function asRuleSeesIt(element: GraphElement, target: string | undefined, condition: Expr | null, graph: RelatedGraph | null | undefined): GraphElement {
-  const { sameAs: everySameAs, typeParents, generalizations, typeNames } = graph ?? {};
-  if (!condition || !target || !everySameAs || !typeParents || isOfTargetType(element, target, generalizations, typeNames)) return element;
-  // What other types say of theirs is not about this element, although an attribute may have the same name.
-  const types = typesOf(element, typeParents);
-  const sameAs = everySameAs.filter((pair) => types.has(pair.types[0]));
+  if (!condition || !target || !graph?.sameAs || !graph.typeParents || isOfTargetType(element, target, graph.generalizations, graph.typeNames)) return element;
   const attributes = [...element.attributes];
   const has = (name: string) => !!attributeOf({ ...element, attributes }, name);
   const byId = (id: string) => `${ATTRIBUTE_ID_PREFIX}${id}`;
-  const nameOf = new Map(sameAs.flatMap((pair) => pair.attributes.flat().map(({ id, name }) => [id, name] as const)));
+  const { nameOf, same, work } = attributesOfSameAs(element, graph);
+  /** What stands for an attribute, by its id. */
+  const standIns = new Map<string, GraphAttribute>();
   const standFor = (own: GraphAttribute, id: string) => {
     const name = nameOf.get(id) ?? own.name;
-    attributes.push({ ...own, id, name: has(name) ? `${name} (${element.type})` : name });
+    const standIn = { ...own, id, name: has(name) ? `${name} (${element.type})` : name };
+    attributes.push(standIn);
+    standIns.set(id, standIn);
   };
-  // Pair by pair until nothing is added: Same as goes on from type to type.
-  for (let before = -1; before < attributes.length; ) {
-    before = attributes.length;
-    for (const pair of sameAs) {
-      for (const [a, b] of pair.same) {
-        for (const [from, to] of [[a, b], [b, a]]) {
-          if (has(byId(to))) continue;
-          const own = attributeOf({ ...element, attributes }, byId(from)) ?? attributeOf(element, nameOf.get(from) ?? "");
-          if (own) standFor(own, to);
-        }
-      }
-    }
+  // Looked up once for each: the pairs are gone through again and again.
+  const ownById = new Map<string, GraphAttribute | null>();
+  const ownByName = new Map<string, GraphAttribute | null>();
+  for (const [id] of same) {
+    if (ownById.has(id)) continue;
+    ownById.set(id, attributeOf(element, byId(id)));
+    ownByName.set(id, attributeOf(element, nameOf.get(id) ?? ""));
   }
+  // Pair by pair until nothing is added: Same as goes on from type to type.
+  let left = same.filter(([, to]) => !ownById.get(to));
+  unlessTooMuch(() => {
+    for (let round = 0, before = -1; before < standIns.size; round += 1) {
+      before = standIns.size;
+      if (round >= ROUNDS) work.spend(left.length / 10);
+      left = left.filter(([from, to]) => {
+        if (standIns.has(to)) return false;
+        const own = ownById.get(from) ?? standIns.get(from) ?? ownByName.get(from);
+        if (own) standFor(own, to);
+        return !own;
+      });
+    }
+  }, undefined);
   const reads = [
     ...formulaReferenceNames(condition),
     ...scopedReferences(condition).flatMap((reference) => (reference.within === null ? [reference.name] : [])),
@@ -212,7 +250,7 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
         addUncalculated(node, related);
         return;
       case "quantified":
-        for (const candidate of calculator.phraseElements(node, focus, element).undecided) {
+        for (const candidate of unlessTooMuch(() => calculator.phraseElements(node, focus, element).undecided, [])) {
           walk(node.path[0].where, candidate);
           walk(node.has, candidate);
         }
@@ -276,7 +314,7 @@ export function ruleWitnesses(condition: Expr | null, element: GraphElement, cal
       case "quantified": {
         if (node.quantifier === "none") return;
         const { has } = node;
-        for (const candidate of calculator.phraseElements(node, element).matching) {
+        for (const candidate of unlessTooMuch(() => calculator.phraseElements(node, element).matching, [])) {
           if (found.has(candidate.id)) continue;
           const values: string[] = [];
           if (has) compared(has, candidate, values);
@@ -299,6 +337,14 @@ export type UnknownRuleAttribute = { name: string; related: boolean; suggestion:
 
 const FIELD_NAMES = new Set(["name", "type", "description"]);
 const attributeKey = (name: string) => name.trim().toLowerCase();
+
+/** What looking for misspelt names in a model took so far, for all its rules together. */
+const looking = new WeakMap<GraphElement[], Work>();
+function lookingIn(elements: GraphElement[]): Work {
+  const work = looking.get(elements) ?? new Work(LOOKING_FOR_NAMES);
+  looking.set(elements, work);
+  return work;
+}
 
 /**
  * The attributes a rule's condition reads that no element it looks at has
@@ -336,7 +382,7 @@ export function unknownRuleAttributes(
     if (!key || key.startsWith(ATTRIBUTE_ID_PREFIX) || (related && FIELD_NAMES.has(key)) || found.has(key)) return;
     const known = related ? everywhere() : own;
     if (known.has(key)) return;
-    found.set(key, { name: reference.name.trim(), related, suggestion: closestName(reference.name, known.values()) });
+    found.set(key, { name: reference.name.trim(), related, suggestion: closestName(reference.name, known.values(), lookingIn(graph.elements)) });
   };
   const walk = (node: Expr | null, inPhrase: boolean) => {
     if (!node) return;

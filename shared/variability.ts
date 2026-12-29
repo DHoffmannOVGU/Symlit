@@ -359,6 +359,9 @@ function chooseFor(choices: OptionChoice[], chosen: ReadonlySet<string>): Option
   return choices.find((choice) => evaluatePresence(parsePresence(choice.when), chosen)) ?? null;
 }
 
+/** How many elements, and how many relationships, repeating makes of a pattern at most. */
+export const MAX_COPIES = 10_000;
+
 /** How often an element is copied, by option: `12 if "12 modules"; 9 if "9 modules"; 8`. */
 export function parseRepeat(text: string | null | undefined): Array<{ count: number; when: string }> {
   return entriesOf(text ?? "").map((entry) => {
@@ -485,6 +488,10 @@ export function configurePattern<
   if (Array.from(counts.values()).every((count) => count === 1) && kept.every((node) => !hasOptionSettings(node.data))) {
     return { nodes: kept, edges: keptEdges };
   }
+  const tooMany = () => {
+    throw new PresenceSyntaxError(`Repeat: this makes more than ${MAX_COPIES} elements or relationships. Repeat fewer, or nest them less deep`);
+  };
+  let copied = 0;
   /** The ids of an element's copies: one per repeat, and per copy of what it is nested in. */
   const copyIds = new Map<string, Array<{ id: string; parentId: string | null; n: number; count: number }>>();
   const copiesOf = (node: N, depth = 0): Array<{ id: string; parentId: string | null; n: number; count: number }> => {
@@ -493,6 +500,9 @@ export function configurePattern<
     const parent = node.parentId && keptIds.has(node.parentId) ? byId.get(node.parentId)! : undefined;
     const parents = parent && depth < 50 ? copiesOf(parent, depth + 1) : [{ id: "", parentId: null, n: 1, count: 1 }];
     const count = counts.get(node.id) ?? 1;
+    // An element repeated inside a repeated one multiplies.
+    copied += parents.length * count;
+    if (copied > MAX_COPIES) tooMany();
     const result = parents.flatMap((parentCopy, parentIndex) =>
       Array.from({ length: count }, (_, index) => ({
         // The first copy keeps the pattern element's id, so that updates and slots find it.
@@ -525,9 +535,12 @@ export function configurePattern<
     });
   });
   // A relationship goes with each copy of its ends; between two repeated elements, copy i to copy i.
+  let connected = 0;
   const edges: E[] = keptEdges.flatMap((edge) => {
     const sources = copyIds.get(edge.source) ?? [{ id: edge.source, parentId: null, n: 1, count: 1 }];
     const targets = copyIds.get(edge.target) ?? [{ id: edge.target, parentId: null, n: 1, count: 1 }];
+    connected += sources.length > 1 && sources.length === targets.length ? sources.length : sources.length * targets.length;
+    if (connected > MAX_COPIES) tooMany();
     const pairs: Array<[string, string]> =
       sources.length > 1 && targets.length > 1
         ? sources.length === targets.length

@@ -514,6 +514,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- **How much a model may calculate** has a limit, far above the largest models built so far. Beyond it Validate
+  says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
+  a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time
+  can reach the limit: 50 tanks in a row over 24 steps are calculated, 100 are not.
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
 - **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit
