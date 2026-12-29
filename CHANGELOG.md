@@ -415,6 +415,13 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **Comparisons** (`=`, `<` and the others, in rules, `where` and `if`) work the
+  same whether a side is entered, written in the condition or calculated. A
+  number equals the same number written differently: `[width] = 0.3` holds for
+  an entered 0.30. Two texts stay texts ("1.10" is not "1.1"). A calculated
+  number is compared as it is shown, and an entered one it is compared with is
+  rounded alike. A text compared with a calculation by `=` or `!=` has an
+  answer instead of "could not be checked".
 - **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
   and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
   In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a

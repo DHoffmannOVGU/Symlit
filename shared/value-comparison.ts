@@ -96,13 +96,15 @@ export function assertOrdered(rawValue: unknown, rawExpected: string | undefined
 /**
  * Whether a value satisfies a comparison. `type` is the attribute's kind when
  * the value is an attribute's: a multiselect compares its chosen options, and
- * a Yes/No value equals yes, no, true or false alike.
+ * a Yes/No value equals yes, no, true or false alike. `expectedType` is the
+ * same for the other side. Either being a number makes = and != compare numbers.
  */
 export function compareValue(
   rawValue: unknown,
   operator: ComparisonOperator,
   rawExpected: string | undefined,
   type?: string,
+  expectedType?: string,
 ): boolean {
   const expected = rawExpected?.trim() ?? "";
   if (!OPERATORS_WITHOUT_VALUE.includes(operator) && !expected) return false;
@@ -115,15 +117,18 @@ export function compareValue(
     type === "boolean" &&
     ((TRUE_WORDS.includes(lowerValue) && TRUE_WORDS.includes(lowerExpected)) ||
       (FALSE_WORDS.includes(lowerValue) && FALSE_WORDS.includes(lowerExpected)));
+  // A number equals the same number written differently (0.30 and 0.3); two texts stay texts ("1.10" is not "1.1").
+  const sameNumber = (type === "number" || expectedType === "number") && value !== "" && Number.isFinite(Number(value)) && Number(value) === Number(expected);
+  const same = sameTruth || sameNumber || sameDate(value, expected) || lowerValue === lowerExpected;
   switch (operator) {
     case "exists":
       return value.length > 0;
     case "missing":
       return value.length === 0;
     case "equals":
-      return sameTruth || sameDate(value, expected) || lowerValue === lowerExpected;
+      return same;
     case "not-equals":
-      return !sameTruth && !sameDate(value, expected) && lowerValue !== lowerExpected;
+      return !same;
     case "contains":
       return lowerValue.includes(lowerExpected);
     case "is-true":
