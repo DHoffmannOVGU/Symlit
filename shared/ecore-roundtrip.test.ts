@@ -24,6 +24,9 @@ const sources = (file: ProjectFileInput) => {
   return { main: asSource(parsed), referenced: (parsed.referencedMetamodels ?? []).map(asSource) };
 };
 
+/** Without the comments at the top, which count what a file leaves out. */
+const strip = (xml: string) => xml.replace(/<!--.*-->\n/g, "");
+
 const templates = path.resolve(import.meta.dirname, "../server/templates");
 const templateBundles = readdirSync(templates)
   .filter((name) => name.endsWith(".json"))
@@ -59,7 +62,6 @@ test("a model comes back from its XMI export unchanged", () => {
   // The metamodels come along and export as before; the model exports as before,
   // except for what the first export already left out (and counted).
   assert.equal(metamodelToEcore(referenced[0], referenced.slice(1)), withoutSameAs(ecore));
-  const strip = (xmi: string) => xmi.replace(/<!--.*-->\n/g, "");
   assert.equal(strip(modelToXmi(main, referenced)), strip(first));
 });
 
@@ -80,11 +82,11 @@ for (const template of templateBundles.filter((entry) => metamodelsOf(entry).len
     const [metamodelSource, ...rest] = metamodelsOf(template);
     const ecore = metamodelToEcore(metamodelSource, rest);
     const back = sources(ecoreToProjectFile(ecore).file);
-    assert.equal(metamodelToEcore(back.main, back.referenced), ecore);
+    assert.equal(strip(metamodelToEcore(back.main, back.referenced)), strip(ecore));
     if (template.main.project.projectType !== "instance") return;
     const xmi = modelToXmi(template.main, template.referenced);
     const model = sources(xmiToProjectFile(xmi, ecore, template.main.project.name).file);
-    assert.equal(modelToXmi(model.main, model.referenced), xmi);
+    assert.equal(strip(modelToXmi(model.main, model.referenced)), strip(xmi));
   });
 }
 
@@ -202,4 +204,53 @@ test("a check comes back with its text and the relationship it follows (#299)", 
   const [copy] = (back.views[0].nodes[0].data as { attributes: Array<Record<string, unknown>> }).attributes;
   assert.equal(copy.formula, "[noise] <= 40 dB");
   assert.equal(copy.value, "");
+});
+
+test("ranges, unique, start values, metadata and tag colours come back; what has no place is said (#388)", () => {
+  const source = {
+    project: { id: 7, name: "Wines", projectType: "metamodel", sheets: [{}, {}] },
+    views: [{
+      name: "Types",
+      modelRules: [{ id: "r", name: "Sweet", enabled: true, targetType: "node:wine", expression: "[sugar] > 50", outcome: { kind: "tag", label: "sweet", color: "#aa3377" } }],
+      nodes: [{
+        id: "wine", type: "partdef", position: { x: 0, y: 0 },
+        data: {
+          label: "Wine", type: "Object",
+          attributes: [
+            { id: "sugar", name: "sugar", type: "number", unit: "g/L", value: "", range: { min: "0", max: "12", maxExclusive: true } },
+            { id: "lot", name: "lot", type: "string", unit: "", value: "", unique: true },
+            { id: "from", name: "from", type: "date", unit: "", value: "2026-01-01", metadata: [{ key: "Source", value: "EU 1308/2013" }] },
+            { id: "twice", name: "twice", type: "derived", unit: "g/L", formula: "[attr:sugar] * 2", value: "" },
+          ],
+        },
+      }],
+      edges: [],
+    }],
+  } as unknown as EcoreSourceProject;
+  const ecore = metamodelToEcore(source);
+  const imported = ecoreToProjectFile(ecore);
+  assert.deepEqual(imported.notes, ['Not in the file: 2 sheets of "Wines" left out.']);
+  const view = sources(imported.file).main.views[0];
+  const attributes = (view.nodes[0].data as { attributes: Array<Record<string, unknown>> }).attributes;
+  assert.deepEqual(attributes[0].range, { min: "0", max: "12", maxExclusive: true });
+  assert.equal(attributes[1].unique, true);
+  assert.equal(attributes[2].value, "2026-01-01");
+  assert.deepEqual(attributes[2].metadata, [{ key: "Source", value: "EU 1308/2013" }]);
+  assert.deepEqual((view.modelRules as ModelRule[])[0].outcome, { kind: "tag", label: "sweet", color: "#aa3377" });
+
+  // An element's own: its copies have ids of their own, and a formula that only names them is still the type's.
+  const copy = (id: string, more: object) => {
+    const type = attributes.find((attribute) => attribute.id === id)!;
+    return { ...type, id: `own-${id}`, inheritedFrom: { nodeId: "mm:7:wine", attrId: id }, ...more };
+  };
+  const wine = (id: string, own: object[]) => ({ id, type: "part", data: { label: id, type: "Wine", typeId: "mm:7:wine", attributes: own } });
+  const asTheType = wine("Brut", [copy("sugar", { value: "8" }), copy("from", {}), copy("twice", { formula: "[attr:own-sugar] * 2" })]);
+  const changed = wine("Sec", [copy("sugar", { value: "20", range: { max: "35" }, metadata: [{ key: "Source", value: "Lab" }] }), copy("twice", { formula: "[attr:own-sugar] * 3" })]);
+  const cellar = (nodes: object[], more: object = {}) =>
+    ({ project: { id: 8, name: "Cellar", projectType: "instance", referencedMetamodels: [7], ...more }, views: [{ name: "Rack", nodes, edges: [] }] }) as unknown as EcoreSourceProject;
+  assert.doesNotMatch(modelToXmi(cellar([asTheType]), [source]), /left out/);
+  const { notes } = xmiToProjectFile(modelToXmi(cellar([asTheType, changed], { balanceSpaces: [{}] }), [source]), ecore, "Cellar", { metamodelsExist: true });
+  assert.deepEqual(notes, [
+    'Not in the file: The metadata (such as the source) of 1 value left out. The range of 1 attribute left out: it is not the one its type gives. The formula of 1 attribute left out: it is not the one its type gives. 1 balance space of "Cellar" left out.',
+  ]);
 });

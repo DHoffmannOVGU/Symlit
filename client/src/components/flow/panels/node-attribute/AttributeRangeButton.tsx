@@ -2,10 +2,13 @@ import { useState } from "react";
 import { MoveHorizontal } from "lucide-react";
 import { cleanRange, convertedRange, rangeForUnit, rangeText, type AttributeRange } from "@shared/attribute-range";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { NumberInput } from "@/components/ui/number-input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { readNumber } from "@/lib/number-text";
 import { cn } from "@/lib/utils";
+
+type RangeDraft = { min: string; max: string } & Pick<AttributeRange, "unit" | "minExclusive" | "maxExclusive">;
 
 interface AttributeRangeButtonProps {
   attributeName: string;
@@ -27,7 +30,7 @@ const rounded = (bound: string | undefined) => (bound === undefined ? "" : Strin
  */
 export function AttributeRangeButton({ attributeName, range, unit, index, onChange }: AttributeRangeButtonProps) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<{ min: string; max: string; unit?: string }>({ min: "", max: "" });
+  const [draft, setDraft] = useState<RangeDraft>({ min: "", max: "" });
   const shown = rangeText(range, unit);
   const unread = (field: "min" | "max") => readNumber(draft[field]).problem !== undefined;
   // A bound that is not a number, which its field says, stays what it was.
@@ -42,23 +45,35 @@ export function AttributeRangeButton({ attributeName, range, unit, index, onChan
   const useOwnUnit = () =>
     setDraft((previous) =>
       converted
-        ? { min: rounded(converted.min), max: rounded(converted.max) }
-        : { min: previous.min, max: previous.max },
+        ? { ...previous, min: rounded(converted.min), max: rounded(converted.max), unit: undefined }
+        : { ...previous, unit: undefined },
     );
 
-  const bound = (field: "min" | "max", label: string) => (
-    <label className="flex items-center gap-2 text-xs">
-      <span className="w-16 shrink-0 text-muted-foreground">{label}</span>
-      <NumberInput
-        value={draft[field]}
-        onValueChange={(value) => setDraft((previous) => ({ ...previous, [field]: value }))}
-        className="h-7 text-xs"
-        aria-label={`${label} of ${attributeName || "attribute"}`}
-        data-testid={`input-range-${field}`}
-      />
-      <span className="w-10 shrink-0 text-muted-foreground">{draft.unit ?? own}</span>
-    </label>
-  );
+  const bound = (field: "min" | "max", label: string) => {
+    const exclusive = `${field}Exclusive` as const;
+    return (
+      <div className="flex items-center gap-2 text-xs">
+        <span className="w-16 shrink-0 text-muted-foreground">{label}</span>
+        <NumberInput
+          value={draft[field]}
+          onValueChange={(value) => setDraft((previous) => ({ ...previous, [field]: value }))}
+          className="h-7 text-xs"
+          aria-label={`${label} of ${attributeName || "attribute"}`}
+          data-testid={`input-range-${field}`}
+        />
+        <span className="w-10 shrink-0 truncate text-muted-foreground">{draft.unit ?? own}</span>
+        <label className="flex shrink-0 items-center gap-1" title={field === "min" ? "The value has to be above it: it is not in the range itself" : "The value has to be below it: it is not in the range itself"}>
+          <Checkbox
+            checked={draft[exclusive] === true}
+            onCheckedChange={(checked) => setDraft((previous) => ({ ...previous, [exclusive]: checked === true ? true : undefined }))}
+            aria-label={`${label} of ${attributeName || "attribute"} is not in the range itself`}
+            data-testid={`checkbox-range-${field}-exclusive`}
+          />
+          {field === "min" ? "above" : "below"}
+        </label>
+      </div>
+    );
+  };
 
   return (
     <Popover
@@ -66,7 +81,7 @@ export function AttributeRangeButton({ attributeName, range, unit, index, onChan
       onOpenChange={(next) => {
         if (next) {
           const current = cleanRange(range);
-          setDraft({ min: current?.min ?? "", max: current?.max ?? "", unit: current?.unit });
+          setDraft({ ...current, min: current?.min ?? "", max: current?.max ?? "" });
         } else apply();
         setOpen(next);
       }}
@@ -84,11 +99,11 @@ export function AttributeRangeButton({ attributeName, range, unit, index, onChan
           <MoveHorizontal className="h-3.5 w-3.5" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 space-y-2 p-3" data-testid={`attribute-range-${index}`}>
+      <PopoverContent align="end" className="w-80 space-y-2 p-3" data-testid={`attribute-range-${index}`}>
         <p className="text-xs font-medium">Range of {attributeName ? `"${attributeName}"` : "this attribute"}</p>
         <p className="text-[11px] text-muted-foreground">
           The lowest and highest value it may take. Formulas and rules keep using the value itself; Validate says when it
-          lies outside. Leave a bound empty for none.
+          lies outside. Leave a bound empty for none, and tick above or below where the bound itself is not allowed.
         </p>
         {bound("min", "Lowest")}
         {bound("max", "Highest")}

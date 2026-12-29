@@ -1,4 +1,6 @@
 import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
+import { cleanMetadata } from "./attribute-metadata";
+import { canHaveRange, cleanRange } from "./attribute-range";
 import { formatMultiselectValue } from "./attribute-values";
 import { ROOT_CLASS, STYLE_KEYS, SYMLIT_SOURCE } from "./ecore-export";
 import { readProjectSymbols } from "./symbols";
@@ -208,6 +210,26 @@ const NUMBER_TYPES = new Set([
   "EShort", "EShortObject", "EByte", "EByteObject", "EBigDecimal", "EBigInteger",
 ]);
 
+const jsonOf = (written: string | undefined): unknown => {
+  try {
+    return written ? JSON.parse(written) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * What a file Symlit wrote says it leaves out, from the comments at its top:
+ * the person importing it reads the notes, not the file (#388).
+ */
+function leftOutNotes(file: string): string[] {
+  const head = file.slice(0, 20_000);
+  const start = head.search(/<[A-Za-z]/);
+  const notes = Array.from(head.slice(0, start === -1 ? head.length : start).matchAll(/<!-- ([^\n]*?) -->/g), (match) => match[1])
+    .filter((note) => /\bleft out\b/.test(note));
+  return notes.length > 0 ? [`Not in the file: ${notes.join(" ")}`] : [];
+}
+
 interface AttributeInfo {
   ecoreName: string;
   raw: Rec;
@@ -231,7 +253,7 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo, work
       type = NUMBER_TYPES.has(dataType) ? "number" : dataType === "EBoolean" || dataType === "EBooleanObject" ? "boolean" : dataType === "EDate" ? "date" : "string";
     }
   }
-  let value = feature.attributes.defaultValueLiteral ?? "";
+  let value = feature.attributes.defaultValueLiteral ?? details.start ?? "";
   if (enumInfo && value) value = enumInfo.literals.find((literal) => literal.name === value || literal.original === value)?.original ?? value;
   const raw: Rec = {
     id: details.id || `attr_${owner.pkg.key}_${owner.name}_${ecoreName}`,
@@ -245,6 +267,11 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo, work
   if (isCheckKind(type)) raw.value = "";
   if (details.checkRelationship) raw.checks = { relationship: details.checkRelationship, direction: details.checkDirection === "incoming" ? "incoming" : "outgoing" };
   if (enumInfo) raw.options = enumInfo.literals.map((literal) => literal.original);
+  if (details.unique === "true") raw.unique = true;
+  const range = canHaveRange(type) ? cleanRange(jsonOf(details.range)) : undefined;
+  if (range) raw.range = range;
+  const metadata = cleanMetadata(jsonOf(details.metadata));
+  if (metadata.length > 0) raw.metadata = metadata;
   const description = documentationOf(feature);
   if (description) raw.description = description;
   return { ecoreName, raw, literals: enumInfo?.literals };
@@ -630,7 +657,7 @@ function build(ecore: string, work: ImportWork): Built {
         name,
         enabled: details.enabled !== "false",
         targetType: targetOf(name, details.target, about),
-        outcome: outcomeOf(details.outcome),
+        outcome: outcomeOf(details.outcome, details.colour),
       };
       if (condition.trim().startsWith("{")) {
         try {
@@ -663,9 +690,9 @@ function build(ecore: string, work: ImportWork): Built {
   return { model, projects, attributes, references, supers };
 }
 
-function outcomeOf(text: string | undefined): Rec {
+function outcomeOf(text: string | undefined, colour?: string): Rec {
   const tag = /^tag:\s*(.+)$/.exec(text ?? "");
-  if (tag) return { kind: "tag", label: tag[1].trim() };
+  if (tag) return { kind: "tag", label: tag[1].trim(), ...(colour ? { color: colour } : {}) };
   const issue = /^issue \((warning|error)\):?\s*(.*)$/.exec(text ?? "");
   if (issue) return { kind: "issue", severity: issue[1], ...(issue[2].trim() ? { message: issue[2].trim() } : {}) };
   return { kind: "issue", severity: "warning" };
@@ -685,7 +712,7 @@ export function ecoreToProjectFile(ecore: string): ImportedFile {
   if (main.views!.length === 0) main.views = [{ name: DEFAULT_DIAGRAM, nodes: [], edges: [], modelRules: [] }];
   return {
     file: { export: { version: 1 }, ...main, ...(others.length > 0 ? { referencedMetamodels: others } : {}) },
-    notes: built.model.notes,
+    notes: [...leftOutNotes(ecore), ...built.model.notes],
   };
 }
 
@@ -731,7 +758,8 @@ export function xmiToProjectFile(
   const work = options.work ?? newWork();
   const built = build(ecore, work);
   const { model } = built;
-  const notes = [...model.notes];
+  // What the metamodels' file leaves out matters where they come from it.
+  const notes = [...leftOutNotes(xmi), ...(options.metamodelsExist ? [] : leftOutNotes(ecore)), ...model.notes];
   let rootElement: XmlElement;
   try {
     rootElement = parseXml(xmi);

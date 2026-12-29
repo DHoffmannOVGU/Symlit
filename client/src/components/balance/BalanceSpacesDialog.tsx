@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { isNumericKind } from "@shared/attribute-kinds";
@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 import { TIME_UNITS, TIME_UNIT_KEYS, type TimeUnit } from "@shared/time-units";
 import { BalanceCurves } from "./BalanceCurves";
 import { balanceLine } from "./BalanceSpaceFrames";
-import { diagramSelection } from "./balance-selection";
+import { diagramSelection, type BalanceSpaceStart } from "./balance-selection";
 
 /*
  * Balance spaces (shared/balance-spaces.ts): which elements a space holds and
@@ -44,9 +44,11 @@ export interface BalanceSpacesDialogProps {
   onSaveDiagram?: () => void;
   /** The space to show when the dialog opens (the frame that was clicked). */
   initialSpaceId?: string;
+  /** Opens with a new space that begins with this (a Stock that is in none, #552). */
+  start?: BalanceSpaceStart;
 }
 
-export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, onSaveDiagram, initialSpaceId }: BalanceSpacesDialogProps) {
+export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, onSaveDiagram, initialSpaceId, start }: BalanceSpacesDialogProps) {
   const queryClient = useQueryClient();
   const { data: project } = useProject(projectId);
   const spaces = useMemo(() => readBalanceSpaces(project?.balanceSpaces), [project?.balanceSpaces]);
@@ -71,7 +73,13 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, on
       setSelectedId(space.id);
     },
   });
-  const { draft } = editing;
+  const { draft, start: startEditing } = editing;
+  const started = useRef<BalanceSpaceStart | undefined>(undefined);
+  useEffect(() => {
+    if (!open || !canEdit || !start || started.current === start) return;
+    started.current = start;
+    startEditing({ id: newBalanceSpaceId(), quantities: [], ...start }, projectId, true);
+  }, [canEdit, open, projectId, start, startEditing]);
 
   // The model's elements, to choose the members from.
   const graphQuery = useQuery({
@@ -532,7 +540,7 @@ export function BalanceView({ balance, narrow = false, unsaved = false }: { bala
         </p>
       ) : null}
       {balance.time && balance.curves?.length ? <BalanceCurves curves={balance.curves} time={balance.time} narrow={narrow} /> : null}
-      {balance.quantities.length === 0 ? (
+      {balance.quantities.length === 0 && !balance.curves?.length ? (
         <p className="text-sm text-muted-foreground">
           Nothing is balanced yet.
           {balance.candidates.length > 0 ? ` Attributes found at the edge: ${balance.candidates.slice(0, 8).join(", ")}.` : ""}

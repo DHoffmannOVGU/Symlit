@@ -19,6 +19,18 @@
 - **On and off with two levels** (#474): a Stock can switch,
   `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
   off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
+- **Rows from a spreadsheet become elements** (part of #489): **Paste rows from a spreadsheet** under the table takes
+  rows copied in Excel. Columns go to attributes by their headings, or as chosen; units in a heading or a cell are
+  converted, and a cell that cannot be read is named and stays empty.
+- **A range can leave out its bound** (#445): "below 12 g/L" does not take 12, so that neighbouring bands do not overlap.
+  Stored as `minExclusive` and `maxExclusive` with the range.
+- **From a Stock to its curve** (#552): a Stock that is in no balance space has a button that opens one around its
+  element, over a time span in the unit of its rate. Under curves, the dialog no longer says that nothing is balanced.
+- **The way to a value for each entry** (part of #537): the attribute's editor says what an attribute holds also before
+  there is a list, and where lists are made.
+- **Ecore and XMI keep more, and say what they leave out** (#388): ranges, *unique*, metadata, the date or lookup table an
+  attribute starts with, and the colours of tag rules come back from an Ecore file. What has no place in the files, such
+  as sheets or a model's sources, is counted at their top and named when they are imported.
 - **Model elements as an Excel list** (#606): **Export project** has *Model elements (Excel)*, a row for each
   element and a column for each attribute, headed with its name and unit. The elements CSV has the same columns,
   in front; ids, positions and the attributes as JSON now stand at the end. API: format `elements-xlsx`.

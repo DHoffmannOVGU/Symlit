@@ -5,7 +5,7 @@ import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { newNodeId } from "@/lib/ids";
 import { applyTypeStyle, pickElementStyle } from "@/lib/element-style";
 import { attributesForElementOfType } from "@/lib/type-attributes";
-import type { DiagramNode } from "../types";
+import type { DiagramNode, NodeData } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { estimatedWidth, NODE_HEIGHT, NODE_WIDTH, nodeSize } from "../utils/node-size";
@@ -40,6 +40,17 @@ function freeSpotInView(center: { x: number; y: number }, size: { width: number;
   const [start, end] = [toFlow({ x: area.left, y: area.top }), toFlow({ x: area.right, y: area.bottom })];
   const view = { ...start, width: end.x - start.x, height: end.y - start.y };
   return freeSpot(center, size, occupied, NEW_ELEMENT_GAP, view) ?? freeSpot(center, size, occupied, undefined, view);
+}
+
+/** What a new element of a type starts with: the type's style, and copies of its attributes and of those of the types it specializes. */
+export function startOfType(
+  data: NodeData,
+  typeId: string,
+  { availablePartDefNodes, parentMap, partDefStyleById }: Pick<ReturnType<typeof useDiagramModel>, "availablePartDefNodes" | "parentMap" | "partDefStyleById">,
+  otherStyle: Pick<AddElementOptions, "icon" | "color"> = {},
+): NodeData {
+  const style = partDefStyleById.get(typeId) ?? otherStyle;
+  return { ...applyTypeStyle(data, pickElementStyle(style)), attributes: attributesForElementOfType(typeId, availablePartDefNodes, parentMap) };
 }
 
 /** Adds a new element to the open diagram (undoable) and gives its id. */
@@ -113,11 +124,7 @@ export function useAddElement() {
         },
       };
       if (options?.typeId) {
-        // A typed element starts out matching its type's style.
-        const style = partDefStyleById.get(options.typeId) ?? { icon: options.icon, color: options.color };
-        node.data = applyTypeStyle(node.data, pickElementStyle(style));
-        // ...and with copies of its type's attributes, and of the types that type specializes.
-        node.data.attributes = attributesForElementOfType(options.typeId, availablePartDefNodes, parentMap);
+        node.data = startOfType(node.data, options.typeId, { availablePartDefNodes, parentMap, partDefStyleById }, { icon: options.icon, color: options.color });
         if (!availablePartDefNodes.some((type) => type.id === options.typeId)) awaitingType.current.set(id, options.typeId);
       }
 
