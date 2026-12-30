@@ -18,7 +18,7 @@
  *   unary      := "-" unary | power
  *   power      := primary ["^" unary]
  *   primary    := number | "text" | yes | no | true | false
- *               | ["own"] ("[attribute]" | name | type | description)
+ *               | ["own"] ("[attribute]" | name | type | description | instances)
  *               | "above" "[attribute]"   (in a sheet's column)
  *               | function "(" [expression ("," expression)*] ")"
  *               | "if" "(" expression "," expression "," expression ")"
@@ -44,6 +44,10 @@
  * the related element. `own [x]` reads the element the formula or rule
  * belongs to from anywhere. `above [x]`, in a sheet's column, reads the
  * nearest level above in the same row that has the attribute (#342).
+ *
+ * `instances` is how many an element stands for, by the quantities on the
+ * relationships to its wholes (#316): 116 for a rack drawn once that a module
+ * consists of ×116.
  *
  * `of "feeds"` takes the elements one step away; `along "feeds"` those any
  * number of steps away, each once, so that it ends on a ring (#147). Several
@@ -163,6 +167,8 @@ export type Expr =
   | ReferenceExpr
   /** `name`, `type`, `description`, `own name`: the element's name, type or description. */
   | { kind: "field"; scope: "focus" | "own"; field: ElementField }
+  /** `instances`, `own instances`: how many the element stands for in the whole model (RelatedCalculator.instancesOf). */
+  | InstancesExpr
   | { kind: "negate"; operand: Expr }
   | { kind: "binary"; operator: "+" | "-" | "*" | "/" | "^"; left: Expr; right: Expr }
   /** A function over values. `count([zones])`, `lowest([x])` and `highest([x])` are calls on one reference. */
@@ -218,6 +224,10 @@ export type Expr =
 export type SpanFunction = "min" | "max" | "avg" | "total";
 /** An expression about a balance space's span. */
 export type TimeExpr = Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>;
+export interface InstancesExpr {
+  kind: "instances";
+  scope: "focus" | "own";
+}
 export type StockExpr = Extract<Expr, { kind: "stock" }>;
 export type FieldExpr = Extract<Expr, { kind: "field" }>;
 export type CallExpr = Extract<Expr, { kind: "call" }>;
@@ -257,6 +267,7 @@ const QUANTIFIER_WORDS: ReadonlyMap<string, Quantifier> = new Map([
   ["no", "none"],
 ]);
 const FIELD_WORDS: ReadonlySet<string> = new Set<ElementField>(["name", "type", "description"]);
+const INSTANCES_WORD = "instances";
 const TRUTH_WORDS: ReadonlySet<string> = new Set<TruthWord>(["yes", "no", "true", "false"]);
 /** `average` is accepted for `avg`. */
 const FUNCTION_ALIASES: ReadonlyMap<string, string> = new Map([["average", "avg"]]);
@@ -493,7 +504,12 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
         position += 1;
         return { kind: "field", scope: "own", field: wordOf(next) as ElementField };
       }
-      throw new Error("After own comes an attribute in square brackets, name, type or description: own [mass].");
+      if (isWord(next, INSTANCES_WORD) && !isSymbol(peek(1), "(")) {
+        needsRelated();
+        position += 1;
+        return { kind: "instances", scope: "own" };
+      }
+      throw new Error("After own comes an attribute in square brackets, name, type, description or instances: own [mass].");
     }
     // source [level], target [level], link [share]: a relationship's ends, and the relationship followed.
     if (lower === "source" || lower === "target" || lower === "link") {
@@ -531,6 +547,10 @@ function read(text: string, tokens: FormulaToken[], place: Place, related: boole
       return overTime("total", value);
     }
     if (FIELD_WORDS.has(lower) && !called) return { kind: "field", scope: "focus", field: lower as ElementField };
+    if (lower === INSTANCES_WORD && !called) {
+      needsRelated();
+      return { kind: "instances", scope: "focus" };
+    }
     if (TRUTH_WORDS.has(lower) && !called) return { kind: "truth", value: lower as TruthWord };
     if (lower === "if") {
       if (!called) throw new Error(`"${token.value}" needs its values in parentheses: ${IF_SIGNATURE}`);
@@ -1046,6 +1066,8 @@ export function printExpression(node: Expr): string {
         return `${current.scope === "focus" ? "" : `${current.scope} `}[${current.name}]${current.picked ? ` for ${quoteText(current.picked.entry)}` : ""}`;
       case "field":
         return current.scope === "own" ? `own ${current.field}` : current.field;
+      case "instances":
+        return current.scope === "own" ? `own ${INSTANCES_WORD}` : INSTANCES_WORD;
       case "negate": {
         const text = `-${value(current.operand, 3)}`;
         // (-2) ^ 2 keeps its parentheses: -2 ^ 2 is -(2 ^ 2).
@@ -1214,7 +1236,7 @@ export interface ScopedReference {
 /** Visits every part of an expression with the aggregate, share or phrase whose related elements it reads. */
 function walk(
   node: Expr,
-  visitor: { reference?(reference: ReferenceExpr, within: FoundPath | null, taken: boolean): void; path?(found: FoundPath): void; compare?(node: CompareExpr, within: FoundPath | null): void; call?(node: CallExpr): void },
+  visitor: { reference?(reference: ReferenceExpr, within: FoundPath | null, taken: boolean): void; path?(found: FoundPath): void; compare?(node: CompareExpr, within: FoundPath | null): void; call?(node: CallExpr): void; instances?(node: InstancesExpr, within: FoundPath | null): void },
 ): void {
   const visit = (current: Expr, within: FoundPath | null, taken: boolean): void => {
     const inside = (path: PathExpr): FoundPath => {
@@ -1225,6 +1247,9 @@ function walk(
     switch (current.kind) {
       case "reference":
         visitor.reference?.(current, within, taken);
+        return;
+      case "instances":
+        visitor.instances?.(current, within);
         return;
       case "negate":
       case "not":
@@ -1328,6 +1353,17 @@ export function pickedEntries(node: Expr): Array<{ entry: string; start: number;
   walk(node, {
     reference: ({ picked }) => {
       if (picked && picked.start !== undefined && picked.end !== undefined) found.push({ entry: picked.entry, start: picked.start, end: picked.end });
+    },
+  });
+  return found;
+}
+
+/** The aggregates, shares and phrases that read how many each of their related elements stands for: sum([power] * instances of "cools"). */
+export function pathsReadingInstances(node: Expr): Set<PathExpr> {
+  const found = new Set<PathExpr>();
+  walk(node, {
+    instances: ({ scope }, within) => {
+      if (scope === "focus" && within) found.add(within.node);
     },
   });
   return found;

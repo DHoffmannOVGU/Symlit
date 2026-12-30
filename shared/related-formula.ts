@@ -12,7 +12,7 @@ import { isCalculatedKind } from "./attribute-kinds";
 import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
 import { findDivisor, NoDivisorError } from "./divisor";
-import { metaRelationIdOf } from "./relationships";
+import { leadsToPart, metaRelationIdOf, quantityLabel } from "./relationships";
 import { relationshipKey } from "./relationship-copies";
 import { assertOrdered, compareValue, formulaNumberOf, NotComparableError, type ComparisonOperator } from "./value-comparison";
 import {
@@ -21,6 +21,7 @@ import {
   frameReferences,
   literalValue,
   namedSelectors,
+  pathsReadingInstances,
   pickedEntries,
   printExpression,
   readFormula,
@@ -1080,6 +1081,63 @@ export class RelatedCalculator {
     return link;
   }
 
+  private readonly fixedInstances = new Map<string, number>();
+
+  /**
+   * How many an element stands for in the whole model (#316): the quantity on
+   * the relationship to its whole, times how many the whole stands for; added
+   * up over several wholes, ×3 in one and ×2 in another make 5. An element
+   * that is part of nothing is one, and so is a quantity that is not there.
+   *
+   * Without quantities, being part of several wholes does not tell whether it
+   * is one that they share (a garage floor under two towers) or one in each,
+   * so that has no value until each relationship says.
+   */
+  instancesOf(elementId: string): number {
+    const counted = new Map<string, { count: number; fixed: boolean }>();
+    const above = new Set<string>();
+    const count = (id: string): { count: number; fixed: boolean } => {
+      const known = this.fixedInstances.get(id);
+      if (known !== undefined) return { count: known, fixed: true };
+      const before = counted.get(id);
+      if (before) return before;
+      const nameOf = (one: string) => this.elements.get(one)?.name || "an element";
+      if (above.has(id)) throw new UnusableValueError(`${nameOf(id)} is a part of itself, so there is no telling how many instances of it there are.`);
+      above.add(id);
+      const into = this.incoming.get(id) ?? [];
+      this.work.spend(1 + into.length / 10);
+      const uses: Array<{ whole: string; quantity: { link: GraphElement; attribute: GraphAttribute } | null }> = [];
+      for (const relationship of into) {
+        if (!leadsToPart(relationship) || !this.elements.has(relationship.source)) continue;
+        const link = this.linkElement(relationship);
+        const quantity = namesAnAttribute("quantity", link.attributes) ? { link, attribute: resolveAttributeReference("quantity", link.attributes) } : null;
+        // Without a quantity, two relationships from one whole say the same.
+        if (!quantity && uses.some((use) => use.whole === relationship.source && !use.quantity)) continue;
+        uses.push({ whole: relationship.source, quantity });
+      }
+      if (uses.length > 1 && uses.some((use) => !use.quantity)) {
+        const wholes = Array.from(new Set(uses.map((use) => nameOf(use.whole))));
+        const listed = wholes.length > 3 ? `${wholes.slice(0, 3).join(", ")} and ${wholes.length - 3} more` : wholes.join(" and ");
+        throw new UnusableValueError(
+          `${nameOf(id)} is a part of ${listed}, so there is no telling how many instances of it there are. Give each of these relationships a quantity.`,
+        );
+      }
+      const result = { count: uses.length > 0 ? 0 : 1, fixed: true };
+      for (const { whole, quantity } of uses) {
+        const times = quantity ? numberOf(this.attributeValue(quantity.link, quantity.attribute)) : 1;
+        const wholes = count(whole);
+        result.count += times * wholes.count;
+        if (!wholes.fixed || (quantity && isCalculatedAttribute(quantity.attribute))) result.fixed = false;
+      }
+      above.delete(id);
+      counted.set(id, result);
+      // A calculated quantity can change with the time, or in a loop being solved.
+      if (result.fixed) this.fixedInstances.set(id, result.count);
+      return result;
+    };
+    return count(elementId).count;
+  }
+
   /** The value of an attribute of an element: entered, or calculated. Throws when there is none. */
   value(elementId: string, attributeId: string): FormulaValue {
     const element = this.element(elementId);
@@ -1891,6 +1949,14 @@ export class RelatedCalculator {
     return found;
   }
 
+  private readonly instanceReaders = new WeakMap<AggregateExpr, boolean>();
+  /** Whether what an aggregate takes reads how many each related element stands for. */
+  private countsInstances(node: AggregateExpr): boolean {
+    let reads = this.instanceReaders.get(node);
+    if (reads === undefined) this.instanceReaders.set(node, (reads = pathsReadingInstances(node).has(node)));
+    return reads;
+  }
+
   /** `sum([mass] of "consists of" where …)`: a value over the elements related to the one the frame looks at. */
   private aggregate(frame: Frame, node: AggregateExpr): { value: FormulaValue; explanation: AggregateExplanation } {
     const element = frame.focus;
@@ -1914,6 +1980,8 @@ export class RelatedCalculator {
     // list and only also read the element's own name, type and description (#189).
     const texts = node.fn === "list" || node.fn === "only";
     const values: FormulaValue[] = [];
+    // Where it counts, the editor shows how many each stands for.
+    const shows = this.countsInstances(node);
     // The first related element without a value, which list and only left out.
     let gap: unknown = null;
     for (const candidate of matching) {
@@ -1941,7 +2009,7 @@ export class RelatedCalculator {
         throw error;
       }
       values.push(value);
-      explanation.used.push(candidate.name);
+      explanation.used.push(shows ? `${candidate.name} ${quantityLabel(this.instancesOf(candidate.id))}` : candidate.name);
     }
     if (node.fn === "sum") return { value: aggregateValues("sum", values), explanation };
     if (values.length === 0 && this.probe) {
@@ -3206,6 +3274,11 @@ export class RelatedCalculator {
         const value = fieldText(element, node.field).trim();
         if (value === "") throw new FormulaPendingError(`The ${node.field} of ${element.name || "an element"} is empty.`);
         return value;
+      },
+      instances: (node) => {
+        const element = node.scope === "own" ? frame.own : frame.focus;
+        if (this.relationshipOfLink.has(element.id)) throw new UnusableValueError("instances says how many an element stands for; a relationship has none.");
+        return this.instancesOf(element.id);
       },
       // An empty value a condition compares makes the formula not calculated yet, as in `where`.
       holds: (condition) => this.truth(condition, frame, true) === true,
