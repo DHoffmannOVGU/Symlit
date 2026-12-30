@@ -27,7 +27,7 @@ import type { CreateProjectRequest } from "./useProjectCreation";
 
 const NO_METAMODEL = "none";
 
-/** The two things to start with, side by side at the top of the dialog. */
+/** The two things to start with, at the top of the dialog; one has to choose (#608). */
 type StartKind = "metamodel" | "model";
 
 const START_KINDS: Array<{ kind: StartKind; label: string; testId: string; hint: string }> = [
@@ -35,13 +35,13 @@ const START_KINDS: Array<{ kind: StartKind; label: string; testId: string; hint:
     kind: "metamodel",
     label: "Metamodel",
     testId: `select-template-${BLANK_METAMODEL}`,
-    hint: "Your own vocabulary: the types of things in your domain and how they may relate.",
+    hint: "Say which types of things there are, such as Instrument, and how they may relate.",
   },
   {
     kind: "model",
     label: "Model",
     testId: `select-template-${BLANK_MODEL}`,
-    hint: "A concrete system, built from the types of a metamodel or the built-in ones.",
+    hint: "Enter the things themselves, such as each instrument, with the types of a metamodel or the built-in ones.",
   },
 ];
 
@@ -50,7 +50,7 @@ export interface ProjectCreateDialogProps {
   onOpenChange: (open: boolean) => void;
   /** The user's metamodels, offered as the basis of a new model. */
   metamodels: Project[];
-  /** Opens on this start (e.g. "New model from this metamodel"). */
+  /** Opens on this start (e.g. "New model from this metamodel"); without one, nothing is chosen. */
   initialStart?: string;
   initialBasedOn?: number | null;
   isCreating: boolean;
@@ -61,7 +61,9 @@ export interface ProjectCreateDialogProps {
 
 /**
  * Creating a project in one small step: what it is (a metamodel or a model),
- * its name, and for a model the metamodel it uses.
+ * its name, and for a model the metamodel it uses. What it is has to be
+ * chosen: someone with a list to enter must not start in a metamodel because
+ * that stood there (#608).
  * A new metamodel offers every kind; narrowing them is optional and folded away.
  */
 export function ProjectCreateDialog({
@@ -74,7 +76,7 @@ export function ProjectCreateDialog({
   onCreate,
   onOpenLibrary,
 }: ProjectCreateDialogProps) {
-  const [startKind, setStartKind] = useState<StartKind>("metamodel");
+  const [startKind, setStartKind] = useState<StartKind | null>(null);
   const [name, setName] = useState("");
   const [basedOn, setBasedOn] = useState<number | null>(null);
   const [setup, setSetup] = useState<MetamodelSetupDraft>(fullVocabularyDraft);
@@ -82,6 +84,7 @@ export function ProjectCreateDialog({
 
   const chooseKind = (kind: StartKind) => {
     setStartKind(kind);
+    // The first choice brings the name field, which then takes the focus itself.
     nameRef.current?.focus();
   };
 
@@ -91,17 +94,16 @@ export function ProjectCreateDialog({
     setSetup(fullVocabularyDraft());
     setBasedOn(initialBasedOn);
     setName("");
-    setStartKind(initialStart === BLANK_MODEL ? "model" : "metamodel");
+    setStartKind(initialStart === BLANK_MODEL ? "model" : initialStart === BLANK_METAMODEL ? "metamodel" : null);
   }, [open, initialStart, initialBasedOn]);
 
-  const projectType = startKind === "metamodel" ? "metamodel" : "instance";
-  const canCreate = !!name.trim();
+  const canCreate = startKind !== null && !!name.trim();
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canCreate) return;
     onCreate({
-      projectType,
+      projectType: startKind === "metamodel" ? "metamodel" : "instance",
       name: name.trim(),
       description: "",
       basedOn: startKind === "model" ? basedOn : null,
@@ -121,29 +123,32 @@ export function ProjectCreateDialog({
           </DialogHeader>
 
           <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label="What to create">
+            <p id="project-start-question" className="text-sm font-medium">
+              What do you want to do?
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-labelledby="project-start-question">
               {START_KINDS.map((item) => (
                 <button
                   key={item.kind}
                   type="button"
                   role="radio"
                   aria-checked={startKind === item.kind}
+                  aria-label={item.label}
+                  aria-describedby={`project-start-${item.kind}`}
                   onClick={() => chooseKind(item.kind)}
                   className={cn(
-                    "rounded-md px-2 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    startKind === item.kind
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
+                    "flex flex-col rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    startKind === item.kind ? "border-primary bg-primary/5" : "border-border hover:border-primary/50",
                   )}
                   data-testid={item.testId}
                 >
-                  {item.label}
+                  <span className="block text-sm font-medium">{item.label}</span>
+                  <span id={`project-start-${item.kind}`} className="block text-xs leading-5 text-muted-foreground">
+                    {item.hint}
+                  </span>
                 </button>
               ))}
             </div>
-            <p className="text-xs leading-5 text-muted-foreground" data-testid="text-start-hint">
-              {START_KINDS.find((item) => item.kind === startKind)?.hint}
-            </p>
           </div>
 
           {onOpenLibrary && initialBasedOn === null && (
@@ -163,18 +168,20 @@ export function ProjectCreateDialog({
             </button>
           )}
 
-          <div className="space-y-2">
-            <Label htmlFor="project-name">Name</Label>
-            <Input
-              id="project-name"
-              ref={nameRef}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder={projectType === "metamodel" ? "e.g. Drone types" : "e.g. Delivery drone"}
-              autoFocus
-              data-testid="input-project-name"
-            />
-          </div>
+          {startKind && (
+            <div className="space-y-2">
+              <Label htmlFor="project-name">Name</Label>
+              <Input
+                id="project-name"
+                ref={nameRef}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder={startKind === "metamodel" ? "e.g. Drone types" : "e.g. Delivery drone"}
+                autoFocus
+                data-testid="input-project-name"
+              />
+            </div>
+          )}
 
           {startKind === "model" && (
             <div className="space-y-2">
@@ -210,7 +217,7 @@ export function ProjectCreateDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={isCreating || !canCreate} data-testid="button-create-project">
-              {isCreating ? "Creating…" : `Create ${startKind}`}
+              {isCreating ? "Creating…" : `Create ${startKind ?? ""}`.trim()}
             </Button>
           </DialogFooter>
         </form>

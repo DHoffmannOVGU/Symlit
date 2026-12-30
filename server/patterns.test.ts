@@ -1229,6 +1229,52 @@ describe("options in patterns (variability)", () => {
   });
 });
 
+describe("blanks filled in on insert (V8, #379)", () => {
+  test("V8: each insert keeps its answers, also when the pattern changes", async () => {
+    const project = await ok("POST", "/api/projects", { name: `Tower ${Math.random()}`, projectType: "instance" });
+    const view = await ok("POST", `/api/projects/${project.id}/views`, { name: "Tower" });
+    const level = { id: "a-level", name: "level", type: "number", value: "" };
+    await ok("POST", `/api/projects/${project.id}/patterns`, {
+      name: "Storey",
+      nodes: [
+        { nodeId: "s", type: "part", position: { x: 0, y: 0 }, data: { label: "Storey {level}", type: "Object", attributes: [level], valuesByOption: "[level] = {level}" } },
+        { nodeId: "a", type: "part", position: { x: 300, y: 0 }, data: { label: "Apartment {level}.{n}", type: "Object", repeat: "{apartments}" } },
+      ],
+      edges: [{ source: "s", target: "a", edgeType: "association", data: {} }],
+    });
+    const [pattern] = await ok("GET", `/api/projects/${project.id}/patterns`);
+    assert.deepEqual(pattern.blanks, [{ name: "level", kind: "number" }, { name: "apartments", kind: "count" }]);
+    const insert = (values: Record<string, string>) =>
+      request("POST", `/api/views/${view.id}/patterns/${pattern.id}/instantiate`, { position: { x: 0, y: 0 }, values });
+    const first = (await insert({ level: "1", apartments: "6", other: "x" })).json;
+    const top = (await insert({ level: "18", apartments: "3" })).json;
+    assert.equal(first.nodes.length, 7);
+    assert.deepEqual(top.nodes.map((n: Json) => n.data.label).sort(), ["Apartment 18.1", "Apartment 18.2", "Apartment 18.3", "Storey 18"]);
+    const storey = top.nodes.find((n: Json) => n.data.label === "Storey 18");
+    assert.equal(storey.data.attributes[0].value, "18");
+    assert.deepEqual(originOf(storey.data)?.values, { level: "18", apartments: "3" });
+    assert.deepEqual(originOf(first.nodes[0].data)?.values, { level: "1", apartments: "6" });
+
+    const changes = () =>
+      ok("POST", `/api/views/${view.id}/patterns/${pattern.id}/changes`, { nodes: [...first.nodes, ...top.nodes], edges: [...first.edges, ...top.edges] });
+    // Neither the three apartments fewer nor the level counts as a change.
+    assert.deepEqual((await changes()).insertions.map((i: Json) => i.changes.length), [0, 0]);
+
+    const flow = await ok("GET", `/api/views/${pattern.id}/flow`);
+    flow.nodes.find((n: Json) => n.data.label === "Storey {level}").data.label = "Level {level}";
+    await ok("POST", `/api/views/${pattern.id}/sync`, {
+      nodes: flow.nodes.map((n: Json) => ({ id: n.id, type: n.type, position: n.position, data: n.data })),
+      edges: flow.edges,
+    });
+    const offered = (await changes()).insertions.flatMap((i: Json) => i.changes.map((c: Json) => c.label));
+    assert.deepEqual(offered.sort(), ["Level 1", "Level 18"]);
+
+    const refused = await insert({ apartments: "2.5" });
+    assert.equal(refused.status, 400);
+    assert.match(refused.json.message, /"2\.5" is not a count/);
+  });
+});
+
 describe("the first copy (F1 to F3, #536)", () => {
   const pairNodes = (ids: string[], data: Record<string, Json> = {}) =>
     ids.map((id, index) => ({ id, type: "part", position: { x: index * 300, y: 0 }, data: { label: id, type: "Object", ...data[id] } }));

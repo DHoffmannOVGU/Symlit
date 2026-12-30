@@ -82,9 +82,10 @@ guide(
       once, and every later move can use it again.`,
     );
     await page.goto("/projects");
-    await g.step("In the project list click **New project**. Leave **Metamodel** chosen.", () =>
-      g.click(page.getByTestId("button-new-project").first()),
-    );
+    await g.step("In the project list click **New project** and choose **Metamodel**.", async () => {
+      await g.click(page.getByTestId("button-new-project").first());
+      await g.click(page.getByRole("dialog").getByRole("radio", { name: "Metamodel", exact: true }));
+    });
     await g.step("Name it `Trailer types` and click **Create metamodel**.", async () => {
       await g.type("Name", "Trailer types");
       await g.click("Create metamodel");
