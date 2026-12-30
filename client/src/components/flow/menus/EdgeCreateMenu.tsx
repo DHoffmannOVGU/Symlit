@@ -1,4 +1,4 @@
-import { getNodeIcon } from "@/lib/node-icons";
+import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { Switch } from "@/components/ui/switch";
 import type { ProjectType } from "@shared/schema";
 import { elementInk, elementTint } from "@/lib/element-colors";
@@ -76,8 +76,6 @@ export function EdgeCreateMenu({
               </div>
             ) : (
               partTypeOptions.map((option) => {
-                const IconComponent =
-                  getNodeIcon(option.icon);
                 const iconColor = option.color ? elementInk(option.color) : "hsl(var(--foreground))";
                 const iconBg = option.color ? elementTint(option.color) : "hsl(var(--muted))";
                 return (
@@ -91,7 +89,7 @@ export function EdgeCreateMenu({
                       className="inline-flex h-6 w-6 items-center justify-center rounded-md"
                       style={{ backgroundColor: iconBg, color: iconColor }}
                     >
-                      <IconComponent className="h-3.5 w-3.5" />
+                      <ElementIcon name={option.icon} className="h-3.5 w-3.5" />
                     </span>
                     <span className="truncate">{option.label}</span>
                   </button>

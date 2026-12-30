@@ -11,6 +11,18 @@ export class SymbolUploadError extends Error {}
 
 const NO_COLOUR = new Set(["", "none", "transparent", "currentcolor", "inherit"]);
 const PAINT_ATTRIBUTES = ["fill", "stroke", "stop-color", "color"];
+const BLACK = new Set(["black", "#000", "#000000", "rgb(0,0,0)"]);
+/** Shapes that are filled black when neither they nor anything around them names a fill. */
+const FILLED_SHAPES = new Set(["path", "rect", "circle", "ellipse", "polygon", "polyline", "text"]);
+
+const namesFill = (element: Element) =>
+  element.hasAttribute("fill") || Boolean((element as SVGElement).style?.getPropertyValue("fill"));
+
+function filledByDefault(element: Element): boolean {
+  if (!FILLED_SHAPES.has(element.localName)) return false;
+  for (let at: Element | null = element; at; at = at.parentElement) if (namesFill(at)) return false;
+  return true;
+}
 
 /** A new symbol id: random, so symbols of different projects do not clash. */
 export function newSymbolId(): string {
@@ -30,10 +42,13 @@ function hasSingleColour(root: Element): boolean {
   if (root.querySelector("style, image, linearGradient, radialGradient, pattern")) return false;
   const colours = new Set<string>();
   const note = (value: string | null | undefined) => {
-    const colour = (value ?? "").trim().toLowerCase();
-    if (!NO_COLOUR.has(colour)) colours.add(colour);
+    const colour = (value ?? "").replace(/\s+/g, "").toLowerCase();
+    if (!NO_COLOUR.has(colour)) colours.add(BLACK.has(colour) ? "black" : colour);
   };
   for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
+    // These say where something is drawn, not in which colour.
+    if (element.closest("clipPath, mask")) continue;
+    if (filledByDefault(element)) note("black");
     for (const attribute of PAINT_ATTRIBUTES) note(element.getAttribute(attribute));
     const style = (element as SVGElement).style;
     if (style) for (const attribute of PAINT_ATTRIBUTES) note(style.getPropertyValue(attribute));
@@ -66,8 +81,11 @@ function tidySvg(source: string): { svg: string; singleColour: boolean } | null 
   return { svg: new XMLSerializer().serializeToString(root), singleColour: hasSingleColour(root) };
 }
 
-/** The image scaled to fit the symbol size, as base64 PNG. */
-async function toSmallPng(source: Blob): Promise<string> {
+/**
+ * The image scaled to fit the symbol size, as base64 PNG. A small picture is
+ * not made larger; a drawing is (`isDrawing`), as it has no size of its own.
+ */
+async function toSmallPng(source: Blob, isDrawing = false): Promise<string> {
   const url = URL.createObjectURL(source);
   try {
     const image = new Image();
@@ -75,7 +93,8 @@ async function toSmallPng(source: Blob): Promise<string> {
     await image.decode();
     const width = image.naturalWidth || PNG_SYMBOL_SIZE;
     const height = image.naturalHeight || PNG_SYMBOL_SIZE;
-    const scale = Math.min(1, PNG_SYMBOL_SIZE / Math.max(width, height));
+    const fit = PNG_SYMBOL_SIZE / Math.max(width, height);
+    const scale = isDrawing ? fit : Math.min(1, fit);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
@@ -102,7 +121,7 @@ export async function symbolFromFile(file: File): Promise<ProjectSymbol> {
       return { ...base, kind: "svg", data: tidy.svg, followColour: tidy.singleColour };
     }
     // Too detailed to keep as a drawing: keep a small picture of it instead.
-    const png = await toSmallPng(new Blob([tidy.svg], { type: "image/svg+xml" }));
+    const png = await toSmallPng(new Blob([tidy.svg], { type: "image/svg+xml" }), true);
     return { ...base, kind: "png", data: png, followColour: tidy.singleColour };
   }
   const png = await toSmallPng(file);

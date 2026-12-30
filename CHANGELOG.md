@@ -553,6 +553,9 @@
   they were given in and the value is converted to compare it. A type's limit of 125 mmHg no longer reads as
   125 kPa on an element given in kPa, and Validate names elements where that happened before. `lowest()` and
   `highest()` give the bound in the attribute's unit.
+- **Icons and symbols as chosen**: the menu at the end of a drawn line shows each type's own icon or symbol instead of a
+  box; text on a solid fill stays readable when the element breaks a rule; an uploaded SVG in black and one more colour
+  keeps both, and one too long to keep as a drawing is no longer blurred when it says it is small.
 - **A relationship that nothing here has** (#622): a rule or a sheet's column that names one finds nothing, and now
   says so, in Validate, under the rule while it is written, and above the sheet. Where the relationships have no
   label, the message names what takes them: `of all outgoing`.
