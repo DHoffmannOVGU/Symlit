@@ -27,6 +27,7 @@ test("nothing is said where there is nothing to add up", () => {
 
 test("values in other units are converted and counted; those that do not convert give no sum", () => {
   assert.deepEqual(sumOf(cost(["1", "t"], ["500", "kg"])), ["1.5", "t", "1 converted to t"]);
+  assert.deepEqual(sumOf(cost(["120", "mmHg"], ["18", "kPa"])), ["255.0111", "mmHg", "1 converted to mmHg"]);
   assert.deepEqual(sumOf(cost(["1", "t"], ["500", "m"])), ["t", "m"]);
   assert.deepEqual(sumOf(cost(["1", "t"], ["500", ""])), ["t", ""]);
 });

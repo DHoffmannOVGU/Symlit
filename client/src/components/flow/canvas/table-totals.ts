@@ -65,7 +65,8 @@ export function columnTotal(rows: Array<{ attributes: NodeAttribute[] }>, column
     sum += value;
     converted += 1;
   }
-  return { sum: numberLiteral(Number(sum.toPrecision(12))), unit, count: values.length, converted, calculatedOver, unreadable };
+  // A converted value is rarely round: 255.0111 mmHg says enough.
+  return { sum: numberLiteral(Number(sum.toPrecision(converted > 0 ? 7 : 12))), unit, count: values.length, converted, calculatedOver, unreadable };
 }
 
 /** What the sum leaves out or changes, in words; empty when it is simply all of them. */

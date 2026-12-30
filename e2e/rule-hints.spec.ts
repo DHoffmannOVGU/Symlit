@@ -126,6 +126,7 @@ test("a rule's bare number against several units is named instead of ticked, and
   await text.fill("for all elements where [suction] > 125");
   await expect(panel.getByTestId("rule-text-advice")).toContainText("It compares one number with values in mmHg (Alma) and kPa (Birk)");
   await expect(panel.getByTestId("rules-doubtful")).toBeVisible();
+  await expect(panel.getByText("No element matches a rule.", { exact: true })).toHaveCount(0);
   await panel.getByTestId("button-save-rules").click();
   await expect(page.getByText(/^Model rules saved/).first()).toBeVisible();
   await page.getByTestId("button-toolbar-validate").click();
