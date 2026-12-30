@@ -75,6 +75,8 @@ export interface UnitSources {
   own(name: string): InferredUnit;
   /** The unit time is counted in where the formula names none: the balance space's. */
   time?(): string | null;
+  /** A number written with its unit is converted to the other side's (a rule), and not refused (a requirement's check). */
+  converts?: boolean;
 }
 
 const sameFactor = (a: number, b: number) => (Number.isNaN(a) || Number.isNaN(b) ? false : sameScale(a, b));
@@ -268,14 +270,28 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
   }
 }
 
+/** The unit of a number written with one (`125 mmHg`); undefined for anything else. */
+export function unitWritten(side: Expr): Unit | undefined {
+  const number = side.kind === "negate" ? side.operand : side;
+  return number.kind === "number" && number.unit ? parseUnit(number.unit) : undefined;
+}
+
 /** Whether a side of a comparison is a number without a unit, or a text, written in the condition. */
-const fitsAnyUnit = (side: Expr): boolean =>
-  literalValue(side) !== null && !(side.kind === "number" && side.unit) && !(side.kind === "negate" && side.operand.kind === "number" && side.operand.unit);
+const fitsAnyUnit = (side: Expr): boolean => literalValue(side) !== null && !unitWritten(side);
+
+/** Whether a comparison converts by itself: a number written with its unit, and an attribute in another of the same quantity (#641). */
+function converts(left: Expr, right: Expr, sources: UnitSources): boolean {
+  const [number, read] = unitWritten(right) ? [right, left] : [left, right];
+  const from = unitWritten(number);
+  if (!sources.converts || !from || read.kind !== "reference") return false;
+  const to = inferUnit(read, sources, () => {});
+  return to.kind === "unit" && sameDimension(from, to.unit);
+}
 
 /**
  * A comparison of two values that are read or calculated compares two units:
  * `[max voltage] < own [voltage]`. A number or text written in the condition
- * fits any unit.
+ * fits any unit, and in a rule one written with its unit is converted.
  */
 export function checkCondition(condition: Expr, sources: UnitSources, warn: (message: string) => void): void {
   switch (condition.kind) {
@@ -288,7 +304,7 @@ export function checkCondition(condition: Expr, sources: UnitSources, warn: (mes
       checkCondition(condition.operand, sources, warn);
       return;
     case "compare":
-      if (!condition.right || fitsAnyUnit(condition.left) || fitsAnyUnit(condition.right)) return;
+      if (!condition.right || fitsAnyUnit(condition.left) || fitsAnyUnit(condition.right) || converts(condition.left, condition.right, sources)) return;
       agree(inferUnit(condition.left, sources, warn), inferUnit(condition.right, sources, warn), "compares", warn);
       return;
     case "quantified":
@@ -344,6 +360,8 @@ type AttributeUnit = (owner: GraphElement, attribute: GraphAttribute) => Inferre
 export class FormulaUnits {
   private memo = new Map<string, { result: InferredUnit; problems: string[] }>();
   private busy = new Set<string>();
+  /** While a rule is looked at: see UnitSources.converts. */
+  private converting = false;
 
   constructor(
     private calculator: RelatedCalculator,
@@ -402,7 +420,56 @@ export class FormulaUnits {
   /** What does not fit in a rule's condition, for an element it looks at (#410). */
   conditionProblems(owner: GraphElement, condition: Expr): string[] {
     const problems = new Set<string>();
-    unlessTooMuch(() => checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message)), undefined);
+    this.converting = true;
+    try {
+      unlessTooMuch(() => checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message)), undefined);
+    } finally {
+      this.converting = false;
+    }
+    return Array.from(problems);
+  }
+
+  /**
+   * A rule's number without a unit fits one unit only: `[suction] > 125` for
+   * pumps in mmHg and in kPa takes 18 kPa (135 mmHg) for less (#641).
+   */
+  mixedUnitProblems(owners: GraphElement[], condition: Expr): string[] {
+    return this.mixedUnits(condition, owners.map((element) => ({ element, sources: this.sourcesOf(element) })));
+  }
+
+  /** The comparisons of one number with values that are in different units for these elements. */
+  private mixedUnits(condition: Expr, elements: Array<{ element: GraphElement; sources: UnitSources }>): string[] {
+    const problems = new Set<string>();
+    for (const { left, right } of scopedComparisons(condition).flatMap(({ node, related }) => (related ? [] : [node]))) {
+      if (!right || fitsAnyUnit(left) === fitsAnyUnit(right)) continue;
+      const [read, written] = fitsAnyUnit(left) ? [right, left] : [left, right];
+      const number = literalValue(written)?.trim();
+      // Only a number is in a unit.
+      if (!number || !Number.isFinite(Number(number))) continue;
+      const units = elements.flatMap(({ element, sources }) => {
+        const unit = unlessTooMuch(() => {
+          this.work.spend(weightOf(read));
+          return inferUnit(read, sources, () => {});
+        }, UNKNOWN);
+        return unit.kind === "unit" ? [{ unit: unit.unit, element }] : [];
+      });
+      const [first] = units;
+      const other = units.find(({ unit }) => {
+        if (!sameDimension(unit, first.unit) || temperatureConversion(unit, first.unit)) return true;
+        // Nothing is nothing in every unit.
+        return !sameScale(unit.scale, first.unit.scale) && Number(number) !== 0;
+      });
+      if (!other) continue;
+      const conversion = temperatureConversion(first.unit, other.unit);
+      problems.add(
+        `it compares one number with values in ${first.unit.text || "no unit"} (${first.element.name || "an element"}) and ${other.unit.text || "no unit"} (${other.element.name || "an element"})` +
+          (conversion
+            ? `, temperatures that count from different zero points`
+            : sameDimension(first.unit, other.unit)
+              ? `: 1 ${first.unit.text} = ${formatFactor(conversionFactor(first.unit, other.unit))} ${other.unit.text}`
+              : ", which measure different things"),
+      );
+    }
     return Array.from(problems);
   }
 
@@ -424,21 +491,7 @@ export class FormulaUnits {
       time: () => this.calculator.timeUnitOf(element.id),
     }));
     for (const each of sources) unlessTooMuch(() => checkCondition(check, each, warn), undefined);
-    for (const { left, right } of scopedComparisons(check).flatMap(({ node, related }) => (related ? [] : [node]))) {
-      if (!right || fitsAnyUnit(left) === fitsAnyUnit(right)) continue;
-      const read = fitsAnyUnit(left) ? right : left;
-      const units = sources.flatMap((each, index) => {
-        const unit = unlessTooMuch(() => inferUnit(read, each, () => {}), UNKNOWN);
-        return unit.kind === "unit" ? [{ unit: unit.unit, element: elements[index] }] : [];
-      });
-      const [first] = units;
-      const other = units.find(({ unit }) => !sameDimension(unit, first.unit) || !sameScale(unit.scale, first.unit.scale));
-      if (!other) continue;
-      warn(
-        `it compares one number with values in ${first.unit.text || "no unit"} (${first.element.name || "an element"}) and ${other.unit.text || "no unit"} (${other.element.name || "an element"})` +
-          (sameDimension(first.unit, other.unit) ? `: 1 ${first.unit.text} = ${formatFactor(conversionFactor(first.unit, other.unit))} ${other.unit.text}` : ", which measure different things"),
-      );
-    }
+    this.mixedUnits(check, elements.map((element, index) => ({ element, sources: sources[index] }))).forEach(warn);
     return Array.from(problems);
   }
 
@@ -473,7 +526,7 @@ export class FormulaUnits {
         return UNKNOWN;
       }
     };
-    return { reference, own, related: (path, warn) => this.related(owner, path, own, warn), time: () => this.calculator.timeUnitOf(owner.id) };
+    return { reference, own, related: (path, warn) => this.related(owner, path, own, warn), time: () => this.calculator.timeUnitOf(owner.id), converts: this.converting };
   }
 
   private related(
@@ -491,7 +544,7 @@ export class FormulaUnits {
       if (!condition) continue;
       for (const candidate of related) {
         this.work.spend(4 + weightOf(condition));
-        checkCondition(condition, { reference: ofCandidate(candidate), own, related: nested(candidate) }, warn);
+        checkCondition(condition, { reference: ofCandidate(candidate), own, related: nested(candidate), converts: this.converting }, warn);
       }
     }
     if (node.kind === "quantified") return UNKNOWN;
@@ -587,6 +640,14 @@ export class FormulaUnits {
     return first.unit;
   }
 }
+
+const unitsOf = new WeakMap<RelatedCalculator, FormulaUnits>();
+/** The units across a calculator's model, worked out once. */
+export const unitsFor = (calculator: RelatedCalculator): FormulaUnits => {
+  const units = unitsOf.get(calculator) ?? new FormulaUnits(calculator);
+  unitsOf.set(calculator, units);
+  return units;
+};
 
 /** Display text for a worked-out unit ("kWh", "€/MWh"); "" when there is none to show. */
 export function inferredUnitText(result: InferredUnit): string {

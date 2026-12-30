@@ -11,6 +11,7 @@ import { useElementSelection } from "../state/useElementSelection";
 import { useCanvasTableRows } from "./useCanvasTableRows";
 import { sameTableRowProps } from "./table-row-equality";
 import { sortKeyOf, type TableSort } from "./table-sort";
+import { columnTotal, totalNotes } from "./table-totals";
 import { useSortedRows } from "./useSortedRows";
 import type { AddElementOptions } from "../hooks/useAddElement";
 import { useAddRows } from "../hooks/useAddRows";
@@ -41,6 +42,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -777,6 +779,43 @@ function SortableHead({
   );
 }
 
+/** Under the elements: the sum of each number column over the rows shown, so that the filter gives partial sums (#642). */
+function TotalsRow({ rows, columns, before }: { rows: NodeTableRow[]; columns: string[]; /** How many columns stand before the attributes, the name's included. */ before: number }) {
+  const totals = useMemo(() => columns.map((name) => ({ name, total: columnTotal(rows, name) })), [columns, rows]);
+  if (totals.every(({ total }) => !total)) return null;
+  return (
+    <TableFooter>
+      <TableRow className="hover:bg-transparent" data-testid="table-totals">
+        <TableCell colSpan={before} className="text-muted-foreground" title="Each row counts once. A rule reads a total from an element for the whole: a Related Formula such as sum([cost] of “consists of”).">
+          Sum of the {rows.length} rows shown
+        </TableCell>
+        {totals.map(({ name, total }) => (
+          <TableCell key={name} className="px-6 align-top" data-testid={`table-total-${name}`}>
+            {!total ? null : total.sum === null ? (
+              <span className="text-xs font-normal text-muted-foreground">
+                No sum: {total.units.map((unit) => unit || "no unit").join(" and ")} do not add up
+              </span>
+            ) : (
+              <>
+                <span className="whitespace-nowrap">
+                  {total.sum}
+                  {total.unit ? ` ${total.unit}` : ""}
+                </span>
+                {totalNotes(total).map((note) => (
+                  <span key={note} className="block text-xs font-normal text-muted-foreground">
+                    {note}
+                  </span>
+                ))}
+              </>
+            )}
+          </TableCell>
+        ))}
+        <TableCell />
+      </TableRow>
+    </TableFooter>
+  );
+}
+
 const ATTRIBUTE_COLUMN = "attribute:";
 
 /** What a row of the elements table is sorted by in a column. */
@@ -996,6 +1035,7 @@ export function CanvasTableMode({
                     ))
                   )}
                 </TableBody>
+                {isMetamodel ? null : <TotalsRow rows={filteredNodeTableRows} columns={attributeColumns} before={showTags ? 4 : 3} />}
               </Table>
               <AddRow noun={noun} rows={elements.rows} types={newRowTypes} onAdd={addRow} onPaste={onPasteRows} />
             </div>

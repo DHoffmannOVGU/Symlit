@@ -7,6 +7,12 @@
   already, Symlit asks whether to use yours or add a copy, so that models imported one by one share types,
   patterns and rules. If yours differs, the message says in what. API: `POST /api/projects/import/check`,
   `?useOwnMetamodels=true` on the import.
+- **Sums in the table** (#642): under the elements stands the sum of each number column over the rows shown, so
+  the filter gives partial sums. Values in another unit are converted and counted; totals over other elements
+  are left out, so nothing is added twice.
+- **Units in rules** (#641): a rule's number can have its unit, `[suction] > 125 mmHg`, in the text and in the
+  lists, and is converted to the unit of each value. A number without one, compared with values in several units,
+  is named in the rules panel and by Validate instead of passing with a green tick.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it

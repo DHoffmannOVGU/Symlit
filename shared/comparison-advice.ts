@@ -118,6 +118,16 @@ export function ownTotalAdvice(condition: Expr, targets: GraphElement[], calcula
   return Array.from(found);
 }
 
+/** What a rule compares in units that do not fit, each problem once. */
+export const unitMisfits = (condition: Expr, targets: GraphElement[], units: FormulaUnits): string[] =>
+  Array.from(new Set(targets.flatMap((target) => units.conditionProblems(target, condition))));
+
+/** What a number without a unit in a rule is compared with, where that is in several units, and the way there is (#641). */
+export const mixedUnitAdvice = (condition: Expr, targets: GraphElement[], units: FormulaUnits): string[] =>
+  units
+    .mixedUnitProblems(targets, condition)
+    .map((problem) => `${problem}. Write the number with its unit, as in [mass] > 5 kg, and each value is converted`);
+
 /**
  * The hints for these elements' formulas, grouped as the other formula checks
  * are, and for the rules that look at them, one per rule and problem.
@@ -174,6 +184,12 @@ export function comparisonAdviceIssues(
     }
     for (const problem of ownTotalAdvice(condition, targets, calculator)) {
       issues.push({ type: "node", id: targets[0].id, message: `Rule "${rule.name}" may not be what is meant: ${problem}.` });
+    }
+    // Those of the other diagrams too: the rule's number is the same for them.
+    const shown = new Set(targets.map((target) => target.id));
+    const everywhere = [...targets, ...graph.elements.filter((element) => !shown.has(element.id) && isOfTargetType(element, rule.targetType ?? "all", graph.typeParents, graph.typeNames))];
+    for (const problem of mixedUnitAdvice(condition, everywhere, units)) {
+      issues.push({ type: "node", id: targets[0].id, message: `Units: rule "${rule.name}" may be off: ${problem}.` });
     }
     const misfits = new Map<string, GraphElement[]>();
     for (const target of targets) {

@@ -28,6 +28,10 @@ can be edited in place; calculated values follow at once. When a model rule tags
 tags get a column too, and the filter finds elements by tag.
 Click a column's heading to sort by it, again for the other way round, and a third time for the
 usual order. Empty cells come last, and the order stays while you type in a value.
+Under the rows of a model stands the **sum** of each number column for the rows shown, so the filter gives the
+sum of a part. Values in another unit are converted; values calculated over other elements, such as a total mass,
+are left out so that nothing counts twice; temperatures and percentages are not added up. Each row counts once, also where
+a relationship says ×116. For a total that rules can read, relate the elements to one for the whole.
 An attribute that a type got after its elements were made has a column too: a value typed there adds it to
 the element, and **Add to 7** in the heading adds it to the seven elements of the diagram that lack it.
 `Enter` goes to the same column of the next row, `Shift + Enter` to the one before.

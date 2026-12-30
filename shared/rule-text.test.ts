@@ -314,3 +314,17 @@ test("own [attribute] compares a related element's value with the element's own 
   // In a Related Formula's where too.
   assert.equal(calculator.evaluateFor(graph.elements[0], readFormula('count(of "has" where [mass] > own [mass])', { related: true })), 1);
 });
+
+test("the lists keep a number's unit, and take one only for an attribute that holds numbers (#641)", () => {
+  const text = "[suction] > 125 mmHg and [height] < -2.5 m";
+  const lists = builderFromRule(parseRuleCondition(text));
+  assert.deepEqual(lists?.conditions.map((row) => (row.kind === "comparison" ? row.value : null)), ["125 mmHg", "-2.5 m"]);
+  assert.equal(printRuleCondition(ruleFromBuilder(lists!)), text);
+  const typed = (value: string, measured: boolean) =>
+    printRuleCondition(ruleFromBuilder({ kind: "group", combinator: "all", conditions: [{ kind: "comparison", source: "self", field: "attribute", attribute: "size", operator: "equals", value, measured }] }));
+  assert.equal(typed("125 mmHg", true), "[size] = 125 mmHg");
+  assert.equal(typed("125", true), "[size] = 125");
+  assert.equal(typed("125 or more", true), '[size] = "125 or more"');
+  // An option of a Choice can look like one.
+  assert.equal(typed("3 m", false), '[size] = "3 m"');
+});

@@ -41,7 +41,9 @@ import {
   MODEL_RULE_CHECK_LABELS,
   MODEL_RULE_OPERATOR_LABELS,
 } from "../rules/model-rules";
-import { ownTotalAdvice } from "@shared/comparison-advice";
+import { mixedUnitAdvice, ownTotalAdvice, unitMisfits } from "@shared/comparison-advice";
+import { FormulaUnits } from "@shared/formula-units";
+import { isNumericKind } from "@shared/attribute-kinds";
 import { relationshipNameCheck, unknownRelationshipsIn } from "@shared/unknown-relationships";
 import { calculatorFor, diagramGraph, nodeMatchesTarget } from "@shared/model-rules";
 import { graphElementOf } from "@shared/related-formula";
@@ -181,6 +183,7 @@ function ConditionEditor({ condition, onChange, onDelete, targetOptions, attribu
   if (condition.relationship && !viaOptions.some((relationship) => sourceValueOf({ ...condition, relationship: relationship.name, direction: relationship.direction }) === sourceValue)) {
     viaOptions.push({ name: condition.relationship, direction: condition.direction === "incoming" ? "incoming" : "outgoing" });
   }
+  const measured = isNumericKind(chosen?.type);
   const operators = Array.from(new Set([...operatorsFor(condition.field, chosen?.type), condition.operator]));
   const exists = condition.field === "exists";
   const suggestions = valueSuggestionsFor(chosen);
@@ -245,7 +248,7 @@ function ConditionEditor({ condition, onChange, onDelete, targetOptions, attribu
         <SelectContent>{operators.map((operator) => <SelectItem key={operator} value={operator}>{MODEL_RULE_OPERATOR_LABELS[operator]}</SelectItem>)}</SelectContent>
       </Select>}
       {!exists && needsValue(condition.operator) ? <>
-        <Input className="h-8 min-w-[80px] flex-1" value={condition.value ?? ""} placeholder="value" list={suggestions.length ? listId : undefined} onChange={(event) => onChange({ ...condition, value: event.target.value })} />
+        <Input className="h-8 min-w-[80px] flex-1" value={condition.value ?? ""} placeholder="value" list={suggestions.length ? listId : undefined} onChange={(event) => onChange({ ...condition, value: event.target.value, measured })} />
         {suggestions.length ? <datalist id={listId}>{suggestions.map((option) => <option key={option} value={option} />)}</datalist> : null}
       </> : null}
       </div>
@@ -356,17 +359,24 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
     try {
       const condition = ruleConditionOf(rule);
       const graph = ruleGraph ?? diagramGraph(nodes, edges);
-      const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames)).map(graphElementOf);
       if (!condition) return [];
+      const targets = nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph.typeParents, graph.typeNames)).map(graphElementOf);
+      const calculator = calculatorFor(graph);
+      const units = new FormulaUnits(calculator);
+      const upper = (problem: string) => problem.charAt(0).toUpperCase() + problem.slice(1);
       const unknown = unknownRelationshipsIn(condition, relationshipNameCheck(graph, relationEdges.map((edge) => edge.label)));
       return [
-        ...unknown.map((problem) => problem.charAt(0).toUpperCase() + problem.slice(1)),
-        ...ownTotalAdvice(condition, targets, calculatorFor(graph), isInstanceEditor),
+        ...unknown.map(upper),
+        ...ownTotalAdvice(condition, targets, calculator, isInstanceEditor),
+        ...mixedUnitAdvice(condition, targets, units).map(upper),
+        ...unitMisfits(condition, targets, units).map(upper),
       ];
     } catch {
       return [];
     }
   };
+  const advice = new Map(rules.map((rule) => [rule.id, ruleAdvice(rule)] as const));
+  const doubtful = rules.some((rule) => rule.enabled && !!advice.get(rule.id)?.length);
   const rulesValid = rules.every((rule) => modelRuleSchema.safeParse(rule).success && !drafts.get(rule.id)?.error);
   const issueCount = results.filter((result) => result.outcome.kind === "issue").length;
   const updateRule = (id: string, patch: Partial<ModelRule>) => setRules((current) => current.map((rule) => rule.id === id ? { ...rule, ...patch } as ModelRule : rule));
@@ -577,7 +587,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
             <summary className="cursor-pointer font-medium">How a rule is written</summary>
             <div className="mt-2 space-y-1 text-muted-foreground">
               <p>A rule says which elements it looks at and when its outcome applies: <code>for</code> a type (or {ALL_ELEMENTS}) <code>where</code> a condition. Attributes go in square brackets, texts in quotes.</p>
-              <p>Compare with <code>= != &lt; &gt; &lt;= &gt;=</code> or <code>contains</code>, or check with <code>is set</code>, <code>is not set</code>, <code>is true</code>, <code>is false</code>. Both sides can be values or calculations, also over related elements as in a Related Formula. Combine with <code>and</code>, <code>or</code>, <code>not</code> and parentheses.</p>
+              <p>Compare with <code>= != &lt; &gt; &lt;= &gt;=</code> or <code>contains</code>, or check with <code>is set</code>, <code>is not set</code>, <code>is true</code>, <code>is false</code>. Both sides can be values or calculations, also over related elements as in a Related Formula. Combine with <code>and</code>, <code>or</code>, <code>not</code> and parentheses. A number can have its unit, <code>[mass] &gt; 5 kg</code>: a mass in g is then converted.</p>
               <p>About related elements: <code>any of</code>, <code>all of</code> or <code>none of</code> a relationship (<code>"consists of"</code>, <code>incoming "executes"</code>, <code>all</code>), then <code>where</code> to keep some and <code>has</code> for what they must meet. <code>any along</code> instead of <code>any of</code> goes on over any number of steps: <code>any along incoming "feeds" has [nitrate] &gt; 50</code>. Relationships count from all diagrams of the project.</p>
               <p data-testid="rule-help-several">A limit for several elements together, such as at most 2000 W for all streets: a rule looks at one element at a time, so add an element for the whole (Street network), relate it to each of them (<code>"consists of"</code>), and give the whole the rule: <code>sum([power] of "consists of") &gt; 2000</code>.</p>
               <ul className="space-y-0.5 font-mono">{examples.map((example) => <li key={example}>{example}</li>)}</ul>
@@ -633,7 +643,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
                     : !builder
                       ? <p className="text-xs text-muted-foreground" data-testid="rule-text-only">The lists cannot show this condition (it compares two values, calculates, or uses not). It is edited as text.</p>
                       : null}
-                  {textProblem ? null : ruleAdvice(rule).map((advice) => <p key={advice} className="text-xs text-amber-700 dark:text-amber-400" data-testid="rule-text-advice">{advice}.</p>)}
+                  {textProblem ? null : advice.get(rule.id)?.map((text) => <p key={text} className="text-xs text-amber-700 dark:text-amber-400" data-testid="rule-text-advice">{text}.</p>)}
                 </div>
                 {builder ? <ConditionEditor condition={builder} onChange={(next) => changeBuilder(rule, next as RuleBuilderGroup)} onDelete={() => undefined} targetOptions={selectOptions} attributesFor={attributesFor} ruleTarget={rule.targetType} relationships={relationshipsFor(rule.targetType)} /> : null}
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -650,7 +660,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
           </div>}
         </div>
         <aside className="overflow-y-auto border-l bg-muted/20 p-4"><h3 className="mb-2 text-sm font-semibold">{rulesOfWholeModel ? "Live results in this diagram" : "Live results"}</h3>
-          {results.length === 0 ? <div className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />No element matches a rule.</div> : <div className="space-y-2">{results.map((result, index) => <div key={`${result.ruleId}:${result.nodeId}:${index}`} className="rounded-md border bg-background p-2 text-xs"><div className="flex items-center gap-1 font-medium">{result.outcome.kind === "tag" ? <Tag className="h-3.5 w-3.5" style={{ color: result.outcome.color }} /> : <AlertTriangle className={result.outcome.severity === "error" ? "h-3.5 w-3.5 text-destructive" : "h-3.5 w-3.5 text-amber-500"} />}{result.ruleName}<Badge variant="outline" className="ml-auto text-[9px]">{inheritedRuleIds.has(result.ruleId) ? "Metamodel" : rulesOfWholeModel ? "This model" : isInstanceEditor ? "This pattern" : "This diagram"}</Badge></div><p className="mt-1 text-muted-foreground">{result.message}</p></div>)}</div>}
+          {results.length === 0 && doubtful ? <div className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400" data-testid="rules-doubtful"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />No element matches a rule, but a rule here may not say what is meant: see the note under it.</div> : results.length === 0 ? <div className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />No element matches a rule.</div> : <div className="space-y-2">{results.map((result, index) => <div key={`${result.ruleId}:${result.nodeId}:${index}`} className="rounded-md border bg-background p-2 text-xs"><div className="flex items-center gap-1 font-medium">{result.outcome.kind === "tag" ? <Tag className="h-3.5 w-3.5" style={{ color: result.outcome.color }} /> : <AlertTriangle className={result.outcome.severity === "error" ? "h-3.5 w-3.5 text-destructive" : "h-3.5 w-3.5 text-amber-500"} />}{result.ruleName}<Badge variant="outline" className="ml-auto text-[9px]">{inheritedRuleIds.has(result.ruleId) ? "Metamodel" : rulesOfWholeModel ? "This model" : isInstanceEditor ? "This pattern" : "This diagram"}</Badge></div><p className="mt-1 text-muted-foreground">{result.message}</p></div>)}</div>}
         </aside>
       </div>
       <UnsavedQuestion
