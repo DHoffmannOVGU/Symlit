@@ -1,6 +1,7 @@
 import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
 import { cleanMetadata, type AttributeMetadataEntry } from "./attribute-metadata";
 import { canHaveRange, cleanRange, rangeWithUnit, sameBounds, type AttributeRange } from "./attribute-range";
+import { ELEMENT_STYLE_KEYS } from "./element-style";
 import { givenRelationship, type CheckRelationship } from "./requirement-check";
 import { readProjectSymbols } from "./symbols";
 import { relationshipKey } from "./relationship-copies";
@@ -295,8 +296,6 @@ export interface EcorePlan {
 }
 
 const TYPE_NODE = /def$/;
-/** A type's style settings (client/src/lib/element-style.ts) and the numeric ones among them. */
-export const STYLE_KEYS = ["icon", "color", "borderWidth", "borderStyle", "shape", "fill", "showTypeLabel", "descriptionOnCard"] as const;
 const isTypeNode = (node: EcoreSourceNode) => typeof node.type === "string" && TYPE_NODE.test(node.type);
 
 const nsSlug = (value: string, fallback: string) => identifier(value, "feature", fallback).toLowerCase();
@@ -395,7 +394,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     if (name !== original) details.name = original;
     if (text(data.type)) details.kind = text(data.type);
     if (node.type) details.nodeType = node.type;
-    for (const key of STYLE_KEYS) {
+    for (const key of ELEMENT_STYLE_KEYS) {
       const value = data[key];
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") details[key] = String(value);
     }

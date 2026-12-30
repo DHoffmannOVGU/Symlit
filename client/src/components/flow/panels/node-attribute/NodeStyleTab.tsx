@@ -10,11 +10,11 @@ import {
   borderStyles,
   borderWidths,
   DEFAULT_ELEMENT_STYLE,
-  elementCardAppearance,
   elementFills,
   elementShapes,
   type ElementStyle,
-} from "@/lib/element-style";
+} from "@shared/element-style";
+import { elementCardAppearance } from "@/lib/element-card";
 import { elementInk, elementTint, onSolidText, withAlpha } from "@/lib/element-colors";
 import { nodeColors } from "./style-presets";
 

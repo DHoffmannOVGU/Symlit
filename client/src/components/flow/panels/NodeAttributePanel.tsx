@@ -36,7 +36,7 @@ import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialo
 import { NodeStyleTab } from "./node-attribute/NodeStyleTab";
 import { magicNodeTypeNamed } from "@shared/metamodel-setup";
 import { ELEMENT_KINDS } from "../nodes/element-kinds";
-import { ELEMENT_STYLE_KEYS, pickElementStyle, typeStyle, type ElementStyle } from "@/lib/element-style";
+import { ELEMENT_STYLE_KEYS, matchesTypeStyle, pickElementStyle, typeStyle, type ElementStyle } from "@shared/element-style";
 import { getDefaultStyleForType } from "../hooks/useMetamodelParts";
 
 interface NodeAttributePanelProps {
@@ -198,11 +198,7 @@ export function NodeAttributePanel({
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
-      if (opened.type === "part" && data?.typeId) {
-        setInheritStyle(data?.inheritStyle !== false);
-      } else {
-        setInheritStyle(false);
-      }
+      setInheritStyle(opened.type === "part" && matchesTypeStyle(data));
     }
     resetAttributes(opened?.data?.attributes ?? []);
   }, [opened, resetAttributes]);

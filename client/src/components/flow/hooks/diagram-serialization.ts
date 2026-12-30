@@ -1,4 +1,4 @@
-import { matchesTypeStyle, withoutElementStyle } from "@/lib/element-style";
+import { matchesTypeStyle, withoutElementStyle } from "@shared/element-style";
 import { currentKindLabel } from "@shared/metamodel-setup";
 import { withoutCalculatedValues } from "@shared/related-formula";
 import type { FlowData } from "@/components/layout/sidebar-parts/types";

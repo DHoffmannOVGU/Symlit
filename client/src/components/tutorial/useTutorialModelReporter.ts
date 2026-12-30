@@ -17,7 +17,7 @@ import type {
   TutorialRuleCondition,
 } from "@shared/tutorial";
 import { dispatchDiagramEvent, subscribeDiagramEvent } from "@/lib/diagram-events";
-import { matchesTypeStyle } from "@/lib/element-style";
+import { matchesTypeStyle } from "@shared/element-style";
 import { useView, useViews } from "@/hooks/use-views";
 import { useDiagramModel } from "@/components/flow/state/DiagramModelProvider";
 import { useDiagramStore } from "@/components/flow/state/DiagramStoreProvider";

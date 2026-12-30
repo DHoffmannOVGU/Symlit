@@ -5,7 +5,7 @@ import { normalizeHandleId } from "@shared/relationships";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { newEdgeId, newNodeId } from "@/lib/ids";
 import { magicNodeTypeCatalog } from "@shared/metamodel-setup";
-import { applyTypeStyle, pickElementStyle } from "@/lib/element-style";
+import { applyTypeStyle, pickElementStyle } from "@shared/element-style";
 import { attributesForElementOfType } from "@/lib/type-attributes";
 import type { NodeData } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
