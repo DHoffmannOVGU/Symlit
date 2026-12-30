@@ -139,6 +139,11 @@ test("exported Ecore and XMI files import again from the project list", async ({
   const project = await (await request.get(`/api/projects/${modelId}`)).json();
   expect(project.referencedMetamodels).toEqual([meta.id]);
   const xmiAgain = await (await request.post(`/api/projects/${modelId}/export`, { data: { format: "xmi" } })).text();
-  const body = (text: string) => text.replace(/<!--.*-->\n/g, "").replace(/xmi:id="[^"]*"/g, "");
-  expect(body(xmiAgain)).toBe(body(xmi));
+  // The annotations at the end name the elements, whose ids are new; the diagram they hold is checked below.
+  const elements = (text: string) => text.slice(0, text.indexOf("<ecore:EAnnotation")).replace(/<!--.*-->\n/g, "").replace(/xmi:id="[^"]*"/g, "");
+  expect(elements(xmi)).toContain("<roundtriptypes:Cell");
+  expect(elements(xmiAgain)).toBe(elements(xmi));
+  const viewId = /\/view\/(\d+)/.exec(page.url())![1];
+  const { nodes } = await (await request.get(`/api/views/${viewId}/flow`)).json();
+  expect(nodes.map((node: { position: object }) => node.position)).toEqual([{ x: 80, y: 80 }]);
 });

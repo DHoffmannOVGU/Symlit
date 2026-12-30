@@ -2,13 +2,24 @@ import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
 import { cleanMetadata } from "./attribute-metadata";
 import { canHaveRange, cleanRange } from "./attribute-range";
 import { formatMultiselectValue } from "./attribute-values";
+import {
+  arrangeDiagrams,
+  foldEntries,
+  parseJson,
+  PlacedRelationships,
+  readDiagram,
+  readOwnAttributes,
+  withOwnAttributes,
+  type Diagram,
+  type DrawnRelationship,
+} from "./ecore-details";
 import { ROOT_CLASS, SYMLIT_SOURCE } from "./ecore-export";
 import { ELEMENT_STYLE_KEYS } from "./element-style";
 import { readProjectSymbols } from "./symbols";
 import { ImportWork } from "./import-limits";
-import { isMagicRelationType } from "./metamodel-setup";
+import { isMagicRelationType, metamodelSetupSchema } from "./metamodel-setup";
 import { getModelRuleNodeTarget } from "./model-rules";
-import type { ProjectFileInput } from "./project-file";
+import { projectFileSchema, type ProjectFileInput } from "./project-file";
 import { parseRuleCondition } from "./rule-text";
 import { localName, parseXml, XmlError, type XmlElement } from "./xml";
 
@@ -28,6 +39,8 @@ export class EcoreImportError extends Error {
   readonly status = 400;
 }
 
+const patternsSchema = projectFileSchema.shape.patterns.unwrap();
+
 const GENMODEL_SOURCE = "http://www.eclipse.org/emf/2002/GenModel";
 const DEFAULT_DIAGRAM = "Types";
 
@@ -42,22 +55,14 @@ export interface ImportedFile {
   file: ProjectFileInput;
   /** What could not be carried over, for the person importing. */
   notes: string[];
+  /** The projects (their ids in the file) whose diagrams the file says nothing about: they are to be laid out. */
+  notDrawn: number[];
 }
 
 // --- reading the Ecore model ---------------------------------------------------
 
 const childrenNamed = (element: XmlElement, name: string) => element.children.filter((child) => localName(child.name) === name);
 
-/** The details of an annotation with this source, or null when there is none. */
-function annotationOf(element: XmlElement, source: string): Record<string, string> | null {
-  const found = childrenNamed(element, "eAnnotations").find((child) => child.attributes.source === source);
-  if (!found) return null;
-  const details: Record<string, string> = {};
-  for (const entry of childrenNamed(found, "details")) {
-    if (entry.attributes.key !== undefined) details[entry.attributes.key] = entry.attributes.value ?? entry.text;
-  }
-  return details;
-}
 
 const annotationsOf = (element: XmlElement, source: string) =>
   childrenNamed(element, "eAnnotations").filter((child) => child.attributes.source === source);
@@ -69,6 +74,14 @@ const detailsOf = (annotation: XmlElement) => {
   }
   return details;
 };
+
+/** The details of an annotation with this source, or null when there is none. */
+const annotationOf = (element: XmlElement, source: string): Record<string, string> | null => {
+  const [found] = annotationsOf(element, source);
+  return found ? detailsOf(found) : null;
+};
+
+const recordOf = (value: unknown): Rec => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Rec) : {});
 
 const documentationOf = (element: XmlElement) => annotationOf(element, GENMODEL_SOURCE)?.documentation || undefined;
 
@@ -105,8 +118,48 @@ interface Model {
   packages: PackageInfo[];
   classes: Map<string, ClassInfo>;
   enums: Map<string, EnumInfo>;
+  /** Per data type: the Java class its values are in EMF. */
+  dataTypes: Map<string, string>;
   root: PackageInfo;
   notes: string[];
+}
+
+/** "a, b, c and 4 more". */
+const listed = (names: string[], most = 4) => (names.length <= most ? names.join(", ") : `${names.slice(0, most).join(", ")} and ${names.length - most} more`);
+
+const REFERRING = ["eType", "eSuperTypes", "eOpposite", "eClassifier"];
+
+/**
+ * What Ecore can say in two ways, said in one: a type given as a generic type
+ * (`eGenericType`, `eGenericSuperTypes`) as the plain one, and, in a file
+ * with several packages at its top, `#/1/Name` as a path from the first,
+ * which the others become sub-packages of.
+ */
+function asOnePackage(file: XmlElement): XmlElement {
+  const roots = localName(file.name) === "XMI" ? childrenNamed(file, "EPackage") : [file];
+  const [root, ...others] = roots;
+  if (!root || localName(root.name) !== "EPackage") throw new EcoreImportError("Not an Ecore model: the file does not start with an EPackage.");
+  const pending = [...roots];
+  while (pending.length > 0) {
+    const element = pending.pop()!;
+    const { attributes } = element;
+    const generic = (name: string) => childrenNamed(element, name).flatMap((child) => child.attributes.eClassifier ?? []);
+    if (attributes.eType === undefined) {
+      const [type] = generic("eGenericType");
+      if (type) attributes.eType = type;
+    }
+    if (attributes.eSuperTypes === undefined) {
+      const types = generic("eGenericSuperTypes");
+      if (types.length > 0) attributes.eSuperTypes = types.join(" ");
+    }
+    if (others.length > 0) {
+      for (const key of REFERRING) {
+        if (attributes[key]) attributes[key] = attributes[key].replace(/#\/(\d+)\//g, (_ref, index: string) => (index === "0" ? "#//" : `#//${roots[Number(index)]?.attributes.name}/`));
+      }
+    }
+    pending.push(...element.children);
+  }
+  return others.length === 0 ? root : { ...root, children: [...root.children, ...others.map((other) => ({ ...other, name: "eSubpackages" }))] };
 }
 
 /** `#//Name`, `#//sub/Name`, or an Ecore data type: the classifier path, or the data type name. */
@@ -127,7 +180,7 @@ function readModel(ecore: string, work: ImportWork): Model {
   } catch (error) {
     throw new EcoreImportError(`The Ecore file cannot be read: ${(error as Error).message}`);
   }
-  if (localName(rootElement.name) !== "EPackage") throw new EcoreImportError("Not an Ecore model: the file does not start with an EPackage.");
+  rootElement = asOnePackage(rootElement);
   const notes: string[] = [];
   const packages: PackageInfo[] = [];
   const usedKeys = new Set<number>();
@@ -164,6 +217,8 @@ function readModel(ecore: string, work: ImportWork): Model {
 
   const classes = new Map<string, ClassInfo>();
   const enums = new Map<string, EnumInfo>();
+  const dataTypes = new Map<string, string>();
+  let operations = 0;
   for (const pkg of packages) {
     for (const classifier of childrenNamed(pkg.element, "eClassifiers")) {
       const kind = localName(typeOf(classifier));
@@ -179,10 +234,15 @@ function readModel(ecore: string, work: ImportWork): Model {
         });
         continue;
       }
+      if (kind === "EDataType") {
+        dataTypes.set(path, classifier.attributes.instanceClassName ?? classifier.attributes.instanceTypeName ?? "");
+        continue;
+      }
       if (kind !== "EClass") {
         notes.push(`${kind || "A classifier"} "${name}" has no counterpart in Symlit and was left out.`);
         continue;
       }
+      operations += childrenNamed(classifier, "eOperations").length;
       const details = annotationOf(classifier, SYMLIT_SOURCE.type);
       const isLink = annotationOf(classifier, SYMLIT_SOURCE.link) !== null;
       const isRoot = pkg.path === "" && name === ROOT_CLASS && details === null && !isLink && hasOnlyNameAndDescription(classifier);
@@ -198,7 +258,8 @@ function readModel(ecore: string, work: ImportWork): Model {
       });
     }
   }
-  return { packages, classes, enums, root: packages[0], notes };
+  if (operations > 0) notes.push(`${operations} operation(s) were left out: a type in Symlit has attributes and relationships.`);
+  return { packages, classes, enums, dataTypes, root: packages[0], notes };
 }
 
 function hasOnlyNameAndDescription(classifier: XmlElement) {
@@ -206,18 +267,13 @@ function hasOnlyNameAndDescription(classifier: XmlElement) {
   return names.length === 2 && names[0] === "description" && names[1] === "name";
 }
 
-const NUMBER_TYPES = new Set([
-  "EDouble", "EDoubleObject", "EFloat", "EFloatObject", "EInt", "EIntegerObject", "ELong", "ELongObject",
-  "EShort", "EShortObject", "EByte", "EByteObject", "EBigDecimal", "EBigInteger",
-]);
-
-const jsonOf = (written: string | undefined): unknown => {
-  try {
-    return written ? JSON.parse(written) : undefined;
-  } catch {
-    return undefined;
-  }
-};
+/** Data types whose values are numbers, by the end of their name: Ecore's (`EInt`), Java's (`java.math.BigDecimal`), XML Schema's and UML's. */
+const NUMBER_TYPE = /(^|[.E])(double|float|int|integer|long|short|byte|decimal|number|real|bigdecimal|biginteger|(non)?(negative|positive)integer|unsigned(int|long|short|byte)|unlimitednatural)(object)?$/i;
+const BOOLEAN_TYPE = /(^|[.E])boolean(object)?$/i;
+const DATE_TYPE = /(^|[.E])date$/i;
+const TEXT_TYPE = /(^|[.E])string$/i;
+/** Java's own numbers, which EMF never leaves without a value. */
+const PRIMITIVE = /^(E?(Double|Float|Int|Long|Short|Byte)|double|float|int|long|short|byte)$/;
 
 /**
  * What a file Symlit wrote says it leaves out, from the comments at its top:
@@ -231,10 +287,20 @@ function leftOutNotes(file: string): string[] {
   return notes.length > 0 ? [`Not in the file: ${notes.join(" ")}`] : [];
 }
 
+/** Every element in Symlit has a name and a description: another tool's attributes for them are these. */
+const isNameOfElement = (feature: XmlElement) =>
+  ["name", "description"].includes(feature.attributes.name) && feature.attributes.derived !== "true" && boundsOf(feature).upper === 1 && TEXT_TYPE.test(refPath(feature.attributes.eType) ?? "");
+
 interface AttributeInfo {
   ecoreName: string;
   raw: Rec;
   literals?: EnumInfo["literals"];
+  /** Holds several values that Symlit keeps as one text. */
+  many?: boolean;
+  /** Names its object: references can use its value (`iD="true"`). */
+  isId?: boolean;
+  /** In a file from another tool: the value EMF has where none is written (0, false, the first of an enum). */
+  implied?: string;
 }
 
 /** An Ecore attribute as a Symlit attribute (the shape types and relationships store). */
@@ -245,15 +311,20 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo, work
   const enumInfo = path ? model.enums.get(path) : undefined;
   work.spend(enumInfo?.literals.length ?? 0);
   const many = feature.attributes.upperBound === "-1" || Number(feature.attributes.upperBound) > 1;
+  const isOther = Object.keys(owner.details).length === 0 && owner.role === "type" && Object.keys(details).length === 0;
+  const single = !many || enumInfo !== undefined;
+  // Ecore's data types by their name, the file's own by the Java class behind them.
+  const dataType = path === undefined ? "" : model.dataTypes.get(path) || path.replace(/^.*[:/]/, "");
   let type = details.kind;
   if (!type) {
     if (feature.attributes.derived === "true") type = "derived";
     else if (enumInfo) type = many ? "multiselect" : "list";
-    else {
-      const dataType = path?.startsWith("ecore:") ? path.slice("ecore:".length) : "";
-      type = NUMBER_TYPES.has(dataType) ? "number" : dataType === "EBoolean" || dataType === "EBooleanObject" ? "boolean" : dataType === "EDate" ? "date" : "string";
-    }
+    else if (many) type = "string";
+    else type = NUMBER_TYPE.test(dataType) ? "number" : BOOLEAN_TYPE.test(dataType) ? "boolean" : DATE_TYPE.test(dataType) ? "date" : "string";
   }
+  const implied = !isOther || many || feature.attributes.unsettable === "true" || feature.attributes.defaultValueLiteral !== undefined
+    ? undefined
+    : type === "list" ? enumInfo?.literals[0]?.original : type === "number" && PRIMITIVE.test(dataType) ? "0" : /^E?boolean$/i.test(dataType) && type === "boolean" ? "false" : undefined;
   let value = feature.attributes.defaultValueLiteral ?? details.start ?? "";
   if (enumInfo && value) value = enumInfo.literals.find((literal) => literal.name === value || literal.original === value)?.original ?? value;
   const raw: Rec = {
@@ -269,13 +340,13 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo, work
   if (details.checkRelationship) raw.checks = { relationship: details.checkRelationship, direction: details.checkDirection === "incoming" ? "incoming" : "outgoing" };
   if (enumInfo) raw.options = enumInfo.literals.map((literal) => literal.original);
   if (details.unique === "true") raw.unique = true;
-  const range = canHaveRange(type) ? cleanRange(jsonOf(details.range)) : undefined;
+  const range = canHaveRange(type) ? cleanRange(parseJson(details.range)) : undefined;
   if (range) raw.range = range;
-  const metadata = cleanMetadata(jsonOf(details.metadata));
+  const metadata = cleanMetadata(parseJson(details.metadata));
   if (metadata.length > 0) raw.metadata = metadata;
   const description = documentationOf(feature);
   if (description) raw.description = description;
-  return { ecoreName, raw, literals: enumInfo?.literals };
+  return { ecoreName, raw: { ...recordOf(parseJson(details.more)), ...raw }, literals: enumInfo?.literals, many: !single, isId: feature.attributes.iD === "true", implied };
 }
 
 const nameKey = (raw: Rec) => String(raw.name ?? "").trim().toLowerCase();
@@ -298,7 +369,9 @@ const boundsOf = (feature: XmlElement) => ({
 
 interface Built {
   model: Model;
-  projects: Map<number, { project: FileProject["project"]; views: Map<string, { nodes: FileNode[]; edges: FileEdge[]; modelRules: FileRule[] }> }>;
+  projects: Map<number, { project: FileProject["project"]; patterns: NonNullable<FileProject["patterns"]>; views: Map<string, { nodes: FileNode[]; edges: FileEdge[]; modelRules: FileRule[] }>; diagrams?: Diagram[] }>;
+  /** The metamodels whose file says where their types are drawn. */
+  drawn: Set<number>;
   /**
    * Per class path: its Symlit attributes by Ecore name (for reading XMI). One
    * it redefines is among them, under the Ecore name of the general type's.
@@ -315,13 +388,21 @@ function build(ecore: string, work: ImportWork): Built {
   const model = readModel(ecore, work);
   const projects: Built["projects"] = new Map();
   for (const pkg of model.packages) {
+    const kept = (source: string) => annotationsOf(pkg.element, source).map((entry) => parseJson(detailsOf(entry).json)).filter((entry) => entry !== undefined);
+    const setup = metamodelSetupSchema.safeParse(parseJson(annotationOf(pkg.element, SYMLIT_SOURCE.metamodel)?.setup));
+    const patterns = patternsSchema.safeParse(kept(SYMLIT_SOURCE.pattern));
+    if (!patterns.success) model.notes.push(`The patterns of "${pkg.original}" cannot be read and were left out.`);
     projects.set(pkg.key, {
+      patterns: patterns.success ? patterns.data : [],
       project: {
         id: pkg.key,
         name: pkg.original,
         description: pkg.description ?? null,
         projectType: "metamodel",
         referencedMetamodels: [],
+        ...(setup.success ? { metamodelSetup: setup.data } : {}),
+        sheets: kept(SYMLIT_SOURCE.sheet),
+        valueLists: kept(SYMLIT_SOURCE.valueList),
         symbols: readProjectSymbols(
           annotationsOf(pkg.element, SYMLIT_SOURCE.symbol).map((entry) => {
             const details = detailsOf(entry);
@@ -363,6 +444,7 @@ function build(ecore: string, work: ImportWork): Built {
   const types = Array.from(model.classes.entries()).filter(([, info]) => info.role === "type");
   const pathOfNode = new Map(types.map(([path, info]) => [info.nodeId, path]));
   const nodeData = new Map<string, Rec>();
+  const allAttributes = new Map<string, Rec[]>();
   const attributes: Built["attributes"] = new Map();
   const references: Built["references"] = new Map();
   const supers: Built["supers"] = new Map();
@@ -379,8 +461,9 @@ function build(ecore: string, work: ImportWork): Built {
       if (value === undefined) continue;
       data[key] = key === "borderWidth" ? Number(value) : key === "showTypeLabel" ? value === "true" : value;
     }
-    if (info.element.attributes.abstract === "true") data.abstract = true;
-    const read = featuresOf(info.element, "EAttribute").map((feature) => readAttribute(model, feature, info, work));
+    if (info.element.attributes.abstract === "true" || info.element.attributes.interface === "true") data.abstract = true;
+    const isOther = Object.keys(details).length === 0;
+    const read = featuresOf(info.element, "EAttribute").filter((feature) => !isOther || !isNameOfElement(feature)).map((feature) => readAttribute(model, feature, info, work));
     attributes.set(path, read);
     const own = read.map((attribute) => attribute.raw);
     // Attributes the type redefines (or copied) from a type it specializes: Ecore has them once, on that type.
@@ -392,7 +475,10 @@ function build(ecore: string, work: ImportWork): Built {
         model.notes.push(`The inherited attributes of "${info.label}" cannot be read; it uses the general type's.`);
       }
     }
-    if (own.length > 0) data.attributes = own;
+    // With those written for each entry of a list one by one, as a model's elements hold their values.
+    allAttributes.set(info.nodeId, own);
+    if (own.length > 0) data.attributes = foldEntries(own);
+    Object.assign(data, { ...recordOf(parseJson(details.more)), ...data });
     nodeData.set(info.nodeId, data);
     const gridKey = `${info.pkg.key}/${info.diagram}`;
     const index = gridIndex.get(gridKey) ?? 0;
@@ -411,6 +497,13 @@ function build(ecore: string, work: ImportWork): Built {
     });
   }
 
+  /** One metamodel builds on another. */
+  const refer = (key: number, other: number) => {
+    if (key === other) return;
+    const refs = projects.get(key)!.project.referencedMetamodels as number[];
+    work.spend(refs.length);
+    if (!refs.includes(other)) refs.push(other);
+  };
   /** Puts a type into a diagram of another metamodel (a reference to it), once. */
   const place = (key: number, diagram: string, nodeId: string) => {
     const view = viewOf(key, diagram);
@@ -428,11 +521,7 @@ function build(ecore: string, work: ImportWork): Built {
       data: nodeData.get(nodeId) ?? { label: info.label },
       parentId: null,
     });
-    if (info.pkg.key !== key) {
-      const refs = projects.get(key)!.project.referencedMetamodels as number[];
-      work.spend(refs.length);
-      if (!refs.includes(info.pkg.key)) refs.push(info.pkg.key);
-    }
+    refer(key, info.pkg.key);
   };
   const addEdge = (key: number, diagram: string, edge: FileEdge) => {
     place(key, diagram, edge.source);
@@ -444,17 +533,27 @@ function build(ecore: string, work: ImportWork): Built {
     return path ? model.classes.get(path) : undefined;
   };
 
+  // What is about classes of other files, said once.
+  const outsideGenerals: string[] = [];
+  const outsideReferences: string[] = [];
+
   // Generalizations (the root class is implied).
   for (const [path, info] of types) {
     const parents: string[] = [];
     for (const ref of (info.element.attributes.eSuperTypes ?? "").split(/\s+/).filter(Boolean)) {
       const parent = resolveClass(ref);
       if (!parent) {
-        model.notes.push(`"${info.label}" specializes ${ref}, which is not in this file.`);
+        if (!ref.includes("#")) continue;
+        outsideGenerals.push(`${info.label} (${ref.replace(/^.*\//, "")})`);
         continue;
       }
       if (parent.role !== "type") continue;
       parents.push(refPath(ref)!);
+      if (info.details.typeId === parent.nodeId) {
+        nodeData.get(info.nodeId)!.typeId = `mm:${parent.pkg.key}:${parent.nodeId}`;
+        refer(info.pkg.key, parent.pkg.key);
+        continue;
+      }
       addEdge(info.pkg.key, info.diagram, {
         id: `gen_${info.nodeId}_${parent.nodeId}`,
         source: info.nodeId,
@@ -484,7 +583,7 @@ function build(ecore: string, work: ImportWork): Built {
   for (const [path, info] of types) {
     if (!info.details.redefinedAttributes) continue;
     const own = new Map(attributes.get(path)!.map((attribute) => [attribute.raw, attribute]));
-    const all = (nodeData.get(info.nodeId)?.attributes ?? []) as Rec[];
+    const all = allAttributes.get(info.nodeId) ?? [];
     attributes.set(path, all.map((raw) => own.get(raw) ?? { ecoreName: "", ...inheritedAttribute(path, raw), raw }));
   }
 
@@ -499,7 +598,7 @@ function build(ecore: string, work: ImportWork): Built {
     attributes.set(path, read);
     linkAttributes.set(
       link.relationship,
-      read.map((attribute) => attribute.raw),
+      foldEntries(read.map((attribute) => attribute.raw)),
     );
   }
 
@@ -512,7 +611,7 @@ function build(ecore: string, work: ImportWork): Built {
       const name = feature.attributes.name ?? "reference";
       const target = resolveClass(feature.attributes.eType);
       if (!target || target.role !== "type") {
-        model.notes.push(`The reference "${info.label}.${name}" points to ${feature.attributes.eType ?? "nothing"}, which is no type in this file; it was left out.`);
+        outsideReferences.push(`${info.label}.${name}${feature.attributes.eType ? ` (${feature.attributes.eType.replace(/^.*\//, "")})` : ""}`);
         continue;
       }
       const details = annotationOf(feature, SYMLIT_SOURCE.relationship);
@@ -552,6 +651,7 @@ function build(ecore: string, work: ImportWork): Built {
         if (details.sourceRole) data.sourceRole = details.sourceRole;
         if (details.targetRole) data.targetRole = details.targetRole;
         if (details.variability) data.variability = details.variability;
+        Object.assign(data, { ...recordOf(parseJson(details.more)), ...data });
       }
       if (multiplicity) data.multiplicity = multiplicity;
       const description = documentationOf(feature);
@@ -574,6 +674,11 @@ function build(ecore: string, work: ImportWork): Built {
       });
     }
   }
+  if (outsideGenerals.length > 0) model.notes.push(`${outsideGenerals.length} type(s) specialize a class that is not in this file, which was left out: ${listed(outsideGenerals)}.`);
+  if (outsideReferences.length > 0) model.notes.push(`${outsideReferences.length} reference(s) to classes that are not in this file were left out: ${listed(outsideReferences)}.`);
+  const several = types.flatMap(([path, info]) => attributes.get(path)!.filter((attribute) => attribute.many).map((attribute) => `${info.label}.${attribute.raw.name}`));
+  if (several.length > 0) model.notes.push(`${several.length} attribute(s) hold several values, which Symlit keeps as one text: ${listed(several)}.`);
+
   // An opposite end's references go into the table too, so XMI can name them.
   const forwardReferences = new Map(
     Array.from(references, ([path, byName]) => {
@@ -619,6 +724,7 @@ function build(ecore: string, work: ImportWork): Built {
           model.notes.push(`The relationship pairs of "${info.label}" Same as "${target.label}" cannot be read.`);
         }
       }
+      Object.assign(data, { ...recordOf(parseJson(details.more)), ...data });
       const definedIn = Number(details.definedIn);
       addEdge(projects.has(definedIn) ? definedIn : info.pkg.key, details.diagram || info.diagram, {
         id: details.id || `same_${info.nodeId}_${target.nodeId}`,
@@ -688,8 +794,49 @@ function build(ecore: string, work: ImportWork): Built {
   const known = new Set(rootRefs);
   for (const pkg of model.packages) if (pkg.key !== model.root.key && !known.has(pkg.key)) rootRefs.push(pkg.key);
 
-  return { model, projects, attributes, references, supers };
+  // Which diagram shows what, as the diagrams' annotations have it.
+  const placed = new PlacedRelationships();
+  const endsOf = ({ source, target }: { source: string; target: string }) => `${source}|${target}`;
+  const allNodes = new Map<string, FileNode>();
+  const byId = new Map<string, FileEdge>();
+  const generalizations = new Map<string, FileEdge>();
+  for (const { views } of projects.values()) {
+    for (const { nodes, edges } of views.values()) {
+      for (const node of nodes) if (!allNodes.has(node.id)) allNodes.set(node.id, node);
+      for (const edge of edges) {
+        if (edge.edgeType === "generalization") generalizations.set(endsOf(edge), edge);
+        else byId.set(edge.id!, edge);
+      }
+    }
+  }
+  const drawn = new Set<number>();
+  for (const pkg of model.packages) {
+    const records = annotationsOf(pkg.element, SYMLIT_SOURCE.diagram).map((entry) => readDiagram(detailsOf(entry)));
+    if (records.length > 0 || types.some(([, info]) => info.pkg === pkg && info.details.x !== undefined)) drawn.add(pkg.key);
+    if (records.length === 0) continue;
+    const entry = projects.get(pkg.key)!;
+    for (const [id] of records.flatMap((record) => record.elements)) refer(pkg.key, allNodes.get(id)?.projectId ?? pkg.key);
+    entry.diagrams = arrangeDiagrams(records, diagramsOf(entry), {
+      nodeOf: (id) => allNodes.get(id),
+      edgeOf: (relationship) => {
+        const id = relationship.is ?? relationship.id;
+        if (relationship.kind !== "generalization") return byId.get(id);
+        // Ecore only has its two ends.
+        const edge = generalizations.get(`${relationship.from}|${relationship.to}`);
+        if (edge && !placed.originals.has(edge) && !byId.has(id)) edge.id = id;
+        return edge;
+      },
+      isOwn: (node) => node.projectId === pkg.key,
+      placed,
+      spend: (steps) => work.spend(steps),
+    });
+  }
+
+  return { model, projects, drawn, attributes, references, supers };
 }
+
+const diagramsOf = (entry: Built["projects"] extends Map<number, infer V> ? V : never): Diagram[] =>
+  entry.diagrams ?? Array.from(entry.views, ([name, view]) => ({ name, nodes: view.nodes, edges: view.edges, modelRules: view.modelRules }));
 
 function outcomeOf(text: string | undefined, colour?: string): Rec {
   const tag = /^tag:\s*(.+)$/.exec(text ?? "");
@@ -701,8 +848,11 @@ function outcomeOf(text: string | undefined, colour?: string): Rec {
 
 const toBundle = (entry: Built["projects"] extends Map<number, infer V> ? V : never): FileProject => ({
   project: entry.project,
-  views: Array.from(entry.views.entries()).map(([name, view]) => ({ name, nodes: view.nodes, edges: view.edges, modelRules: view.modelRules })),
+  views: diagramsOf(entry),
+  ...(entry.patterns.length > 0 ? { patterns: entry.patterns } : {}),
 });
+
+const notDrawnIn = (built: Built) => Array.from(built.projects.keys()).filter((key) => !built.drawn.has(key));
 
 /** An Ecore model as a project file: the root package is the main metamodel, sub-packages are the metamodels it builds on. */
 export function ecoreToProjectFile(ecore: string): ImportedFile {
@@ -714,6 +864,7 @@ export function ecoreToProjectFile(ecore: string): ImportedFile {
   return {
     file: { export: { version: 1 }, ...main, ...(others.length > 0 ? { referencedMetamodels: others } : {}) },
     notes: [...leftOutNotes(ecore), ...built.model.notes],
+    notDrawn: notDrawnIn(built),
   };
 }
 
@@ -745,7 +896,7 @@ export function xmiNamespaces(xmi: string): string[] {
 export function xmiToProjectFile(
   xmi: string,
   ecore: string,
-  modelName = "Imported model",
+  modelName = "",
   options: {
     /**
      * The Ecore model is the export of metamodels the workspace has: the model
@@ -796,18 +947,81 @@ export function xmiToProjectFile(
   const pathOfNode = new Map<string, string>();
   for (const [path, info] of model.classes) if (!pathOfNode.has(info.nodeId)) pathOfNode.set(info.nodeId, path);
 
-  const objects = localName(rootElement.name) === "XMI" ? rootElement.children : [rootElement];
+  const contents = localName(rootElement.name) === "XMI" ? rootElement.children : [rootElement];
+  const isSymlits = (element: XmlElement) => localName(element.name) === "EAnnotation" && (element.attributes.source ?? "").startsWith("urn:symlit:");
+  // Symlit's own notes on the model name the metamodel's types and relationships as its Ecore file does.
+  const relationNamed = (reference: string) => {
+    const path = refPath(reference) ?? "";
+    const slash = path.lastIndexOf("/");
+    return built.references.get(path.slice(0, slash))?.get(path.slice(slash + 1));
+  };
+  const withIds = (json: string) =>
+    json
+      .replace(/\btype:(#\/\/[\w/]+)/g, (written, reference: string) => {
+        const info = model.classes.get(refPath(reference) ?? "");
+        return info ? `mm:${info.pkg.key}:${info.nodeId}` : written;
+      })
+      .replace(/\brel:(#\/\/[\w/]+)/g, (written, reference: string) => {
+        const relation = relationNamed(reference);
+        return relation ? `rel:${relation.edgeId}` : written;
+      });
+  const ownDetails = (source: string) =>
+    contents.filter((element) => isSymlits(element) && element.attributes.source === source).map((element) => Object.fromEntries(Object.entries(detailsOf(element)).map(([key, value]) => [key, withIds(value)])));
+  const [ownModel = {}] = ownDetails(SYMLIT_SOURCE.model);
+  const [ownElements = {}] = ownDetails(SYMLIT_SOURCE.elements);
+  const diagrams = ownDetails(SYMLIT_SOURCE.diagram).map(readDiagram);
   const nodes: FileNode[] = [];
   const edges: FileEdge[] = [];
   const pendingRefs: Array<{ source: string; edgeId: string; kind: string; label: string; ids: string[]; reverse: boolean }> = [];
   const seenEdges = new Set<string>();
   const knownIds = new Set<string>();
+  const givenIds = new Set<string>();
+  const collectIds = (element: XmlElement) => {
+    const id = element.attributes["xmi:id"] || element.attributes.id;
+    if (id) givenIds.add(id);
+    element.children.forEach(collectIds);
+  };
+  contents.forEach(collectIds);
+  /**
+   * An object without an id of its own is named by where it is in the file
+   * (`//@books.0`, or `/1/@books.0` in the second object at the top), or by
+   * the attribute that names its class's objects (`iD="true"`).
+   */
+  const idByPath = new Map<string, string>();
+  const idByKey = new Map<string, string>();
   let generated = 0;
   let unknown = 0;
+  // What the Ecore model has no feature for, and what is in other files.
+  const unknownFeatures = new Set<string>();
+  let elsewhere = 0;
+  const missing = new Set<string>();
+  /** The ids in a reference's text. `lib:Book other.xmi#//@books.0` is in another file. */
+  const targetsIn = (written: string) => {
+    const tokens = written.split(/\s+/).filter(Boolean);
+    return tokens.flatMap((token, index) => {
+      const hash = token.indexOf("#");
+      if (hash > 0) {
+        elsewhere += 1;
+        return [];
+      }
+      if (hash === 0) return [token.slice(1)];
+      return tokens[index + 1]?.includes("#") && /^[\w.-]+:\w+$/.test(token) ? [] : [token];
+    });
+  };
+
+  const newEdge = ({ kind, label, edgeId }: { kind: string; label: string; edgeId: string }, source: string, target: string): FileEdge => ({
+    id: "",
+    source,
+    target,
+    edgeType: (isMagicRelationType(kind) ? kind : "association") as FileEdge["edgeType"],
+    sourceHandle: null,
+    targetHandle: null,
+    data: { edgeType: kind, ...(label ? { label } : {}), ...(edgeId ? { relationId: edgeId } : {}) },
+  });
 
   /** The values an object holds for the attributes its class (at `classPath`) defines. */
   const valuesOf = (element: XmlElement, classPath: string) =>
-    (built.attributes.get(classPath) ?? []).map((attribute) => {
+    (built.attributes.get(classPath) ?? []).map((attribute): { raw: Rec; value: string; isId?: boolean } => {
       // Its children are looked through for each attribute, and each value is a copy to keep.
       work.spend(5 + element.children.length);
       const raw = attribute.raw;
@@ -819,25 +1033,36 @@ export function xmiToProjectFile(
       const written = element.attributes[attribute.ecoreName] ?? childrenNamed(element, attribute.ecoreName)[0]?.text;
       if (isCheckKind(raw.type)) return { raw: { ...raw, formula: written ?? raw.formula }, value: "" };
       let value = "";
-      if (raw.type === "multiselect") {
+      if (attribute.many) {
+        const texts = childrenNamed(element, attribute.ecoreName).map((child) => child.text.trim());
+        if (element.attributes[attribute.ecoreName]) texts.unshift(element.attributes[attribute.ecoreName]);
+        value = texts.filter(Boolean).join(", ") || (raw.value as string);
+      } else if (raw.type === "multiselect") {
         const chosen = childrenNamed(element, attribute.ecoreName).map((child) => literal(child.text.trim()));
         if (element.attributes[attribute.ecoreName]) chosen.push(...element.attributes[attribute.ecoreName].split(/\s+/).filter(Boolean).map(literal));
         value = chosen.length > 0 ? formatMultiselectValue(chosen, options) : "";
       } else if (!isCalculatedKind(raw.type)) {
         // Not written: the default, as in EMF (which leaves out values equal to it).
-        if (written === undefined) value = typeof raw.value === "string" ? raw.value : "";
+        if (written === undefined) value = (typeof raw.value === "string" && raw.value) || attribute.implied || "";
         else if (raw.type === "list") value = literal(written);
         else if (raw.type === "number" && written.trim() !== "" && Number.isFinite(Number(written))) value = String(Number(written));
         // EMF writes a day as its midnight.
         else if (raw.type === "date") value = written.replace(/T00:00:00(\.0+)?(Z|[+-]\d\d:?\d\d)?$/, "");
         else value = written;
       }
-      return { raw, value };
+      return { raw, value, isId: attribute.isId };
     });
   /** Relationship values: objects of a link class, put on their relationship once it is read (#64). */
   const linkObjects: Array<{ id: string; relationship: string; source: string; target: string; values: Rec[] }> = [];
 
-  const read = (element: XmlElement, fallbackPath?: string) => {
+  /** What to call another tool's element that has no `name`: a title or label, else its id, else its first text. */
+  const labelFor = (values: Array<{ raw: Rec; value: string; isId?: boolean }>, type: string) => {
+    const texts = values.filter(({ raw, value }) => raw.type === "string" && value);
+    const named = texts.find(({ raw }) => /^(title|label|\w*name)$/i.test(String(raw.name))) ?? texts.find(({ isId }) => isId) ?? texts[0];
+    return named && named.value.length <= 80 ? named.value : `${type} ${generated}`;
+  };
+
+  const read = (element: XmlElement, position: string, fallbackPath?: string) => {
     collectPrefixes(element);
     const declared = element.attributes["xsi:type"];
     let path = declared ? classPathOf(declared) : element.name.includes(":") ? classPathOf(element.name) : fallbackPath;
@@ -860,31 +1085,44 @@ export function xmiToProjectFile(
       unknown++;
       path = undefined;
     }
-    const id = element.attributes["xmi:id"] || element.attributes.id || `xmi_${++generated}`;
+    let id = element.attributes["xmi:id"] || element.attributes.id;
+    if (!id) do id = `xmi_${++generated}`; while (givenIds.has(id));
     knownIds.add(id);
-    const data: Rec = { label: element.attributes.name ?? "" };
-    if (element.attributes.description) data.description = element.attributes.description;
+    idByPath.set(position, id);
+    const written = (name: string) => element.attributes[name] ?? childrenNamed(element, name)[0]?.text;
+    const note = recordOf(parseJson(Object.hasOwn(ownElements, id) ? ownElements[id] : undefined));
+    const own = readOwnAttributes(recordOf(note.own));
+    const data: Rec = { inheritStyle: true, ...recordOf(note.data), label: written("name") ?? "" };
+    if (written("description")) data.description = written("description");
     if (info && path) {
       data.type = info.label;
       data.typeId = `mm:${info.pkg.key}:${info.nodeId}`;
-      data.inheritStyle = true;
       const values: Rec[] = [];
+      const known = new Set(["name", "description", "id", "href"]);
       // As sameAttribute has it: the nearest of each id and name.
       const ids = new Set<unknown>();
       const names = new Set<string>();
       for (const classPath of ancestry(path)) {
         const owner = model.classes.get(classPath)!;
-        for (const { raw, value } of valuesOf(element, classPath)) {
+        for (const attribute of built.attributes.get(classPath) ?? []) known.add(attribute.ecoreName);
+        const ofClass = valuesOf(element, classPath);
+        for (const { value, isId } of ofClass) if (isId && value && !idByKey.has(value)) idByKey.set(value, id);
+        if (!data.label && Object.keys(info.details).length === 0) data.label = labelFor(ofClass, info.label);
+        for (const { raw, value } of ofClass) {
           if ((raw.id !== undefined && ids.has(raw.id)) || names.has(nameKey(raw))) continue;
           ids.add(raw.id);
           names.add(nameKey(raw));
           values.push({ ...raw, value, inheritedFrom: { nodeId: owner.nodeId, attrId: raw.id } });
         }
       }
-      if (values.length > 0) data.attributes = values;
+      const all = foldEntries(withOwnAttributes(values, own));
+      if (all.length > 0) data.attributes = all;
       const refs = new Map<string, { edgeId: string; kind: string; label: string; containment: boolean; opposite: boolean; target: string }>();
       for (const classPath of ancestry(path)) for (const [name, entry] of built.references.get(classPath) ?? []) refs.set(name, entry);
       work.spend(refs.size * (1 + element.children.length));
+      for (const name of [...Object.keys(element.attributes).filter((key) => !/^(xmi|xsi|xmlns)(:|$)/.test(key)), ...element.children.map((child) => child.name)]) {
+        if (!known.has(name) && !refs.has(name)) unknownFeatures.add(`${info.label}.${name}`);
+      }
       for (const [name, entry] of refs) {
         const written = element.attributes[name];
         if (written && !entry.containment) {
@@ -893,88 +1131,150 @@ export function xmiToProjectFile(
             edgeId: entry.edgeId,
             kind: entry.kind,
             label: entry.label,
-            ids: written.split(/\s+/).filter(Boolean).map((token) => token.replace(/^.*#/, "")),
+            ids: targetsIn(written),
             reverse: entry.opposite,
           });
         }
-        for (const child of childrenNamed(element, name)) {
+        known.add(name);
+        for (const [index, child] of childrenNamed(element, name).entries()) {
           if (child.attributes.href) {
-            notes.push(`A reference to another file (${child.attributes.href}) was left out.`);
+            elsewhere += 1;
             continue;
           }
           const childPath = pathOfNode.get(entry.target);
-          const childId = read(child, childPath);
+          const childId = read(child, `${position}/@${name}.${index}`, childPath);
           if (entry.containment) {
-            edges.push({ id: `xmi_edge_${edges.length + 1}`, source: id, target: childId, edgeType: entry.kind as FileEdge["edgeType"], sourceHandle: null, targetHandle: null, data: { edgeType: entry.kind, ...(entry.label ? { label: entry.label } : {}), relationId: entry.edgeId } });
+            edges.push(newEdge(entry, id, childId));
             seenEdges.add(`${entry.edgeId}|${id}|${childId}`);
           }
         }
       }
     } else {
-      data.type = "Object";
+      if (typeof data.type !== "string") data.type = "Object";
+      if (own.added) data.attributes = foldEntries(own.added);
     }
     const index = nodes.length;
     nodes.push({ id, type: "part", position: { x: (index % 4) * 320, y: Math.floor(index / 4) * 240 }, data, parentId: null });
     return id;
   };
-  for (const element of objects) read(element);
+  for (const [index, element] of contents.entries()) if (!isSymlits(element)) read(element, index === 0 ? "/" : `/${index}`);
 
   for (const ref of pendingRefs) {
-    for (const target of ref.ids) {
-      if (!knownIds.has(target)) {
-        notes.push(`A reference to "${target}", which is not in the file, was left out.`);
+    for (const written of ref.ids) {
+      const target = knownIds.has(written) ? written : idByPath.get(written.replace(/^\/0(?=\/|$)/, "/")) ?? idByPath.get(written.replace(/^\/0(?=\/|$)/, "/").replace(/(@\w+)(?=\/|$)/g, "$1.0")) ?? idByKey.get(written);
+      if (target === undefined) {
+        missing.add(written);
         continue;
       }
       const [source, to] = ref.reverse ? [target, ref.source] : [ref.source, target];
       const key = `${ref.edgeId}|${source}|${to}`;
       if (seenEdges.has(key)) continue;
       seenEdges.add(key);
-      edges.push({
-        id: `xmi_edge_${edges.length + 1}`,
-        source,
-        target: to,
-        edgeType: (isMagicRelationType(ref.kind) ? ref.kind : "association") as FileEdge["edgeType"],
-        sourceHandle: null,
-        targetHandle: null,
-        data: { edgeType: ref.kind, ...(ref.label ? { label: ref.label } : {}), relationId: ref.edgeId },
-      });
+      edges.push(newEdge(ref, source, to));
     }
   }
-  const edgeKey = (relationship: unknown, source: string, target: string) => JSON.stringify([relationship, source, target]);
-  const edgeByKey = new Map<string, FileEdge>();
+
+  // Which relationship is which: a reference only says that there is one from here to there.
+  const relations = new Map<string, { edgeId: string; kind: string; label: string }>();
+  for (const byName of built.references.values()) for (const entry of byName.values()) if (!entry.opposite) relations.set(entry.edgeId, entry);
+  const endsKey = (relationship: unknown, source: string, target: string) => JSON.stringify([relationship, source, target]);
+  const unnamed = new Map<string, FileEdge[]>();
   for (const edge of edges) {
-    const key = edgeKey((edge.data as Rec | undefined)?.relationId, edge.source, edge.target);
-    if (!edgeByKey.has(key)) edgeByKey.set(key, edge);
+    const key = endsKey(recordOf(edge.data).relationId, edge.source, edge.target);
+    const same = unnamed.get(key);
+    if (same) same.push(edge);
+    else unnamed.set(key, [edge]);
   }
-  const edgeIds = new Set(edges.map((edge) => edge.id));
+  const edgeById = new Map<string, FileEdge>();
+  const nameEdge = (edge: FileEdge, id: string) => {
+    if (!id || edgeById.has(id)) return;
+    edge.id = id;
+    edgeById.set(id, edge);
+  };
+  const linked = new Set<FileEdge>();
   for (const link of linkObjects) {
-    const edge = edgeByKey.get(edgeKey(link.relationship, link.source, link.target));
+    // A second one between the same two, or into a second whole, has no reference: its values tell of it (#602).
+    let edge = unnamed.get(endsKey(link.relationship, link.source, link.target))?.shift();
     if (!edge) {
-      notes.push(`The values of a relationship from "${link.source}" to "${link.target}" that is not in the file were left out.`);
-      continue;
+      const relation = relations.get(link.relationship);
+      if (!relation || !knownIds.has(link.source) || !knownIds.has(link.target)) {
+        notes.push(`The values of a relationship from "${link.source}" to "${link.target}" that is not in the file were left out.`);
+        continue;
+      }
+      edge = newEdge(relation, link.source, link.target);
+      edges.push(edge);
     }
-    edge.data = { ...(edge.data as Rec), attributes: link.values };
+    edge.data = { ...recordOf(edge.data), attributes: link.values };
+    linked.add(edge);
     // The relationship keeps the id the export gave it (the link object's).
-    if (link.id && !edgeIds.has(link.id)) {
-      edgeIds.delete(edge.id);
-      edge.id = link.id;
-      edgeIds.add(link.id);
-    }
+    nameEdge(edge, link.id);
   }
+  // The relationships as the diagrams have them.
+  const drawnEdges = new Map<string, FileEdge | undefined>();
+  const edgeOf = (drawn: DrawnRelationship): FileEdge | undefined => {
+    const id = drawn.is ?? drawn.id;
+    if (drawnEdges.has(id)) return drawnEdges.get(id);
+    const relation = drawn.of ? relationNamed(drawn.of) : undefined;
+    let edge = edgeById.get(id);
+    if (!edge && drawn.alone && knownIds.has(drawn.from) && knownIds.has(drawn.to)) {
+      edge = newEdge({ kind: drawn.kind, label: relation?.label ?? "", edgeId: relation?.edgeId ?? "" }, drawn.from, drawn.to);
+      edges.push(edge);
+    } else if (!edge && !drawn.alone) {
+      edge = unnamed.get(endsKey(relation?.edgeId, drawn.from, drawn.to))?.shift();
+    }
+    drawnEdges.set(id, edge);
+    if (!edge) return undefined;
+    nameEdge(edge, id);
+    const { attributes: added, ...said } = drawn.data ?? {};
+    const attributes = withOwnAttributes((recordOf(edge.data).attributes as Rec[] | undefined) ?? [], drawn.own);
+    edge.data = { ...recordOf(edge.data), ...said, ...(linked.has(edge) ? { attributes } : drawn.alone && Array.isArray(added) ? { attributes: added } : {}) };
+    return edge;
+  };
+  for (const diagram of diagrams) diagram.relationships.forEach(edgeOf);
+  let numbered = 0;
+  for (const edge of edges) {
+    while (!edge.id) nameEdge(edge, `xmi_edge_${++numbered}`);
+    const attributes = recordOf(edge.data).attributes;
+    if (Array.isArray(attributes)) edge.data = { ...recordOf(edge.data), attributes: foldEntries(attributes as Rec[]) };
+  }
+
+  if (missing.size > 0) notes.push(`${missing.size} reference(s) to something that is not in the file were left out: ${listed(Array.from(missing))}.`);
+  if (elsewhere > 0) notes.push(`${elsewhere} reference(s) to other files were left out.`);
+  if (unknownFeatures.size > 0) notes.push(`The Ecore model has no ${listed(Array.from(unknownFeatures))}: what the file gives for it was left out.`);
   if (unknown > 0) notes.push(`${unknown} element(s) of classes this Ecore model does not define were read without a type.`);
 
   const metamodels = Array.from(built.projects.values()).map(toBundle);
   const usedKeys = new Set(metamodels.map((entry) => entry.project.id));
   let modelId = 1;
   while (usedKeys.has(modelId)) modelId++;
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  // A name given counts, but the name of the file says only roughly what the file itself says exactly.
+  const roughly = (text: string) => text.replace(/ ?\(\d+\)$/, "").replace(/[^a-z0-9-]+/gi, " ").trim();
+  const name = ownModel.name && (!modelName || roughly(modelName) === roughly(ownModel.name)) ? ownModel.name : modelName || "Imported model";
   return {
     file: {
       export: { version: 1 },
-      project: { id: modelId, name: modelName, description: null, projectType: "instance", referencedMetamodels: [model.root.key] },
-      views: [{ name: modelName, nodes, edges, modelRules: [] }],
+      project: {
+        id: modelId,
+        name,
+        description: ownModel.description ?? null,
+        projectType: "instance",
+        referencedMetamodels: [model.root.key],
+        balanceSpaces: parseJson(ownModel.balanceSpaces),
+        symbols: parseJson(ownModel.symbols),
+        sheets: parseJson(ownModel.sheets),
+      },
+      views: arrangeDiagrams(diagrams, [{ name, nodes, edges, modelRules: [] }], {
+        nodeOf: (id) => nodeById.get(id),
+        edgeOf,
+        isOwn: () => true,
+        placed: new PlacedRelationships(),
+        spend: (steps) => work.spend(steps),
+      }),
       ...(options.metamodelsExist ? {} : { referencedMetamodels: metamodels }),
     },
     notes,
+    notDrawn: [...(options.metamodelsExist ? [] : notDrawnIn(built)), ...(diagrams.length > 0 ? [] : [modelId])],
     untyped: unknown,
   };
 }

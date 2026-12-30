@@ -79,7 +79,7 @@ What cannot be shown as defined (a type the model does not have, a formula that 
 is listed above the table.
 
 Sheets are part of the project: a project file, a duplicate and a workspace backup carry them.
-They are not part of an Ecore export.
+An Ecore or XMI export keeps them as annotations.
 
 Two metamodels of the [library](Projects#metamodel-library) are worked examples, each with an example model. **Requirements** works out where every system
 requirement stands (not allocated, not verified, in verification, verified, failed) and has three
@@ -116,18 +116,24 @@ elements, not in the table; a cause shared by two failure modes has one occurren
 
 Every class specializes a generated class `Element` with `name` and `description`, which every
 Symlit element has. What Ecore has no place for is kept in annotations whose source starts with
-`urn:symlit:`: kinds, style, units, formulas, ranges, **Unique within the type**, metadata (source, author), the
+`urn:symlit:`: which diagram shows what and where, sheets, lists and patterns, kinds, style, units, formulas, ranges, **Unique within the type**, metadata (source, author), the
 date or lookup table an attribute starts with, relationship kinds (Aggregation, Dependency,
 Realization), Same as, and model rules with their condition, outcome and tag colour. Names become valid
 identifiers (`lead time` → `leadTime`); the original name is kept in an annotation when it differs.
 
 In the XMI file, an element that is part of another by Composition is written inside it.
-Elements without a type of the metamodel are written as `Element`; values and relationships the
-metamodel does not define are left out, and a comment at the top of the file counts them.
+Elements without a type of the metamodel are written as `Element`. What XMI has no place for follows the
+elements, as `EAnnotation` objects whose source starts with `urn:symlit:`: the diagrams and what each shows
+where, balance spaces, the metadata, ranges and formulas of an element that differ from its type's, and the values and
+relationships the metamodel does not define, such as a second whole of a part. EMF reads these annotations and
+keeps them when it saves the file, but only Symlit makes something of them; comments at the top of the file count the
+values and relationships that other tools will miss.
 
-Some things have no place in these files: sheets, balance spaces and lists, and of a model the metadata of its
-values, ranges and formulas that differ from the type's, and which diagram shows what. Comments at the top of the file
-count them, and the import repeats them. The JSON export keeps everything.
+You can change the files in another tool in between. The elements in the file count: one that was deleted there
+is gone from the diagrams too, and one that was added goes below the others in the first diagram.
+
+The file holds the value for each entry of a list as an attribute of its own (`flowForH2`); an import into Symlit
+makes one attribute of them again. The timeline is not in these files, as it is not in any export.
 
 ### Importing Ecore and XMI
 
@@ -137,14 +143,20 @@ count them, and the import repeats them. The JSON export keeps everything.
   was: types with their kinds, style, diagrams and positions, attributes with units and
   formulas, relationships with their kinds, multiplicities and role names, and model rules. An
   Ecore model from another tool works too: its classes become Object types, attributes and
-  references take their kind from their Ecore type, and two opposite references become one
-  relationship.
+  references take their kind from their Ecore type (or from the Java class of a data type of its own), two
+  opposite references become one relationship, and the diagram is laid out. An attribute `name` or `description`
+  is the name or description every element in Symlit has. Operations, and references to classes in other files,
+  are left out.
 - An **XMI file** becomes a model. When the workspace has the metamodel the file names (the one it
   was exported from), the model uses it. Otherwise, choose the Ecore file together with the XMI
-  file; its metamodels are imported as well.
+  file; its metamodels are imported as well. Models that Eclipse EMF saved work with or without
+  `xmi:id`: references by position (`//@books.0`) or by an ID attribute are followed. EMF tools often give models
+  an ending of their own, such as `city.library`: choose such a file together with its Ecore file. An element
+  without a name is called after its title, label or id.
 
 As in EMF, a value that the XMI file does not give is the attribute's default; one that the model
-leaves empty is written as `xsi:nil="true"`. What cannot be carried over is listed when the import is
+leaves empty is written as `xsi:nil="true"`. In another tool's model, a number of a Java type such as `int` that is not
+given is 0, a yes/no is no, and a choice is its first option, as EMF has them. What cannot be carried over is listed when the import is
 done.
 
 `npm run check:ecore` checks the export with Eclipse EMF itself: every metamodel that comes with Symlit must

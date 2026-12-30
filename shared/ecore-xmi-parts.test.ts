@@ -60,11 +60,11 @@ const model: EcoreSourceProject = {
         edge("units", "site", "hall"),
         edge("pumps", "site", "p2"),
         edge("pumps", "hall", "p3"),
-        // A second whole for p3: left out.
+        // A second whole for p3: only in the annotations.
         edge("pumps", "site", "p3"),
         edge("feeds", "p1", "hall"),
         edge("feeds", "p1", "loopA"),
-        // loopA and loopB contain each other: one of the two is left out.
+        // loopA and loopB contain each other: one of the two is only in the annotations.
         edge("units", "loopA", "loopB"),
         edge("units", "loopB", "loopA"),
       ],
@@ -80,11 +80,11 @@ const outline = (node: XmlElement): string => {
 test("parts are written inside their whole, grouped by reference in the order drawn", () => {
   const xmi = modelToXmi(model, [metamodel]);
   const root = parseXml(xmi);
-  assert.deepEqual(root.children.map(outline), [
+  assert.deepEqual(root.children.filter((child) => child.name !== "ecore:EAnnotation").map(outline), [
     "plant:Unit#site(pumps#p1 pumps#p2 units#hall(pumps#p3))",
     "plant:Unit#loopB(units#loopA)",
   ]);
   const p1 = root.children[0].children[0];
   assert.equal(p1.attributes.feeds, "hall loopA");
-  assert.match(xmi, /2 composition\(s\) were left out/);
+  assert.match(xmi, /2 composition\(s\) are in the annotations at the end/);
 });

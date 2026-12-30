@@ -8,14 +8,24 @@ import { displayEntryNames, withCalculatedValues, type GraphAttribute } from "@s
 import { storage } from "../storage";
 import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
 import { ImportWork } from "@shared/import-limits";
-import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile } from "@shared/ecore-import";
+import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile, type ImportedFile } from "@shared/ecore-import";
 import type { ProjectFileInput } from "@shared/project-file";
+import { applyEdgeLayout } from "@shared/edge-route";
+import { normalizeHandleId } from "@shared/relationships";
+import { layoutDiagram } from "./view-layout";
 import { attributeColumns, elementsXlsx } from "./element-table";
 
 /** An export that cannot be made from this project, such as a model as XMI without a metamodel. */
 export class ProjectExportError extends Error {
   readonly status = 400;
 }
+
+/** A project's patterns, as its diagrams are exported. */
+const patternsWithContent = async (id: number) => {
+  const patterns = await storage.getPatterns(id);
+  const flows = await storage.getFlows(patterns.map((pattern) => pattern.id));
+  return patterns.map(({ id: patternId, name, description, modelRules }) => ({ id: patternId, name, description, modelRules, ...flows.get(patternId)! }));
+};
 
 /**
  * The metamodels behind `ids`, each once, the ones named first: a metamodel
@@ -35,7 +45,7 @@ async function collectMetamodels(
     visited.add(id);
     const project = await storage.getProject(id);
     if (!project || project.projectType !== "metamodel" || !(await canRead(project))) continue;
-    collected.push(await storage.getProjectExportData(id));
+    collected.push({ ...(await storage.getProjectExportData(id)), patterns: await patternsWithContent(id) });
     queue.push(...((project.referencedMetamodels ?? []) as number[]));
   }
   return collected;
@@ -80,7 +90,7 @@ type ViewWithAttributes = { nodes: Array<{ data?: unknown }>; edges: Array<{ dat
  * each entry of a list (#473) is one attribute for each ("flow for H2"), as
  * in tables, and formulas name the entries.
  */
-function withEntriesAsAttributes<View extends ViewWithAttributes>(views: View[], lists: ValueList[]): View[] {
+function withEntriesAsAttributes<View extends ViewWithAttributes>(views: View[], lists: ValueList[], keepEntries = false): View[] {
   if (lists.length === 0) return views;
   const attributesOf = (data: unknown) => {
     const attributes = (data as { attributes?: unknown } | null | undefined)?.attributes;
@@ -95,6 +105,8 @@ function withEntriesAsAttributes<View extends ViewWithAttributes>(views: View[],
     if (attributes.length === 0) return holder;
     const next = unfoldAttributes(attributes, lists).map(({ of, ...attribute }) => ({
       ...attribute,
+      // For an import, which makes one attribute of them again (shared/ecore-details.ts).
+      ...(of && keepEntries ? { entryOf: { id: of.id, name: of.name, list: of.list.id, entry: of.entry.id, ...(attribute.formula ? { formula: attribute.formula } : {}) } } : {}),
       ...(typeof attribute.formula === "string" ? { formula: formulaText(attribute.formula) } : {}),
       // The type's attribute it is a copy of is written for each entry too.
       ...(of && attribute.inheritedFrom?.attrId ? { inheritedFrom: { ...attribute.inheritedFrom, attrId: `${attribute.inheritedFrom.attrId}@${of.entry.id}` } } : {}),
@@ -121,11 +133,11 @@ export async function buildProjectExport(
 
   const lists = await valueListsOf(stored.project);
   if (options.format === "ecore" || options.format === "xmi") {
-    const listed = <Source extends EcoreSourceProject>(source: Source): Source => ({ ...source, views: withEntriesAsAttributes(source.views, lists) });
+    const listed = <Source extends EcoreSourceProject>(source: Source): Source => ({ ...source, views: withEntriesAsAttributes(source.views, lists, true) });
     const referenced = (stored.project.referencedMetamodels as number[] | null) ?? [];
     if (stored.project.projectType === "metamodel") {
       if (options.format === "xmi") throw new ProjectExportError("A metamodel is exported as Ecore; XMI is for models.");
-      const body = metamodelToEcore(listed(stored), (await collectMetamodels(referenced, canRead, [projectId])).map(listed));
+      const body = metamodelToEcore({ ...listed(stored), patterns: await patternsWithContent(projectId) }, (await collectMetamodels(referenced, canRead, [projectId])).map(listed));
       return { filename: `${fileSafeName}.ecore`, contentType: "application/xml; charset=utf-8", body };
     }
     const metamodels = (await collectMetamodels(referenced, canRead, [projectId])).map(listed);
@@ -338,6 +350,29 @@ export async function buildProjectExport(
   return { filename, contentType: "application/json; charset=utf-8", body: payload };
 }
 
+/** Larger diagrams stay in rows: a layout of them would keep the import waiting. */
+const MOST_ELEMENTS_LAID_OUT = 120;
+
+/** Lays out the diagrams of projects whose file says nothing about them, as Auto layout does. */
+async function withLayout({ file, notes, notDrawn }: ImportedFile): Promise<{ file: ProjectFileInput; notes: string[] }> {
+  for (const entry of [file, ...(file.referencedMetamodels ?? [])]) {
+    if (!notDrawn.includes(entry.project.id)) continue;
+    for (const view of entry.views ?? []) {
+      const [nodes, edges] = [view.nodes ?? [], view.edges ?? []];
+      if (nodes.length > MOST_ELEMENTS_LAID_OUT || edges.length > 2 * MOST_ELEMENTS_LAID_OUT) continue;
+      const layout = await layoutDiagram(nodes, edges.map((edge) => ({ ...edge, id: edge.id! })));
+      const positions = new Map(layout.nodes.map(({ id, position }) => [id, position]));
+      const routed = new Map(layout.edges.map((edge) => [edge.id, edge]));
+      view.nodes = nodes.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position }));
+      view.edges = edges.map((edge) => {
+        const next = applyEdgeLayout(edge, routed.get(edge.id!));
+        return { ...next, sourceHandle: normalizeHandleId("source", next.sourceHandle), targetHandle: normalizeHandleId("target", next.targetHandle) };
+      });
+    }
+  }
+  return { file, notes };
+}
+
 /**
  * What an Ecore/XMI import creates. A model as XMI uses a metamodel the
  * workspace has when its namespace names it and it defines every class the
@@ -349,7 +384,7 @@ export async function readEcoreImport(
   userId: number,
   canRead: (project: Project) => Promise<boolean>,
 ): Promise<{ file: ProjectFileInput; notes: string[]; existingMetamodels?: number[] }> {
-  if (!input.xmi) return ecoreToProjectFile(input.ecore!);
+  if (!input.xmi) return withLayout(ecoreToProjectFile(input.ecore!));
   const namespaces = new Set(xmiNamespaces(input.xmi));
   const candidates = (await storage.getProjectsByUser(userId)).filter(
     (project) => project.projectType === "metamodel" && namespaces.has(metamodelNsURI(project.name)),
@@ -357,16 +392,17 @@ export async function readEcoreImport(
   const work = new ImportWork((message) => new EcoreImportError(message));
   for (const candidate of candidates) {
     if (!(await canRead(candidate))) continue;
-    const metamodels = await collectMetamodels([candidate.id], canRead);
+    const lists = await valueListsOf(candidate);
+    const metamodels = (await collectMetamodels([candidate.id], canRead)).map((source) => ({ ...source, views: withEntriesAsAttributes(source.views, lists, true) }));
     const [first, ...rest] = metamodels;
     if (!first) continue;
     const imported = xmiToProjectFile(input.xmi, metamodelToEcore(first, rest), input.name, { metamodelsExist: true, work });
     if (imported.untyped === 0) {
-      return { file: imported.file, notes: imported.notes, existingMetamodels: metamodels.map((entry) => entry.project.id) };
+      return { ...(await withLayout(imported)), existingMetamodels: metamodels.map((entry) => entry.project.id) };
     }
   }
   if (!input.ecore) {
     throw new EcoreImportError("No metamodel here fits this model. Choose its Ecore file together with the XMI file.");
   }
-  return xmiToProjectFile(input.xmi, input.ecore, input.name);
+  return withLayout(xmiToProjectFile(input.xmi, input.ecore, input.name));
 }

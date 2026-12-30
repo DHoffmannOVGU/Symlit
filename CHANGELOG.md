@@ -28,9 +28,15 @@
   element, over a time span in the unit of its rate. Under curves, the dialog no longer says that nothing is balanced.
 - **The way to a value for each entry** (part of #537): the attribute's editor says what an attribute holds also before
   there is a list, and where lists are made.
-- **Ecore and XMI keep more, and say what they leave out** (#388): ranges, *unique*, metadata, the date or lookup table an
-  attribute starts with, and the colours of tag rules come back from an Ecore file. What has no place in the files, such
-  as sheets or a model's sources, is counted at their top and named when they are imported.
+- **Ecore and XMI bring a project back whole** (#388, #311): diagrams, sheets, lists, patterns, balance spaces, and the
+  ranges, formulas and metadata an element has of its own are kept as annotations that Eclipse EMF reads and saves again.
+  What another tool changes in the file counts. A model exported and imported this way calculates the same values.
+- **Ecore and XMI files from other tools**: models that EMF saved without ids are read with all their references (by
+  position or by an ID attribute), also with several roots or a file ending of their own (`city.library`). Generic types,
+  interfaces and a metamodel's own data types are understood, elements without a name are called after their title,
+  and diagrams without positions are laid out.
+- **Two relationships of one kind between the same two elements survive XMI** (#602): a link object is read as the
+  relationship it stands for.
 - **Model elements as an Excel list** (#606): **Export project** has *Model elements (Excel)*, a row for each
   element and a column for each attribute, headed with its name and unit. The elements CSV has the same columns,
   in front; ids, positions and the attributes as JSON now stand at the end. API: format `elements-xlsx`.

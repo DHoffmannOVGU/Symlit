@@ -82,10 +82,10 @@ test("the nearest type's version counts when several redefine an attribute", () 
   assert.deepEqual([availability.type, availability.value, availability.description], ["number", "98.5", "As its contract says"]);
 });
 
-test("a value entered where the general type calculates one is counted as left out", () => {
+test("a value entered where the general type calculates one is counted and comes back", () => {
   const { xmi, attributes } = roundTrip(modelOf(element("external", "Payments", { downtime: "12" })));
   assert.match(xmi, /<!-- 1 value\(s\) without an attribute in the metamodel \(or where it calculates one/);
-  assert.equal(attributes.get("Payments")!.find((attribute) => attribute.name === "downtime")!.value, "");
+  assert.equal(attributes.get("Payments")!.find((attribute) => attribute.name === "downtime")!.value, "12");
 });
 
 test("the last calculated value of a redefined attribute is not written as an entered one", () => {
