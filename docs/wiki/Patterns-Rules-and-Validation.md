@@ -11,9 +11,12 @@ A pattern is a reusable snippet of elements and relationships.
   nothing is selected.
 - **Insert:** pick the pattern and insert it into a diagram; you get new copies of its elements.
   The list shows each pattern's elements on hover, and a search box once it is long.
-- **A name for each copy:** write `{name}` in an element's name or description (for example
-  `Screwing {name}`). Inserting asks for the name and fills it in. For a pattern saved from a diagram, open it
-  on the *Diagrams* tab and write `{name}` there; the elements it was saved from keep their names.
+- **A name for each copy:** when you save a pattern, **What is the one you drew called?** takes the name of the
+  station, kiosk or line you drew, such as *North*. It goes on the name of every part (*Pump North*), or stays where
+  it is when the parts have it already, and each copy you insert asks for its own name. In the pattern `{name}`
+  stands in its place. A part you add there later needs it too: the pattern's diagram says when one lacks it, with a
+  button that adds it. In a pattern you draw from scratch, write `{name}` yourself, in names or descriptions (for
+  example `Screwing {name}`).
 - **A value for each copy:** any other word in braces is asked for as well, such as `Storey {level}` in a name. To
   set a number, write `[level] = {level}` under **Values by option or insert** in the element's panel; to copy an
   element a different number of times, write `{apartments}` under **Repeat**. What you leave empty stays as the

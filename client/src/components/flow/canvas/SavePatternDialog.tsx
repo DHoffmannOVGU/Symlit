@@ -26,6 +26,16 @@ export interface SavePatternDialogProps {
   extent: { selected: number; all: number; takes: "selection" | "diagram"; setTakes: (takes: "selection" | "diagram") => void };
   /** Whether the saved elements become the pattern's first copy; `following` of them keep following another pattern. */
   firstCopy: { offered: boolean; following: number; checked: boolean; setChecked: (checked: boolean) => void };
+  /** What the drawn elements are called as one copy among several (F4). */
+  naming: {
+    offered: boolean;
+    name: string;
+    setName: (name: string) => void;
+    /** Words that stand in every element's name already. */
+    suggested: string | null;
+    inPattern: string[];
+    own: string[];
+  };
   handleCreatePattern: () => Promise<void>;
 }
 
@@ -41,6 +51,7 @@ export function SavePatternDialog({
   patternSnapshot,
   extent,
   firstCopy,
+  naming,
   handleCreatePattern,
 }: SavePatternDialogProps) {
   return (
@@ -59,18 +70,7 @@ export function SavePatternDialog({
                     placeholder="e.g. Control loop starter"
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="pattern-description">
-                    Description (optional)
-                  </Label>
-                  <Textarea
-                    id="pattern-description"
-                    value={patternDescription}
-                    onChange={(event) => setPatternDescription(event.target.value)}
-                    placeholder="What should this pattern be used for?"
-                    rows={3}
-                  />
-                </div>
+                {naming.offered ? <CopyNameField naming={naming} /> : null}
                 {extent.selected > 0 && extent.selected < extent.all ? (
                   <fieldset className="space-y-1 text-sm" data-testid="pattern-extent">
                     <legend className="mb-1 font-medium">What the pattern takes</legend>
@@ -118,10 +118,24 @@ export function SavePatternDialog({
                     pattern and will keep doing so.
                   </p>
                 ) : null}
-                <p className="text-xs text-muted-foreground" data-testid="text-pattern-name-hint">
-                  To name the parts of each copy, write {PATTERN_NAME_PLACEHOLDER} in their names in the saved pattern, as in
-                  &quot;Pump {PATTERN_NAME_PLACEHOLDER}&quot;. Inserting then asks for the name, such as North.
-                </p>
+                {naming.offered ? null : (
+                  <p className="text-xs text-muted-foreground" data-testid="text-pattern-name-hint">
+                    To name the parts of each copy, write {PATTERN_NAME_PLACEHOLDER} in their names in the saved pattern, as in
+                    &quot;Pump {PATTERN_NAME_PLACEHOLDER}&quot;. Inserting then asks for the name, such as North.
+                  </p>
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="pattern-description">
+                    Description (optional)
+                  </Label>
+                  <Textarea
+                    id="pattern-description"
+                    value={patternDescription}
+                    onChange={(event) => setPatternDescription(event.target.value)}
+                    placeholder="What should this pattern be used for?"
+                    rows={2}
+                  />
+                </div>
                 <div className="text-xs text-muted-foreground">
                   Saving {counted(patternSnapshot?.nodes.length ?? 0, "element")} and{" "}
                   {counted(patternSnapshot?.edges.length ?? 0, "relationship")}.
@@ -143,5 +157,53 @@ export function SavePatternDialog({
               </DialogFooter>
             </DialogContent>
           </Dialog>
+  );
+}
+
+const LISTED = 3;
+const listed = (labels: string[]) => {
+  const named = labels.filter((label) => label.trim());
+  return `${named.slice(0, LISTED).join(", ")}${named.length > LISTED ? " …" : ""}`;
+};
+
+/** Asks for the drawn copy's name, and shows where it goes in the names of the parts. */
+function CopyNameField({ naming }: { naming: SavePatternDialogProps["naming"] }) {
+  const { name, setName, suggested, own } = naming;
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="pattern-first-copy-name">
+        What is the one you drew called? <span className="font-normal text-muted-foreground">(optional)</span>
+      </Label>
+      <Input
+        id="pattern-first-copy-name"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        placeholder="e.g. North"
+        data-testid="input-pattern-first-copy-name"
+      />
+      <p className="text-xs text-muted-foreground" data-testid="text-pattern-copy-names">
+        {name.trim() ? (
+          <>
+            Its parts: <span className="text-foreground">{listed(own)}</span>. Each copy you insert asks for its own name and has it
+            in the same place.
+          </>
+        ) : suggested ? (
+          <>
+            Every part has &quot;{suggested}&quot; in its name.{" "}
+            <button
+              type="button"
+              className="font-medium text-primary underline underline-offset-2"
+              onClick={() => setName(suggested)}
+              data-testid="button-pattern-use-suggested-name"
+            >
+              Use {suggested}
+            </button>
+            , and each copy you insert has its own name there instead.
+          </>
+        ) : (
+          "It goes on the name of every part, and each copy you insert asks for its own."
+        )}
+      </p>
+    </div>
   );
 }

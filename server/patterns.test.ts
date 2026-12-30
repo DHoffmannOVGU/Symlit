@@ -1325,6 +1325,35 @@ describe("the first copy (F1 to F3, #536)", () => {
     );
   });
 
+  test("F4: the first copy has a name like every other, and keeps it in an update", async () => {
+    const project = await createProject("F4");
+    const view = await createView(project.id);
+    const [pump, motor] = [uid("pump"), uid("motor")];
+    const drawn = { nodes: pairNodes([pump, motor], { [pump]: { label: "Pump North" }, [motor]: { label: "Motor North" } }), edges: [] };
+    const { origins } = await ok("POST", `/api/projects/${project.id}/patterns`, {
+      name: "Station",
+      copyName: "North",
+      nodes: drawn.nodes.map(({ id, ...node }) => ({ ...node, nodeId: id, data: { ...node.data, label: node.data.label.replace("North", "{name}") } })),
+      edges: [],
+    });
+    const [pattern] = await patternsOf(project.id);
+    assert.equal(pattern.asksForName, true);
+    const linked = asFirstCopy(drawn, origins, follows);
+    assert.deepEqual(linked.nodes.map((node) => originOf(node.data)?.name), ["North", "North"]);
+    const review = async () =>
+      (await ok("POST", `/api/views/${view.id}/patterns/${pattern.id}/changes`, { nodes: linked.nodes, edges: [] })).insertions[0];
+    assert.deepEqual((await review()).changes, []);
+
+    const flow = await ok("GET", `/api/views/${pattern.id}/flow`);
+    await ok("POST", `/api/views/${pattern.id}/sync`, {
+      nodes: [...flow.nodes, { id: uid("meter"), type: "part", position: { x: 0, y: 300 }, data: { label: "Flow meter {name}", type: "Object" } }],
+      edges: flow.edges,
+    });
+    const after = await review();
+    assert.equal(after.name, "North");
+    assert.deepEqual(after.changes.map((change: Json) => [change.action, change.label]), [["add", "Flow meter North"]]);
+  });
+
   test("F2: elements that follow another pattern keep it and stand in for their part", async () => {
     const project = await createProject("F2");
     const view = await createView(project.id);

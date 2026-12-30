@@ -77,6 +77,8 @@ export type { PatternOrigin };
 export interface CreatePatternInput {
   name: string;
   description?: string;
+  /** The `{name}` of the elements it is saved from. */
+  copyName?: string;
   nodes: PatternNodeInput[];
   edges: PatternEdgeInput[];
 }
@@ -266,12 +268,14 @@ export async function createPattern(projectId: number, pattern: CreatePatternInp
       },
     }));
     const insertionId = randomUUID();
+    const copyName = pattern.copyName?.trim() || undefined;
     const members = [...idMap.values(), ...edgeRows.map(({ row }) => row.id)];
     const origin = (elementId: string, base: Pick<PatternOrigin, "fingerprint" | "parts">): PatternOrigin => ({
       patternId: created.id,
       projectId,
       elementId,
       insertionId,
+      ...(copyName ? { name: copyName } : {}),
       ...base,
       members,
     });
@@ -281,7 +285,7 @@ export async function createPattern(projectId: number, pattern: CreatePatternInp
       // A pattern made from inserted copies is a new pattern, not a copy.
       const data = (withoutOrigin(node.data) ?? {}) as Record<string, unknown>;
       await tx.insert(nodes).values({ id, projectId, type: node.type, data });
-      origins.nodes[node.nodeId] = origin(id, elementBase(node.type, data));
+      origins.nodes[node.nodeId] = origin(id, elementBase(node.type, fillName(data, copyName)));
       await tx.insert(nodeViews).values({
         nodeId: id,
         viewId: created.id,

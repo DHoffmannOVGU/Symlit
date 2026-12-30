@@ -135,6 +135,9 @@
 - **Save pattern takes the whole diagram** (part of #517) when nothing is selected, and offers it when only a
   part is. **Complete with pattern** lists all patterns when the element fits no slot, to insert a copy beside it.
 - **Duplicate an attribute** (part of #537), with its formula, unit and range; the copy only needs its name.
+- **A name for each copy of a pattern** (#517): **Save pattern** asks what the one you drew is called, puts that
+  name on its parts and asks every inserted copy for its own. `{name}` need not be written by hand any more, an
+  update keeps the first copy's name, and a pattern says when a part added later lacks it.
 - **Saving a pattern** (part of #517) says where the pattern is, and the dialog says how `{name}` gives the parts of
   each copy their own names.
 - The library's Requirements metamodel has a sheet **Requirements** (#553): one row per system requirement,

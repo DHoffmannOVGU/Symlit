@@ -36,8 +36,7 @@ test("a change of the pattern reaches the station it was saved from and the one 
   const { project } = await drawnStation(page);
   await openSaveDialog(page);
   await expect(page.getByTestId("checkbox-pattern-first-copy")).toBeChecked();
-  // How the parts of each copy get names of their own, and where the pattern went (#517).
-  await expect(page.getByTestId("text-pattern-name-hint")).toContainText('write {name} in their names in the saved pattern, as in "Pump {name}"');
+  // Without a name for the drawn station, copies are not asked for theirs. The message says where the pattern went (#517).
   await savePattern(page);
   await expect(page.getByText('Saved as the pattern "Station"', { exact: true })).toBeVisible();
   await expect(page.getByText("It is on the Diagrams tab, under Patterns.", { exact: false }).first()).toBeVisible();
@@ -135,4 +134,69 @@ test("a pattern can take the whole diagram, with nothing or one element selected
   await expect(insert).toBeHidden();
   await expect(element(page, "Pump")).toHaveCount(2);
   await expect(element(page, "Motor")).toHaveCount(2);
+});
+
+const labelsIn = async (page: Page, viewId: number) =>
+  (await (await page.request.get(`/api/views/${viewId}/flow`)).json()).nodes.map((node: { data: { label: string } }) => node.data.label).sort();
+
+test("naming the drawn station names its parts, asks for each copy's name, and names a later part too (#517)", async ({ page }) => {
+  const { project } = await drawnStation(page);
+  await openSaveDialog(page);
+  await page.getByTestId("input-pattern-first-copy-name").fill("North");
+  await expect(page.getByTestId("text-pattern-copy-names")).toContainText("Pump North");
+  await savePattern(page);
+  await expect(element(page, "Pump North")).toBeVisible();
+  await expect(element(page, "Motor North")).toBeVisible();
+  const [pattern] = await (await page.request.get(`/api/projects/${project.id}/patterns`)).json();
+  expect(await labelsIn(page, pattern.id)).toEqual(["Motor {name}", "Pump {name}"]);
+
+  await page.getByRole("tab", { name: "Diagrams" }).click();
+  // The arrow that inserts is there without pointing at the line.
+  await page.getByTestId(`button-insert-pattern-${pattern.id}`).click();
+  await page.getByTestId("input-pattern-copy-name").fill("South");
+  await expect(page.getByTestId("text-pattern-copy-preview")).toContainText("Pump South");
+  await page.keyboard.press("Enter");
+  await expect(element(page, "Pump South")).toBeVisible();
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+
+  // A flow meter added in the pattern without {name}: the diagram says so, and one click names it.
+  const flow = await (await page.request.get(`/api/views/${pattern.id}/flow`)).json();
+  await page.request.post(`/api/views/${pattern.id}/sync`, {
+    data: { nodes: [...flow.nodes, { id: `meter-${pattern.id}-${Date.now()}`, type: "part", position: { x: 0, y: 300 }, data: { label: "Flow meter", type: "Object" } }], edges: flow.edges },
+  });
+  const model = page.url();
+  await page.goto(`/project/${project.id}/view/${pattern.id}`);
+  await expect(page.getByTestId("hint-parts-without-copy-name")).toContainText('"Flow meter" is called the same in every copy.');
+  await page.getByTestId("button-add-copy-name").click();
+  await expect(element(page, "Flow meter {name}")).toBeVisible();
+  await expect(page.getByTestId("hint-parts-without-copy-name")).toBeHidden();
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+
+  await page.goto(model);
+  await page.getByTestId("button-toolbar-update-from-pattern").click();
+  await expect(page.getByTestId("pattern-change-label")).toHaveText(["Flow meter North", "Flow meter South"]);
+  await page.getByTestId("button-apply-pattern-update").click();
+  await expect(element(page, "Flow meter North")).toBeVisible();
+  await expect(element(page, "Flow meter South")).toBeVisible();
+});
+
+test("a name that every part has already is offered", async ({ page }) => {
+  const { project } = await drawnStation(page);
+  for (const label of ["Pump", "Motor"]) {
+    await element(page, label).click({ position: { x: 12, y: 12 } });
+    await page.keyboard.press("F2");
+    await page.getByTestId("input-rename-element").fill(`North ${label}`);
+    await page.keyboard.press("Enter");
+  }
+  await page.getByTestId("button-toolbar-save-pattern").click();
+  await page.getByTestId("radio-pattern-diagram").check();
+  await page.getByRole("dialog").getByLabel("Name").fill("Station");
+  await page.getByTestId("button-pattern-use-suggested-name").click();
+  await expect(page.getByTestId("input-pattern-first-copy-name")).toHaveValue("North");
+  await savePattern(page);
+  await expect(element(page, "North Pump")).toBeVisible();
+  const [pattern] = await (await page.request.get(`/api/projects/${project.id}/patterns`)).json();
+  expect(await labelsIn(page, pattern.id)).toEqual(["{name} Motor", "{name} Pump"]);
 });
