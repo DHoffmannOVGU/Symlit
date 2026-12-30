@@ -1,4 +1,4 @@
-import { isCalculatedKind } from "@shared/attribute-kinds";
+import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
 import { cleanRange, rangeWithUnit, sameBounds } from "@shared/attribute-range";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
 import type { NodeAttribute } from "@/components/flow/types";
@@ -8,8 +8,8 @@ import { recalculateDerivedAttributes } from "@/components/flow/utils/attribute-
 export type TypeWithAttributes = { id: string; data?: { attributes?: unknown } | null };
 
 /**
- * Attributes an element gets from its type. They are copies: the element can
- * change them, and later changes to the type do not reach them. Each copy keeps
+ * Attributes an element gets from its type. They are copies, which the element
+ * fills in; the server passes later changes of the type on (shared/type-attributes.ts). Each copy keeps
  * the type attribute's id, so derived formulas that refer to other attributes
  * by id keep working, and records where it came from (`inheritedFrom`).
  */
@@ -220,5 +220,45 @@ function withTypeAttributes(
   return elementAttributes.flatMap((attribute) => {
     const typeAttribute = definitions.get(attribute.inheritedFrom?.attrId ?? attribute.id);
     return typeAttribute && typeAttribute.type === attribute.type ? [{ attribute, typeAttribute }] : [];
+  });
+}
+
+const nameOf = (attribute: NodeAttribute) => (attribute.name ?? "").trim().toLowerCase();
+
+/** The attribute of the type an element's attribute stands for: the one it was copied from, else the one of its name. */
+export const definitionOf = (attribute: NodeAttribute, typeAttributes: NodeAttribute[]): NodeAttribute | undefined =>
+  typeAttributes.find(({ id }) => id === (attribute.inheritedFrom?.attrId ?? attribute.id)) ??
+  typeAttributes.find((candidate) => nameOf(candidate) !== "" && nameOf(candidate) === nameOf(attribute));
+
+/** Number, Derived Formula, Related Formula and Stock: an element may enter what its type calculates, and the other way round (#640). */
+export const isEnteredOrCalculated = (kind: string) => isNumericKind(kind);
+
+/**
+ * Whether an element's attribute is its type's (#640): the element then gives
+ * its value, unit, range and formula, while its name, kind, description and
+ * options are the metamodel's. One that already has another name or kind than
+ * the type's is the element's own to edit.
+ */
+export function isDefinedByType(attribute: NodeAttribute, typeAttributes: NodeAttribute[]): boolean {
+  const definition = definitionOf(attribute, typeAttributes);
+  return (
+    !!definition &&
+    nameOf(definition) === nameOf(attribute) &&
+    (definition.type === attribute.type || (isEnteredOrCalculated(definition.type) && isEnteredOrCalculated(attribute.type)))
+  );
+}
+
+const optionsText = (attribute: NodeAttribute) => (attribute.type === "list" || attribute.type === "multiselect" ? JSON.stringify(attribute.options ?? []) : "");
+
+export type OwnDefinition = { attribute: NodeAttribute; typeAttribute: NodeAttribute; differs: "name" | "kind" | "options" };
+
+/** The attributes of an element that have another name, kind or options than its type gives them, each with what differs. */
+export function definitionsOwnToElement(elementAttributes: NodeAttribute[], typeAttributes: NodeAttribute[]): OwnDefinition[] {
+  return elementAttributes.flatMap((attribute): OwnDefinition[] => {
+    const typeAttribute = definitionOf(attribute, typeAttributes);
+    if (!typeAttribute) return [];
+    if (typeAttribute.type !== attribute.type) return [{ attribute, typeAttribute, differs: "kind" }];
+    if (nameOf(typeAttribute) !== nameOf(attribute)) return [{ attribute, typeAttribute, differs: "name" }];
+    return optionsText(typeAttribute) !== optionsText(attribute) ? [{ attribute, typeAttribute, differs: "options" }] : [];
   });
 }

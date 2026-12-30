@@ -30,6 +30,9 @@ import { EntryValues, type EntryResult } from "./EntryValues";
 import type { CheckRelationship, CheckResult } from "@shared/requirement-check";
 import type { NodeAttribute } from "../../types";
 import { useDiagramModel } from "../../state/DiagramModelProvider";
+import { canHaveRange, type AttributeRange } from "@shared/attribute-range";
+import { isEnteredOrCalculated } from "@/lib/type-attributes";
+import { AttributeRangeButton } from "./AttributeRangeButton";
 import { CheckEditor } from "./CheckEditor";
 import {
   attributeTypes,
@@ -122,6 +125,9 @@ export interface AttributeRowEditorProps {
   onNewBalanceSpace?: () => void;
   /** On a type: marks the attribute unique within the type, which Validate checks (#190). */
   onUniqueChange?: (id: string, unique: boolean) => void;
+  /** The type defines it (#640): its name, kind, description and options are shown to read, and its range is set here. */
+  definedByType?: boolean;
+  onRangeChange?: (range: AttributeRange | undefined) => void;
 }
 
 export function AttributeRowEditor({
@@ -156,6 +162,8 @@ export function AttributeRowEditor({
   autoFocusName = false,
   onUniqueChange,
   onNewBalanceSpace,
+  definedByType = false,
+  onRangeChange,
 }: AttributeRowEditorProps) {
   const formulaSuggestions =
     formulaAutocomplete?.attrId === attr.id
@@ -174,6 +182,10 @@ export function AttributeRowEditor({
       : [];
 
   const { projectType } = useDiagramModel();
+  // Of what the type defines, an element chooses only whether a number is entered or calculated.
+  const kinds = definedByType
+    ? typeOptions.filter(({ value }) => value === attr.type || (isEnteredOrCalculated(value) && isEnteredOrCalculated(attr.type)))
+    : typeOptions;
   const list = lists.find(({ id }) => id === attr.per);
   const state = derivedAttributeState.get(attr.id);
   const entryFields = (calculated: boolean) =>
@@ -202,31 +214,36 @@ export function AttributeRowEditor({
   return (
     <div className="space-y-4" data-testid={`attribute-row-${index}`}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_170px]">
-            <div className="space-y-1">
-              <Label className="text-xs" htmlFor={`attr-name-${attr.id}`}>Name</Label>
-              <Input
-                id={`attr-name-${attr.id}`}
-                value={attr.name}
-                autoFocus={autoFocusName}
-                // A copy's name is there to be typed over.
-                onFocus={autoFocusName ? (e) => e.target.select() : undefined}
-                onChange={(e) =>
-                  onAttributeChange(attr.id, "name", e.target.value)
-                }
-                placeholder="e.g. mass"
-                className="h-9 text-sm"
-                data-testid={`input-attr-name-${index}`}
-              />
-              {duplicateAttributeNameSet.has(
-                attr.name.trim().toLowerCase(),
-              ) ? (
-                <p className="text-[11px] text-destructive">
-                  {duplicateNameMessage}
-                </p>
-              ) : null}
-            </div>
+            {definedByType ? null : (
+              <div className="space-y-1">
+                <Label className="text-xs" htmlFor={`attr-name-${attr.id}`}>Name</Label>
+                <Input
+                  id={`attr-name-${attr.id}`}
+                  value={attr.name}
+                  autoFocus={autoFocusName}
+                  // A copy's name is there to be typed over.
+                  onFocus={autoFocusName ? (e) => e.target.select() : undefined}
+                  onChange={(e) =>
+                    onAttributeChange(attr.id, "name", e.target.value)
+                  }
+                  placeholder="e.g. mass"
+                  className="h-9 text-sm"
+                  data-testid={`input-attr-name-${index}`}
+                />
+                {duplicateAttributeNameSet.has(
+                  attr.name.trim().toLowerCase(),
+                ) ? (
+                  <p className="text-[11px] text-destructive">
+                    {duplicateNameMessage}
+                  </p>
+                ) : null}
+              </div>
+            )}
             <div className="space-y-1">
               <Label className="text-xs">Type</Label>
+              {kinds.length < 2 ? (
+                <p className="text-sm" data-testid={`text-attr-type-${index}`}>{kinds[0]?.label ?? attr.type}</p>
+              ) : (
               <Select
                 value={attr.type}
                 onValueChange={(v) =>
@@ -240,34 +257,41 @@ export function AttributeRowEditor({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {typeOptions.map((t) => (
+                  {kinds.map((t) => (
                     <SelectItem key={t.value} value={t.value}>
                       {t.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              )}
             </div>
           </div>
 
-          <div className="space-y-1">
-            <Label className="text-xs" htmlFor={`attr-description-${attr.id}`}>Description</Label>
-            <Textarea
-              id={`attr-description-${attr.id}`}
-              value={attr.description || ""}
-              onChange={(e) => {
-                onAttributeChange(attr.id, "description", e.target.value);
-                onAutoResize(e.currentTarget);
-              }}
-              onInput={(e) => onAutoResize(e.currentTarget)}
-              placeholder="What does this attribute mean? (optional)"
-              className="min-h-16 h-auto text-sm resize-none"
-              rows={2}
-              data-testid={`input-attr-description-${index}`}
-            />
-          </div>
+          {definedByType ? (
+            attr.description?.trim() ? (
+              <p className="whitespace-pre-line text-sm text-muted-foreground" data-testid={`text-attr-description-${index}`}>{attr.description}</p>
+            ) : null
+          ) : (
+            <div className="space-y-1">
+              <Label className="text-xs" htmlFor={`attr-description-${attr.id}`}>Description</Label>
+              <Textarea
+                id={`attr-description-${attr.id}`}
+                value={attr.description || ""}
+                onChange={(e) => {
+                  onAttributeChange(attr.id, "description", e.target.value);
+                  onAutoResize(e.currentTarget);
+                }}
+                onInput={(e) => onAutoResize(e.currentTarget)}
+                placeholder="What does this attribute mean? (optional)"
+                className="min-h-16 h-auto text-sm resize-none"
+                rows={2}
+                data-testid={`input-attr-description-${index}`}
+              />
+            </div>
+          )}
 
-          {canBePerEntry(attr.type) && lists.length === 0 && !isPerEntry(attr) && !attr.inheritedFrom ? (
+          {canBePerEntry(attr.type) && lists.length === 0 && !isPerEntry(attr) && !attr.inheritedFrom && !definedByType ? (
             // Nothing else says that an attribute can hold more than one value (#537).
             <div className="space-y-1" data-testid={`attr-holds-hint-${index}`}>
               <Label className="text-xs">Holds</Label>
@@ -283,7 +307,7 @@ export function AttributeRowEditor({
           {canBePerEntry(attr.type) && (lists.length > 0 || isPerEntry(attr)) ? (
             <div className="space-y-1">
               <Label className="text-xs">Holds</Label>
-              {attr.inheritedFrom ? (
+              {attr.inheritedFrom || definedByType ? (
                 // Which it is belongs to the type: its elements' copies follow it.
                 <p className="text-sm" data-testid={`text-attr-holds-${index}`}>
                   {isPerEntry(attr) ? `A value for each of ${list?.name ?? "a list that is not there"}` : "One value"}, as its type says
@@ -326,64 +350,66 @@ export function AttributeRowEditor({
 
           {attr.type === "list" || attr.type === "multiselect" ? (
             <div className="space-y-2">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[220px_minmax(0,1fr)] sm:items-start">
-                <div className="space-y-1">
-                  <Label className="text-xs">Add Option</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={listOptionDraft}
-                      onChange={(e) =>
-                        onListOptionDraftChange(attr.id, e.target.value)
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key !== "Enter") return;
-                        e.preventDefault();
-                        onAddListOption(attr.id);
-                      }}
-                      placeholder="Add option"
-                      className="h-8 text-sm"
-                      data-testid={`input-attr-options-${index}`}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-8 px-2"
-                      onClick={() => onAddListOption(attr.id)}
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </Button>
+              {definedByType ? null : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[220px_minmax(0,1fr)] sm:items-start">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Add Option</Label>
+                    <div className="flex gap-2">
+                      <Input
+                        value={listOptionDraft}
+                        onChange={(e) =>
+                          onListOptionDraftChange(attr.id, e.target.value)
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter") return;
+                          e.preventDefault();
+                          onAddListOption(attr.id);
+                        }}
+                        placeholder="Add option"
+                        className="h-8 text-sm"
+                        data-testid={`input-attr-options-${index}`}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 px-2"
+                        onClick={() => onAddListOption(attr.id)}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Options</Label>
-                  <div className="flex min-h-11 flex-wrap gap-2 rounded-md border border-border/70 bg-muted/20 p-2">
-                    {sanitizeAttributeOptions(attr.options).length > 0 ? (
-                      sanitizeAttributeOptions(attr.options).map((option) => (
-                        <Badge
-                          key={option}
-                          variant="secondary"
-                          className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs"
-                        >
-                          <span>{option}</span>
-                          <button
-                            type="button"
-                            className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-                            onClick={() => onRemoveListOption(attr.id, option)}
-                            aria-label={`Remove option ${option}`}
+                  <div className="space-y-1">
+                    <Label className="text-xs">Options</Label>
+                    <div className="flex min-h-11 flex-wrap gap-2 rounded-md border border-border/70 bg-muted/20 p-2">
+                      {sanitizeAttributeOptions(attr.options).length > 0 ? (
+                        sanitizeAttributeOptions(attr.options).map((option) => (
+                          <Badge
+                            key={option}
+                            variant="secondary"
+                            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs"
                           >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </Badge>
-                      ))
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        No options yet.
-                      </span>
-                    )}
+                            <span>{option}</span>
+                            <button
+                              type="button"
+                              className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+                              onClick={() => onRemoveListOption(attr.id, option)}
+                              aria-label={`Remove option ${option}`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          No options yet.
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
               <div className="space-y-1">
                 <Label className="text-xs">{attributeValueLabel}</Label>
                 {attr.type === "multiselect" ? (
@@ -424,7 +450,7 @@ export function AttributeRowEditor({
                   </Select>
                 ) : (
                   <div className="flex h-8 items-center rounded-md border border-dashed border-muted-foreground/30 px-3 text-xs text-muted-foreground">
-                    Add list options to choose a default value.
+                    {definedByType ? "The type has no options to choose from yet." : "Add list options to choose a default value."}
                   </div>
                 )}
               </div>
@@ -807,6 +833,22 @@ export function AttributeRowEditor({
               ) : null}
             </div>
           )}
+
+          {definedByType && onRangeChange && canHaveRange(attr.type) ? (
+            <div className="space-y-1">
+              <Label className="text-xs">Range</Label>
+              <div>
+                <AttributeRangeButton
+                  labelled
+                  attributeName={attr.name}
+                  range={attr.range}
+                  unit={attr.unit.trim() || state?.calculatedUnit}
+                  index={index}
+                  onChange={onRangeChange}
+                />
+              </div>
+            </div>
+          ) : null}
     </div>
   );
 }

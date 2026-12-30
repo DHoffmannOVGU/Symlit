@@ -28,9 +28,9 @@ import { useToast } from "@/hooks/use-toast";
 import { useMissingTypeAttributes } from "../hooks/useMissingTypeAttributes";
 import { attributeSuggestions } from "../utils/attribute-suggestions";
 import { useAttributeList } from "./node-attribute/useAttributeList";
-import { isCalculatedKind } from "@shared/attribute-kinds";
+import { ATTRIBUTE_KIND_LABELS, isCalculatedKind } from "@shared/attribute-kinds";
 import { rangeForUnit, rangeText, rangeWithUnit } from "@shared/attribute-range";
-import { formulasOwnToElement, missingTypeAttributes, rangesOwnToElement } from "@/lib/type-attributes";
+import { attributesForElementOfType, definitionOf, definitionsOwnToElement, formulasOwnToElement, isDefinedByType, isEnteredOrCalculated, missingTypeAttributes, rangesOwnToElement, type OwnDefinition } from "@/lib/type-attributes";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialog";
 import { NodeStyleTab } from "./node-attribute/NodeStyleTab";
@@ -83,6 +83,17 @@ import { firstSpan, openBalanceSpaces } from "@/components/balance/balance-selec
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { useUnappliedChanges } from "./useUnappliedChanges";
 
+/** How an element's attribute is not what its type says, after its name. */
+function ownDefinitionText(attribute: NodeAttribute, typeAttribute: NodeAttribute, differs: OwnDefinition["differs"], typeName: string) {
+  if (differs === "name") return `is called ${typeAttribute.name} in ${typeName}.`;
+  if (differs === "options") return `has other options than ${typeName} gives it.`;
+  if (isEnteredOrCalculated(attribute.type) && isEnteredOrCalculated(typeAttribute.type)) {
+    if (attribute.type === "number") return `is entered here, while ${typeName} calculates it.`;
+    if (typeAttribute.type === "number") return `is calculated here, while ${typeName} leaves it to be entered.`;
+  }
+  return `is a ${ATTRIBUTE_KIND_LABELS[attribute.type]} here and a ${ATTRIBUTE_KIND_LABELS[typeAttribute.type]} in ${typeName}.`;
+}
+
 export function NodeAttributePanel({ 
   node, 
   open, 
@@ -101,7 +112,7 @@ export function NodeAttributePanel({
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
   /** In a pattern: whether the element is a slot, and what the slot stands for. */
-  const { viewId, isPatternView, projectType, inheritedBy } = useDiagramModel();
+  const { viewId, isPatternView, projectType, inheritedBy, referencedMetamodels } = useDiagramModel();
   const [isSlot, setIsSlot] = useState(false);
   /** In a pattern: one element per model, linked from every insert (catalog content). */
   const [isShared, setIsShared] = useState(false);
@@ -454,6 +465,20 @@ export function NodeAttributePanel({
     return rangesOwnToElement(attributes, nodeTypeId, availablePartDefNodes, typeParentMap);
   }, [attributes, availablePartDefNodes, node?.type, nodeTypeId, typeParentMap]);
 
+  /** What the type gives the element: in a model, the metamodel decides what these are (#640). */
+  const typeAttributes = useMemo(
+    () => (isPartNode && projectType === "instance" && !isPatternView && nodeTypeId ? attributesForElementOfType(nodeTypeId, availablePartDefNodes, typeParentMap) : []),
+    [availablePartDefNodes, isPartNode, isPatternView, nodeTypeId, projectType, typeParentMap],
+  );
+  const typeNamed = (id = nodeTypeId) => String(availablePartDefNodes.find((type) => type.id === id)?.data?.label || nodeTypeLabel);
+  const definedBy = (attribute: NodeAttribute) => {
+    if (!isDefinedByType(attribute, typeAttributes)) return undefined;
+    const from = definitionOf(attribute, typeAttributes)?.inheritedFrom?.nodeId ?? nodeTypeId ?? "";
+    const metamodel = referencedMetamodels.find(({ id }) => from.startsWith(`mm:${id}:`))?.name;
+    return `the type ${typeNamed(from)}${metamodel ? ` of ${metamodel}` : ""}`;
+  };
+  const ownDefinitions = useMemo(() => definitionsOwnToElement(attributes, typeAttributes), [attributes, typeAttributes]);
+
   const applyTypeRange = (attributeId: string) => {
     const own = ownRanges.find((entry) => entry.attribute.id === attributeId);
     if (!own) return;
@@ -723,6 +748,7 @@ export function NodeAttributePanel({
               valueEditable={node.type === "part"}
               valueLabel={attributeValueLabel}
               allowUnique={projectType === "metamodel" && !isPatternView && node.type !== "part"}
+              definedBy={definedBy}
               suggestions={suggestions}
               emptyText="No attributes yet. Add one to describe properties such as mass or range."
               actions={
@@ -742,8 +768,28 @@ export function NodeAttributePanel({
                 ) : null
               }
               notice={
-                fromType.length > 0 || ownFormulas.length > 0 || ownRanges.length > 0 ? (
+                fromType.length > 0 || ownDefinitions.length > 0 || ownFormulas.length > 0 || ownRanges.length > 0 ? (
                   <div className="space-y-2">
+                    {ownDefinitions.map(({ attribute, typeAttribute, differs }) => (
+                      <div
+                        key={attribute.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
+                        data-testid={`attribute-own-definition-${attribute.id}`}
+                      >
+                        <span>
+                          <strong>{attribute.name}</strong> {ownDefinitionText(attribute, typeAttribute, differs, typeNamed())}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => attributeList.handleUseDefinition(attribute.id, typeAttribute)}
+                          data-testid={`button-use-type-definition-${attribute.id}`}
+                        >
+                          Use the type's
+                        </Button>
+                      </div>
+                    ))}
                     {ownFormulas.map(({ attribute }) => (
                       <div
                         key={attribute.id}

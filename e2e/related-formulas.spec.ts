@@ -214,20 +214,24 @@ test("defined on a type, a Related Formula is checked there and calculated by ea
   const stored = typeData.attributes.find((item: { name: string }) => item.name === "total mass").formula;
   expect(stored).toBe(`[attr:${ids["mass"]}] + sum([attr:${ids["total mass"]}] of "rel:${typeFlow.edges[0].id}")`);
 
-  // Renamed on one element, an attribute keeps working in every formula that uses it, and shows by its new name.
-  await page.getByTestId("button-toolbar-graph").click();
+  // A model from before #640 can have an attribute renamed on one element: it keeps working in every
+  // formula that uses it, shows by its own name, and the panel says what its type calls it.
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  const older = await (await request.get(`/api/views/${instViewId}/flow`)).json();
+  const names: Record<string, string> = { mass: "weight", "total mass": "assembly weight" };
+  for (const item of older.nodes.find((node: any) => node.data.label === "Wrist").data.attributes) item.name = names[item.name];
+  expect((await request.post(`/api/views/${instViewId}/sync`, { data: { nodes: older.nodes, edges: older.edges } })).ok()).toBe(true);
+  await page.reload();
   await openElement(page, "Wrist");
   const panel = page.getByTestId("node-attribute-panel");
-  await panel.getByTestId("button-attr-open-0").click();
-  await page.getByTestId("input-attr-name-0").fill("weight");
-  await page.getByTestId("button-attribute-done").click();
+  await expect(panel.locator('[data-testid^="attribute-own-definition-"]')).toHaveText([/weight is called mass in Part/, /assembly weight is called total mass in Part/]);
   await panel.getByTestId("button-attr-open-1").click();
-  await page.getByTestId("input-attr-name-1").fill("assembly weight");
-  // Its own mass follows the rename. Inside the sum, the parts' attribute keeps the name the other parts give it
-  // (Wrist has no parts of its own).
+  await expect(page.getByTestId("input-attr-name-1")).toHaveValue("assembly weight");
+  // Inside the sum, the parts' attribute keeps the name the other parts give it (Wrist has no parts of its own).
   await expect(dialog.locator('[data-testid^="input-attr-formula-"]')).toHaveValue('[weight] + sum([total mass] of "consists of")');
-  await page.getByTestId("button-attribute-done").click();
-  await page.getByTestId("button-save-attributes").click();
+  await page.getByTestId("button-attribute-cancel").click();
+  await page.getByTestId("button-cancel-attributes").click();
   await page.getByTestId("button-toolbar-table").click();
   await expect(total("Arm")).toContainText("1.5");
   await expect(total("Frame")).toContainText("5.5");
@@ -238,8 +242,6 @@ test("defined on a type, a Related Formula is checked there and calculated by ea
   await expect(dialog.locator('[data-testid^="input-attr-formula-"]')).toHaveValue('[mass] + sum([assembly weight] of "consists of")');
   await page.getByTestId("button-attribute-cancel").click();
   await page.getByTestId("button-cancel-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
 
   // Renamed in the metamodel, the relationship shows by its new name, and the relationships
   // drawn before (still labelled "consists of") keep counting.

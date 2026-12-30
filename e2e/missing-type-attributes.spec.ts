@@ -96,12 +96,12 @@ test("the element's panel adds it to all, and nothing moves under the pointer af
   await page.locator(".react-flow__node", { hasText: "Lathe" }).dblclick();
   const panel = page.getByTestId("node-attribute-panel");
   await expect(panel.getByTestId("attributes-missing-from-type")).toContainText("noise level, half");
-  const bin = panel.getByTestId("button-remove-attribute-0");
-  const before = await bin.boundingBox();
+  const first = panel.getByTestId("button-attr-edit-0");
+  const before = await first.boundingBox();
   await panel.getByTestId("button-add-missing-to-all").click();
   await expect(panel.getByTestId("attributes-added-from-type")).toBeVisible();
   await expect(panel.getByTestId("attribute-name-1")).toHaveText("noise level");
-  expect((await bin.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  expect((await first.boundingBox())!.y).toBeCloseTo(before!.y, 0);
   await panel.getByTestId("button-save-attributes").click();
 
   await page.getByTestId("button-toolbar-table").click();
