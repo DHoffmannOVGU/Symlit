@@ -547,6 +547,8 @@
   can reach the limit: 50 tanks in a row over 24 steps are calculated, 100 are not.
 - Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
   drawn in the usual colour again.
+- An element from a project file or the API that has a colour or icon of its own, and does not say whether it matches its
+  type, keeps them when it is renamed or edited in the panel or the table. It took its type's look.
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
 - **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit

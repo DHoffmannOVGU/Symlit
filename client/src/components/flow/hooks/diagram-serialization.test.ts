@@ -413,7 +413,7 @@ test("loading and saving an unchanged diagram gives the same signature", () => {
 });
 
 test("copying a type's style onto matching elements after loading is not an unsaved change", async () => {
-  const { syncWithTypeStyle } = await import("@/lib/element-style");
+  const { syncWithTypeStyle } = await import("@shared/element-style");
   const typeStyle = { icon: "Cpu", color: "#3b82f6", borderStyle: "dashed" as const };
   // Stored without any style (e.g. created through the API, or before styles were copied).
   const stored = [node({ data: { label: "Sensor 1", type: "Sensor", typeId: "mm:2:sensor" } })];

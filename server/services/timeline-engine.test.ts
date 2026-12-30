@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { STEP_BULK_THRESHOLD, type TimelineEdge, type TimelineNode, type TimelineOp, type TimelinePlacement, type TimelineView } from "@shared/timeline";
-import { ELEMENT_STYLE_KEYS as CLIENT_STYLE_KEYS, matchesTypeStyle } from "../../client/src/lib/element-style";
+import { matchesTypeStyle } from "@shared/element-style";
 import {
   applyOps,
   canonical,
   describeStep,
   diffView,
   EDGE_DISPLAY_DEFAULT_KEYS,
-  ELEMENT_STYLE_KEYS,
   emptyProjectState,
   introducedIds,
   invertOp,
@@ -258,9 +257,7 @@ describe("the steps of a save", () => {
     assert.equal(describeStep("element-changed", renamed[0].ops, 1, () => undefined), 'Renamed "Motor" to "Drive"');
   });
 
-  test("the editor's and the timeline's idea of an element's style are the same", () => {
-    assert.deepEqual([...ELEMENT_STYLE_KEYS], [...CLIENT_STYLE_KEYS]);
-    // The same elements count as showing their type's style on both sides.
+  test("a changed look is a step only for an element with a style of its own", () => {
     const cases: Array<Record<string, unknown>> = [
       {},
       { typeId: "t" },

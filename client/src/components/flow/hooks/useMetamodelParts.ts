@@ -1,6 +1,6 @@
 import { withRelationshipAttributes } from "@/lib/type-attributes";
 import type { NodeAttribute } from "../types";
-import { typeStyle, type ElementStyle } from "@/lib/element-style";
+import { typeStyle, type ElementStyle } from "@shared/element-style";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Edge } from "@xyflow/react";
 import type { DiagramNode as Node } from "../types";

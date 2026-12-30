@@ -4,7 +4,7 @@ import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { newNodeId } from "@/lib/ids";
 import { magicNodeTypeCatalog, magicNodeTypeNamed } from "@shared/metamodel-setup";
 import { elementKindStyle, isElementKind } from "../nodes/element-kinds";
-import { applyTypeStyle, pickElementStyle, withElementStyle } from "@/lib/element-style";
+import { applyTypeStyle, matchesTypeStyle, pickElementStyle, withElementStyle } from "@shared/element-style";
 import { useCallback, useMemo } from "react";
 import type { DiagramNode as Node, NodeData } from "../types";
 import { getEdgeSemanticDefaults, getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
@@ -38,7 +38,7 @@ export function useCanvasElementActions({
     (nodeType: string | undefined, data: NodeData): NodeData => {
       if (nodeType !== "part") return data;
       const typeStyle = data.typeId ? partDefStyleById.get(data.typeId) : undefined;
-      if (data.typeId && data.inheritStyle !== false && typeStyle) return applyTypeStyle(data, typeStyle);
+      if (typeStyle && matchesTypeStyle(data)) return applyTypeStyle(data, typeStyle);
       return { ...withElementStyle(data, pickElementStyle(data)), inheritStyle: data.typeId ? false : data.inheritStyle };
     },
     [partDefStyleById],

@@ -1,4 +1,3 @@
-import { elementTint } from "./element-colors";
 /**
  * How an element looks, and how elements in an instance model get their look
  * from their type in a metamodel.
@@ -9,6 +8,9 @@ import { elementTint } from "./element-colors";
  * type's style, copied onto it and refreshed whenever the type changes; or it
  * has its own style (`inheritStyle: false`), and changes to the type leave it
  * alone. Matching is all or nothing: every setting below comes from the type.
+ *
+ * The editor, the timeline (what counts as an edit) and the Ecore files read
+ * the settings from here. How a card is drawn: client/src/lib/element-card.ts.
  */
 
 export const borderStyles = ["solid", "dashed", "dotted"] as const;
@@ -153,22 +155,4 @@ export function showsDescription(style: ElementStyle, canvasShowsDescriptions: b
   if (style.descriptionOnCard === "show") return true;
   if (style.descriptionOnCard === "hide") return false;
   return canvasShowsDescriptions;
-}
-
-/** CSS for an element card with the given style. */
-export function elementCardAppearance(style: ElementStyle, accentColor: string) {
-  const borderWidth = style.borderWidth ?? DEFAULT_ELEMENT_STYLE.borderWidth;
-  const borderStyle = style.borderStyle ?? DEFAULT_ELEMENT_STYLE.borderStyle;
-  const shape = style.shape ?? DEFAULT_ELEMENT_STYLE.shape;
-  const fill = style.fill ?? DEFAULT_ELEMENT_STYLE.fill;
-  const solid = fill === "solid";
-  return {
-    borderWidth,
-    borderStyle,
-    borderRadius: shape === "square" ? 4 : shape === "pill" ? 9999 : 12,
-    backgroundColor: solid ? accentColor : fill === "tint" ? elementTint(accentColor) : undefined,
-    /** Text on a solid fill is near-black or white (onSolidText); everything else uses the theme colours. */
-    onSolid: solid,
-    showTypeLabel: style.showTypeLabel ?? DEFAULT_ELEMENT_STYLE.showTypeLabel,
-  };
 }

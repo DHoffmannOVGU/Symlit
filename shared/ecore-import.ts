@@ -2,7 +2,8 @@ import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
 import { cleanMetadata } from "./attribute-metadata";
 import { canHaveRange, cleanRange } from "./attribute-range";
 import { formatMultiselectValue } from "./attribute-values";
-import { ROOT_CLASS, STYLE_KEYS, SYMLIT_SOURCE } from "./ecore-export";
+import { ROOT_CLASS, SYMLIT_SOURCE } from "./ecore-export";
+import { ELEMENT_STYLE_KEYS } from "./element-style";
 import { readProjectSymbols } from "./symbols";
 import { ImportWork } from "./import-limits";
 import { isMagicRelationType } from "./metamodel-setup";
@@ -373,7 +374,7 @@ function build(ecore: string, work: ImportWork): Built {
     const data: Rec = { label: info.label, type: details.kind || "Object" };
     const description = documentationOf(info.element);
     if (description) data.description = description;
-    for (const key of STYLE_KEYS) {
+    for (const key of ELEMENT_STYLE_KEYS) {
       const value = details[key];
       if (value === undefined) continue;
       data[key] = key === "borderWidth" ? Number(value) : key === "showTypeLabel" ? value === "true" : value;
