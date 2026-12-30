@@ -1,3 +1,4 @@
+import { matchesTypeStyle, withoutElementStyle } from "@shared/element-style";
 import { withoutCalculatedValues } from "@shared/related-formula";
 import {
   STEP_BULK_THRESHOLD,
@@ -57,24 +58,11 @@ const recordOf = (value: unknown): Record<string, unknown> =>
  *   (one made by an import, a template or the API).
  */
 
-/** The style settings of an element (the keys of `ElementStyle` in client/src/lib/element-style.ts). */
-export const ELEMENT_STYLE_KEYS = ["icon", "color", "borderWidth", "borderStyle", "shape", "fill", "showTypeLabel", "descriptionOnCard"] as const;
-
-/** Whether an element of a model shows its type's style (`matchesTypeStyle` in the client). */
-function showsTypeStyle(data: Record<string, unknown>): boolean {
-  if (!data.typeId) return false;
-  if (data.inheritStyle === true) return true;
-  if (data.inheritStyle === false) return false;
-  return !data.icon && !data.color;
-}
-
 /** An element's content as far as a change to it is the user's. */
 function userContent(node: { type: string; data?: unknown }) {
   const data = recordOf(withoutCalculatedValues(node.data));
-  if (node.type !== "part" || !showsTypeStyle(data)) return { type: node.type, data };
-  const own: Record<string, unknown> = { ...data, inheritStyle: true };
-  for (const key of ELEMENT_STYLE_KEYS) delete own[key];
-  return { type: node.type, data: own };
+  if (node.type !== "part" || !matchesTypeStyle(data)) return { type: node.type, data };
+  return { type: node.type, data: { ...withoutElementStyle(data), inheritStyle: true } };
 }
 
 const sameNodeContent = (a: { type: string; data?: unknown }, b: { type: string; data?: unknown }) =>

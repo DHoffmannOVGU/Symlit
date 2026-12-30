@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  blanksOf,
+  fillsFrom,
   configurationProblems,
   configurePattern,
   parseRepeat,
@@ -150,4 +152,69 @@ test("the starting option is the one drawn first, in whatever order the elements
   assert.deepEqual(start([welding, screwing]), ["Screwing"]);
   // Below each other: the topmost.
   assert.deepEqual(start([gluing, screwing]), ["Screwing"]);
+});
+
+describe("what an insert is asked for: blanks (#379)", () => {
+  const attribute = (name: string, type: string, value: string, unit?: string) => ({ id: name, name, type, value, unit });
+  const storey = () => ({
+    nodes: [
+      {
+        id: "storey",
+        position: { x: 0, y: 0 },
+        data: {
+          label: "{name}, level {level}",
+          attributes: [attribute("level", "number", "1"), attribute("height", "number", "3", "m"), attribute("code", "string", "MJ-{Level}")],
+          valuesByOption: "[level] = {level}\n[height] = {height}",
+        },
+      },
+      {
+        id: "apartment",
+        position: { x: 300, y: 0 },
+        data: { label: "Apartment {level}.{n}", repeat: "{apartments}; 6", attributes: [attribute("number", "number", "")], valuesByOption: "[number] = {n}" },
+      },
+    ],
+    edges: [{ id: "has", source: "storey", target: "apartment", data: {} }],
+  });
+  const inserted = (values: Record<string, string>, name?: string) => {
+    const flow = configurePattern(storey(), [], fillsFrom(values, name));
+    const labels = flow.nodes.map((node) => node.data.label);
+    const values_ = (index: number) => (flow.nodes[index].data as { attributes: Array<{ value: string }> }).attributes.map(({ value }) => value);
+    return { labels, values: values_, edges: flow.edges.length };
+  };
+
+  test("the pattern says what it asks for, and for what kind of value", () => {
+    assert.deepEqual(blanksOf(storey().nodes), {
+      asksForName: true,
+      blanks: [
+        { name: "level", kind: "number" },
+        { name: "height", kind: "number", unit: "m" },
+        { name: "apartments", kind: "count" },
+      ],
+    });
+    // Braces around anything else are no blank, and an option's own name is not copied.
+    const none = [{ id: "a", data: { label: 'Set {1, 2} {"a": 1} {n}' } }, { id: "b", data: { label: "{size}", feature: { link: "optional" } } }];
+    assert.deepEqual(blanksOf(none), { asksForName: false, blanks: [] });
+  });
+
+  test("what was typed goes into names, values and counts", () => {
+    const top = inserted({ level: "18", height: "3.5", Apartments: "3" }, "Top");
+    assert.deepEqual(top.labels, ["Top, level 18", "Apartment 18.1", "Apartment 18.2", "Apartment 18.3"]);
+    assert.deepEqual(top.values(0), ["18", "3.5", "MJ-18"]);
+    assert.deepEqual([1, 2, 3].flatMap(top.values), ["1", "2", "3"]);
+    assert.equal(top.edges, 3);
+  });
+
+  test("a blank left empty leaves what the pattern has", () => {
+    const plain = inserted({ level: " " });
+    assert.equal(plain.labels[0], "{name}, level {level}");
+    assert.equal(plain.labels.length, 7, "the next count that holds");
+    assert.deepEqual(plain.values(0), ["1", "3", "MJ-{Level}"]);
+  });
+
+  test("a count must be one", () => {
+    assert.throws(() => inserted({ apartments: "many" }), /Repeat of "Apartment \{level\}\.\{n\}": "many" is not a count .*for \{apartments\}/);
+    assert.deepEqual(parseRepeat("{apartments}"), [{ count: null, blank: "apartments", when: "" }]);
+    assert.throws(() => parseRepeat("{name}"), PresenceSyntaxError);
+    assert.throws(() => parseRepeat("2 {rows}"), PresenceSyntaxError);
+  });
 });

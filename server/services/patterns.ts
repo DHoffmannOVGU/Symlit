@@ -2,11 +2,14 @@ import { randomUUID } from "node:crypto";
 import { normalizeRelationship } from "@shared/relationships";
 import type { PatternEdgeInput, PatternNodeInput } from "@shared/flow-inputs";
 import type { FlowEdge, FlowNodeWithPosition, Project } from "@shared/schema";
-import { PATTERN_NAME_PLACEHOLDER, type PatternListing } from "@shared/routes";
+import { type PatternListing } from "@shared/routes";
 import { eq } from "drizzle-orm";
 import {
   configurationProblems,
+  blanksOf,
   configurePattern,
+  fillsFrom,
+  type Fills,
   defaultConfiguration,
   featureModelOf,
   PresenceSyntaxError,
@@ -57,7 +60,8 @@ export type { PatternOrigin };
  *   is inserted.
  * - A metamodel's patterns are drawn in the metamodel itself, as a model of
  *   it: an empty pattern is created first, then edited like a diagram.
- * - Element names and descriptions may contain `{name}`, filled in on insert.
+ * - Element names, descriptions and values may contain `{name}`, filled in on
+ *   insert, and so may other blanks such as `{level}`, also as a count.
  * - Slots: elements marked `data.slot` can be bound to existing elements of
  *   the diagram on insert. A bound slot is not copied; relationships to it
  *   end at the bound element, whose empty attribute values it fills.
@@ -103,6 +107,7 @@ function withoutPresence(data: unknown): Record<string, unknown> {
 function configured<N extends { id: string; parentId?: string | null; data?: unknown }, E extends { source: string; target: string; data?: unknown }>(
   flow: { nodes: N[]; edges: E[] },
   requested: string[] | undefined,
+  fills: Fills,
 ): { flow: { nodes: N[]; edges: E[] }; configuration: string[] | null } {
   const model = featureModelOf(flow);
   const content = withoutFeatureModel(flow);
@@ -112,7 +117,7 @@ function configured<N extends { id: string; parentId?: string | null; data?: unk
     if (problems.length > 0) throw new PatternError(`This choice of options is not allowed: ${problems.join("; ")}`, 400);
   }
   try {
-    return { flow: configurePattern(content, configuration ?? []), configuration };
+    return { flow: configurePattern(content, configuration ?? [], fills), configuration };
   } catch (error) {
     if (error instanceof PresenceSyntaxError) throw new PatternError(error.message, 400);
     throw error;
@@ -123,11 +128,12 @@ function configured<N extends { id: string; parentId?: string | null; data?: unk
 function configuredLeniently<N extends { id: string; parentId?: string | null; data?: unknown }, E extends { source: string; target: string; data?: unknown }>(
   flow: { nodes: N[]; edges: E[] },
   configuration: string[] | undefined,
+  fills: Fills,
 ) {
   const model = featureModelOf(flow);
   const content = withoutFeatureModel(flow);
   try {
-    return configurePattern(content, configuration ?? (model ? defaultConfiguration(model) : []));
+    return configurePattern(content, configuration ?? (model ? defaultConfiguration(model) : []), fills);
   } catch (error) {
     if (error instanceof PresenceSyntaxError) throw new PatternError(error.message, 400);
     throw error;
@@ -316,18 +322,13 @@ const textOf = (data: unknown, key: "label" | "description") => {
   return typeof value === "string" ? value : "";
 };
 
-/** What the pattern list shows of a pattern: its elements' names and whether it asks for a name. */
+/** What the pattern list shows of a pattern: its elements' names and what inserting it asks for. */
 function summarize(flow: { nodes: FlowNodeWithPosition[]; edges: FlowEdge[] }) {
   const labels = flow.nodes.map((node) => textOf(node.data, "label").trim()).filter(Boolean);
-  const asksForName = flow.nodes.some(
-    (node) =>
-      textOf(node.data, "label").includes(PATTERN_NAME_PLACEHOLDER) ||
-      textOf(node.data, "description").includes(PATTERN_NAME_PLACEHOLDER),
-  );
   const slots = flow.nodes
     .map((node) => summarizeSlot(node))
     .filter((slot): slot is PatternSlotSummary => slot !== null);
-  return { elementCount: flow.nodes.length, elementLabels: labels, asksForName, slots, featureModel: featureModelOf(flow) };
+  return { elementCount: flow.nodes.length, elementLabels: labels, ...blanksOf(flow.nodes), slots, featureModel: featureModelOf(flow) };
 }
 
 /**
@@ -368,7 +369,7 @@ export async function instantiatePattern(
   patternId: number,
   position: { x: number; y: number },
   name?: string,
-  options: { bindings?: SlotBinding[]; anchor?: string; configuration?: string[] } = {},
+  options: { bindings?: SlotBinding[]; anchor?: string; configuration?: string[]; values?: Record<string, string> } = {},
 ): Promise<{
   nodes: FlowNodeWithPosition[];
   edges: FlowEdge[];
@@ -393,7 +394,16 @@ export async function instantiatePattern(
   const stored = await storage.getFlow(pattern.id);
   const types = await typesOf(project);
   assertTypesKnown(stored.nodes, types.known, "in this project");
-  const { flow, configuration } = configured(stored, options.configuration);
+  const copyName = name?.trim() || undefined;
+  const { flow, configuration } = configured(stored, options.configuration, fillsFrom(options.values, copyName));
+  // Only what the pattern asks for is remembered.
+  const given = fillsFrom(options.values);
+  const values = Object.fromEntries(
+    blanksOf(stored.nodes).blanks.flatMap((blank) => {
+      const value = given.get(blank.name.toLowerCase());
+      return value === undefined ? [] : [[blank.name, value]];
+    }),
+  );
 
   // Bound slots are not copied: their place is taken by an existing element.
   const boundTo = new Map<string, string>();
@@ -434,7 +444,6 @@ export async function instantiatePattern(
   }
 
   const insertionId = randomUUID();
-  const copyName = name?.trim() || undefined;
   const members = [...flow.nodes.map((node) => node.id), ...flow.edges.map((edge) => edge.id)];
   const origin = (elementId: string, base: Pick<PatternOrigin, "fingerprint" | "parts">): PatternOrigin => ({
     patternId: pattern.id,
@@ -442,6 +451,7 @@ export async function instantiatePattern(
     elementId,
     insertionId,
     ...(copyName ? { name: copyName } : {}),
+    ...(Object.keys(values).length > 0 ? { values } : {}),
     ...base,
     members,
     ...(boundTo.size > 0 ? { bound: Object.fromEntries(boundTo) } : {}),
@@ -535,31 +545,37 @@ export async function reviewPatternUpdate(
   }
   const flow = await storage.getFlow(pattern.id);
   assertTypesKnown(flow.nodes, await knownTypeIds(project), "in this project");
-  // Each insert is compared with the pattern as configured when it was inserted (V5).
-  const byConfiguration = new Map<string, string[] | undefined>();
-  for (const item of [...diagram.nodes, ...diagram.edges]) {
-    const origin = originIn(item.data);
-    if (!origin || origin.patternId !== pattern.id) continue;
-    byConfiguration.set(JSON.stringify(origin.configuration ?? null), origin.configuration);
-  }
-  const insertions = [];
-  for (const [configurationKey, configuration] of byConfiguration) {
-    const asConfigured = configuredLeniently(flow, configuration);
-    const inThisConfiguration = (item: { data?: unknown }) => {
+  // Each insert is compared with the pattern as configured, and filled in, when it was inserted (V5, V8).
+  const keyOf = (origin: PatternOrigin) => JSON.stringify([origin.configuration ?? null, origin.values ?? null, origin.name ?? null]);
+  const groups = new Map<string, { origin: PatternOrigin; reviewed: Set<string>; nodes: PlanNode[]; edges: PlanEdge[] }>();
+  // What belongs to no insert of this pattern, and shared elements, help placing whatever insert is reviewed.
+  // Shared elements must not make their insert look like one of another configuration (#378).
+  const others: { nodes: PlanNode[]; edges: PlanEdge[] } = { nodes: [], edges: [] };
+  const sort = <T extends PlanNode | PlanEdge>(items: T[], kind: "nodes" | "edges") => {
+    for (const item of items) {
       const origin = originIn(item.data);
-      return !origin || origin.patternId !== pattern.id || JSON.stringify(origin.configuration ?? null) === configurationKey;
-    };
-    // Only the inserts made with this configuration are reviewed in this pass.
-    // Shared elements of other inserts are sent along to place things, but they
-    // must not make their insert look like one of this configuration (#378).
-    const reviewed = new Set<string>();
-    for (const item of [...diagram.nodes, ...diagram.edges]) {
-      const origin = originIn(item.data);
-      if (!origin || origin.patternId !== pattern.id || !inThisConfiguration(item)) continue;
-      if (diagram.insertionIds && !diagram.insertionIds.includes(origin.insertionId)) continue;
-      reviewed.add(origin.insertionId);
+      if (!origin || origin.patternId !== pattern.id) {
+        (others[kind] as T[]).push(item);
+        continue;
+      }
+      const groupKey = keyOf(origin);
+      const group = groups.get(groupKey) ?? { origin, reviewed: new Set<string>(), nodes: [], edges: [] };
+      groups.set(groupKey, group);
+      (group[kind] as T[]).push(item);
+      if (!diagram.insertionIds || diagram.insertionIds.includes(origin.insertionId)) group.reviewed.add(origin.insertionId);
     }
+  };
+  sort(diagram.nodes, "nodes");
+  sort(diagram.edges, "edges");
+  const sharedCopies = diagram.nodes.filter((node) => {
+    const origin = originIn(node.data);
+    return origin?.patternId === pattern.id && origin.shared;
+  });
+  const insertions = [];
+  for (const { origin, reviewed, nodes, edges } of groups.values()) {
     if (reviewed.size === 0) continue;
+    const asConfigured = configuredLeniently(flow, origin.configuration, fillsFrom(origin.values, origin.name));
+    const own = new Set(nodes);
     insertions.push(
       ...planPatternUpdate(
         {
@@ -568,10 +584,8 @@ export async function reviewPatternUpdate(
           edges: asConfigured.edges,
         },
         {
-          ...diagram,
-          // Shared elements help placing whatever insert they came from.
-          nodes: diagram.nodes.filter((node) => inThisConfiguration(node) || originIn(node.data)?.shared),
-          edges: diagram.edges.filter(inThisConfiguration),
+          nodes: [...others.nodes, ...sharedCopies.filter((node) => !own.has(node)), ...nodes],
+          edges: [...others.edges, ...edges],
           insertionIds: [...reviewed],
         },
         (kind) => `${kind}_${randomUUID()}`,

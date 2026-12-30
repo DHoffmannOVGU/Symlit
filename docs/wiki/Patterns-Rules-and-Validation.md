@@ -14,6 +14,11 @@ A pattern is a reusable snippet of elements and relationships.
 - **A name for each copy:** write `{name}` in an element's name or description (for example
   `Screwing {name}`). Inserting asks for the name and fills it in. For a pattern saved from a diagram, open it
   on the *Diagrams* tab and write `{name}` there; the elements it was saved from keep their names.
+- **A value for each copy:** any other word in braces is asked for as well, such as `Storey {level}` in a name. To
+  set a number, write `[level] = {level}` under **Values by option or insert** in the element's panel; to copy an
+  element a different number of times, write `{apartments}` under **Repeat**. What you leave empty stays as the
+  pattern has it. **Update from pattern** remembers what you typed: a storey inserted with 3 apartments is not
+  offered 3 more.
 - **Slots:** in a pattern, mark an element as a *slot* (element panel) when it is usually there
   already, such as the input product of a joining step. Drag the pattern from the sidebar onto an
   element of the slot's type (or a type that specializes it): that element is used instead of a

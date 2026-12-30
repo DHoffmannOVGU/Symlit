@@ -40,6 +40,11 @@
 - **Model elements as an Excel list** (#606): **Export project** has *Model elements (Excel)*, a row for each
   element and a column for each attribute, headed with its name and unit. The elements CSV has the same columns,
   in front; ids, positions and the attributes as JSON now stand at the end. API: format `elements-xlsx`.
+- **A pattern asks for a value on each insert** (#379): a word in braces, such as `{level}`, is asked for when the
+  pattern is inserted and goes into names, values (`[level] = {level}`) and counts (`{apartments}` under **Repeat**).
+  **Update from pattern** remembers the answers. API: `values` on instantiate, `blanks` in the pattern list.
+- **New project asks what you want to do** (#608): neither **Metamodel** nor **Model** is chosen to start with, and each
+  says what it is for, so that a list of things no longer ends up as types in a metamodel by accident.
 - **Along a relationship** (part of #147): `along "feeds"` in the place of `of "feeds"` takes the elements any
   number of steps away, each once, and ends on a ring: `count(along "feeds" where [nitrate] > 50)` in a
   Related Formula, `any along incoming "feeds" has [nitrate] > 50` in a rule. Names after `along` are not
@@ -564,12 +569,17 @@
   Validate also answers sooner in large models where many names are not found.
 - Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
   drawn in the usual colour again.
+- An element from a project file or the API that has a colour or icon of its own, and does not say whether it matches its
+  type, keeps them when it is renamed or edited in the panel or the table. It took its type's look.
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
 - **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit
   they were given in and the value is converted to compare it. A type's limit of 125 mmHg no longer reads as
   125 kPa on an element given in kPa, and Validate names elements where that happened before. `lowest()` and
   `highest()` give the bound in the attribute's unit.
+- **Icons and symbols as chosen**: the menu at the end of a drawn line shows each type's own icon or symbol instead of a
+  box; text on a solid fill stays readable when the element breaks a rule; an uploaded SVG in black and one more colour
+  keeps both, and one too long to keep as a drawing is no longer blurred when it says it is small.
 - **A relationship that nothing here has** (#622): a rule or a sheet's column that names one finds nothing, and now
   says so, in Validate, under the rule while it is written, and above the sheet. Where the relationships have no
   label, the message names what takes them: `of all outgoing`.

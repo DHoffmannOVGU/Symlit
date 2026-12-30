@@ -3,7 +3,7 @@ import { useReactFlow } from "@xyflow/react";
 import { magicNodeTypeCatalog, type MagicNodeType } from "@shared/metamodel-setup";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { newNodeId } from "@/lib/ids";
-import { applyTypeStyle, pickElementStyle } from "@/lib/element-style";
+import { applyTypeStyle, pickElementStyle } from "@shared/element-style";
 import { attributesForElementOfType } from "@/lib/type-attributes";
 import type { DiagramNode, NodeData } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";

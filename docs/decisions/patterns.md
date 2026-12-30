@@ -76,7 +76,7 @@ Libraries written in a metamodel (tested in `server/patterns.test.ts`,
   and those of the metamodels it builds on, are offered as elements), and
   Validate checks it that way. Its elements never become types; the
   metamodel's own diagrams are unchanged.
-- **A3** Element names and descriptions may contain `{name}`. The pattern
+- **A3** Element names, descriptions and values may contain `{name}`. The pattern
   list says so (`asksForName`), inserting asks for a name and fills it in
   (`name` on instantiate); without a name the placeholder stays visible. The
   pattern itself keeps the placeholder.
@@ -211,9 +211,20 @@ Options in patterns (tested in `shared/variability.test.ts`,
   the number is added when there is more than one. Setting an attribute the
   element does not have is refused. Slots are never repeated. Update from
   pattern compares with the copies as configured.
+- **V8** What differs from insert to insert without being an option is a
+  **blank** (#379): any other word in braces, such as `{level}`, in an
+  element's name, description or values, in "Values by option"
+  (`[level] = {level}`, the way into a number attribute) or as a count in
+  "Repeat" (`{apartments}`). The pattern list names the blanks and what kind
+  of value they take (`blanks`), inserting asks for them (`values` on
+  instantiate), and each copy's origin records the answers, so that Update
+  from pattern compares every insert with the pattern filled in as it was.
+  An entry whose blank is left empty does not hold: the next one counts, or
+  the pattern's own value stays; in a name the blank stays visible, like
+  `{name}`. `{n}` also works in a repeated element's values.
 
 ## Not done yet
-- **Choosing options again** for an insert that exists (today: insert again).
+- **Choosing options again**, or other answers for its blanks, for an insert that exists (today: insert again).
 - **Relationship "mandatory/optional" field**: to be folded into
   multiplicity (decision 6), separately.
 - **Companions on create**: adding a type's companions automatically when an

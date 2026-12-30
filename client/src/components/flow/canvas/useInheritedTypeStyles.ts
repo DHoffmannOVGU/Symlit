@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { syncWithTypeStyle } from "@/lib/element-style";
+import { syncWithTypeStyle } from "@shared/element-style";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 

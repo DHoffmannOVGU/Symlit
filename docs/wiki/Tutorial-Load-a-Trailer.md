@@ -19,7 +19,7 @@ You build this from an empty project. Words in bold are on your screen, to click
 
 Before listing the piano and the books, tell Symlit that there are *items*, which have a mass, and *trailers*, which carry them. This small vocabulary is called a *metamodel*. It takes a few minutes once, and every later move can use it again.
 
-1. In the project list click **New project**. Leave **Metamodel** chosen.
+1. In the project list click **New project** and choose **Metamodel**.
 
 2. Name it `Trailer types` and click **Create metamodel**.
 

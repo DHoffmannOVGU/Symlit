@@ -7,7 +7,8 @@ import { Handle, Position, NodeProps, NodeResizer } from "@xyflow/react";
 import { ElementIcon } from "@/components/symbols/ElementIcon";
 import { AlertTriangle as AlertTriangleIcon, BadgeAlert as BadgeAlertIcon, BadgeCheck as BadgeCheckIcon, Copy as CopyIcon, Pencil as PencilIcon, Trash2 as Trash2Icon } from "lucide-react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
-import { elementCardAppearance, pickElementStyle, showsDescription } from "@/lib/element-style";
+import { pickElementStyle, showsDescription } from "@shared/element-style";
+import { elementCardAppearance } from "@/lib/element-card";
 import { elementInk, elementTint, onSolidText, withAlpha } from "@/lib/element-colors";
 import { useFitText } from "@/lib/fit-text";
 import { useHiddenRelationships } from "./hidden-relationships-context";
@@ -73,8 +74,9 @@ const WRAPPER_BORDER = 4;
  */
 const OverviewNode = ({ data, selected, width, height, config }: BasePartNodeProps) => {
   const nodeData = data as unknown as PartNodeData;
-  const accentColor = nodeData.ruleAccentColor || nodeData.color || config.defaultAccentColor;
-  const appearance = elementCardAppearance(pickElementStyle(nodeData), nodeData.color || config.defaultAccentColor);
+  const ownColor = nodeData.color || config.defaultAccentColor;
+  const accentColor = nodeData.ruleAccentColor || ownColor;
+  const appearance = elementCardAppearance(pickElementStyle(nodeData), ownColor);
   return (
     <div
       data-testid="element-card-overview"
@@ -88,7 +90,7 @@ const OverviewNode = ({ data, selected, width, height, config }: BasePartNodePro
         borderWidth: selected ? Math.max(appearance.borderWidth, 4) : appearance.borderWidth,
         borderColor: selected || nodeData.ruleAccentColor || nodeData.alwaysShowAccent ? accentColor : withAlpha(accentColor, 0.44),
         backgroundColor: appearance.backgroundColor ?? "hsl(var(--node))",
-        ...(appearance.onSolid ? { "--on-solid": onSolidText(accentColor) } : {}),
+        ...(appearance.onSolid ? { "--on-solid": onSolidText(ownColor) } : {}),
       } as React.CSSProperties}
     >
       {nodeData.label}
@@ -103,9 +105,10 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const nodeData = data as unknown as PartNodeData;
   const hiddenRelationships = useHiddenRelationships();
   const hiddenRelationshipCount = hiddenRelationships?.countFor(id) ?? 0;
-  const accentColor =
-    nodeData.ruleAccentColor || nodeData.color || config.defaultAccentColor;
-  const appearance = elementCardAppearance(pickElementStyle(nodeData), nodeData.color || config.defaultAccentColor);
+  // A broken rule colours the border and the icon; a solid fill, and so the text on it, keeps the element's colour.
+  const ownColor = nodeData.color || config.defaultAccentColor;
+  const accentColor = nodeData.ruleAccentColor || ownColor;
+  const appearance = elementCardAppearance(pickElementStyle(nodeData), ownColor);
 
   const onSolid = appearance.onSolid;
   const iconBg = onSolid ? "rgb(var(--on-solid) / 0.18)" : elementTint(accentColor);
@@ -239,7 +242,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           borderStyle: isDraft ? "dashed" : appearance.borderStyle,
           borderRadius: appearance.borderRadius,
           backgroundColor: appearance.backgroundColor,
-          ...(onSolid ? { "--on-solid": onSolidText(accentColor) } : {}),
+          ...(onSolid ? { "--on-solid": onSolidText(ownColor) } : {}),
           ...(appearance.borderRadius > 100 ? { paddingLeft: 28, paddingRight: 28 } : {}),
           borderColor: selected
             ? accentColor

@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Feature, FeatureLink, FeatureModel } from "@shared/variability";
@@ -19,7 +20,8 @@ const selectClass =
 
 /**
  * Asks what inserting a pattern needs: which pattern ("Complete with
- * pattern"), the name for `{name}`, and for each slot an element of this
+ * pattern"), the name for `{name}`, a value for each other blank such as
+ * `{level}`, and for each slot an element of this
  * diagram to take its place, or a new copy.
  */
 export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof usePatternInsertFlow>["dialog"] }) {
@@ -28,6 +30,9 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
     pattern,
     name,
     setName,
+    values,
+    setValue,
+    blankProblems,
     choosePattern,
     setBinding,
     candidatesFor,
@@ -51,7 +56,9 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
           <DialogHeader>
             <DialogTitle>{pattern ? `Insert "${pattern.name}"` : "Complete with pattern"}</DialogTitle>
             <DialogDescription>
-              {pattern
+              {pattern && pattern.slots.length === 0
+                ? "Say what this copy gets."
+                : pattern
                 ? "Elements already in this diagram can take a slot's place; the pattern's relationships then end at them."
                 : request?.noneFits
                   ? "No pattern has a slot this element fits, so a copy goes in beside it."
@@ -109,6 +116,43 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
               </div>
             )}
 
+            {pattern && pattern.blanks.length > 0 && (
+              <div className="space-y-3" data-testid="pattern-blanks">
+                {pattern.blanks.map((blank, index) => {
+                  const field = {
+                    id: `pattern-blank-${index}`,
+                    value: values[blank.name] ?? "",
+                    autoFocus: index === 0 && !pattern.asksForName,
+                    "data-testid": `input-pattern-blank-${blank.name}`,
+                  };
+                  return (
+                    <div key={blank.name} className="space-y-1">
+                      <Label htmlFor={field.id}>
+                        {blank.name}
+                        {blank.kind === "count" && <span className="font-normal text-muted-foreground"> (how many)</span>}
+                        {blank.unit && <span className="font-normal text-muted-foreground"> ({blank.unit})</span>}
+                      </Label>
+                      {blank.kind === "number" ? (
+                        <NumberInput {...field} onValueChange={(value) => setValue(blank.name, value)} />
+                      ) : (
+                        <Input
+                          {...field}
+                          inputMode={blank.kind === "count" ? "numeric" : undefined}
+                          onChange={(event) => setValue(blank.name, event.target.value)}
+                        />
+                      )}
+                      {blank.kind === "count" && blankProblems[blank.name] && (
+                        <p className="text-xs text-destructive" role="alert">
+                          {blankProblems[blank.name]}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+                <p className="text-xs text-muted-foreground">What you leave empty stays as the pattern has it.</p>
+              </div>
+            )}
+
             {pattern?.featureModel && (
               <PatternOptions
                 model={pattern.featureModel}
@@ -154,7 +198,7 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
             <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!pattern || problems.length > 0} data-testid="button-insert-named-pattern">
+            <Button type="submit" disabled={!pattern || problems.length > 0 || Object.keys(blankProblems).length > 0} data-testid="button-insert-named-pattern">
               Insert
             </Button>
           </DialogFooter>

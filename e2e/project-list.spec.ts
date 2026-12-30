@@ -158,8 +158,16 @@ test("a new metamodel needs only a name and offers every kind; a preset narrows 
   await page.goto("/projects");
   await page.getByTestId("button-new-project").click();
   const dialog = page.getByRole("dialog");
-  // One step: the dialog opens on a metamodel, with the name ready to type.
-  await expect(dialog.getByTestId("select-template-blank-metamodel")).toHaveAttribute("aria-checked", "true");
+  // Nothing is chosen to start with: one has to say what one wants to do (#608).
+  for (const start of ["blank-metamodel", "blank-instance"]) {
+    await expect(dialog.getByTestId(`select-template-${start}`)).not.toBeChecked();
+  }
+  await expect(dialog.getByTestId("input-project-name")).toHaveCount(0);
+  await expect(dialog.getByTestId("button-create-project")).toBeDisabled();
+  await dialog.getByRole("radio", { name: "Model", exact: true }).click();
+  await expect(dialog.getByTestId("select-based-on")).toBeVisible();
+  await dialog.getByRole("radio", { name: "Metamodel", exact: true }).click();
+  await expect(dialog.getByTestId("input-project-name")).toBeFocused();
   const plain = `Plain types ${Date.now()}`;
   await dialog.getByTestId("input-project-name").fill(plain);
   await dialog.getByTestId("button-create-project").click();
@@ -178,6 +186,7 @@ test("a new metamodel needs only a name and offers every kind; a preset narrows 
   // Narrowing is optional: a preset ticks a typical choice.
   await page.goto("/projects");
   await page.getByTestId("button-new-project").click();
+  await dialog.getByTestId("select-template-blank-metamodel").click();
   await dialog.getByTestId("button-adjust-vocabulary").click();
   await dialog.getByTestId("select-metamodel-preset").click();
   await page.getByTestId("option-metamodel-preset-requirements").click();

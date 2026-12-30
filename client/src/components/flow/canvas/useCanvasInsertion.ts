@@ -22,6 +22,8 @@ export interface PatternInsertOptions {
   position?: { x: number; y: number };
   /** Fills `{name}` in the copy. */
   name?: string;
+  /** Fills the pattern's other blanks, by name. */
+  values?: Record<string, string>;
   /** Slots taken by elements of this diagram. */
   bindings?: { slotId: string; nodeId: string }[];
   /** A bound slot; the copy is laid out around its element (then `position` is that element's position). */
@@ -153,6 +155,7 @@ export function useCanvasInsertion() {
         const res = await apiRequest(api.flow.instantiatePattern.method, url, {
           position,
           name: options.name,
+          values: options.values,
           bindings: bindings.length > 0 ? bindings : undefined,
           anchor: options.anchor,
           configuration: options.configuration,

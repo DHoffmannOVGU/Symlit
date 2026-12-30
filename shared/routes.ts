@@ -9,7 +9,7 @@ import { projectBalanceSpacesSchema, spaceBalanceSchema } from './balance-spaces
 import { conceptRelationshipsSchema, correspondencesSchema, equivalentConceptSchema } from './equivalence';
 import { companionListingSchema, PATTERN_NAME_PLACEHOLDER, patternSlotSummarySchema, type PatternSlotSummary } from './patterns';
 import { firstCopyOriginsSchema, patternInsertionReviewSchema } from './pattern-updates';
-import type { FeatureModel } from './variability';
+import type { FeatureModel, PatternBlank } from './variability';
 import type { projects, views, nodes, users } from './schema';
 import { aiMetamodelProposalSchema, aiMetamodelRequestSchema } from './ai-metamodel';
 import {
@@ -386,8 +386,10 @@ export type PatternListing = typeof views.$inferSelect & {
   elementCount: number;
   /** The names of its elements, as shown in the pattern list. */
   elementLabels: string[];
-  /** Whether an element's name or description contains `{name}`, filled in on insert. */
+  /** Whether an element's name, description or values contain `{name}`, filled in on insert. */
   asksForName: boolean;
+  /** Its other blanks, such as `{level}`, asked for on insert (shared/variability.ts). */
+  blanks: PatternBlank[];
   /** Its elements that existing elements can take the place of (shared/patterns.ts). */
   slots: PatternSlotSummary[];
   /** Its options (drawn in the pattern), or null when it has none (shared/variability.ts). */
@@ -1272,8 +1274,10 @@ export const api = {
       path: '/api/views/:viewId/patterns/:patternId/instantiate',
       input: z.object({
         position: flowPositionSchema,
-        /** Fills `{name}` in the copies' names and descriptions. */
+        /** Fills `{name}` in the copies' names, descriptions and values. */
         name: z.string().trim().max(200).optional(),
+        /** Fills the pattern's other blanks, by name: `{ level: "3" }` for `{level}`. */
+        values: z.record(z.string().max(60), z.string().max(500)).optional(),
         /**
          * Existing elements of the open diagram that take a slot's place. The
          * editor sends their kind and data (they may not be saved yet): the

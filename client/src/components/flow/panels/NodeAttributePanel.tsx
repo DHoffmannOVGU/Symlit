@@ -36,7 +36,7 @@ import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialo
 import { NodeStyleTab } from "./node-attribute/NodeStyleTab";
 import { magicNodeTypeNamed } from "@shared/metamodel-setup";
 import { ELEMENT_KINDS } from "../nodes/element-kinds";
-import { ELEMENT_STYLE_KEYS, pickElementStyle, typeStyle, type ElementStyle } from "@/lib/element-style";
+import { ELEMENT_STYLE_KEYS, matchesTypeStyle, pickElementStyle, typeStyle, type ElementStyle } from "@shared/element-style";
 import { getDefaultStyleForType } from "../hooks/useMetamodelParts";
 
 interface NodeAttributePanelProps {
@@ -198,11 +198,7 @@ export function NodeAttributePanel({
       setNodeTypeLabel(data?.type === "Part" ? "Object" : data?.type === "Action" ? "Behavior" : data?.type === "Agent" ? "Performer" : data?.type || "Object");
       setNodeTypeId(data?.typeId);
       setOwnStyle(pickElementStyle(data));
-      if (opened.type === "part" && data?.typeId) {
-        setInheritStyle(data?.inheritStyle !== false);
-      } else {
-        setInheritStyle(false);
-      }
+      setInheritStyle(opened.type === "part" && matchesTypeStyle(data));
     }
     resetAttributes(opened?.data?.attributes ?? []);
   }, [opened, resetAttributes]);
@@ -693,18 +689,18 @@ export function NodeAttributePanel({
                         onChange={setRepeat}
                         check={parseRepeat}
                         placeholder='12 if "12 modules"; 9 if "9 modules"; 8'
-                        hint="How often it is copied, by option; the first that holds counts. {n} in its name is its number."
+                        hint="How often it is copied, by option; the first that holds counts. {n} in its name is its number. {apartments} asks for the count on each insert."
                         testId="input-pattern-repeat"
                       />
                     )}
                     {!optionLink && (
                       <OptionSettingInput
-                        label="Values by option"
+                        label="Values by option or insert"
                         value={valuesByOption}
                         onChange={setValuesByOption}
                         check={parseValuesByOption}
                         placeholder={'[mass] = 96 if "9 modules"\n[mass] = 88 if "8 modules"'}
-                        hint="One per line; the first that holds sets the value, otherwise the value above stays."
+                        hint="One per line; the first that holds sets the value, otherwise the value above stays. [level] = {level} asks for it on each insert."
                         testId="input-pattern-values-by-option"
                         multiline
                       />

@@ -307,7 +307,8 @@ export function SidebarPatternPalette({
               <DialogTitle>New pattern</DialogTitle>
               <DialogDescription>
                 A pattern opens as its own diagram. Draw the elements it should insert; write{" "}
-                {PATTERN_NAME_PLACEHOLDER} in a name to have it filled in on insert.
+                {PATTERN_NAME_PLACEHOLDER} in a name to have it filled in on insert, and any other word in braces, such as
+                {"{level}"}, to be asked for it.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
