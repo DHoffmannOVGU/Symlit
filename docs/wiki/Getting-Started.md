@@ -2,7 +2,7 @@
 
 ## Requirements
 
-**Node.js 20.19 or newer** and npm. Nothing else: with no configuration Symlit keeps its data
+**Node.js 22.12 or newer** (24 recommended) and npm. Nothing else: with no configuration Symlit keeps its data
 in an embedded PostgreSQL database ([PGlite](https://pglite.dev)) under `./data/`.
 
 ## Install and run

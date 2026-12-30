@@ -70,7 +70,7 @@ account, no cloud service, and no external requests unless you turn on the optio
 
 ## Quick start
 
-Requirements: **Node.js 20.19 or newer** and npm.
+Requirements: **Node.js 22.12 or newer** (24 recommended) and npm.
 
 ```bash
 git clone https://github.com/DHoffmannOVGU/Symlit.git

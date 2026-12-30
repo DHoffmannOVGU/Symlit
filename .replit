@@ -3,7 +3,7 @@
 #   - Database (PostgreSQL): sets DATABASE_URL.
 #   - Secrets: SYMLIT_SESSION_SECRET, a random text of at least 32 characters.
 # See docs/wiki/Deploy-on-Replit.md.
-modules = ["nodejs-20", "web", "postgresql-16"]
+modules = ["nodejs-24", "web", "postgresql-16"]
 run = "npm run dev"
 
 [nix]

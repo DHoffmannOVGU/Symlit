@@ -84,7 +84,7 @@ is calling. They are counted by each running server on its own.
 
 ## Deploy on Replit
 
-The repository contains a `.replit` file (Node.js 20, PostgreSQL, Autoscale deployment,
+The repository contains a `.replit` file (Node.js 24, PostgreSQL, Autoscale deployment,
 `SYMLIT_AUTH=browser`).
 
 1. Import the repository into Replit (**Create App → Import from GitHub**).
