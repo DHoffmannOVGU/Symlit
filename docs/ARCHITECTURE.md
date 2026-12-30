@@ -103,7 +103,8 @@ by id (`[attr:<id>]`, relationships `"rel:<id>"`) where a name stands for one, a
 Relationships have attributes too (`data.attributes`, the same shape as an element's, edited with the same
 `useAttributeList` / `AttributeListSection` as the element panel). A metamodel relationship's attributes are
 definitions; a model relationship drawn from it gets copies that keep the definition's ids
-(`attributesFromRelation`, `client/src/lib/type-attributes.ts`), as an element gets its type's. In the calculator,
+(`attributesFromRelation`, `client/src/lib/type-attributes.ts`), as an element gets its type's. Which of an
+element's attributes are its type's, and so not renamed, retyped or deleted in a model, says `isDefinedByType` there. In the calculator,
 `related()` returns each related element with the relationship that reached it (`RelatedElement.via`), and a
 reference in an aggregate or a `where` reads the element's attribute, or else the relationship's
 (`resolveRelatedAttribute`), so formulas and rules see link data without new syntax.

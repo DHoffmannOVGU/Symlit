@@ -43,6 +43,8 @@ interface AttributeSummaryRowProps {
   /** Opens a new balance space with the element inside (#552). */
   onNewBalanceSpace?: () => void;
   onEdit: () => void;
+  /** The attribute is the type's (#640): it is not duplicated or removed here, and its range is in its window. */
+  definedByType?: boolean;
   /** Adds a copy of the attribute under another name. */
   onDuplicate: () => void;
   onRemove: () => void;
@@ -82,6 +84,7 @@ export function AttributeSummaryRow({
   onEnter,
   onNewBalanceSpace,
   onEdit,
+  definedByType = false,
   onDuplicate,
   onRemove,
   autoFocusValue = false,
@@ -189,7 +192,7 @@ export function AttributeSummaryRow({
             {...field}
           />
         )}
-        {unit ? <span className="w-10 text-xs text-muted-foreground">{unit}</span> : null}
+        {unit ? <span className="min-w-10 text-xs text-muted-foreground">{unit}</span> : null}
       </div>
     );
   };
@@ -203,7 +206,7 @@ export function AttributeSummaryRow({
         type="button"
         className="min-w-0 flex-1 text-left"
         onClick={onEdit}
-        title="Edit the attribute's definition"
+        title={definedByType ? "Its value, range and formula, and what the type says about it" : "Edit the attribute's definition"}
         data-testid={`button-attr-open-${index}`}
       >
         <div className="flex items-baseline gap-2">
@@ -263,7 +266,7 @@ export function AttributeSummaryRow({
       <NewBalanceSpaceButton pending={attr.type === "stock" ? derived?.pending : undefined} onClick={onNewBalanceSpace} />
       {inline ? <div className="shrink-0 pt-0.5" onKeyDown={enter}>{valueField()}</div> : null}
       <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
-        {ranged ? (
+        {ranged && !definedByType ? (
           <AttributeRangeButton attributeName={attr.name} range={attr.range} unit={unit} index={index} onChange={onRangeChange} />
         ) : null}
         <AttributeMetadataButton attributeName={attr.name} metadata={attr.metadata} index={index} onChange={onMetadataChange} />
@@ -278,29 +281,33 @@ export function AttributeSummaryRow({
         >
           <Pencil className="h-3.5 w-3.5" />
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          onClick={onDuplicate}
-          title="Duplicate, with its formula and unit"
-          aria-label={`Duplicate ${attr.name || "attribute"}`}
-          data-testid={`button-attr-duplicate-${index}`}
-        >
-          <Copy className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 hover:text-destructive"
-          onClick={onRemove}
-          aria-label={`Remove ${attr.name || "attribute"}`}
-          data-testid={`button-remove-attribute-${index}`}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        {definedByType ? null : (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={onDuplicate}
+              title="Duplicate, with its formula and unit"
+              aria-label={`Duplicate ${attr.name || "attribute"}`}
+              data-testid={`button-attr-duplicate-${index}`}
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 hover:text-destructive"
+              onClick={onRemove}
+              aria-label={`Remove ${attr.name || "attribute"}`}
+              data-testid={`button-remove-attribute-${index}`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );

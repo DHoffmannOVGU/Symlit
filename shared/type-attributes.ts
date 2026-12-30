@@ -1,5 +1,6 @@
 import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
 import { rangeForUnit, rangeWithUnit, sameBounds, type AttributeRange } from "./attribute-range";
+import { parseMultiselectValue } from "./attribute-values";
 import { formulaReferenceNames, readFormula, readOptionsOf } from "./expression";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { resolveAttributeReference, type GraphAttribute } from "./related-formula";
@@ -130,7 +131,7 @@ export function linkedToTypeAttributes(
   return changed ? next : own;
 }
 
-/** An attribute of a type whose formula, unit (#280), range (#308) or list (#473) a save changed. */
+/** An attribute of a type whose formula, unit (#280), range (#308), list (#473), options or description (#640) a save changed. */
 export interface TypeAttributeChange {
   /** The type's element id, and as a model's elements name it (`mm:<metamodel>:<id>`). */
   typeIds: string[];
@@ -143,14 +144,21 @@ export interface TypeAttributeChange {
   per?: { before: string; after: string };
   /** The relationship a check follows (#299); null for the usual ones. */
   checks?: { before: CheckRelationship | null; after: CheckRelationship | null };
+  /** What a Choice or Multiselect offers. */
+  options?: { before: string[]; after: string[] };
+  description?: { before: string; after: string };
 }
+
+const optionsOf = (attribute: StoredAttribute): string[] =>
+  Array.isArray(attribute.options) ? attribute.options.filter((option): option is string => typeof option === "string") : [];
+const sameOptions = (a: string[], b: string[]) => a.length === b.length && a.every((option, index) => option === b[index]);
 
 const sameRelationship = (a: CheckRelationship | null, b: CheckRelationship | null) =>
   a?.direction === b?.direction && a?.relationship.toLowerCase() === b?.relationship.toLowerCase();
 
 /**
- * The attributes of a type (matched by id) whose range or list, or for calculated
- * ones formula or unit, differ between its stored and its saved data. A new or
+ * The attributes of a type (matched by id) whose range, list, options or description, or for
+ * calculated ones formula or unit, differ between its stored and its saved data. A new or
  * removed attribute, or one of another kind than before, is not a change to
  * follow.
  */
@@ -179,7 +187,11 @@ export function changedTypeAttributes(
       const [former, follows] = [givenRelationship(previous), givenRelationship(attribute)];
       if (!sameRelationship(former, follows)) change.checks = { before: former, after: follows };
     }
-    if (change.formula || change.unit || change.range || change.per || change.checks) changes.push(change);
+    const [formerOptions, options] = [optionsOf(previous), optionsOf(attribute)];
+    if (previous.type === attribute.type && !sameOptions(formerOptions, options)) change.options = { before: formerOptions, after: options };
+    const [formerDescription, description] = [textOf(previous.description), textOf(attribute.description)];
+    if (formerDescription !== description) change.description = { before: formerDescription, after: description };
+    if (Object.keys(change).length > 2) changes.push(change);
   }
   return changes;
 }
@@ -200,11 +212,12 @@ function readsExistingAttributes(formula: string, type: unknown, attributes: Sto
 
 /**
  * An element's attributes with its type's changed formulas, units (#280),
- * ranges (#308) and lists (#473) taken over, where the element's copy still has the type's previous one.
+ * ranges (#308), lists (#473), options and descriptions (#640) taken over, where the element's copy still has the type's previous one.
  * A copy whose formula (or unit, or range) differs from the type's previous one was
  * changed on purpose and keeps it, and so does one that lacks an attribute
  * the new formula reads (added to the type later; the element panel offers
- * it). Null when nothing changes.
+ * it). One that has chosen an option which is gone keeps the options it had, and its value
+ * with them. Null when nothing changes.
  */
 export function followTypeAttributeChanges(attributes: unknown, changes: TypeAttributeChange[]): StoredAttribute[] | null {
   if (!Array.isArray(attributes) || changes.length === 0) return null;
@@ -245,6 +258,14 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
       if (!sameBounds(range, attribute.range) || range?.unit !== rangeForUnit(rangeWithUnit(attribute), updated.unit)?.unit) {
         updated = range ? { ...rest, range } : rest;
       }
+    }
+    if (change.options && (attribute.type === "list" || attribute.type === "multiselect") && sameOptions(optionsOf(attribute), change.options.before)) {
+      const gone = change.options.before.filter((option) => !change.options!.after.includes(option));
+      const chosen = attribute.type === "multiselect" ? parseMultiselectValue(attribute.value) : [attribute.value];
+      if (!gone.some((option) => chosen.includes(option))) updated = { ...updated, options: change.options.after };
+    }
+    if (change.description && textOf(attribute.description) === change.description.before) {
+      updated = { ...updated, description: change.description.after };
     }
     if (updated !== attribute) changed = true;
     return updated;

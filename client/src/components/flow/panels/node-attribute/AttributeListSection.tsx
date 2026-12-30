@@ -8,6 +8,7 @@ import { AttributeEditorDialog } from "./AttributeEditorDialog";
 import { AttributeRowEditor } from "./AttributeRowEditor";
 import { AttributeSummaryRow } from "./AttributeSummaryRow";
 import { attributeTypes } from "./style-presets";
+import type { AttributeRange } from "@shared/attribute-range";
 import type { NodeAttribute } from "../../types";
 import type { AttributeList } from "./useAttributeList";
 
@@ -37,6 +38,8 @@ interface AttributeListSectionProps {
   onNewBalanceSpace?: (stock: NodeAttribute) => void;
   /** Enter in a value's field (#569). */
   onEnter?: (event: KeyboardEvent) => void;
+  /** On a model's element: whose definition an attribute has, when it is its type's (#640). */
+  definedBy?: (attribute: NodeAttribute) => string | undefined;
 }
 
 /** The attributes of an element, type or relationship: the list, Add attribute, and the editor for one. */
@@ -55,10 +58,16 @@ export function AttributeListSection({
   allowUnique = false,
   onNewBalanceSpace,
   onEnter,
+  definedBy,
 }: AttributeListSectionProps) {
   const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
   const lists = useValueLists();
   const editedAttribute = editingAttribute ? attributes.find((attr) => attr.id === editingAttribute.id) : undefined;
+  // As it was when its window opened: one being written is the element's own, whatever its name spells on the way.
+  const opened = editingAttribute?.isNew ? undefined : editingAttribute?.before.find(({ id }) => id === editingAttribute.id);
+  const definer = opened && definedBy?.(opened);
+  const setRange = (id: string, range: AttributeRange | undefined) =>
+    list.update((previous) => previous.map((candidate) => (candidate.id === id ? { ...candidate, range } : candidate)));
   const editedAttributeProblem = !editedAttribute
     ? null
     : !editedAttribute.name.trim()
@@ -127,6 +136,7 @@ export function AttributeListSection({
               onNewBalanceSpace={onNewBalanceSpace && (() => onNewBalanceSpace(attr))}
               onEntryValuesChange={(values) => list.handleEntryValuesChange(attr.id, values)}
               onEdit={() => list.openAttributeEditor(attr.id)}
+              definedByType={!!definedBy?.(attr)}
               autoFocusValue={list.focusValueOf === attr.id}
               onDuplicate={() => list.handleDuplicateAttribute(attr.id)}
               onRemove={() => list.handleRemoveAttribute(attr.id)}
@@ -137,11 +147,7 @@ export function AttributeListSection({
                   ),
                 )
               }
-              onRangeChange={(range) =>
-                list.update((previous) =>
-                  previous.map((candidate) => (candidate.id === attr.id ? { ...candidate, range } : candidate)),
-                )
-              }
+              onRangeChange={(range) => setRange(attr.id, range)}
             />
           ),
         )}
@@ -154,15 +160,23 @@ export function AttributeListSection({
         problem={editedAttributeProblem}
         onDone={() => list.closeAttributeEditor(true)}
         onCancel={() => list.closeAttributeEditor(false)}
-        onDelete={() => {
-          if (editedAttribute) list.handleRemoveAttribute(editedAttribute.id);
-          list.setEditingAttribute(null);
-        }}
+        title={definer ? editedAttribute?.name : undefined}
+        description={definer && `Its name, kind, description and options are defined in ${definer}, the same for all its elements.`}
+        onDelete={
+          definer
+            ? undefined
+            : () => {
+                if (editedAttribute) list.handleRemoveAttribute(editedAttribute.id);
+                list.setEditingAttribute(null);
+              }
+        }
       >
         {editedAttribute ? (
           <TooltipProvider delayDuration={0}>
             <AttributeRowEditor
               nodeId={ownerId}
+              definedByType={!!definer}
+              onRangeChange={(range) => setRange(editedAttribute.id, range)}
               attr={editedAttribute}
               index={attributes.indexOf(editedAttribute)}
               attributes={list.readable}

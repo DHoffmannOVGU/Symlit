@@ -5,7 +5,7 @@ export function modelChangeNotes({ relabeled = 0, followedTypeChanges = 0 }: { r
       ? `${relabeled === 1 ? "1 relationship in models now carries" : `${relabeled} relationships in models now carry`} the new name.`
       : "",
     followedTypeChanges > 0
-      ? `${followedTypeChanges === 1 ? "1 element in models now calculates" : `${followedTypeChanges} elements in models now calculate`} with the type's new formula or unit.`
+      ? `${followedTypeChanges === 1 ? "1 element in models now follows" : `${followedTypeChanges} elements in models now follow`} what changed in the type.`
       : "",
   ]
     .filter(Boolean)

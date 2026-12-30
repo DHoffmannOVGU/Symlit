@@ -94,3 +94,20 @@ test("an attribute from a file takes its type's range with the unit when its own
   const [linked] = linkedToTypeAttributes([{ id: "own", name: "suction", type: "number", unit: "kPa", value: "18" }], "mm:3:pump", types, new Map()) as Array<{ range?: unknown }>;
   assert.deepEqual(linked.range, { max: "125", unit: "mmHg" });
 });
+
+test("changed options and descriptions reach the elements; a chosen option that is gone stays (#640)", () => {
+  const type = (options: string[], description: string) => ({ attributes: [{ id: "mode", name: "mode", type: "list", value: "", options, description }] });
+  const element = (value: string, options = ["day", "night"], kind = "list") => [
+    { id: "mode", name: "mode", type: kind, value, options, description: "When", inheritedFrom: { nodeId: "mm:3:cam", attrId: "mode" } },
+  ];
+  const more = changedTypeAttributes(3, "cam", type(["day", "night"], "When"), type(["day", "night", "dusk"], "When it runs"));
+  assert.deepEqual(followTypeAttributeChanges(element("day"), more)?.[0].options, ["day", "night", "dusk"]);
+  assert.equal(followTypeAttributeChanges(element("day"), more)?.[0].description, "When it runs");
+  assert.deepEqual(followTypeAttributeChanges(element("day", ["day"]), more)?.[0].options, ["day"], "options of its own stay");
+
+  const fewer = changedTypeAttributes(3, "cam", type(["day", "night"], "When"), type(["day"], "When"));
+  assert.deepEqual(followTypeAttributeChanges(element("day"), fewer)?.[0].options, ["day"]);
+  assert.equal(followTypeAttributeChanges(element("night"), fewer), null);
+  assert.equal(followTypeAttributeChanges(element('["day","night"]', ["day", "night"], "multiselect"), fewer), null);
+  assert.deepEqual(changedTypeAttributes(3, "cam", type(["day"], "When"), type(["day"], "When ")), []);
+});

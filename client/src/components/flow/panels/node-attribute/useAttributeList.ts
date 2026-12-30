@@ -371,6 +371,23 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     );
   };
 
+  /** Gives an element's attribute the name, kind and options its type has for it, and keeps what was entered (#640). */
+  const handleUseDefinition = (id: string, definition: NodeAttribute) => {
+    const next = followingRenameOf(id).map((attr) => {
+      if (attr.id !== id) return attr;
+      const sameKind = attr.type === definition.type;
+      const entered = isCalculatedKind(definition.type) ? "" : isCalculatedKind(attr.type) ? (derivedAttributeState.get(id)?.value ?? "") : attr.value;
+      return normalizeAttribute({
+        ...attr,
+        name: definition.name,
+        type: definition.type,
+        options: definition.options ? [...definition.options] : undefined,
+        ...(sameKind ? {} : { value: entered, unit: definition.unit, formula: definition.formula && displayEntryNames(definition.formula, lists) }),
+      });
+    });
+    update(() => next);
+  };
+
   const handleAutoResize = (el: HTMLTextAreaElement) => {
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
@@ -500,6 +517,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     handleAddListOption,
     handleRemoveListOption,
     handleAttributeTypeChange,
+    handleUseDefinition,
     handleAutoResize,
     updateFormulaAutocomplete,
     applyFormulaAutocomplete,

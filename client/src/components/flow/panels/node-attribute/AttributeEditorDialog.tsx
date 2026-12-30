@@ -19,7 +19,11 @@ interface AttributeEditorDialogProps {
   problem: string | null;
   onDone: () => void;
   onCancel: () => void;
-  onDelete: () => void;
+  /** Left out for an attribute the type defines (#640). */
+  onDelete?: () => void;
+  /** Instead of "Edit attribute" and what attributes are. */
+  title?: string;
+  description?: string;
   children: ReactNode;
 }
 
@@ -32,6 +36,8 @@ export function AttributeEditorDialog({
   onDone,
   onCancel,
   onDelete,
+  title,
+  description,
   children,
 }: AttributeEditorDialogProps) {
   return (
@@ -54,15 +60,15 @@ export function AttributeEditorDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{isNew ? "New attribute" : "Edit attribute"}</DialogTitle>
+          <DialogTitle>{title ?? (isNew ? "New attribute" : "Edit attribute")}</DialogTitle>
           <DialogDescription>
-            {elementLabel ? `On ${elementLabel}.` : null} Attributes describe properties such as mass or range.
+            {elementLabel ? `On ${elementLabel}.` : null} {description ?? "Attributes describe properties such as mass or range."}
           </DialogDescription>
         </DialogHeader>
         {children}
         {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
         <DialogFooter className="flex-row items-center gap-2 sm:justify-between">
-          {isNew ? (
+          {isNew || !onDelete ? (
             <span />
           ) : (
             <Button

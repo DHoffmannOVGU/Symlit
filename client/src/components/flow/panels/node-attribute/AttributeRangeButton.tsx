@@ -16,6 +16,8 @@ interface AttributeRangeButtonProps {
   unit?: string;
   index: number;
   onChange: (range: AttributeRange | undefined) => void;
+  /** Shows the range as text, for the attribute's window, instead of a small symbol. */
+  labelled?: boolean;
 }
 
 /** A converted bound as a person would write it: 16.6653, not 16.6652865. */
@@ -28,7 +30,7 @@ const rounded = (bound: string | undefined) => (bound === undefined ? "" : Strin
  * in, also after the attribute's unit was changed (#621); a button there turns
  * them into the attribute's.
  */
-export function AttributeRangeButton({ attributeName, range, unit, index, onChange }: AttributeRangeButtonProps) {
+export function AttributeRangeButton({ attributeName, range, unit, index, onChange, labelled = false }: AttributeRangeButtonProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<RangeDraft>({ min: "", max: "" });
   const shown = rangeText(range, unit);
@@ -89,14 +91,15 @@ export function AttributeRangeButton({ attributeName, range, unit, index, onChan
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant="ghost"
-          size="icon"
-          className={cn("h-7 w-7", shown && "text-primary")}
+          variant={labelled ? "outline" : "ghost"}
+          size={labelled ? "sm" : "icon"}
+          className={cn(labelled ? "h-8 px-2 text-sm font-normal" : "h-7 w-7", shown && "text-primary")}
           aria-label={`Range of ${attributeName || "attribute"}`}
           title={shown ? `Range: ${shown}` : "Range: the lowest and highest value it may take"}
           data-testid={`button-attr-range-${index}`}
         >
-          <MoveHorizontal className="h-3.5 w-3.5" />
+          <MoveHorizontal className={cn("h-3.5 w-3.5", labelled && "mr-1.5")} />
+          {labelled ? shown || "Any value" : null}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 space-y-2 p-3" data-testid={`attribute-range-${index}`}>

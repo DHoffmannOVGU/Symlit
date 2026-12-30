@@ -54,13 +54,22 @@ Double-click a type to edit it:
   lists it but does not place it, and Validate reports an element that has it as its type.
 
 A new element of the type gets copies of its attributes and follows its style. Later changes to
-the type's attributes mostly do not reach existing elements; their editor offers to add attributes
-the type gained, to one element or to all in the diagram that lack them, and so does the table. A changed **range**, or **formula or unit of a calculated attribute**, does reach them: saving the
+the type's attributes partly reach existing elements. An attribute the type gained does not by itself: their editor offers to add
+it, to one element or to all in the diagram that lack it, and so does the table. A changed **range**, **options** or **description**, or
+**formula or unit of a calculated attribute**, does reach them: saving the
 type gives every element whose formula (or unit) is still the type's previous one the new one, and
 recalculates its values, in every model. An element whose formula differs was changed on purpose
 and keeps it; its editor says so and offers **Use the type's**. An element that lacks an attribute
 the new formula reads keeps its formula too, until that attribute is added. Later changes to the
 style reach every element that still matches its type.
+
+In a model, an attribute that comes from the type is the metamodel's: its name, kind, description and options are the
+same on every element, so that rules, sums and sheets can rely on them, and it cannot be deleted on one element. The
+element gives its value, unit, range, metadata and, where it needs to, a formula of its own. It can also enter a number that the
+type calculates, or calculate one that the type leaves to be entered; its editor then says so and offers **Use the
+type's**. The same goes for an attribute that has another name, kind or options than its type's, for example because the type was changed
+since; until then it can be edited and deleted freely. An element that has chosen an option the type took away keeps
+its options and its choice. **Add attribute** gives an element attributes of its own, which it can change as it likes.
 
 ## Calculated attributes
 

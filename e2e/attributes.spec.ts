@@ -603,14 +603,96 @@ test("a type's limit keeps its unit when one element is given in another (#621)"
 
   // The bounds are edited in the unit they are in, or turned into the attribute's.
   await openEditor(page, "Birk");
+  await page.getByTestId("button-attr-edit-0").click();
   await page.getByTestId("button-attr-range-0").click();
   const popover = page.getByTestId("attribute-range-0");
   await expect(popover).toContainText("The bounds are in mmHg, the value in kPa.");
   await popover.getByTestId("button-range-own-unit").click();
   await expect(popover.getByTestId("input-range-max")).toHaveValue("16.6653");
   await popover.getByTestId("button-range-done").click();
+  await page.getByTestId("button-attribute-done").click();
   await expect(page.getByTestId("attribute-range-text-0")).toHaveText("Range: ≤ 16.6653 kPa");
   await expect(page.getByTestId("attribute-own-range-suction")).toContainText("has a range of its own; Suction pump's is ≤ 125 mmHg.");
   await page.getByTestId("button-use-type-range-suction").click();
   await expect(page.getByTestId("attribute-range-text-0")).toHaveText("Range: ≤ 125 mmHg");
+});
+
+test("an element keeps what its type defines, and says where a number is entered instead of calculated (#640)", async ({ page, request }) => {
+  const { metamodelUrl, instanceUrl, batteryTypeId } = await createProjects(request, "definitions");
+  const [metaViewId, instViewId] = [metamodelUrl, instanceUrl].map((url) => /\/view\/(\d+)/.exec(url)![1]);
+  const typeAttributes = [
+    { id: "capacity", name: "capacity", type: "number", value: "", unit: "Wh", description: "When new" },
+    { id: "reserve", name: "reserve", type: "derived", formula: "[capacity] * 0.1", value: "", unit: "Wh" },
+    { id: "cell", name: "cell", type: "list", value: "", options: ["LFP", "NMC"] },
+  ];
+  const meta = await (await request.get(`/api/views/${metaViewId}/flow`)).json();
+  meta.nodes[0].data.attributes = typeAttributes;
+  const saveTypes = () => request.post(`/api/views/${metaViewId}/sync`, { data: { nodes: meta.nodes, edges: meta.edges } });
+  expect((await saveTypes()).ok()).toBe(true);
+  const inst = await (await request.get(`/api/views/${instViewId}/flow`)).json();
+  const copies = typeAttributes.map((attribute) => ({ ...attribute, inheritedFrom: { nodeId: batteryTypeId, attrId: attribute.id } }));
+  Object.assign(inst.nodes[0].data, {
+    attributes: [
+      { ...copies[0], value: "200" },
+      copies[1],
+      { ...copies[2], value: "LFP" },
+      { id: "own", name: "shelf", type: "number", value: "3", unit: "" },
+    ],
+  });
+  expect((await request.post(`/api/views/${instViewId}/sync`, { data: { nodes: inst.nodes, edges: inst.edges } })).ok()).toBe(true);
+  // An option the type gains reaches the element, which cannot add one itself.
+  meta.nodes[0].data.attributes[2].options = ["LFP", "NMC", "LTO"];
+  expect((await (await saveTypes()).json()).followedTypeChanges).toBe(1);
+
+  await page.goto(instanceUrl);
+  await openElement(page, "Old pack");
+  const panel = page.getByTestId("node-attribute-panel");
+  for (const button of ["button-attr-duplicate", "button-remove-attribute", "button-attr-range"]) {
+    await expect(panel.getByTestId(`${button}-0`)).toHaveCount(0);
+    await expect(panel.getByTestId(`${button}-3`)).toBeVisible();
+  }
+  await panel.getByTestId("button-attr-edit-0").click();
+  await expect(dialog(page)).toContainText("defined in the type Battery of Drone parts definitions");
+  await expect(dialog(page)).toContainText("When new");
+  await expect(page.getByTestId("input-attr-name-0")).toHaveCount(0);
+  await expect(page.getByTestId("button-attribute-delete")).toHaveCount(0);
+  await page.getByTestId("button-attr-range-0").click();
+  await page.getByTestId("input-range-max").fill("250");
+  await page.getByTestId("button-range-done").click();
+  await expect(page.getByTestId("button-attr-range-0")).toContainText("≤ 250 Wh");
+  await page.getByTestId("button-attribute-done").click();
+  await expect(panel.getByTestId("attribute-range-text-0")).toHaveText("Range: ≤ 250 Wh");
+
+  await panel.getByTestId("input-attr-value-2").click();
+  await page.getByRole("option", { name: "LTO" }).click();
+  await panel.getByTestId("button-attr-edit-2").click();
+  await expect(page.getByTestId("text-attr-type-2")).toHaveText("Choice");
+  await expect(page.getByTestId("input-attr-options-2")).toHaveCount(0);
+  await page.getByTestId("button-attribute-cancel").click();
+
+  // Entered instead of calculated: possible, said, and taken back.
+  await panel.getByTestId("button-attr-edit-1").click();
+  await page.getByTestId("select-attr-type-1").click();
+  await expect(page.getByRole("option")).toHaveText(["Number", "Derived Formula", "Related Formula", "Stock"]);
+  await page.getByRole("option", { name: "Number" }).click();
+  await dialog(page).getByTestId("input-attr-value-1").fill("35");
+  await page.getByTestId("button-attribute-done").click();
+  await expect(panel.getByTestId("attribute-own-definition-reserve")).toContainText("reserve is entered here, while Battery calculates it.");
+  await panel.getByTestId("button-use-type-definition-reserve").click();
+  await expect(panel.getByTestId("attribute-own-definition-reserve")).toHaveCount(0);
+  await expect(panel.getByTestId("attribute-summary-1")).toContainText("Value: 20 Wh");
+
+  // One of its own is changed as before, also to a name its type has on the way.
+  await panel.getByTestId("button-attr-edit-3").click();
+  await page.getByTestId("input-attr-name-3").fill("cell");
+  await page.getByTestId("input-attr-name-3").fill("cell count");
+  await page.getByTestId("button-attribute-done").click();
+  await saveElementAndDiagram(page);
+  const saved = await (await request.get(`/api/views/${instViewId}/flow`)).json();
+  expect(saved.nodes[0].data.attributes.map((attribute: any) => [attribute.name, attribute.type, attribute.value])).toEqual([
+    ["capacity", "number", "200"],
+    ["reserve", "derived", "20"],
+    ["cell", "list", "LTO"],
+    ["cell count", "number", "3"],
+  ]);
 });

@@ -458,6 +458,13 @@
   **Styling** has colour and thickness, and a model's line follows the ones of its relationship in the metamodel until
   it is given its own. Line style, arrow heads, path type and animation are no longer offered; lines that have
   them keep them until **Remove** in the panel. **Straighten relationship** also works on a line that Auto layout drew.
+- **An element's panel asks only what the model decides** (#640): in a model, an attribute that comes from the type keeps
+  its name, kind, description and options, and is not duplicated or deleted on one element. Its row has two buttons
+  instead of five; the range is in the attribute's window. Value, unit, range, metadata and a formula of its own stay the
+  element's, and so does the choice between a number entered and one calculated, which the panel now points out with
+  **Use the type's**. Attributes added to an element by hand are edited as before, and so are those that already
+  have another name or kind than the type's. A type's changed options and descriptions now reach the elements that
+  still have the former ones.
 - **One word for each thing** (#550): the interface says element, relationship, diagram, model and tag, as the wiki
   and the tutorials do. View, node, edge, object (for any element), instance, descriptor and "Unmapped" are gone.
   In Model rules the lists for a model are headed *Types* and *Elements in this diagram*, and Validate names a

@@ -6,6 +6,8 @@ import {
   attributesForRelationChange,
   attributesFromRelation,
   attributesFromType,
+  definitionsOwnToElement,
+  isDefinedByType,
   missingRelationAttributes,
   missingTypeAttributes,
   relationshipAttributesOf,
@@ -161,4 +163,27 @@ test("a relationship's attributes are read from its stored data", () => {
   assert.equal(relationshipAttributesOf(undefined), undefined);
   assert.equal(relationshipAttributesOf({ attributes: [] }), undefined);
   assert.deepEqual(relationshipAttributesOf({ attributes: [{ name: "no id" }, attr("a", "a")] })?.map((a) => a.id), ["a"]);
+});
+
+test("what the type defines is its to change; an attribute that differs already is the element's (#640)", () => {
+  const copies = attributesFromType(cameraType, typeAttributes);
+  const own = attr("own", "mount");
+  const cases: Array<[NodeAttribute, boolean, string?]> = [
+    [copies[0], true],
+    // By name, as in a file that does not say where it comes from.
+    [attr("x", "Resolution "), true],
+    [own, false],
+    [{ ...copies[0], name: "sharpness" }, false, "name"],
+    [{ ...copies[0], type: "string" }, false, "kind"],
+    // Calculated here though the type leaves it open, and entered though it calculates: still the type's.
+    [{ ...copies[0], type: "derived", formula: "3 * 4" }, true, "kind"],
+    [{ ...copies[2], type: "number", value: "9" }, true, "kind"],
+  ];
+  for (const [attribute, defined, differs] of cases) {
+    assert.equal(isDefinedByType(attribute, copies), defined, attribute.name);
+    assert.equal(definitionsOwnToElement([attribute], copies)[0]?.differs, differs, attribute.name);
+  }
+  const mode = attr("mode", "mode", { type: "list", options: ["day", "night"] });
+  assert.equal(definitionsOwnToElement([{ ...mode, options: ["day"] }], [mode])[0].differs, "options");
+  assert.equal(isDefinedByType(copies[0], []), false, "without a type, everything is the element's");
 });
