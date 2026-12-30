@@ -35,13 +35,13 @@ const START_KINDS: Array<{ kind: StartKind; label: string; testId: string; hint:
     kind: "metamodel",
     label: "Metamodel",
     testId: `select-template-${BLANK_METAMODEL}`,
-    hint: "Say which kinds of things there are, such as Instrument, and how they may relate.",
+    hint: "Say which types of things there are, such as Instrument, and how they may relate.",
   },
   {
     kind: "model",
     label: "Model",
     testId: `select-template-${BLANK_MODEL}`,
-    hint: "Enter the things themselves, such as each instrument, with the kinds of a metamodel or the built-in ones.",
+    hint: "Enter the things themselves, such as each instrument, with the types of a metamodel or the built-in ones.",
   },
 ];
 
@@ -137,7 +137,7 @@ export function ProjectCreateDialog({
                   aria-describedby={`project-start-${item.kind}`}
                   onClick={() => chooseKind(item.kind)}
                   className={cn(
-                    "rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex flex-col rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     startKind === item.kind ? "border-primary bg-primary/5" : "border-border hover:border-primary/50",
                   )}
                   data-testid={item.testId}

@@ -56,7 +56,9 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
           <DialogHeader>
             <DialogTitle>{pattern ? `Insert "${pattern.name}"` : "Complete with pattern"}</DialogTitle>
             <DialogDescription>
-              {pattern
+              {pattern && pattern.slots.length === 0
+                ? "Say what this copy gets."
+                : pattern
                 ? "Elements already in this diagram can take a slot's place; the pattern's relationships then end at them."
                 : request?.noneFits
                   ? "No pattern has a slot this element fits, so a copy goes in beside it."
