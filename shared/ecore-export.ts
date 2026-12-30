@@ -1,10 +1,12 @@
 import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
 import { cleanMetadata, type AttributeMetadataEntry } from "./attribute-metadata";
-import { canHaveRange, cleanRange, rangeWithUnit, sameBounds, type AttributeRange } from "./attribute-range";
-import { ELEMENT_STYLE_KEYS } from "./element-style";
+import { canHaveRange, cleanRange, type AttributeRange } from "./attribute-range";
+import { attributeChanges, diagramDetails, drawnElement, lineOf, type DiagramRecord, type DrawnRelationship, type OwnAttributes } from "./ecore-details";
+import { readBalanceSpaces } from "./balance-spaces";
+import { ELEMENT_STYLE_KEYS, withoutElementStyle } from "./element-style";
 import { givenRelationship, type CheckRelationship } from "./requirement-check";
 import { readProjectSymbols } from "./symbols";
-import { relationshipKey } from "./relationship-copies";
+import { relationshipKey, sharedDataOf } from "./relationship-copies";
 import type { ModelRule } from "./contracts";
 import { displayRuleCondition, type RuleTextContext } from "./rule-text";
 import { parseMultiselectValue } from "./attribute-values";
@@ -31,7 +33,10 @@ import { parseMultiplicityRange, parseRelationshipMultiplicity, type Multiplicit
  *   description                  -> GenModel documentation annotation, as EMF tools show it
  * What Ecore has no place for goes into EAnnotations whose source starts with
  * `urn:symlit:` (kinds, style, units, formulas, rules, relationship kinds,
- * Same as), so that nothing is lost and EMF tools still load the file.
+ * Same as, what each diagram shows), so that nothing is lost and EMF tools
+ * still load the file. An XMI file has them as `ecore:EAnnotation` objects
+ * after the elements: EMF knows that class without the metamodel, and keeps
+ * them when it saves the file (shared/ecore-details.ts).
  *
  * Every class specializes a generated root class `Element` (name, description),
  * the two features every Symlit element has.
@@ -48,6 +53,15 @@ export const SYMLIT_SOURCE = {
   sameAs: "urn:symlit:same-as",
   link: "urn:symlit:link",
   symbol: "urn:symlit:symbol",
+  /** What a diagram shows, and where. */
+  diagram: "urn:symlit:diagram",
+  /** A sheet, a list or a pattern of a metamodel, as JSON. */
+  sheet: "urn:symlit:sheet",
+  valueList: "urn:symlit:value-list",
+  pattern: "urn:symlit:pattern",
+  /** In an XMI file: the model itself, and what its elements say beyond their type. */
+  model: "urn:symlit:model",
+  elements: "urn:symlit:elements",
 } as const;
 /** The class every exported class specializes. */
 export const ROOT_CLASS = "Element";
@@ -60,6 +74,7 @@ export interface EcoreSourceNode {
   projectId?: number | null;
   type?: string | null;
   position?: { x: number; y: number } | null;
+  parentId?: string | null;
   data?: unknown;
 }
 
@@ -68,11 +83,15 @@ export interface EcoreSourceEdge {
   source: string;
   target: string;
   edgeType?: string | null;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
   data?: unknown;
 }
 
 export interface EcoreSourceView {
+  id?: number;
   name: string;
+  description?: string | null;
   modelRules?: ModelRule[] | null;
   nodes: EcoreSourceNode[];
   edges: EcoreSourceEdge[];
@@ -87,12 +106,14 @@ export interface EcoreSourceProject {
     referencedMetamodels?: number[] | null;
     /** Custom symbols (shared/symbols.ts), written once per package. */
     symbols?: unknown;
-    /** What neither file has a place for: counted at its top, so that nothing goes without a word (#388). */
+    metamodelSetup?: unknown;
+    /** Written as they are, each in an annotation (#388). */
     sheets?: unknown;
     balanceSpaces?: unknown;
     valueLists?: unknown;
   };
   views: EcoreSourceView[];
+  patterns?: EcoreSourceView[];
 }
 
 // --- small helpers ----------------------------------------------------------
@@ -141,17 +162,7 @@ const claim = (wanted: string, taken: Set<string>) => {
   return name;
 };
 
-const countOf = (value: unknown) => (Array.isArray(value) ? value.length : 0);
-
-/** "3 sheets", "1 sheet". */
-const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-
-/** What of a project no Ecore or XMI file has a place for, a sentence for each kind. */
-const notWritten = ({ name, sheets, balanceSpaces, valueLists }: EcoreSourceProject["project"]): string[] => [
-  ...(countOf(sheets) ? [`${counted(countOf(sheets), "sheet")} of "${name}" left out.`] : []),
-  ...(countOf(balanceSpaces) ? [`${counted(countOf(balanceSpaces), "balance space")} of "${name}" left out.`] : []),
-  ...(countOf(valueLists) ? [`${counted(countOf(valueLists), "list")} of "${name}" left out: a value for each entry is an attribute of its own.`] : []),
-];
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 const comment = (value: string) => `<!-- ${value.replace(/--/g, "–")} -->\n`;
 
@@ -220,6 +231,8 @@ interface AttributePlan {
   unique?: boolean;
   range?: AttributeRange;
   metadata: AttributeMetadataEntry[];
+  /** Everything else that is set on it, as JSON. */
+  more?: string;
   description?: string;
 }
 
@@ -278,6 +291,8 @@ interface PackagePlan {
   nsPrefix: string;
   original: string;
   description?: string;
+  /** The metamodel's own names and kinds (shared/metamodel-setup.ts), as JSON. */
+  setup?: string;
   classifierNames: Set<string>;
   annotations: string[];
 }
@@ -286,7 +301,13 @@ export interface EcorePlan {
   root: PackagePlan;
   packages: Map<number, PackagePlan>;
   classes: Map<string, ClassPlan>;
+  /** The attributes of each type as they are stored, by its node id. */
+  stored: Map<string, Rec[]>;
+  /** The first of a relationship's copies (shared/relationship-copies.ts), by the relationship. */
+  firstCopies: Map<string, string>;
   links: LinkPlan[];
+  /** The attributes of each relationship as they are stored, by its edge id. */
+  linkAttributes: Map<string, Rec[]>;
   enums: EnumPlan[];
   /** The metamodel relationship (edge id) each reference was made from. */
   referenceByEdge: Map<string, { owner: string; name: string; containment: boolean; edgeId: string }>;
@@ -321,6 +342,15 @@ const dataTypeOf = (type: string) => {
   }
 };
 
+/** What is set in a record beyond the keys that have a place in the file, as JSON. */
+const moreOf = (data: Rec, placed: ReadonlySet<string>): string | undefined => {
+  const rest = Object.entries(data).filter(([key, value]) => !placed.has(key) && value !== undefined && value !== null && value !== "" && value !== false);
+  return rest.length > 0 ? JSON.stringify(Object.fromEntries(rest)) : undefined;
+};
+const ATTRIBUTE_KEYS = new Set(["id", "name", "type", "unit", "formula", "checks", "value", "options", "unique", "range", "metadata", "description", "inheritedFrom"]);
+const TYPE_KEYS = new Set<string>(["label", "type", "typeId", "description", "abstract", "attributes", ...ELEMENT_STYLE_KEYS]);
+const RELATIONSHIP_KEYS = new Set(["edgeType", "label", "multiplicity", "variability", "sourceRole", "targetRole", "description", "attributes", "correspondences", "relationCorrespondences", "relationId"]);
+
 const edgeKindOf = (edge: EcoreSourceEdge) => text(edge.edgeType) || text(recordOf(edge.data).edgeType) || "association";
 
 /**
@@ -338,6 +368,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   const makePackage = (key: number, name: string, description: string | undefined, isRoot: boolean, taken: Set<string>): PackagePlan => {
     const packageName = claim(identifier(name, "feature", `metamodel${key}`), taken);
     const slug = packageName.toLowerCase();
+    const setup = projectById.get(key)?.project.metamodelSetup;
     return {
       key,
       name: packageName,
@@ -345,6 +376,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       nsPrefix: isRoot ? slug : `${rootSlug}.${slug}`,
       original: name,
       description,
+      setup: setup ? JSON.stringify(setup) : undefined,
       classifierNames: new Set(),
       annotations: [],
     };
@@ -398,7 +430,9 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       const value = data[key];
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") details[key] = String(value);
     }
-    // Where it is drawn: Symlit's diagram, kept so an import draws it there again.
+    const more = moreOf(data, TYPE_KEYS);
+    if (more) details.more = more;
+    // Where it is drawn first; the diagram annotations have every place.
     details.diagram = diagram;
     if (node.position && Number.isFinite(node.position.x) && Number.isFinite(node.position.y)) {
       details.x = String(Math.round(node.position.x));
@@ -424,6 +458,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   const relationships: EcorePlan["relationships"] = [];
   const allEdges: Array<{ edge: EcoreSourceEdge; project: EcoreSourceProject; diagram: string }> = [];
   const seenEdges = new Set<string>();
+  const firstCopies: EcorePlan["firstCopies"] = new Map();
   for (const entry of projects) {
     for (const view of entry.views) {
       for (const edge of view.edges) {
@@ -431,6 +466,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
         if (seenEdges.has(relationshipKey(edge))) continue;
         seenEdges.add(relationshipKey(edge));
         if (!classes.has(edge.source) || !classes.has(edge.target)) continue;
+        firstCopies.set(relationshipKey(edge), edge.id);
         allEdges.push({ edge, project: entry, diagram: view.name });
       }
     }
@@ -443,7 +479,12 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   for (const { edge } of allEdges) if (edgeKindOf(edge) === "generalization") addSuper(edge.source, edge.target);
   for (const { node } of typeNodes.values()) {
     const parent = text(recordOf(node.data).typeId);
-    if (parent) addSuper(node.id, parent.replace(/^mm:\d+:(\d+:)?/, ""));
+    if (!parent) continue;
+    const parentId = parent.replace(/^mm:\d+:(\d+:)?/, "");
+    const plan = classes.get(node.id)!;
+    // Said by the type itself, without a line in a diagram.
+    if (classes.has(parentId) && parentId !== node.id && !plan.supers.includes(parentId)) plan.details.typeId = parentId;
+    addSuper(node.id, parentId);
   }
   // Ecore does not allow a class to be its own ancestor: a cycle loses its last link.
   const ancestorsOf = (nodeId: string) => {
@@ -507,6 +548,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       unique: raw.unique === true,
       range: canHaveRange(type) ? cleanRange(raw.range) : undefined,
       metadata: cleanMetadata(raw.metadata),
+      more: moreOf(raw, ATTRIBUTE_KEYS),
       description: text(raw.description) || undefined,
     };
     if (type === "list" || type === "multiselect") {
@@ -561,6 +603,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   // Relationships between types.
   const referenceByEdge: EcorePlan["referenceByEdge"] = new Map();
   const links: LinkPlan[] = [];
+  const storedOnLinks: EcorePlan["linkAttributes"] = new Map();
   for (const { edge, project, diagram } of allEdges) {
     const kind = edgeKindOf(edge);
     if (kind === "generalization") continue;
@@ -568,11 +611,12 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     const source = classes.get(edge.source)!;
     const target = classes.get(edge.target)!;
     const label = text(data.label);
+    const more = moreOf(sharedDataOf(data), RELATIONSHIP_KEYS);
     if (kind === "equivalence") {
       const correspondences = Array.isArray(data.correspondences) ? data.correspondences : [];
       const relationCorrespondences = Array.isArray(data.relationCorrespondences) ? data.relationCorrespondences : [];
       source.annotations.push(
-        annotation(SYMLIT_SOURCE.sameAs, { id: edge.id, ...(label ? { label } : {}), ...(correspondences.length ? { correspondences: JSON.stringify(correspondences) } : {}), ...(relationCorrespondences.length ? { relationCorrespondences: JSON.stringify(relationCorrespondences) } : {}), diagram, ...(project.project.id !== source.packageKey ? { definedIn: String(project.project.id) } : {}) }, [
+        annotation(SYMLIT_SOURCE.sameAs, { id: edge.id, ...(label ? { label } : {}), ...(correspondences.length ? { correspondences: JSON.stringify(correspondences) } : {}), ...(relationCorrespondences.length ? { relationCorrespondences: JSON.stringify(relationCorrespondences) } : {}), ...(more ? { more } : {}), diagram, ...(project.project.id !== source.packageKey ? { definedIn: String(project.project.id) } : {}) }, [
           classRefPlaceholder(target.nodeId),
         ]),
       );
@@ -591,6 +635,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     if (text(data.sourceRole)) details.sourceRole = text(data.sourceRole);
     if (text(data.targetRole)) details.targetRole = text(data.targetRole);
     if (project.project.id !== source.packageKey) details.definedIn = String(project.project.id);
+    if (more) details.more = more;
     details.diagram = diagram;
     const reference: ReferencePlan = {
       name,
@@ -636,6 +681,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     // Relationship attributes: the relationship reified as a link class.
     const linkAttributes = Array.isArray(data.attributes) ? data.attributes.map(recordOf) : [];
     if (linkAttributes.length > 0) {
+      storedOnLinks.set(edge.id, linkAttributes);
       const pkg = packages.get(source.packageKey)!;
       const link: LinkPlan = {
         name: claim(`${source.name}${identifier(label || name, "class", "Link")}Link`, pkg.classifierNames),
@@ -655,7 +701,8 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     }
   }
 
-  return { root, packages, classes, links, enums, referenceByEdge, relationships, notes };
+  const stored = new Map(Array.from(typeNodes, ([id, { node }]) => [id, listOf(recordOf(node.data).attributes).map(recordOf)]));
+  return { root, packages, classes, stored, firstCopies, links, linkAttributes: storedOnLinks, enums, referenceByEdge, relationships, notes };
 }
 
 // --- writing Ecore ------------------------------------------------------------
@@ -704,6 +751,7 @@ function writeAttribute(plan: EcorePlan, owner: { packageKey: number }, attribut
     unique: attribute.unique ? "true" : undefined,
     range: attribute.range ? JSON.stringify(attribute.range) : undefined,
     metadata: attribute.metadata.length > 0 ? JSON.stringify(attribute.metadata) : undefined,
+    more: attribute.more,
   };
   return (
     `<eStructuralFeatures xsi:type="ecore:EAttribute"${attrs({
@@ -848,6 +896,21 @@ function writeClassifiers(plan: EcorePlan, key: number) {
   return parts.join("");
 }
 
+/** A metamodel's diagrams: which types each shows and where, and how it draws their relationships. */
+function typeDiagrams(plan: EcorePlan, { views }: EcoreSourceProject): DiagramRecord[] {
+  return views.map((view) => ({
+    name: view.name,
+    description: text(view.description) || undefined,
+    elements: view.nodes.filter((node) => plan.classes.has(node.id)).map(drawnElement),
+    relationships: view.edges.flatMap((edge): DrawnRelationship[] => {
+      const first = plan.firstCopies.get(relationshipKey(edge));
+      return first ? [{ id: edge.id, ...(first === edge.id ? {} : { is: first }), from: edge.source, to: edge.target, kind: edgeKindOf(edge), ...lineOf(edge) }] : [];
+    }),
+    // Rules are annotations of their type or of the package.
+    rules: [],
+  }));
+}
+
 /** The metamodel as an Ecore file (XMI 2.0), with the metamodels it builds on as sub-packages. */
 export function metamodelToEcore(main: EcoreSourceProject, referenced: EcoreSourceProject[] = []): string {
   const plan = planEcore(main, referenced);
@@ -865,16 +928,24 @@ export function metamodelToEcore(main: EcoreSourceProject, referenced: EcoreSour
         }),
       );
     }
+    if (!pkg) continue;
+    for (const [source, values] of [
+      [SYMLIT_SOURCE.valueList, listOf(entry.project.valueLists)],
+      [SYMLIT_SOURCE.sheet, listOf(entry.project.sheets)],
+      [SYMLIT_SOURCE.pattern, entry.patterns ?? []],
+    ] as const) {
+      for (const value of values) pkg.annotations.push(annotation(source, { name: text(recordOf(value).name), json: JSON.stringify(value) }));
+    }
+    for (const diagram of typeDiagrams(plan, entry)) pkg.annotations.push(annotation(SYMLIT_SOURCE.diagram, diagramDetails(diagram)));
   }
   const root = plan.root;
   const subPackages = Array.from(plan.packages.values()).filter((pkg) => pkg.key !== root.key);
   const packageBody = (pkg: PackagePlan) =>
     documentation(pkg.description) +
-    annotation(SYMLIT_SOURCE.metamodel, { name: pkg.original, project: String(pkg.key) }) +
+    annotation(SYMLIT_SOURCE.metamodel, { name: pkg.original, project: String(pkg.key), setup: pkg.setup }) +
     pkg.annotations.join("") +
     writeClassifiers(plan, pkg.key);
-  const written = [main, ...referenced].filter((entry) => plan.packages.has(entry.project.id));
-  const notes = [...plan.notes, ...written.flatMap((entry) => notWritten(entry.project))].map(comment).join("");
+  const notes = plan.notes.map(comment).join("");
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<!-- Exported from Symlit: the metamodel "${root.original.replace(/--/g, "–")}" as an Ecore model. -->\n` +
@@ -894,9 +965,10 @@ export function metamodelToEcore(main: EcoreSourceProject, referenced: EcoreSour
 /**
  * A model as an XMI file whose elements are instances of the metamodel export
  * (`metamodelToEcore` of the same metamodels). An element contained by a
- * Composition is written inside its whole, as XMI requires. Values that have
- * no attribute in the metamodel, and relationships the metamodel does not
- * define, are left out and counted in a comment at the top.
+ * Composition is written inside its whole, as XMI requires. What the metamodel
+ * gives no place for (a relationship or value it does not define, a second
+ * whole, an element's own formula, the diagrams) goes into annotations after
+ * the elements; what of it other tools will miss is counted in comments at the top.
  */
 export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourceProject[]): string {
   const [first, ...rest] = metamodels;
@@ -904,7 +976,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   const plan = planEcore(first, rest);
   const prefixOf = (key: number) => (key === plan.root.key ? plan.root.nsPrefix : plan.packages.get(key)!.nsPrefix);
   const used = new Set<number>([plan.root.key]);
-  const skipped = { values: 0, relationships: 0, untyped: 0, containers: 0, repeated: 0, metadata: 0, ranges: 0, calculations: 0 };
+  const kept = { values: 0, relationships: 0, untyped: 0, containers: 0, repeated: 0 };
 
   type Element = { node: EcoreSourceNode; cls?: ClassPlan };
   const elements = new Map<string, Element>();
@@ -913,7 +985,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       if (node.type !== "part" || elements.has(node.id)) continue;
       const typeId = text(recordOf(node.data).typeId).replace(/^mm:\d+:(\d+:)?/, "");
       const cls = plan.classes.get(typeId);
-      if (!cls) skipped.untyped += 1;
+      if (!cls) kept.untyped += 1;
       else used.add(cls.packageKey);
       elements.set(node.id, { node, cls });
     }
@@ -926,9 +998,22 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     return result;
   };
 
+  /** The type and those it specializes, the nearest first, as the import reads them. */
+  const nearestFirst = (nodeId: string) => {
+    const result = new Set([nodeId]);
+    for (const id of result) for (const parent of plan.classes.get(id)?.supers ?? []) result.add(parent);
+    return Array.from(result);
+  };
+
   // Relationships -> references (by the metamodel relationship they were made from, else by label and types).
+  const relationshipById = new Map(plan.relationships.map((relationship) => [relationship.edgeId, relationship]));
   const linkByEdge = new Map(plan.links.map((link) => [link.edgeId, link]));
   const linkValues: Array<{ id: string; link: LinkPlan; source: string; target: string; values: unknown[] }> = [];
+  /** Which reference of the metamodel each relationship is, by its first copy's id, and those the file has no other place for. */
+  const referenceOf = new Map<string, { owner: string; name: string; edgeId: string }>();
+  const alone = new Set<string>();
+  const firstCopies = new Map<string, string>();
+  const containment = new Map<string, string>();
   /** Per element, per reference name: the elements it points to, and the parts it contains. */
   const refs = new Map<string, Map<string, Set<string>>>();
   const contained = new Map<string, Map<string, Set<string>>>();
@@ -945,16 +1030,22 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     for (const edge of view.edges) {
       if (seen.has(relationshipKey(edge))) continue;
       seen.add(relationshipKey(edge));
+      firstCopies.set(relationshipKey(edge), edge.id);
       const source = elements.get(edge.source);
       const target = elements.get(edge.target);
-      if (!source?.cls || !target?.cls) continue;
+      if (!source?.cls || !target?.cls) {
+        alone.add(edge.id);
+        continue;
+      }
       const data = recordOf(edge.data);
       const kind = edgeKindOf(edge);
       const relationId = text(data.relationId) ? metaRelationIdOf(text(data.relationId)) : "";
-      let reference = relationId ? plan.referenceByEdge.get(relationId) : undefined;
+      const sourceTypes = ancestorsOf(source.cls.nodeId);
+      const targetTypes = ancestorsOf(target.cls.nodeId);
+      // Only a class that has the reference can be written with it, to an object of the class it points to.
+      const recorded = relationId ? relationshipById.get(relationId) : undefined;
+      let reference = recorded && sourceTypes.has(recorded.source) && targetTypes.has(recorded.target) ? plan.referenceByEdge.get(relationId) : undefined;
       if (!reference) {
-        const sourceTypes = ancestorsOf(source.cls.nodeId);
-        const targetTypes = ancestorsOf(target.cls.nodeId);
         const label = text(data.label).toLowerCase();
         const match = plan.relationships.find(
           (relationship) =>
@@ -966,27 +1057,34 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
         reference = match ? plan.referenceByEdge.get(match.edgeId) : undefined;
       }
       if (!reference) {
-        skipped.relationships += 1;
+        kept.relationships += 1;
+        alone.add(edge.id);
         continue;
       }
+      referenceOf.set(edge.id, reference);
       // Its values, as an instance of the relationship's link class (#64).
       const link = linkByEdge.get(reference.edgeId);
       const linked = link !== undefined && Array.isArray(data.attributes) && data.attributes.length > 0;
       if (linked) {
-        linkValues.push({ id: text(edge.id) || `${edge.source}-${edge.target}`, link, source: edge.source, target: edge.target, values: data.attributes as unknown[] });
+        linkValues.push({ id: edge.id, link, source: edge.source, target: edge.target, values: data.attributes as unknown[] });
       }
       if (reference.containment) {
         if (containerOf.has(edge.target) || edge.target === edge.source) {
-          skipped.containers += 1;
+          kept.containers += 1;
+          alone.add(edge.id);
           continue;
         }
+        containment.set(edge.target, edge.id);
         containerOf.set(edge.target, edge.source);
         targetsOf(contained, edge.source, reference.name).add(edge.target);
         continue;
       }
       // An Ecore reference names a target once. A second relationship to it is still told by its values, if it has any.
       const targets = targetsOf(refs, edge.source, reference.name);
-      if (targets.has(edge.target) && !linked) skipped.repeated += 1;
+      if (targets.has(edge.target)) {
+        if (!linked) kept.repeated += 1;
+        alone.add(edge.id);
+      }
       targets.add(edge.target);
     }
   }
@@ -999,7 +1097,8 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
         // Only its own whole lists it as a part.
         for (const parts of contained.get(containerOf.get(start)!)!.values()) parts.delete(start);
         containerOf.delete(start);
-        skipped.containers += 1;
+        kept.containers += 1;
+        alone.add(containment.get(start)!);
         break;
       }
       path.add(current);
@@ -1010,8 +1109,17 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   /**
    * An element's (or a relationship's) values as XMI: attributes in `scalar`, a multiselect's options as `children`.
    * An empty value is not written, which means the value the type starts with. Where there is one, `xsi:nil` says empty.
+   * Returns what they say beyond the type's attributes, `stored` (the nearest type's first).
    */
-  const writeValues = (values: unknown, plans: AttributePlan[], scalar: Record<string, string>, children: string[], redefinedStarts = new Set<string>()) => {
+  const writeValues = (values: unknown, plans: AttributePlan[], stored: Rec[], scalar: Record<string, string>, children: string[], redefinedStarts = new Set<string>()): OwnAttributes | undefined => {
+    const own: OwnAttributes = {};
+    const storedById = new Map<string, Rec>();
+    const storedByName = new Map<string, Rec>();
+    for (const raw of stored) {
+      if (!storedById.has(text(raw.id))) storedById.set(text(raw.id), raw);
+      if (!storedByName.has(text(raw.name).toLowerCase())) storedByName.set(text(raw.name).toLowerCase(), raw);
+    }
+
     const attributesById = new Map<string, AttributePlan>();
     const attributesByName = new Map<string, AttributePlan>();
     for (const attribute of plans) {
@@ -1021,22 +1129,30 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     const given = (Array.isArray(values) ? values : []).map(recordOf);
     // An element's formula names its own copies of the type's attributes.
     const typeIds = new Map(given.map((raw) => [text(raw.id), text(recordOf(raw.inheritedFrom).attrId)]));
-    const typeFormula = (raw: Rec) => text(raw.formula).replace(/\[attr:([^\]]+)(?:\]|$)/g, (reference, id: string) => (reference.endsWith("]") && typeIds.get(id) ? `[attr:${typeIds.get(id)}]` : reference));
+    const asType = (raw: Rec): Rec =>
+      typeof raw.formula === "string"
+        ? { ...raw, formula: raw.formula.replace(/\[attr:([^\]]+)(?:\]|$)/g, (reference, id: string) => (reference.endsWith("]") && typeIds.get(id) ? `[attr:${typeIds.get(id)}]` : reference)) }
+        : raw;
     for (const raw of given) {
       const inheritedId = text(recordOf(raw.inheritedFrom).attrId);
-      const attribute =
-        (inheritedId && attributesById.get(inheritedId)) || attributesById.get(text(raw.id)) || attributesByName.get(text(raw.name).toLowerCase());
+      const name = text(raw.name).toLowerCase();
+      const attribute = (inheritedId && attributesById.get(inheritedId)) || attributesById.get(text(raw.id)) || attributesByName.get(name);
+      const typed = (inheritedId && storedById.get(inheritedId)) || storedById.get(text(raw.id)) || storedByName.get(name);
       const value = typeof raw.value === "string" ? raw.value.trim() : raw.value === undefined || raw.value === null ? "" : String(raw.value);
-      if (!attribute) {
-        if (value) skipped.values += 1;
+      if (!attribute || !typed) {
+        if (value && !isCalculatedKind(raw.type)) kept.values += 1;
+        (own.added ??= []).push({ ...asType(raw), ...(isCalculatedKind(raw.type) ? { value: "" } : {}) });
         continue;
       }
-      // The element's own, which the metamodel's file does not have.
-      const metadata = cleanMetadata(raw.metadata);
-      if (metadata.length > 0 && JSON.stringify(metadata) !== JSON.stringify(attribute.metadata)) skipped.metadata += 1;
-      if (canHaveRange(raw.type as string) && !sameBounds(rangeWithUnit(raw), rangeWithUnit(attribute))) skipped.ranges += 1;
-      const ownCalculation = isCalculatedKind(raw.type) && !isCheckKind(raw.type) && (raw.type !== attribute.type || typeFormula(raw) !== (attribute.formula ?? ""));
-      if (ownCalculation) skipped.calculations += 1;
+      const typedId = text(typed.id);
+      // An own check is the value that its object holds.
+      const changes = attributeChanges(isCheckKind(attribute.type) && isCheckKind(raw.type) ? { ...raw, formula: typed.formula } : asType(raw), typed);
+      if (changes) (own.changed ??= {})[typedId] = changes;
+      // A value that the attribute in Ecore cannot hold.
+      const keepValue = () => {
+        kept.values += 1;
+        (own.changed ??= {})[typedId] = { ...own.changed?.[typedId], value };
+      };
       if (isCheckKind(attribute.type)) {
         const check = text(raw.formula);
         if (check) scalar[attribute.name] = check;
@@ -1046,7 +1162,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       // A type can redefine a calculated attribute as an entered one, and the other way round.
       if (isCalculatedKind(raw.type)) continue;
       if (attribute.derived) {
-        if (value) skipped.values += 1;
+        if (value) keepValue();
         continue;
       }
       if (!value) {
@@ -1055,48 +1171,62 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
         continue;
       }
       if (attribute.many) {
-        for (const option of parseMultiselectValue(raw.value)) {
-          const literal = attribute.literals?.find((entry) => entry.original === option);
-          if (literal) children.push(`<${attribute.name}>${xmlEscape(literal.name)}</${attribute.name}>`);
-          else skipped.values += 1;
-        }
+        const chosen = parseMultiselectValue(raw.value).map((option) => attribute.literals?.find((entry) => entry.original === option));
+        if (chosen.includes(undefined)) keepValue();
+        else for (const literal of chosen) children.push(`<${attribute.name}>${xmlEscape(literal!.name)}</${attribute.name}>`);
         continue;
       }
       if (attribute.type === "number") {
         if (Number.isFinite(Number(value))) scalar[attribute.name] = String(Number(value));
-        else skipped.values += 1;
+        else keepValue();
       } else if (attribute.type === "boolean") {
         scalar[attribute.name] = /^(true|yes|ja|1)$/i.test(value) ? "true" : "false";
       } else if (attribute.type === "list") {
         const literal = attribute.literals?.find((entry) => entry.original === value);
         if (literal) scalar[attribute.name] = literal.name;
-        else skipped.values += 1;
+        else keepValue();
       } else {
         scalar[attribute.name] = value;
       }
     }
+    return own.changed || own.added ? own : undefined;
   };
 
+  const ownOfRelationships = new Map<string, OwnAttributes>();
   // Several ids in one attribute are separated by spaces, so an id has none.
   const xmiId = (id: string) => id.replace(/\s/g, encodeURIComponent);
+  /** What an element says beyond its type, by its id in the file. */
+  const ownOfElements: Record<string, string> = {};
+  /** An element's data that neither its object nor its type gives. */
+  const ownData = (data: Rec, cls: ClassPlan | undefined) => {
+    const rest = data.inheritStyle === true && cls ? withoutElementStyle(data) : data;
+    return Object.fromEntries(
+      Object.entries(rest).filter(([key, value]) => !["label", "description", "typeId", "attributes", ...(cls ? ["type"] : [])].includes(key) && value !== undefined && value !== null && !(key === "inheritStyle" && value === true) && !(key === "type" && value === "Object")),
+    );
+  };
   const write = (id: string, tag: string): string => {
     const { node, cls } = elements.get(id)!;
     const data = recordOf(node.data);
     const typeAttr = cls ? `${prefixOf(cls.packageKey)}:${cls.name}` : `${plan.root.nsPrefix}:${ROOT_CLASS}`;
     const scalar: Record<string, string> = {};
     const children: string[] = [];
-    if (text(data.label)) scalar.name = text(data.label);
+    let own: OwnAttributes | undefined;
+    // As written: a formula or rule can name it with a space at its end.
+    if (text(data.label)) scalar.name = data.label as string;
     if (text(data.description)) scalar.description = text(data.description);
     if (cls) {
       const plans: AttributePlan[] = [];
       const redefinedStarts = new Set<string>();
-      for (const id of ancestorsOf(cls.nodeId)) {
+      const ancestors = nearestFirst(cls.nodeId);
+      for (const id of ancestors) {
         const general = plan.classes.get(id)!;
         plans.push(...general.attributes);
         for (const name of general.redefinedStarts) redefinedStarts.add(name);
       }
-      writeValues(data.attributes, plans, scalar, children, redefinedStarts);
-    }
+      own = writeValues(data.attributes, plans, ancestors.flatMap((id) => plan.stored.get(id) ?? []), scalar, children, redefinedStarts);
+    } else own = writeValues(data.attributes, [], [], scalar, children);
+    const more = ownData(data, cls);
+    if (own || Object.keys(more).length > 0) ownOfElements[xmiId(id)] = JSON.stringify({ ...(Object.keys(more).length > 0 ? { data: more } : {}), ...(own ? { own } : {}) });
     const referenceAttrs: Record<string, string> = {};
     for (const [name, targets] of refs.get(id) ?? []) referenceAttrs[name] = Array.from(targets, xmiId).join(" ");
     for (const [name, parts] of contained.get(id) ?? []) for (const part of parts) children.push(write(part, name));
@@ -1120,38 +1250,92 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       .map(({ id, link, source, target, values }) => {
         const scalar: Record<string, string> = {};
         const children: string[] = [];
-        writeValues(values, link.attributes, scalar, children);
-        if (Object.keys(scalar).length === 0 && children.length === 0) return "";
+        const own = writeValues(values, link.attributes, plan.linkAttributes.get(link.edgeId) ?? [], scalar, children);
+        if (own) ownOfRelationships.set(id, own);
+        if (Object.keys(scalar).length === 0 && children.length === 0 && !own) return "";
+        // The object tells of a relationship that has no other place.
+        alone.delete(id);
         used.add(link.packageKey);
         const tag = `${prefixOf(link.packageKey)}:${link.name}`;
         const open = `<${tag} xmi:id="${xmlEscape(xmiId(id))}"${attrs({ source: xmiId(source), target: xmiId(target) })}${attrs(scalar)}`;
         return children.length > 0 ? `${open}>${children.join("")}</${tag}>` : `${open}/>`;
       })
       .join("");
+
+  // What the metamodel gives no place for. Types and relationships of the metamodel are named as in its
+  // Ecore file: the metamodel can have other ids where the file is imported.
+  const names = new Map<string, string>();
+  for (const cls of plan.classes.values()) names.set(cls.nodeId, `type:${classRef(plan, cls.nodeId)}`);
+  const referenceName = ({ owner, name }: { owner: string; name: string }) => `${classRef(plan, owner)}/${name}`;
+  for (const [id, reference] of plan.referenceByEdge) names.set(`rel:${id}`, `rel:${referenceName(reference)}`);
+  const named = (json: string) =>
+    json.replace(/\bmm:\d+:([\w@.-]+)|\brel:[\w@.-]+/g, (reference, typeId: string | undefined) => names.get(typeId ?? reference) ?? reference);
+  const shown = new Set<string>();
+  const diagrams = model.views.map(
+    (view): DiagramRecord => ({
+      name: view.name,
+      description: text(view.description) || undefined,
+      elements: view.nodes.filter((node) => elements.has(node.id)).map((node) => drawnElement({ ...node, id: xmiId(node.id), parentId: node.parentId ? xmiId(node.parentId) : null })),
+      relationships: view.edges.flatMap((edge): DrawnRelationship[] => {
+        if (!elements.has(edge.source) || !elements.has(edge.target)) return [];
+        const first = firstCopies.get(relationshipKey(edge)) ?? edge.id;
+        const reference = referenceOf.get(first);
+        const drawn = { id: xmiId(edge.id), ...(first === edge.id ? {} : { is: xmiId(first) }), from: xmiId(edge.source), to: xmiId(edge.target), kind: edgeKindOf(edge), ...(reference ? { of: referenceName(reference) } : {}), ...lineOf(edge) };
+        if (shown.has(first)) return [drawn];
+        shown.add(first);
+        const isAlone = alone.has(first);
+        const metaLabel = reference ? relationshipById.get(reference.edgeId)?.label : "";
+        const data = Object.fromEntries(
+          Object.entries(sharedDataOf(edge.data)).filter(
+            ([key, value]) => !["edgeType", "relationId"].includes(key) && (key !== "attributes" || isAlone) && value !== undefined && value !== null && value !== "" && !(key === "label" && value === metaLabel),
+          ),
+        );
+        const own = ownOfRelationships.get(first);
+        return [{ ...drawn, ...(isAlone ? { alone: true } : {}), ...(Object.keys(data).length > 0 ? { data } : {}), ...(own ? { own } : {}) }];
+      }),
+      rules: view.modelRules ?? [],
+    }),
+  );
+  const spaces = readBalanceSpaces(model.project.balanceSpaces).map((space) => ({
+    ...space,
+    members: space.members.map(xmiId),
+    ...(space.curves ? { curves: space.curves.map((curve) => ({ ...curve, element: xmiId(curve.element) })) } : {}),
+  }));
+  const jsonOf = (value: unknown) => (listOf(value).length > 0 ? JSON.stringify(value) : undefined);
+  const annotations = [
+    annotation(SYMLIT_SOURCE.model, {
+      name: model.project.name,
+      description: text(model.project.description) || undefined,
+      balanceSpaces: jsonOf(spaces),
+      symbols: jsonOf(model.project.symbols),
+      sheets: jsonOf(model.project.sheets),
+    }),
+    Object.keys(ownOfElements).length > 0 ? annotation(SYMLIT_SOURCE.elements, ownOfElements) : "",
+    ...diagrams.map((diagram) => annotation(SYMLIT_SOURCE.diagram, diagramDetails(diagram))),
+  ]
+    .map((xml) => named(xml).replace(/^<eAnnotations/, "<ecore:EAnnotation").replace(/<\/eAnnotations>$/, "</ecore:EAnnotation>"))
+    .join("");
   const namespaces = Array.from(used)
     .map((key) => {
       const pkg = key === plan.root.key ? plan.root : plan.packages.get(key)!;
       return ` xmlns:${pkg.nsPrefix}="${xmlEscape(pkg.nsURI)}"`;
     })
     .join("");
+  const only = "are in the annotations at the end, which only Symlit reads";
   const comments = [
-    skipped.untyped ? `${skipped.untyped} element(s) without a type of the metamodel are written as ${ROOT_CLASS}.` : "",
-    skipped.values ? `${skipped.values} value(s) without an attribute in the metamodel (or where it calculates one, or not one of its options) were left out.` : "",
-    skipped.relationships ? `${skipped.relationships} relationship(s) that the metamodel does not define were left out.` : "",
-    skipped.repeated ? `${skipped.repeated} relationship(s) were left out: a reference names each element once.` : "",
-    skipped.containers ? `${skipped.containers} composition(s) were left out: an element can have only one whole, and none can contain itself.` : "",
-    skipped.metadata ? `The metadata (such as the source) of ${counted(skipped.metadata, "value")} left out.` : "",
-    skipped.ranges ? `The range of ${counted(skipped.ranges, "attribute")} left out: it is not the one its type gives.` : "",
-    skipped.calculations ? `The formula of ${counted(skipped.calculations, "attribute")} left out: it is not the one its type gives.` : "",
-    model.views.length > 1 ? `${model.views.length} diagrams become one: their names and which elements each shows left out.` : "",
-    ...notWritten(model.project),
+    kept.untyped ? `${kept.untyped} element(s) without a type of the metamodel are written as ${ROOT_CLASS}.` : "",
+    kept.values ? `${kept.values} value(s) without an attribute in the metamodel (or where it calculates one, or not one of its options) ${only}.` : "",
+    kept.relationships ? `${kept.relationships} relationship(s) that the metamodel does not define ${only}.` : "",
+    kept.repeated ? `${kept.repeated} relationship(s) ${only}: a reference names each element once.` : "",
+    kept.containers ? `${kept.containers} composition(s) ${only}: an element can have only one whole, and none can contain itself.` : "",
   ].filter(Boolean);
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<!-- Exported from Symlit: the model "${model.project.name.replace(/--/g, "–")}", an instance of ${plan.root.nsURI}. -->\n` +
     comments.map(comment).join("") +
-    `<xmi:XMI xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"${namespaces}>` +
+    `<xmi:XMI xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="${ECORE_NS}"${namespaces}>` +
     body +
+    annotations +
     `</xmi:XMI>\n`;
   return prettyPrint(xml);
 }

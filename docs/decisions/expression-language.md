@@ -25,6 +25,11 @@ the three drift further apart.
   the elements any number of steps away (#147): each once, over the
   relationship in one direction, and by name, as an id would stand for the
   relationship and attributes of the first step only.
+- **How many an element stands for is asked for, not multiplied in** (#316).
+  The quantity belongs to the relationship to a whole; `instances` works out
+  the element's number from it. An aggregate does not multiply by itself,
+  because models that repeat the quantity on the other relationship would then
+  count it twice, and existing results would change.
 - **Order.** First the one grammar and one calculator, with no change to
   what existing models calculate. Paths over several relationships (#97)
   follow on that, then the further uses (relationship ends, tables, checks).

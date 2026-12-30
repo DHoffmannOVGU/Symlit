@@ -206,9 +206,9 @@ test("a check comes back with its text and the relationship it follows (#299)", 
   assert.equal(copy.value, "");
 });
 
-test("ranges, unique, start values, metadata and tag colours come back; what has no place is said (#388)", () => {
+test("ranges, unique, start values, metadata and tag colours come back; so does what only an element has (#388)", () => {
   const source = {
-    project: { id: 7, name: "Wines", projectType: "metamodel", sheets: [{}, {}] },
+    project: { id: 7, name: "Wines", projectType: "metamodel", sheets: [{ id: "one" }, { id: "two" }] },
     views: [{
       name: "Types",
       modelRules: [{ id: "r", name: "Sweet", enabled: true, targetType: "node:wine", expression: "[sugar] > 50", outcome: { kind: "tag", label: "sweet", color: "#aa3377" } }],
@@ -229,7 +229,8 @@ test("ranges, unique, start values, metadata and tag colours come back; what has
   } as unknown as EcoreSourceProject;
   const ecore = metamodelToEcore(source);
   const imported = ecoreToProjectFile(ecore);
-  assert.deepEqual(imported.notes, ['Not in the file: 2 sheets of "Wines" left out.']);
+  assert.deepEqual(imported.notes, []);
+  assert.deepEqual(imported.file.project.sheets, [{ id: "one" }, { id: "two" }]);
   const view = sources(imported.file).main.views[0];
   const attributes = (view.nodes[0].data as { attributes: Array<Record<string, unknown>> }).attributes;
   assert.deepEqual(attributes[0].range, { min: "0", max: "12", maxExclusive: true });
@@ -248,9 +249,62 @@ test("ranges, unique, start values, metadata and tag colours come back; what has
   const changed = wine("Sec", [copy("sugar", { value: "20", range: { max: "35" }, metadata: [{ key: "Source", value: "Lab" }] }), copy("twice", { formula: "[attr:own-sugar] * 3" })]);
   const cellar = (nodes: object[], more: object = {}) =>
     ({ project: { id: 8, name: "Cellar", projectType: "instance", referencedMetamodels: [7], ...more }, views: [{ name: "Rack", nodes, edges: [] }] }) as unknown as EcoreSourceProject;
-  assert.doesNotMatch(modelToXmi(cellar([asTheType]), [source]), /left out/);
-  const { notes } = xmiToProjectFile(modelToXmi(cellar([asTheType, changed], { balanceSpaces: [{}] }), [source]), ecore, "Cellar", { metamodelsExist: true });
-  assert.deepEqual(notes, [
-    'Not in the file: The metadata (such as the source) of 1 value left out. The range of 1 attribute left out: it is not the one its type gives. The formula of 1 attribute left out: it is not the one its type gives. 1 balance space of "Cellar" left out.',
+  assert.doesNotMatch(modelToXmi(cellar([asTheType]), [source]), /urn:symlit:elements/);
+  const balanceSpaces = [{ id: "cellar", name: "Cellar", quantities: [], members: ["Brut"] }];
+  const { notes, file } = xmiToProjectFile(modelToXmi(cellar([asTheType, changed], { balanceSpaces }), [source]), ecore, "Cellar", { metamodelsExist: true });
+  assert.deepEqual(notes, []);
+  assert.deepEqual((file.project.balanceSpaces as Array<{ members: string[] }>).map(({ members }) => members), [["Brut"]]);
+  const sec = file.views![0].nodes!.find((node) => node.id === "Sec")!.data as { attributes: Array<Record<string, unknown>> };
+  const [sugar, , , twice] = sec.attributes;
+  assert.equal(sugar.value, "20");
+  assert.deepEqual(sugar.range, { max: "35" });
+  assert.deepEqual(sugar.metadata, [{ key: "Source", value: "Lab" }]);
+  assert.equal(twice.formula, "[attr:sugar] * 3");
+});
+
+/* What another tool changed in the file counts; Symlit's annotations only add to it. */
+test("elements and relationships deleted or added in another tool are so in the diagrams (#388)", () => {
+  const types = {
+    project: { id: 1, name: "Lines", projectType: "metamodel" },
+    views: [{
+      name: "Types",
+      nodes: [{ id: "stop", type: "partdef", position: { x: 0, y: 0 }, data: { label: "Stop", type: "Object", attributes: [{ id: "a", name: "opened", type: "string", unit: "", value: "" }] } }],
+      edges: [{ id: "next", source: "stop", target: "stop", edgeType: "association", data: { edgeType: "association", label: "next" } }],
+    }],
+  } as unknown as EcoreSourceProject;
+  const stop = (id: string, x: number) => ({ id, type: "part", position: { x, y: 50 }, data: { label: id, type: "Stop", typeId: "mm:1:stop", attributes: [{ id: "a", name: "opened", type: "string", unit: "", value: "2019", metadata: [{ key: "Source", value: "Metro" }], inheritedFrom: { nodeId: "mm:1:stop", attrId: "a" } }] } });
+  const next = (id: string, source: string, target: string, more: object = {}) => ({ id, source, target, edgeType: "association", data: { edgeType: "association", label: "next", relationId: "next", ...more } });
+  const line = {
+    project: { id: 2, name: "M4", projectType: "instance", referencedMetamodels: [1] },
+    views: [
+      { name: "All", nodes: [stop("A", 0), stop("B", 300), stop("C", 600)], edges: [next("ab", "A", "B"), next("bc", "B", "C"), next("bc2", "B", "C")] },
+      { name: "Start", description: "The first two", nodes: [stop("A", 10), stop("B", 20)], edges: [next("ab-copy", "A", "B", { copyOf: "ab", strokeColor: "#ff0000" })] },
+    ],
+  } as unknown as EcoreSourceProject;
+  const ecore = metamodelToEcore(types);
+  const xmi = modelToXmi(line, [types]);
+  const shown = (text: string) =>
+    sources(xmiToProjectFile(text, ecore, "M4").file).main.views.map((view) => [view.name, view.nodes.map((node) => `${node.id} ${node.position!.x}`), view.edges.map((edge) => `${edge.id} ${edge.source}${edge.target}`)]);
+
+  assert.deepEqual(shown(xmi), [
+    ["All", ["A 0", "B 300", "C 600"], ["ab AB", "bc BC", "bc2 BC"]],
+    ["Start", ["A 10", "B 20"], ["ab-copy AB"]],
   ]);
+  const start = sources(xmiToProjectFile(xmi, ecore, "M4").file).main.views[1];
+  assert.equal(start.description, "The first two");
+  assert.deepEqual([(start.edges[0].data as { copyOf: string }).copyOf, (start.edges[0].data as { strokeColor: string }).strokeColor], ["ab", "#ff0000"]);
+
+  // C deleted, with the reference to it; D added after A; a value changed.
+  const edited = xmi
+    .replace(/\s*<lines:Stop xmi:id="C"[^>]*\/>/, '<lines:Stop xmi:id="D" name="D"/>')
+    .replace(' next="C"', "")
+    .replace(' next="B"', ' next="B D"')
+    .replace('xmi:id="A" name="A" opened="2019"', 'xmi:id="A" name="A" opened="2020"');
+  assert.deepEqual(shown(edited), [
+    ["All", ["A 0", "B 300", "D 0"], ["ab AB", "xmi_edge_1 AD"]],
+    ["Start", ["A 10", "B 20"], ["ab-copy AB"]],
+  ]);
+  const [a] = sources(xmiToProjectFile(edited, ecore, "M4").file).main.views[0].nodes.map((node) => (node.data as { attributes: Array<Record<string, unknown>> }).attributes[0]);
+  assert.equal(a.value, "2020");
+  assert.deepEqual(a.metadata, [{ key: "Source", value: "Metro" }]);
 });

@@ -675,6 +675,8 @@ export interface FormulaScope {
   value(reference: ReferenceExpr): FormulaValue;
   /** The element's name, type or description. */
   field?(node: Extract<Expr, { kind: "field" }>): FormulaValue;
+  /** How many the element stands for: `instances`, `own instances`. */
+  instances?(node: Extract<Expr, { kind: "instances" }>): number;
   /** Whether a condition holds (throws a FormulaPendingError when a value it compares is empty). */
   holds?(condition: Expr): boolean;
   /** A value over related elements: an aggregate, or a share of routes. */
@@ -709,6 +711,9 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
       case "field":
         if (!scope.field) throw new Error(`An element's ${current.field} cannot be read here.`);
         return scope.field(current);
+      case "instances":
+        if (!scope.instances) throw new Error(RELATED_ONLY_MESSAGE);
+        return scope.instances(current);
       case "negate":
         return -numberOf(notADate(withDateText(evaluate(current.operand))));
       case "binary": {

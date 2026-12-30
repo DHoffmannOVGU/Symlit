@@ -173,6 +173,8 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
     }
     case "reference":
       return unitOf(node);
+    case "instances":
+      return plain();
     case "negate":
       return infer(node.operand);
     case "binary": {

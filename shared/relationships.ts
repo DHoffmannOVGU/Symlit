@@ -167,5 +167,8 @@ export function relationshipQuantity(data: unknown): number | undefined {
   return Number(raw);
 }
 
+/** Whether a relationship leads from a whole to its parts: its quantity then says how many the part stands for. */
+export const leadsToPart = (relationship: { kind?: string }) => relationship.kind === "composition" || relationship.kind === "aggregation";
+
 /** The quantity as the line shows it: "×165". */
 export const quantityLabel = (quantity: number) => `×${quantity.toLocaleString("en-US")}`;

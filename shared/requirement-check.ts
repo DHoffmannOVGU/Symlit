@@ -17,7 +17,7 @@
  * The attribute's value (`passed`, `failed`, `undecided`) can be read by the
  * requirement's other formulas and by rules, so a status follows it (#343).
  */
-import { literalValue, readCondition, type Expr, type FieldExpr, type PathExpr, type QuantifiedExpr, type ReferenceExpr } from "./expression";
+import { literalValue, readCondition, type Expr, type FieldExpr, type InstancesExpr, type PathExpr, type QuantifiedExpr, type ReferenceExpr } from "./expression";
 import { quoteText, type RelatedSelector } from "./formula";
 import { FormulaUnits } from "./formula-units";
 import {
@@ -129,14 +129,14 @@ const isPath = (node: Expr): node is PathExpr => node.kind === "aggregate" || no
 /** What an expression reads where it stands: not what its aggregates and phrases read of related elements. */
 function readsOf(node: Expr) {
   const references: ReferenceExpr[] = [];
-  const fields: FieldExpr[] = [];
+  const fields: Array<FieldExpr | InstancesExpr> = [];
   const paths: PathExpr[] = [];
   const visit = (part: unknown): void => {
     if (Array.isArray(part)) return part.forEach(visit);
     if (!part || typeof part !== "object") return;
     const expr = part as Expr;
     if (expr.kind === "reference") references.push(expr);
-    else if (expr.kind === "field") fields.push(expr);
+    else if (expr.kind === "field" || expr.kind === "instances") fields.push(expr);
     else if (isPath(expr)) paths.push(expr);
     else Object.values(expr).forEach(visit);
   };

@@ -479,3 +479,43 @@ test("a text compared with a number by size leaves formulas empty with the reaso
   }
   await expect(page.getByTestId("button-save-attributes")).toBeEnabled();
 });
+
+test("instances counts how many an element stands for, over a relationship that does not say (#316)", async ({ page, request }) => {
+  const rack = (id: string, power: string, x: number) => part(id, [{ ...attribute("power", power), unit: "kW" }], x);
+  const consists = (id: string, target: string, quantity: string) => {
+    const edge = consistsOf(id, "Booster", target);
+    return { ...edge, data: { ...edge.data, attributes: [attribute("quantity", quantity)] } };
+  };
+  const cools = (id: string, target: string) => ({ id, source: "Cooling loop", target, edgeType: "association", data: { label: "cools", edgeType: "association" } });
+  const created = await createProjectWithViews(request, {
+    name: "Data centre",
+    projectType: "instance",
+    views: [
+      {
+        name: "Cooling",
+        nodes: [
+          { ...part("Booster", [], 260), position: { x: 260, y: 0 } },
+          rack("Rack A", "122", 0),
+          rack("Rack B", "123", 520),
+          { ...part("Cooling loop", [], 260), position: { x: 260, y: 420 } },
+        ],
+        edges: [consists("e1", "Rack A", "116"), consists("e2", "Rack B", "9"), cools("e3", "Rack A"), cools("e4", "Rack B")],
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await openElement(page, "Cooling loop");
+  await page.getByTestId("button-add-attribute").click();
+  const dialog = page.getByTestId("attribute-editor-dialog");
+  await dialog.getByTestId(/^input-attr-name-/).fill("heat");
+  await dialog.getByTestId(/^select-attr-type-/).click();
+  await page.getByRole("option", { name: "Related Formula" }).click();
+  const formula = dialog.getByTestId(/^input-attr-formula-/);
+  const result = dialog.getByTestId(/^related-formula-result-/);
+  await formula.fill('sum([power] of "cools")');
+  await expect(result).toContainText("Calculated value: 245");
+  await formula.fill('sum([power] * instances of "cools")');
+  await expect(result).toContainText("Calculated value: 15259");
+  await expect(result).toContainText("2 related elements: Rack A ×116, Rack B ×9");
+});

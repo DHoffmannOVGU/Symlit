@@ -137,9 +137,28 @@ describe("mistakes Validate names", () => {
     const total = await load('sum([total] of "cools")', [number("power", "100"), number("count", "116"), derived("total", "[power] * [count]")] as never);
     const issues = (await validateProject(total.model.id))!.map((issue) => issue.message);
     assert.deepEqual(about("stands for", issues), []);
+    // Counted, it is named no more.
+    const counted = await load('sum([power] * instances of "cools")');
+    assert.deepEqual(about('"heat"', (await validateProject(counted.model.id))!.map((issue) => issue.message)), []);
     // The largest is the same however many there are.
     const largest = await load('max([power] of "cools")');
     assert.deepEqual(about("stands for", (await validateProject(largest.model.id))!.map((issue) => issue.message)), []);
+  });
+
+  test("on the types, a part of itself or of several wholes is no mistake: only elements are counted", async () => {
+    const parts = { export: { version: 1 }, project: { id: 1, name: "Parts", projectType: "metamodel" }, views: [{
+      id: 11,
+      name: "Types",
+      nodes: [type("System", []), type("Component", [number("power", "1")]), type("Loop", [derived("heat", 'sum([power] * instances of "cools")', "related")])],
+      edges: [
+        edge("s", "System", "Component", "consists of", "composition"),
+        edge("c", "Component", "Component", "consists of", "composition"),
+        edge("l", "Loop", "Component", "cools", "association"),
+      ],
+    }] };
+    const { projects, firstViewIds } = await importProjectFile(parts, { userId });
+    const issues = [...(await validateProject(projects.get(1)!.id))!, ...(await validateView(firstViewIds.get(1)!))!];
+    assert.deepEqual(issues.map((issue) => issue.message), []);
   });
 
   test("on the types: an entered attribute that hides a calculation is named, a formula reading an inherited one is fine", async () => {

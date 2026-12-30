@@ -106,6 +106,18 @@ test("Ecore and XMI files have the same limits", async () => {
   assert.match(model.json.message, /too large to import/);
 });
 
+test("a small XMI file cannot show large relationships in thousands of diagrams", async () => {
+  const features = many(2000, (index) => `<eStructuralFeatures xsi:type="ecore:EAttribute" name="a${index}" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>`).join("");
+  const link = `<eClassifiers xsi:type="ecore:EClass" name="L"><eAnnotations source="urn:symlit:link"><details key="relationship" value="r"/></eAnnotations>${features}</eClassifiers>`;
+  const reference = `<eStructuralFeatures xsi:type="ecore:EReference" name="next" eType="#//A"><eAnnotations source="urn:symlit:relationship"><details key="id" value="r"/><details key="kind" value="association"/></eAnnotations></eStructuralFeatures>`;
+  const ecore = ecoreOf(`<eClassifiers xsi:type="ecore:EClass" name="A">${reference}</eClassifiers>${link}`);
+  const diagram = '<ecore:EAnnotation source="urn:symlit:diagram"><details key="elements" value="[[&quot;x&quot;,0,0]]"/><details key="relationships" value="[{&quot;id&quot;:&quot;e&quot;,&quot;from&quot;:&quot;x&quot;,&quot;to&quot;:&quot;x&quot;,&quot;kind&quot;:&quot;association&quot;}]"/></ecore:EAnnotation>';
+  const xmi = `<xmi:XMI xmlns:xmi="http://www.omg.org/XMI" xmlns:p="urn:p"><p:A xmi:id="x"/><p:L xmi:id="e" source="x" target="x"/>${diagram.repeat(3000)}</xmi:XMI>`;
+  const answer = await post("/api/projects/import-ecore", { ecore, xmi });
+  assert.equal(answer.status, 400);
+  assert.match(answer.json.message, /too large to import/);
+});
+
 test("an import can hold only so many values", async () => {
   const bytes = (count: number) => new TextEncoder().encode(`[${"{},".repeat(count)}{}]`);
   assert.equal(hasTooManyValues(bytes(1000)), false);

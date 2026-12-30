@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Sums count quantities over any relationship** (#316): `instances` in a formula or rule is how many an element
+  stands for, from the quantities on the relationships to its wholes: `sum([power] * instances of "cools")` adds up
+  116 racks where the rack is drawn once. `own instances` is the formula's own element's number. Validate suggests it
+  where a sum counts such an element once. Existing formulas give the same results.
 - **Import can use a metamodel you have** (#58): when a file brings a metamodel that is in the workspace
   already, Symlit asks whether to use yours or add a copy, so that models imported one by one share types,
   patterns and rules. If yours differs, the message says in what. API: `POST /api/projects/import/check`,
@@ -28,9 +32,15 @@
   element, over a time span in the unit of its rate. Under curves, the dialog no longer says that nothing is balanced.
 - **The way to a value for each entry** (part of #537): the attribute's editor says what an attribute holds also before
   there is a list, and where lists are made.
-- **Ecore and XMI keep more, and say what they leave out** (#388): ranges, *unique*, metadata, the date or lookup table an
-  attribute starts with, and the colours of tag rules come back from an Ecore file. What has no place in the files, such
-  as sheets or a model's sources, is counted at their top and named when they are imported.
+- **Ecore and XMI bring a project back whole** (#388, #311): diagrams, sheets, lists, patterns, balance spaces, and the
+  ranges, formulas and metadata an element has of its own are kept as annotations that Eclipse EMF reads and saves again.
+  What another tool changes in the file counts. A model exported and imported this way calculates the same values.
+- **Ecore and XMI files from other tools**: models that EMF saved without ids are read with all their references (by
+  position or by an ID attribute), also with several roots or a file ending of their own (`city.library`). Generic types,
+  interfaces and a metamodel's own data types are understood, elements without a name are called after their title,
+  and diagrams without positions are laid out.
+- **Two relationships of one kind between the same two elements survive XMI** (#602): a link object is read as the
+  relationship it stands for.
 - **Model elements as an Excel list** (#606): **Export project** has *Model elements (Excel)*, a row for each
   element and a column for each attribute, headed with its name and unit. The elements CSV has the same columns,
   in front; ids, positions and the attributes as JSON now stand at the end. API: format `elements-xlsx`.

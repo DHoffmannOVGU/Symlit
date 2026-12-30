@@ -134,7 +134,8 @@ export function RelatedFormulaEditor({
             many steps, and takes each once: <code>max([nitrate] along incoming "feeds")</code>. Add <code>where</code> to keep some:{" "}
             <code>where [status] = "released" and [mass] &gt; 1</code>. Inside, attributes are those of the related
             element; outside, those of this one. References follow renames, as in a Derived Formula. Each relationship
-            counts once, from all diagrams of the project. <code>share</code> follows a relationship to its end and gives the
+            counts once, from all diagrams of the project. <code>instances</code> is how many an element stands for, by the
+            quantity on the relationship to its whole: <code>sum([power] * instances of "cools")</code>. <code>share</code> follows a relationship to its end and gives the
             percentage of routes whose total meets a comparison:{" "}
             <code>share(sum([duration]) &lt;= 240 along "followed by" by [share])</code>; <code>by</code> weights each
             branch. <code>divisor([votes] of "contests", 630, "sainte-lague")</code> finds the number to divide by so
