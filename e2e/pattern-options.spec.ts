@@ -49,7 +49,7 @@ async function setup(request: APIRequestContext) {
   return { project, view, pattern };
 }
 
-const element = (page: Page, label: string) => page.locator(".react-flow__node", { hasText: label });
+const element = (page: Page, label: string | RegExp) => page.locator(".react-flow__node", { hasText: label });
 
 test("choose a pattern's options on insert; only the chosen branch is copied", async ({ page, request }) => {
   const { project, view, pattern } = await setup(request);
@@ -127,4 +127,68 @@ test("in a pattern, mark an element as an option and give another a condition", 
   expect(saved.featureModel.features).toHaveLength(4);
   const flow = await (await request.get(`/api/views/${pattern.id}/flow`)).json();
   expect(flow.nodes.find((node: { data: { label: string } }) => node.data.label === "Housing").data.presence).toBe("not Manual");
+});
+
+test("a pattern asks for its blanks on each insert and fills them into names, values and counts (#379)", async ({ page, request }) => {
+  const project = await (await request.post("/api/projects", { data: { name: `Tower ${Date.now()}`, projectType: "instance" } })).json();
+  const view = await (await request.post(`/api/projects/${project.id}/views`, { data: { name: "Storeys" } })).json();
+  const created = await request.post(`/api/projects/${project.id}/patterns`, {
+    data: {
+      name: "Storey",
+      nodes: [
+        {
+          nodeId: "s",
+          type: "part",
+          position: { x: 0, y: 0 },
+          data: { label: "Storey", type: "Object", attributes: [{ id: "h", name: "height", type: "number", value: "3", unit: "m" }] },
+        },
+        { nodeId: "a", type: "part", position: { x: 350, y: 0 }, data: { label: "Apartment {n}", type: "Object" } },
+      ],
+      edges: [{ source: "s", target: "a", edgeType: "association", data: {} }],
+    },
+  });
+  expect(created.status()).toBe(201);
+  const [pattern] = await (await request.get(`/api/projects/${project.id}/patterns`)).json();
+
+  // Written in the pattern, as a person does.
+  await page.goto(`/project/${project.id}/view/${pattern.id}`);
+  const open = (label: string) =>
+    expect(async () => {
+      await element(page, label).first().dblclick();
+      await expect(page.getByTestId("node-attribute-panel")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+  await open("Storey");
+  await page.getByTestId("input-node-label").fill("Storey {level}");
+  await page.getByTestId("input-pattern-values-by-option").fill("[height] = {height}");
+  await page.getByTestId("button-save-attributes").click();
+  await expect(page.getByTestId("node-attribute-panel")).toBeHidden();
+  await open("Apartment {n}");
+  await page.getByTestId("input-pattern-repeat").fill("{apartments}");
+  await page.getByTestId("button-save-attributes").click();
+  await expect(page.getByTestId("element-repeat-badge")).toHaveText("× {apartments}");
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  await page.getByRole("tab", { name: "Diagrams" }).click();
+  await page.getByTestId(`button-insert-pattern-${pattern.id}`).click();
+  const dialog = page.getByTestId("pattern-insert-dialog");
+  await expect(dialog.getByLabel("level")).toBeFocused();
+  await dialog.getByLabel("level").fill("18");
+  // Both notations, as in every number field (#483).
+  await dialog.getByLabel("height (m)").fill("3,5");
+  await dialog.getByLabel("apartments (how many)").fill("a few");
+  await expect(dialog.getByRole("alert")).toHaveText("A whole number from 0 to 500");
+  await expect(dialog.getByRole("button", { name: "Insert" })).toBeDisabled();
+  await dialog.getByLabel("apartments (how many)").fill("3");
+  await dialog.getByRole("button", { name: "Insert" }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(element(page, "Storey 18")).toBeVisible();
+  await expect(element(page, /Apartment \d/)).toHaveCount(3);
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  const flow = await (await request.get(`/api/views/${view.id}/flow`)).json();
+  const storey = flow.nodes.find((node: { data: { label: string } }) => node.data.label === "Storey 18");
+  expect(storey.data.attributes[0].value).toBe("3.5");
 });

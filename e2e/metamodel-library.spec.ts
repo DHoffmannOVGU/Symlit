@@ -33,7 +33,7 @@ test("New project offers no templates: ready-made metamodels are in the library,
   await page.goto("/projects");
   await page.getByTestId("button-new-project").click();
   const create = page.getByRole("dialog");
-  await expect(create.getByRole("radio")).toHaveText(["Metamodel", "Model"]);
+  await expect(create.getByRole("radio")).toHaveCount(2);
   // Someone who starts with a model is led there too.
   await create.getByText("Model", { exact: true }).click();
   await create.getByTestId("button-open-library-from-create").click();

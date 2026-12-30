@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useReactFlow } from "@xyflow/react";
 import { api, type PatternListing } from "@shared/routes";
 import { fitsSlot, type PatternSlotSummary } from "@shared/patterns";
-import { configurationProblems, defaultConfiguration, toggleFeature } from "@shared/variability";
+import { configurationProblems, defaultConfiguration, readCount, toggleFeature, type PatternBlank } from "@shared/variability";
+import { isStoredNumber } from "@/lib/number-text";
 import { apiCall } from "@/lib/api-client";
 import { PATTERN_DRAG_MIME, subscribeDiagramEvent } from "@/lib/diagram-events";
 import { useToast } from "@/hooks/use-toast";
@@ -32,6 +33,13 @@ export interface PatternInsertRequest {
   startNodeId?: string;
 }
 
+/** What is wrong with the answer for a blank; leaving it empty is fine. */
+function blankProblem(blank: PatternBlank, value: string): string | null {
+  if (!value.trim()) return null;
+  if (blank.kind === "count" && readCount(value) === null) return "A whole number from 0 to 500";
+  return blank.kind === "number" && !isStoredNumber(value) ? "A number" : null;
+}
+
 const label = (node: Node) => (typeof node.data?.label === "string" && node.data.label.trim()) || node.id;
 
 /**
@@ -50,6 +58,8 @@ export function usePatternInsertFlow(
   const { toast } = useToast();
   const [request, setRequest] = useState<PatternInsertRequest | null>(null);
   const [name, setName] = useState("");
+  /** What the pattern's other blanks get, by blank (V8). */
+  const [values, setValues] = useState<Record<string, string>>({});
   /** The options chosen for a pattern that has some (docs/decisions/patterns.md, V3). */
   const [configuration, setConfiguration] = useState<string[]>([]);
 
@@ -100,6 +110,7 @@ export function usePatternInsertFlow(
       next: Omit<PatternInsertRequest, "patternId" | "choices">,
       copyName?: string,
       chosen?: string[],
+      answers?: Record<string, string>,
     ) => {
       const bindings = Object.entries(next.bindings)
         .filter(([, nodeId]) => nodeId !== NEW_FOR_SLOT)
@@ -107,6 +118,7 @@ export function usePatternInsertFlow(
       const anchor = next.anchor && bindings.some((binding) => binding.slotId === next.anchor) ? next.anchor : undefined;
       return insertPatternIntoView(pattern.id, {
         name: copyName?.trim() || undefined,
+        values: pattern.blanks.length > 0 ? answers : undefined,
         bindings,
         anchor,
         position: anchor ? absolutePosition(next.bindings[anchor]) : next.position,
@@ -121,12 +133,15 @@ export function usePatternInsertFlow(
     (pattern: PatternListing, next: Omit<PatternInsertRequest, "patternId" | "choices">) => {
       const openSlots = pattern.slots.filter((slot) => !(slot.elementId in next.bindings));
       const somethingToChoose =
-        pattern.asksForName || !!pattern.featureModel || openSlots.some((slot) => candidatesFor(slot).length > 0);
+        pattern.asksForName ||
+        pattern.blanks.length > 0 ||
+        !!pattern.featureModel || openSlots.some((slot) => candidatesFor(slot).length > 0);
       if (!somethingToChoose) {
         void insert(pattern, next);
         return;
       }
       setName("");
+      setValues({});
       setConfiguration(pattern.featureModel ? defaultConfiguration(pattern.featureModel) : []);
       setRequest({ patternId: pattern.id, choices: [], ...next });
     },
@@ -200,6 +215,7 @@ export function usePatternInsertFlow(
       const fitting = patterns.filter((pattern) => pattern.slots.some((slot) => fitsSlot(slot, node, fitMap)));
       const noneFits = fitting.length === 0;
       setName("");
+      setValues({});
       setRequest({ patternId: null, choices: noneFits ? patterns : fitting, noneFits, bindings: {}, startNodeId: node.id });
     },
     [modelElements, fitMap, patterns],
@@ -210,6 +226,7 @@ export function usePatternInsertFlow(
   const choosePattern = useCallback(
     (patternId: number) => {
       const chosen = patterns.find((candidate) => candidate.id === patternId);
+      setValues({});
       setConfiguration(chosen?.featureModel ? defaultConfiguration(chosen.featureModel) : []);
       setRequest((current) => {
         if (!current) return current;
@@ -232,12 +249,19 @@ export function usePatternInsertFlow(
       toast({ variant: "destructive", title: "One element can take one slot only" });
       return;
     }
-    if (await insert(pattern, request, name, configuration)) setRequest(null);
-  }, [configuration, insert, name, pattern, request, toast]);
+    if (await insert(pattern, request, name, configuration, values)) setRequest(null);
+  }, [configuration, insert, name, pattern, request, toast, values]);
 
   const problems = useMemo(
     () => (pattern?.featureModel ? configurationProblems(pattern.featureModel, configuration) : []),
     [configuration, pattern],
+  );
+
+  const blankProblems = Object.fromEntries(
+    (pattern?.blanks ?? []).flatMap((blank) => {
+      const problem = blankProblem(blank, values[blank.name] ?? "");
+      return problem ? [[blank.name, problem] as const] : [];
+    }),
   );
 
   /** Ticks or unticks an option; what follows from it is decided in shared/variability.ts. */
@@ -259,6 +283,9 @@ export function usePatternInsertFlow(
       pattern,
       name,
       setName,
+      values,
+      setValue: (blank: string, value: string) => setValues((current) => ({ ...current, [blank]: value })),
+      blankProblems,
       choosePattern,
       setBinding,
       candidatesFor,

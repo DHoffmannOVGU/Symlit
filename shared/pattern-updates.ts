@@ -40,6 +40,8 @@ export interface PatternOrigin {
   insertionId: string;
   /** What `{name}` was filled with on insert. */
   name?: string;
+  /** What the pattern's other blanks, such as `{level}`, were filled with. */
+  values?: Record<string, string>;
   /** Fingerprint of the content the pattern had when this was inserted or last updated. */
   fingerprint?: string;
   /** The same for each part of the content: name, description, type and each attribute. */
@@ -64,6 +66,7 @@ export const patternOriginSchema = z
     elementId: z.string(),
     insertionId: z.string(),
     name: z.string().optional(),
+    values: z.record(z.string(), z.string()).optional(),
     fingerprint: z.string().optional(),
     parts: z.record(z.string(), z.string()).optional(),
     members: z.array(z.string()).optional(),

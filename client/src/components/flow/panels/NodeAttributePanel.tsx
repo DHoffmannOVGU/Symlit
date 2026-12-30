@@ -693,18 +693,18 @@ export function NodeAttributePanel({
                         onChange={setRepeat}
                         check={parseRepeat}
                         placeholder='12 if "12 modules"; 9 if "9 modules"; 8'
-                        hint="How often it is copied, by option; the first that holds counts. {n} in its name is its number."
+                        hint="How often it is copied, by option; the first that holds counts. {n} in its name is its number. {apartments} asks for the count on each insert."
                         testId="input-pattern-repeat"
                       />
                     )}
                     {!optionLink && (
                       <OptionSettingInput
-                        label="Values by option"
+                        label="Values by option or insert"
                         value={valuesByOption}
                         onChange={setValuesByOption}
                         check={parseValuesByOption}
                         placeholder={'[mass] = 96 if "9 modules"\n[mass] = 88 if "8 modules"'}
-                        hint="One per line; the first that holds sets the value, otherwise the value above stays."
+                        hint="One per line; the first that holds sets the value, otherwise the value above stays. [level] = {level} asks for it on each insert."
                         testId="input-pattern-values-by-option"
                         multiline
                       />

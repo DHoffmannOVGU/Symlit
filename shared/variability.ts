@@ -306,6 +306,10 @@ export function toggleFeature(model: FeatureModel, configuration: Iterable<strin
  *                    [mass] = 96 if "9 modules"
  *
  * An entry without "if" always holds. A value with spaces or ";" goes in quotes.
+ *
+ * What differs from insert to insert without being an option is asked for
+ * (#379): `{level}` in `[level] = {level}`, or as a count in `{apartments}`.
+ * An entry whose blank was left empty does not hold.
  */
 export interface OptionChoice {
   value: string;
@@ -359,18 +363,94 @@ function chooseFor(choices: OptionChoice[], chosen: ReadonlySet<string>): Option
   return choices.find((choice) => evaluatePresence(parsePresence(choice.when), chosen)) ?? null;
 }
 
+/** What an insert fills in, by the blank's name in lower case (`fillsFrom`). */
+export type Fills = ReadonlyMap<string, string>;
+
+const BLANK = /\{(\p{L}[\p{L}\p{N} _-]{0,39})\}/gu;
+
+/** The blanks a text has, `{name}` and the copy's number `{n}` included, as written. */
+const blanksIn = (text: unknown): string[] => (typeof text === "string" ? Array.from(text.matchAll(BLANK), (match) => match[1].trim()) : []);
+
+/** The text with what is known filled in; other blanks stay as they are. */
+const fillText = (text: string, fills: Fills) => text.replace(BLANK, (blank, name: string) => fills.get(key(name)) ?? blank);
+
+/** What was typed on insert, ready to be looked up; empty answers are left out. */
+export function fillsFrom(values: Record<string, string> | undefined, name?: string): Map<string, string> {
+  const given = [...Object.entries(values ?? {}), ...(name ? [["name", name] as const] : [])];
+  return new Map(given.flatMap(([blank, value]) => (value.trim() ? [[key(blank), value.trim()] as const] : [])));
+}
+
+/** A blank that inserting a pattern asks for, besides `{name}`. */
+export interface PatternBlank {
+  name: string;
+  /** What it fills: how often something is copied, a number attribute, or any text. */
+  kind: "count" | "number" | "text";
+  /** The unit of the number attribute it fills. */
+  unit?: string;
+}
+
+const sameBlank = (value: string) => {
+  const [only, ...more] = blanksIn(value);
+  return only !== undefined && more.length === 0 && value.trim() === `{${only}}` ? only : null;
+};
+
+/** The blanks of a pattern, in the order its elements are drawn. Options are not copied, so theirs do not count. */
+export function blanksOf(nodes: { id: string; data?: unknown; position?: { x: number; y: number } | null }[]): { blanks: PatternBlank[]; asksForName: boolean } {
+  const found = new Map<string, PatternBlank>();
+  const rank = { text: 0, number: 1, count: 2 };
+  const add = (name: string, kind: PatternBlank["kind"], unit?: string) => {
+    const known = found.get(key(name));
+    if (!known) found.set(key(name), { name, kind, ...(unit ? { unit } : {}) });
+    else if (rank[kind] > rank[known.kind]) found.set(key(name), { name: known.name, kind, ...(unit ? { unit } : {}) });
+  };
+  for (const node of inDrawnOrder(nodes.filter((candidate) => !featureOf(candidate.data)))) {
+    const data = (node.data ?? {}) as Record<string, unknown>;
+    const attributes = Array.isArray(data.attributes) ? (data.attributes as Array<Record<string, unknown>>) : [];
+    for (const text of [data.label, data.description, ...attributes.map((attribute) => attribute?.value)]) {
+      blanksIn(text).forEach((name) => add(name, "text"));
+    }
+    try {
+      for (const entry of parseRepeat(textOf(data, "repeat"))) if (entry.blank) add(entry.blank, "count");
+      for (const entry of parseValuesByOption(textOf(data, "valuesByOption"))) {
+        const attribute = attributes.find((candidate) => typeof candidate?.name === "string" && key(candidate.name) === key(entry.attribute));
+        const whole = sameBlank(entry.value);
+        if (whole && attribute?.type === "number") add(whole, "number", typeof attribute.unit === "string" ? attribute.unit : undefined);
+        else blanksIn(entry.value).forEach((name) => add(name, "text"));
+      }
+    } catch {
+      // A setting that cannot be read is refused on insert, where the element is named.
+    }
+  }
+  const asksForName = found.delete("name");
+  found.delete("n");
+  return { blanks: Array.from(found.values()), asksForName };
+}
+
 /** How many elements, and how many relationships, repeating makes of a pattern at most. */
 export const MAX_COPIES = 10_000;
 
-/** How often an element is copied, by option: `12 if "12 modules"; 9 if "9 modules"; 8`. */
-export function parseRepeat(text: string | null | undefined): Array<{ count: number; when: string }> {
+/** A whole number from 0 to 500, or null. */
+export function readCount(text: string): number | null {
+  const count = Number(text);
+  return text.trim() !== "" && Number.isInteger(count) && count >= 0 && count <= 500 ? count : null;
+}
+
+/**
+ * How often an element is copied, by option: `12 if "12 modules"; 9 if "9 modules"; 8`.
+ * A count asked for on insert (`{modules}`) is null until `fills` has it.
+ */
+export function parseRepeat(text: string | null | undefined, fills?: Fills): Array<{ count: number | null; blank?: string; when: string }> {
   return entriesOf(text ?? "").map((entry) => {
     const choice = choiceOf(entry);
-    const count = Number(choice.value);
-    if (!Number.isInteger(count) || count < 0 || count > 500) {
-      throw new PresenceSyntaxError(`"${choice.value}" is not a count (a whole number from 0 to 500)`);
+    const blank = sameBlank(choice.value);
+    const usable = blank && !["name", "n"].includes(key(blank)) ? blank : null;
+    const given = usable ? fills?.get(key(usable)) : choice.value;
+    if (usable && given === undefined) return { count: null, blank: usable, when: choice.when };
+    const count = readCount(given!);
+    if (count === null) {
+      throw new PresenceSyntaxError(`"${given}" is not a count (a whole number from 0 to 500)${usable ? `, for {${usable}}` : ""}`);
     }
-    return { count, when: choice.when };
+    return { count, ...(usable ? { blank: usable } : {}), when: choice.when };
   });
 }
 
@@ -389,11 +469,9 @@ const textOf = (data: unknown, key: "repeat" | "valuesByOption") => {
 };
 
 /** How often an element is copied in a configuration (1 without `repeat`, or when no entry holds). */
-export function repeatCount(data: unknown, chosen: ReadonlySet<string>): number {
-  const choices = parseRepeat(textOf(data, "repeat"));
-  if (choices.length === 0) return 1;
-  const found = choices.find((choice) => evaluatePresence(parsePresence(choice.when), chosen));
-  return found ? found.count : 1;
+export function repeatCount(data: unknown, chosen: ReadonlySet<string>, fills?: Fills): number {
+  const choices = parseRepeat(textOf(data, "repeat"), fills);
+  return choices.find((choice) => choice.count !== null && evaluatePresence(parsePresence(choice.when), chosen))?.count ?? 1;
 }
 
 /** Without its condition: what a configuration keeps is simply there (V3). */
@@ -404,8 +482,9 @@ function withoutPresence<T extends { data?: unknown }>(item: T): T {
 }
 
 /** The element's data with the values its options set, and without what configured it. */
-function configuredData(data: unknown, chosen: ReadonlySet<string>): unknown {
-  if (!data || typeof data !== "object") return data;
+function configuredData(written: unknown, chosen: ReadonlySet<string>, fills: Fills): unknown {
+  if (!written || typeof written !== "object") return written;
+  const data = filledIn(written as Record<string, unknown>, fills);
   const record = data as Record<string, unknown>;
   if (!("repeat" in record) && !("valuesByOption" in record)) return data;
   const { repeat: _repeat, valuesByOption, ...rest } = record;
@@ -420,16 +499,43 @@ function configuredData(data: unknown, chosen: ReadonlySet<string>): unknown {
   for (const [name, choices] of Array.from(byAttribute)) {
     const index = attributes.findIndex((attribute) => typeof attribute?.name === "string" && key(attribute.name) === name);
     if (index < 0) throw new PresenceSyntaxError(`It has no attribute [${choices[0].attribute}] to set`);
-    const choice = chooseFor(choices, chosen);
-    if (choice) attributes[index] = { ...attributes[index], value: choice.value };
+    // `{n}` is the copy's number, which `numbered` fills in.
+    const answered = choices.filter((choice) => blanksIn(choice.value).every((blank) => key(blank) === "n" || fills.has(key(blank))));
+    const choice = chooseFor(answered, chosen);
+    if (choice) attributes[index] = { ...attributes[index], value: fillText(choice.value, fills) };
   }
   return { ...rest, attributes };
 }
 
-/** `{n}` in a repeated element's name is its number; without one, the number is added. */
+/** The element's name, description and attribute values with the insert's answers in them. */
+function filledIn(data: Record<string, unknown>, fills: Fills): Record<string, unknown> {
+  if (fills.size === 0) return data;
+  const filled = { ...data };
+  for (const field of ["label", "description"]) {
+    const text = filled[field];
+    if (typeof text === "string") filled[field] = fillText(text, fills);
+  }
+  return withAttributeValues(filled, (value) => fillText(value, fills));
+}
+
+/** The same data when no attribute's value changes. */
+function withAttributeValues(data: Record<string, unknown>, change: (value: string) => string): Record<string, unknown> {
+  if (!Array.isArray(data.attributes)) return data;
+  let changed = false;
+  const attributes = (data.attributes as Array<Record<string, unknown>>).map((attribute) => {
+    if (typeof attribute?.value !== "string") return attribute;
+    const value = change(attribute.value);
+    if (value === attribute.value) return attribute;
+    changed = true;
+    return { ...attribute, value };
+  });
+  return changed ? { ...data, attributes } : data;
+}
+
+/** `{n}` in a repeated element's name or values is its number; without one in the name, the number is added. */
 function numbered(data: unknown, n: number, count: number): unknown {
   if (!data || typeof data !== "object") return data;
-  const record = data as Record<string, unknown>;
+  const record = withAttributeValues(data as Record<string, unknown>, (value) => value.split("{n}").join(String(n)));
   const label = typeof record.label === "string" ? record.label : "";
   if (label.includes("{n}")) return { ...record, label: label.split("{n}").join(String(n)) };
   return count > 1 ? { ...record, label: label ? `${label} ${n}` : String(n) } : record;
@@ -444,7 +550,7 @@ function numbered(data: unknown, n: number, count: number): unknown {
 export function configurePattern<
   N extends { id: string; parentId?: string | null; data?: unknown },
   E extends { source: string; target: string; data?: unknown },
->(flow: { nodes: N[]; edges: E[] }, chosenNames: Iterable<string>): { nodes: N[]; edges: E[] } {
+>(flow: { nodes: N[]; edges: E[] }, chosenNames: Iterable<string>, fills: Fills = new Map()): { nodes: N[]; edges: E[] } {
   const chosen = new Set([...chosenNames].map(key));
   const holdsFor = (data: unknown) => {
     const condition = presenceOf(data);
@@ -480,13 +586,14 @@ export function configurePattern<
     const slot = (node.data as { slot?: unknown } | null)?.slot;
     try {
       // A slot takes one existing element: it is never repeated.
-      counts.set(node.id, slot ? 1 : repeatCount(node.data, chosen));
+      counts.set(node.id, slot ? 1 : repeatCount(node.data, chosen, fills));
     } catch (error) {
       throw new PresenceSyntaxError(`Repeat of ${labelOf(node.data)}: ${(error as Error).message}`);
     }
   }
   if (Array.from(counts.values()).every((count) => count === 1) && kept.every((node) => !hasOptionSettings(node.data))) {
-    return { nodes: kept, edges: keptEdges };
+    if (fills.size === 0) return { nodes: kept, edges: keptEdges };
+    return { nodes: kept.map((node) => ({ ...node, data: configuredData(node.data, chosen, fills) })), edges: keptEdges };
   }
   const tooMany = () => {
     throw new PresenceSyntaxError(`Repeat: this makes more than ${MAX_COPIES} elements or relationships. Repeat fewer, or nest them less deep`);
@@ -519,7 +626,7 @@ export function configurePattern<
   const nodes: N[] = kept.flatMap((node) => {
     let data: unknown;
     try {
-      data = configuredData(node.data, chosen);
+      data = configuredData(node.data, chosen, fills);
     } catch (error) {
       throw new PresenceSyntaxError(`Values of ${labelOf(node.data)}: ${(error as Error).message}`);
     }
@@ -564,8 +671,9 @@ function hasOptionSettings(data: unknown): boolean {
 }
 
 function hasNumberPlaceholder(data: unknown): boolean {
-  const label = (data as { label?: unknown } | null)?.label;
-  return typeof label === "string" && label.includes("{n}");
+  const { label, attributes } = (data ?? {}) as { label?: unknown; attributes?: unknown };
+  const has = (text: unknown) => typeof text === "string" && text.includes("{n}");
+  return has(label) || (Array.isArray(attributes) && attributes.some((attribute) => has(attribute?.value)));
 }
 
 /*

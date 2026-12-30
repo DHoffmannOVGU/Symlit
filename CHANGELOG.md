@@ -34,6 +34,11 @@
 - **Model elements as an Excel list** (#606): **Export project** has *Model elements (Excel)*, a row for each
   element and a column for each attribute, headed with its name and unit. The elements CSV has the same columns,
   in front; ids, positions and the attributes as JSON now stand at the end. API: format `elements-xlsx`.
+- **A pattern asks for a value on each insert** (#379): a word in braces, such as `{level}`, is asked for when the
+  pattern is inserted and goes into names, values (`[level] = {level}`) and counts (`{apartments}` under **Repeat**).
+  **Update from pattern** remembers the answers. API: `values` on instantiate, `blanks` in the pattern list.
+- **New project asks what you want to do** (#608): neither **Metamodel** nor **Model** is chosen to start with, and each
+  says what it is for, so that a list of things no longer ends up as types in a metamodel by accident.
 - **Along a relationship** (part of #147): `along "feeds"` in the place of `of "feeds"` takes the elements any
   number of steps away, each once, and ends on a ring: `count(along "feeds" where [nitrate] > 50)` in a
   Related Formula, `any along incoming "feeds" has [nitrate] > 50` in a rule. Names after `along` are not
