@@ -445,6 +445,8 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **Node.js 24** runs the Docker image, Replit and CI; Symlit now needs Node.js 22.12 or newer. Version 20 has had no
+  security fixes since April 2026 (#638). To update on your own machine: install Node.js 24, then run `npm ci`.
 - **Hosting**: requests to the AI assistant are limited to 20 per address and hour (`SYMLIT_AI_REQUESTS_PER_HOUR`),
   and an IPv6 network counts as one address. What a request holds is read once its user is known; compressed
   requests are not accepted. Every answer has `X-Content-Type-Options`, API answers also `Cache-Control`, and
