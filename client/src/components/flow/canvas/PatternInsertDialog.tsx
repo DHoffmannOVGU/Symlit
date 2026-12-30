@@ -43,6 +43,10 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
     toggleOption,
     problems,
   } = dialog;
+  /** The parts that carry the copy's name, as they will be called. */
+  const named = (pattern?.elementLabels ?? [])
+    .filter((label) => label.includes(PATTERN_NAME_PLACEHOLDER))
+    .map((label) => label.split(PATTERN_NAME_PLACEHOLDER).join(name.trim() || "…"));
   const choosing = !!request && request.patternId === null;
   return (
     <Dialog open={!!request} onOpenChange={(open) => !open && close()}>
@@ -103,16 +107,20 @@ export function PatternInsertDialog({ dialog }: { dialog: ReturnType<typeof useP
 
             {pattern?.asksForName && (
               <div className="space-y-2">
-                <Label htmlFor="pattern-copy-name">Name</Label>
+                <Label htmlFor="pattern-copy-name">What is this copy called?</Label>
                 <Input
                   id="pattern-copy-name"
                   autoFocus
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="e.g. Housing"
+                  placeholder="e.g. North"
                   data-testid="input-pattern-copy-name"
                 />
-                <p className="text-xs text-muted-foreground">Fills {PATTERN_NAME_PLACEHOLDER} in the inserted names.</p>
+                <p className="text-xs text-muted-foreground" data-testid="text-pattern-copy-preview">
+                  {named.length > 0
+                    ? `Its parts: ${named.slice(0, 3).join(", ")}${named.length > 3 ? " …" : ""}`
+                    : `Its name goes where the pattern has ${PATTERN_NAME_PLACEHOLDER}.`}
+                </p>
               </div>
             )}
 

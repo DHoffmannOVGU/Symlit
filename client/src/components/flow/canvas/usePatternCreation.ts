@@ -6,6 +6,7 @@ import { emitTutorialSignal } from "@/lib/tutorial-signals";
 import { useCallback, useMemo, useState } from "react";
 import type { DiagramNode as Node } from "../types";
 import { asFirstCopy, originOf, type FirstCopyOrigins } from "@shared/pattern-updates";
+import { labelsWithPlaceholder, ownLabel, textWithPlaceholder, wordsInEveryLabel } from "@shared/copy-names";
 import { api, buildUrl } from "@shared/routes";
 import { useToast } from "@/hooks/use-toast";
 import { apiCall } from "@/lib/api-client";
@@ -14,6 +15,8 @@ import { apiRequest } from "@/lib/queryClient";
 export interface UsePatternCreationParams {
   selectedNodes: Node[];
 }
+
+const labelOf = (node: Node) => (typeof node.data?.label === "string" ? node.data.label : "");
 
 export function usePatternCreation({
   selectedNodes,
@@ -39,6 +42,21 @@ export function usePatternCreation({
   }, [opened, takes]);
   /** The saved elements become the pattern's first copy, unless the modeller says no (F1, #536). */
   const [asCopy, setAsCopy] = useState(true);
+  /** What the drawn elements stand for, e.g. "North": each copy has its own name on its parts (F4, #517). */
+  const [copyName, setCopyName] = useState("");
+  const naming = useMemo(() => {
+    const labels = patternSnapshot?.nodes.map(labelOf) ?? [];
+    const inPattern = labelsWithPlaceholder(labels, copyName);
+    return {
+      // A pattern saved from a pattern's own diagram has no copy to name.
+      offered: projectType === "instance" && !isPatternView,
+      name: copyName,
+      setName: setCopyName,
+      suggested: wordsInEveryLabel(labels),
+      inPattern,
+      own: labels.map((label, index) => ownLabel(label, inPattern[index], copyName)),
+    };
+  }, [copyName, isPatternView, patternSnapshot, projectType]);
 
   const { data: patterns } = useQuery({
     queryKey: [api.patterns.list.path, projectId],
@@ -71,6 +89,7 @@ export function usePatternCreation({
     setPatternName("");
     setPatternDescription("");
     setAsCopy(true);
+    setCopyName("");
     setPatternDialogOpen(true);
   }, [edges, nodes, selectedNodes]);
 
@@ -88,7 +107,8 @@ export function usePatternCreation({
     const maxY = Math.max(...positions.map((p) => p.y));
     const center = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
 
-    const patternNodesPayload = patternSnapshot.nodes.map((node) => ({
+    const name = naming.offered ? copyName.trim() : "";
+    const patternNodesPayload = patternSnapshot.nodes.map((node, index) => ({
       nodeId: node.id,
       // Nesting is kept when the parent is part of the pattern too.
       parentId: isNested(node) ? node.parentId : null,
@@ -96,7 +116,13 @@ export function usePatternCreation({
       position: isNested(node)
         ? node.position
         : { x: node.position.x - center.x, y: node.position.y - center.y },
-      data: node.data,
+      data: name
+        ? {
+            ...node.data,
+            label: naming.inPattern[index],
+            ...(typeof node.data.description === "string" ? { description: textWithPlaceholder(node.data.description, name) } : {}),
+          }
+        : node.data,
     }));
 
     const patternEdgesPayload = patternSnapshot.edges.map((edge) => {
@@ -114,6 +140,7 @@ export function usePatternCreation({
     const res = await apiRequest(api.patterns.create.method, url, {
       name: patternName.trim(),
       description: patternDescription.trim() || undefined,
+      copyName: name || undefined,
       nodes: patternNodesPayload,
       edges: patternEdgesPayload,
     });
@@ -122,8 +149,15 @@ export function usePatternCreation({
       // A change of the diagram like any other: one undo step, stored when the diagram is saved.
       const { nodes, edges: currentEdges, takeSnapshot, setNodes, setEdges } = diagramStore.getState();
       const linked = asFirstCopy({ nodes, edges: currentEdges }, origins as FirstCopyOrigins, follows);
+      const renamed = new Map(
+        name ? patternSnapshot.nodes.flatMap((node, index) => (follows(node.data) ? [] : [[node.id, naming.own[index]] as const])) : [],
+      );
       takeSnapshot();
-      setNodes(linked.nodes);
+      setNodes(
+        linked.nodes.map((node) =>
+          renamed.has(node.id) ? { ...node, data: { ...node.data, label: renamed.get(node.id) } } : node,
+        ),
+      );
       setEdges(linked.edges);
     }
     await queryClient.invalidateQueries({
@@ -138,10 +172,12 @@ export function usePatternCreation({
       description: `It is on the Diagrams tab, under Patterns.${projectType === "instance" && !isPatternView ? " The arrow beside it inserts a copy." : ""}`,
     });
   }, [
+    copyName,
     diagramStore,
     firstCopy,
     follows,
     isPatternView,
+    naming,
     patternDescription,
     patternName,
     patternSnapshot,
@@ -167,6 +203,7 @@ export function usePatternCreation({
       setTakes,
     },
     firstCopy,
+    naming,
     handleCreatePattern,
   };
 }

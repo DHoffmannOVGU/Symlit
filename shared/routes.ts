@@ -1015,6 +1015,8 @@ export const api = {
       input: z.object({
         name: z.string().min(1),
         description: z.string().optional(),
+        /** What the saved elements stand for, e.g. "North": the `{name}` of the first copy (F4). */
+        copyName: z.string().trim().max(200).optional(),
         nodes: z.array(z.object({
           nodeId: z.string().min(1),
           type: z.string().min(1),

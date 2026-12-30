@@ -45,6 +45,18 @@ First copy (decided 2026-12-25, #536; tested in `server/patterns.test.ts`,
   that still exists keeps it, and the dialog says so. The new pattern treats
   it like an element bound to a slot (`bound`): never changed or offered
   again, but relationships new in the pattern reach it.
+- **F4** The dialog asks what the drawn elements are called ("North", #517;
+  `shared/copy-names.ts`, optional). The pattern gets `{name}` where that name
+  stands in a part's name, and on the same side of the others (at the end
+  when no part has it); names with `{name}` already are left alone. The first
+  copy's parts take the name, and it is recorded as the copy's `{name}`
+  (`copyName` on create), so an update neither renames them nor leaves
+  `{name}` in new ones. A word that every part begins or ends with is offered,
+  never filled in by itself: it may be a kind ("screw") and not a name.
+- **F5** In a pattern's diagram, a line names the parts without `{name}` when
+  fewer than half lack it, with a button that adds it. Slots, options, shared
+  elements and elements nobody has named yet do not count. Nothing is added
+  silently: a pattern may name only some parts on purpose.
 - **F3** Not asked in a pattern's own diagram, where copies are not updated,
   or when every element follows a pattern already.
 

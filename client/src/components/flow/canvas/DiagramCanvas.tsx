@@ -47,6 +47,7 @@ import { nodeTypes } from "../nodes/nodeTypes";
 import { OverviewEdges } from "./OverviewEdges";
 import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 import { ConnectedCanvasTableMode } from "./CanvasTableMode";
+import { PartsWithoutCopyName } from "./PartsWithoutCopyName";
 import { SelectSeveralHint, useSelectSeveralHint } from "./SelectSeveralHint";
 import { CanvasEdgeCreateMenu } from "./CanvasEdgeCreateMenu";
 import { useInheritedTypeStyles } from "./useInheritedTypeStyles";
@@ -192,6 +193,7 @@ function FlowInner({
     activeModelRules,
     inheritedModelRuleIds,
     configuredRelationTypes,
+    isPatternView,
   } = useDiagramModel();
   const isTableMode = displayMode === "table";
   const selectSeveralHint = useSelectSeveralHint();
@@ -490,6 +492,7 @@ function FlowInner({
           )}
           <CanvasAlignmentGuides guides={alignmentGuides} />
           <BalanceSpaceFrames />
+          {isPatternView && !selectSeveralHint.shown && <PartsWithoutCopyName />}
           {selectSeveralHint.shown && <SelectSeveralHint onClose={selectSeveralHint.close} />}
           {displayNodes.length === 0 && (
             // An empty diagram says how to begin; it lets every click through.

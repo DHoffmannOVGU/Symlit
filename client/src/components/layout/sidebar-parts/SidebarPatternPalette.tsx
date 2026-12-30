@@ -263,7 +263,6 @@ export function SidebarPatternPalette({
                     insert(pattern);
                   }}
                   disabled={!canInsert}
-                  showOnHover
                   data-testid={`button-insert-pattern-${pattern.id}`}
                   className={cn(
                     pattern.from ? "right-1" : "right-7",
