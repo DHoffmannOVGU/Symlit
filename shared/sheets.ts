@@ -4,7 +4,8 @@ import { relationshipNameCheck, unknownRelationshipsIn } from "./unknown-relatio
 import { displayAttributeValue } from "./attribute-values";
 import { forRow, readFormula, type Expr } from "./expression";
 import { formatFormulaValue, isFormulaPending } from "./formula";
-import { closestName } from "./rule-evaluation";
+import { Work } from "./calculation-work";
+import { closestName, LOOKING_FOR_NAMES } from "./closest-name";
 import { entryAttributeName, unfoldedNamed } from "./value-lists";
 import { isCalculatedAttribute, isOfTargetType, RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedElement, type RelatedGraph } from "./related-formula";
 
@@ -268,6 +269,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
   const lower = (name: string | undefined) => (name ?? "").trim().toLowerCase();
   const definedAttributes = new Set(Array.from(known.attributeNames ?? [], lower));
   const unknownRelationship = relationshipNameCheck(graph, known.relationNames);
+  const lookingForNames = new Work(LOOKING_FOR_NAMES);
   const definedRelations = new Set(Array.from(known.relationNames ?? [], lower));
   sheet.levels.forEach((level, index) => {
     const elements = graph.elements.filter((element) => isOf(element, level.type));
@@ -293,7 +295,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
         !graph.relationships.some((relationship) => lower(relationship.name) === lower(name))
       ) {
         const names = [...Array.from(known.relationNames ?? []), ...graph.relationships.map((relationship) => relationship.name)];
-        const suggestion = closestName(name, names.filter((candidate): candidate is string => !!candidate));
+        const suggestion = closestName(name, names.filter((candidate): candidate is string => !!candidate), lookingForNames);
         problem(`${place}: no relationship has that name${suggestion ? ` (did you mean "${suggestion}"?)` : ""}.`);
       }
     }
@@ -309,7 +311,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
       // A relationship nothing has leaves it empty as well (#622).
       if ("formula" in reader) for (const unknown of unknownRelationshipsIn(reader.formula, unknownRelationship)) problem(`Column "${column.header}": ${unknown}.`);
       if (!("attribute" in reader) || has.has(reader.attribute) || definedAttributes.has(reader.attribute)) continue;
-      const suggestion = closestName(reader.attribute, has.values());
+      const suggestion = closestName(reader.attribute, has.values(), lookingForNames);
       problem(`Column "${column.header}": no ${level.type} has an attribute ${column.value.trim()}${suggestion ? ` (did you mean [${suggestion}]?)` : ""}.`);
     }
   });

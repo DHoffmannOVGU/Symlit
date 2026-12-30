@@ -23,7 +23,7 @@ import {
   RelatedCalculator,
   type RelatedGraph,
 } from "./related-formula";
-import { closestName, LOOKING_FOR_NAMES } from "./closest-name";
+import { closestName, lookingIn } from "./closest-name";
 import type { WantedEntry } from "./value-lists";
 import { parseRuleCondition, ruleFromModelCondition } from "./rule-text";
 
@@ -337,14 +337,6 @@ export type UnknownRuleAttribute = { name: string; related: boolean; suggestion:
 
 const FIELD_NAMES = new Set(["name", "type", "description"]);
 const attributeKey = (name: string) => name.trim().toLowerCase();
-
-/** What looking for misspelt names in a model took so far, for all its rules together. */
-const looking = new WeakMap<GraphElement[], Work>();
-function lookingIn(elements: GraphElement[]): Work {
-  const work = looking.get(elements) ?? new Work(LOOKING_FOR_NAMES);
-  looking.set(elements, work);
-  return work;
-}
 
 /**
  * The attributes a rule's condition reads that no element it looks at has

@@ -1022,7 +1022,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     const given = (Array.isArray(values) ? values : []).map(recordOf);
     // An element's formula names its own copies of the type's attributes.
     const typeIds = new Map(given.map((raw) => [text(raw.id), text(recordOf(raw.inheritedFrom).attrId)]));
-    const typeFormula = (raw: Rec) => text(raw.formula).replace(/\[attr:([^\]]+)\]/g, (reference, id: string) => (typeIds.get(id) ? `[attr:${typeIds.get(id)}]` : reference));
+    const typeFormula = (raw: Rec) => text(raw.formula).replace(/\[attr:([^\]]+)(?:\]|$)/g, (reference, id: string) => (reference.endsWith("]") && typeIds.get(id) ? `[attr:${typeIds.get(id)}]` : reference));
     for (const raw of given) {
       const inheritedId = text(recordOf(raw.inheritedFrom).attrId);
       const attribute =

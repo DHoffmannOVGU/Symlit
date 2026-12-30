@@ -11,7 +11,9 @@ import { quoteText } from "./formula";
 import { FormulaUnits } from "./formula-units";
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
 import { isCalculatedAttribute, isOfTargetType, nameAsWritten, type GraphAttribute, type GraphElement, type RelatedCalculator, type RelatedGraph } from "./related-formula";
-import { closestName, ruleConditionOf } from "./rule-evaluation";
+import { Work } from "./calculation-work";
+import { closestName, LOOKING_FOR_NAMES } from "./closest-name";
+import { ruleConditionOf } from "./rule-evaluation";
 
 const key = (text: string) => text.trim().toLowerCase();
 const attributeKeys = (attribute: GraphAttribute) => [key(attribute.name), `attr:${attribute.id}`.toLowerCase()];
@@ -37,7 +39,7 @@ function optionsOf(holders: Iterable<GraphAttribute[] | undefined>): KnownOption
 }
 
 /** Comparisons with a value that the attribute they read cannot have, in words. */
-function impossibleOptions(node: Expr, own: () => KnownOptions, anywhere: () => KnownOptions): string[] {
+function impossibleOptions(node: Expr, own: () => KnownOptions, anywhere: () => KnownOptions, work: Work): string[] {
   return scopedComparisons(node).flatMap(({ node: comparison, related }) => {
     if (comparison.operator !== "equals" && comparison.operator !== "not-equals") return [];
     const sides = [comparison.left, comparison.right];
@@ -46,7 +48,7 @@ function impossibleOptions(node: Expr, own: () => KnownOptions, anywhere: () => 
     if (!reference || !written) return [];
     const known = (related && reference.scope !== "own" ? anywhere() : own()).get(key(reference.name));
     if (!known?.options || known.options.some((option) => key(option) === key(written))) return [];
-    const suggestion = closestName(written, known.options);
+    const suggestion = closestName(written, known.options, work);
     const LISTED = 6;
     const hint = suggestion
       ? `did you mean ${quoteText(suggestion)}?`
@@ -131,6 +133,7 @@ export function comparisonAdviceIssues(
     (known ??= optionsOf([...graph.elements, ...graph.relationships].map((holder) => holder.attributes)));
   const elements = Array.from(new Set(elementIds)).flatMap((id) => calculator.element(id) ?? []);
 
+  const work = new Work(LOOKING_FOR_NAMES);
   const inFormulas: FormulaProblem[] = [];
   for (const element of elements) {
     const own = () => optionsOf([element.attributes]);
@@ -144,7 +147,7 @@ export function comparisonAdviceIssues(
         continue; // invalidFormulaIssues reports it.
       }
       const unused = unusedDefault(node);
-      for (const problem of [...impossibleOptions(node, own, anywhere), ...(unused ? [unused] : [])]) {
+      for (const problem of [...impossibleOptions(node, own, anywhere, work), ...(unused ? [unused] : [])]) {
         inFormulas.push({ attribute: attribute.name, formula, problem, elementId: element.id, elementName: element.name });
       }
     }
@@ -166,7 +169,7 @@ export function comparisonAdviceIssues(
     if (!condition) continue;
     const targets = elements.filter((element) => isOfTargetType(element, rule.targetType ?? "all", graph.typeParents, graph.typeNames));
     if (targets.length === 0) continue;
-    for (const problem of impossibleOptions(condition, () => optionsOf(targets.map((target) => target.attributes)), anywhere)) {
+    for (const problem of impossibleOptions(condition, () => optionsOf(targets.map((target) => target.attributes)), anywhere, work)) {
       issues.push({ type: "node", id: targets[0].id, message: `Rule "${rule.name}" may not be what is meant: ${problem}.` });
     }
     for (const problem of ownTotalAdvice(condition, targets, calculator)) {

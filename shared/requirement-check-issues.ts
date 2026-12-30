@@ -4,7 +4,7 @@ import { frameReferences } from "./expression";
 import { groupedFormulaIssues, type FormulaHolder, type FormulaProblem, type ValidationIssue } from "./model-validation";
 import { ENDS_OUTSIDE, nameAsWritten, type RelatedCalculator, type RelatedGraph } from "./related-formula";
 import { evaluateCheck, givenRelationship, readCheck, relationshipText, type CheckedElement, type CheckResult } from "./requirement-check";
-import { closestName } from "./closest-name";
+import { closestName, lookingIn } from "./closest-name";
 
 const LISTED = 5;
 const listed = (found: CheckedElement[], text: (one: CheckedElement) => string) =>
@@ -103,7 +103,7 @@ export function requirementCheckIssues(
           if (!given) break;
           known ??= [...graph.relationships.map((relationship) => relationship.name), ...Array.from(relationNames, (relation) => relation ?? "")].filter((each) => each.trim());
           if (known.some((each) => each.trim().toLowerCase() === given.relationship.toLowerCase())) break;
-          const close = closestName(given.relationship, known);
+          const close = closestName(given.relationship, known, lookingIn(calculator));
           say(`The ${which} of "${name}" cannot be used: it is read on the elements of ${relationshipText(given)}, but no relationship is named that.${close ? ` Did you mean "${close}"?` : ""}`);
           break;
         }

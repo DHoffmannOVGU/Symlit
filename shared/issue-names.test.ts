@@ -24,3 +24,14 @@ test("what is not there any more, and an issue without ids, stay as they are", (
   assert.equal(said("[attr:gone] is empty"), "[attr:gone] is empty");
   assert.equal(said("No attribute [mass]"), "No attribute [mass]");
 });
+
+test("many ids in one issue, or one that is not closed, take no time", () => {
+  const started = performance.now();
+  const open = "[attr:".repeat(200_000);
+  assert.equal(said(open), open);
+  const gone = Array.from({ length: 50_000 }, (_, index) => `[attr:gone_${index}] "rel:gone_${index}"`).join(" ");
+  const attributes = Array.from({ length: 50_000 }, (_, index) => ({ id: `attr_${index}`, name: "x" }));
+  const large = { ...graph!, elements: [{ id: "a", name: "A", attributes }] } as typeof graph;
+  assert.equal(issuesByName([{ type: "node", id: "a", message: gone } as ValidationIssue], large)[0].message, gone);
+  assert.ok(performance.now() - started < 3_000);
+});

@@ -57,3 +57,13 @@ test("a stored reference to a relationship is not read as a name", () => {
   assert.equal(relationshipNameCheck(graphWith(""))({ relationship: "rel:abc" }), null);
   assert.equal(relationshipNameCheck(graphWith(""))({ relationship: null }), null);
 });
+
+test("looking for what was meant stays within a limit, however many names are unknown", () => {
+  const letters = "abcdefghijklmnopqrst".repeat(3);
+  const relationships = Array.from({ length: 5_000 }, (_, index) => ({ id: `r${index}`, source: "a", target: "b", name: `${letters}${index}` }));
+  const check = relationshipNameCheck({ relationships } as unknown as Parameters<typeof relationshipNameCheck>[0]);
+  assert.match(check({ relationship: `${letters}x` })!, /did you mean/);
+  const started = performance.now();
+  for (let index = 0; index < 1_000; index += 1) assert.match(check({ relationship: `zzz${index}${letters}` })!, /^no relationship is named/);
+  assert.ok(performance.now() - started < 5_000);
+});

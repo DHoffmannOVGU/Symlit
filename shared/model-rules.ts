@@ -25,6 +25,7 @@ import {
   unknownRuleAttributes,
   type RuleBlocker,
 } from "./rule-evaluation";
+import { lookingIn } from "./closest-name";
 import type { Expr } from "./expression";
 import { remapRuleIds } from "./rule-text";
 import { sameCalculation } from "./same-calculation";
@@ -452,7 +453,7 @@ export function unknownRuleTargetIssues(
     const id = byId ? target.slice(NODE_TARGET_PREFIX.length) : target;
     if (graph.typeNames!.has(id) || kinds.has(lower(id)) || (!byId && typeNames.has(lower(id)))) return [];
     if (graph.elements.some((element) => isOfTargetType(element, target, graph.typeParents, graph.typeNames))) return [];
-    const suggestion = byId ? null : closestName(id, graph.typeNames!.values());
+    const suggestion = byId ? null : closestName(id, graph.typeNames!.values(), lookingIn(graph.elements));
     const why = byId
       ? "looks at a type that no longer exists: it checks nothing. Choose its type again."
       : relationNames.has(lower(id))

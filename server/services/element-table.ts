@@ -36,6 +36,14 @@ function cellOf(attribute: StoredAttribute): Cell {
   return Number.isFinite(number) ? number : text;
 }
 
+/** More than this takes the server too much memory; Excel opens a table of that size slowly. */
+const MAX_CELLS = 1_000_000;
+
+/** The table would have more cells than can be written. */
+export class TableTooLargeError extends Error {
+  readonly status = 400;
+}
+
 export interface AttributeColumns {
   headings: string[];
   cells: (data: unknown) => Cell[];
@@ -46,6 +54,8 @@ export function attributeColumns(elements: Array<{ data?: unknown }>, taken: str
   const keyOf = ({ name, unit }: StoredAttribute) => JSON.stringify([(name ?? "").trim().toLowerCase(), (unit ?? "").trim()]);
   const used = new Set(taken.map((heading) => heading.toLowerCase()));
   const headings = new Map<string, string>();
+  /** How often a heading was wanted, so that the next one is not looked for from the start. */
+  const wanted = new Map<string, number>();
   for (const { data } of elements) {
     for (const attribute of attributesOf(data)) {
       const name = (attribute.name ?? "").trim();
@@ -54,10 +64,15 @@ export function attributeColumns(elements: Array<{ data?: unknown }>, taken: str
       const unit = (attribute.unit ?? "").trim();
       const plain = unit ? `${name} (${unit})` : name;
       let heading = plain;
-      for (let count = 1; used.has(heading.toLowerCase()); count += 1) heading = `${plain} (attribute${count > 1 ? ` ${count}` : ""})`;
+      let count = wanted.get(plain.toLowerCase()) ?? 1;
+      for (; used.has(heading.toLowerCase()); count += 1) heading = `${plain} (attribute${count > 1 ? ` ${count}` : ""})`;
+      wanted.set(plain.toLowerCase(), count);
       used.add(heading.toLowerCase());
       headings.set(key, heading);
     }
+  }
+  if (elements.length * headings.size > MAX_CELLS) {
+    throw new TableTooLargeError(`A table of ${elements.length} elements and ${headings.size} different attributes is too large. Export fewer diagrams at once, or the project as JSON.`);
   }
   const keys = Array.from(headings.keys());
   return {
