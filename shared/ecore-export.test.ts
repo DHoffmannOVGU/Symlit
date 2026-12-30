@@ -85,10 +85,10 @@ test("a model becomes XMI whose elements are instances of the exported classes",
   assert.match(xmi, /<linetypes:Part xmi:id="p1" name="Bracket" mass="0.2"\/>/);
   // A relationship's values: an object of its link class, naming both ends (#64).
   assert.match(xmi, /<linetypes:MachineProcessesLink xmi:id="e2" source="m1" target="p1" rate="12"\/>/);
-  // What the metamodel does not define is counted, not exported.
+  // What the metamodel does not define is counted, and kept for Symlit alone.
   assert.match(xmi, /1 element\(s\) without a type of the metamodel are written as Element/);
   assert.match(xmi, /1 value\(s\) without an attribute/);
-  assert.match(xmi, /1 relationship\(s\) that the metamodel does not define were left out/);
+  assert.match(xmi, /1 relationship\(s\) that the metamodel does not define are in the annotations at the end/);
   assert.match(xmi, /<linetypes:Element xmi:id="loose" name="Sketch"\/>/);
 });
 

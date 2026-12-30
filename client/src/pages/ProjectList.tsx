@@ -583,12 +583,13 @@ export default function ProjectList() {
   /** An Ecore model, a model as XMI, or both (the XMI's metamodel). */
   const handleEcoreImport = async (files: File[]) => {
     const ecoreFile = files.find((file) => /\.ecore$/i.test(file.name));
-    const xmiFile = files.find((file) => /\.xmi$/i.test(file.name));
+    // EMF gives the models of a metamodel an ending of their own (`city.library`): beside an Ecore file, any other is one.
+    const xmiFile = files.find((file) => /\.xmi$/i.test(file.name)) ?? files.find((file) => ecoreFile && !/\.(ecore|json)$/i.test(file.name));
     try {
       const result = await importEcore.mutateAsync({
         ecore: ecoreFile ? await ecoreFile.text() : undefined,
         xmi: xmiFile ? await xmiFile.text() : undefined,
-        name: xmiFile ? xmiFile.name.replace(/\.xmi$/i, "").replace(/_/g, " ") : undefined,
+        name: xmiFile ? xmiFile.name.replace(/\.[^.]+$/, "").replace(/_/g, " ") : undefined,
       });
       const extra = result.createdProjects - 1;
       toast({
@@ -862,7 +863,7 @@ export default function ProjectList() {
             <input
               ref={importInputRef}
               type="file"
-              accept="application/json,.json,.ecore,.xmi"
+              accept="application/json,.json,.ecore,.xmi,.xml"
               multiple
               className="hidden"
               aria-label="Project file to import"

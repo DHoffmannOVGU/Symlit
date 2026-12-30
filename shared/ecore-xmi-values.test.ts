@@ -59,7 +59,7 @@ const modelOf = (nodes: object[], edges: object[] = []) =>
 const read = (xmi: string) => {
   const { nodes, edges } = xmiToProjectFile(xmi, metamodelToEcore(metamodel), "M4").file.views![0] as unknown as {
     nodes: Array<{ id: string; data: { attributes: Array<{ name: string; value: string; formula?: string }> } }>;
-    edges: Array<{ source: string; target: string }>;
+    edges: Array<{ source: string; target: string; data?: { attributes?: Array<{ value: string }> } }>;
   };
   return { valueOf: (id: string, name: string) => nodes.find((node) => node.id === id)!.data.attributes.find((entry) => entry.name === name)!, edges };
 };
@@ -81,18 +81,23 @@ test("a value that is not written at all is still the type's start value, as in 
   assert.equal(read(xmi).valueOf("Orientkaj", "length").value, "64");
 });
 
-test("a reference names an element once, and says how many relationships that leaves out", () => {
+test("a reference names an element once; a second relationship to it is still told", () => {
   const nodes = [station("a", {}), station("b", {})];
   const twice = modelToXmi(modelOf(nodes, [relationship("e1", "next", "a", "b"), relationship("e2", "next", "a", "b")]), [metamodel]);
   assert.match(twice, / next="b"/);
-  assert.match(twice, /<!-- 1 relationship\(s\) were left out: a reference names each element once. -->/);
+  assert.match(twice, /<!-- 1 relationship\(s\) are in the annotations at the end, which only Symlit reads: a reference names each element once. -->/);
+  assert.deepEqual(read(twice).edges.map(({ source, target }) => [source, target]), [["a", "b"], ["a", "b"]]);
 
   // With values of its own, the second one is still told: by its link object.
   const minutes = (value: string) => [attribute("minutes", "number", value)];
   const walks = modelToXmi(modelOf(nodes, [relationship("e1", "walk", "a", "b", minutes("4")), relationship("e2", "walk", "a", "b", minutes("7"))]), [metamodel]);
   assert.match(walks, / walk="b"/);
   assert.equal(walks.match(/WalkLink /g)?.length, 2);
-  assert.doesNotMatch(walks, /left out/);
+  assert.doesNotMatch(walks, /1 relationship\(s\)/);
+  // Both come back with their own value (#602), also from a file without Symlit's annotations.
+  for (const xmi of [walks, walks.replace(/<ecore:EAnnotation[\s\S]*<\/ecore:EAnnotation>/, "")]) {
+    assert.deepEqual(read(xmi).edges.map(({ data }) => data!.attributes!.map(({ value }) => value)), [["4"], ["7"]]);
+  }
 });
 
 test("an id with a space can be referred to", () => {
