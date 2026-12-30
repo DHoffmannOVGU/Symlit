@@ -402,7 +402,7 @@ test("a mistake in a formula says what is wrong", () => {
   assert.match(formula("if([a] > 1, 2)"), /if takes a condition and two values/);
   assert.match(formula("if()"), /if takes a condition and two values/);
   assert.match(formula("if([a] > 1, 2, 3, 4)"), /if takes a condition and two values/);
-  assert.match(formula("own 5"), /After own comes an attribute in square brackets, name, type or description/);
+  assert.match(formula("own 5"), /After own comes an attribute in square brackets, name, type, description or instances/);
 
   assert.match(formula('sum(of "consists of")'), /sum needs a value before "of"/);
   assert.match(formula("sum([mass] of consists)"), /After "of" comes a relationship's name in quotes/);

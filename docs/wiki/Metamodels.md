@@ -483,6 +483,18 @@ gets a `quantity` of its own.
 - `sum([quantity] * [mass] of "consists of")` takes the quantity from each relationship and the mass
   from each part. A number attribute named `quantity` also shows on the line as "×165", so one
   element can stand for many identical ones; `sum([quantity] of "consists of")` counts them.
+- `sum([power] * instances of "cools")` counts them over any other relationship: `instances` is how many the
+  related element stands for in the whole model, 116 for a rack its module consists of ×116.
+  - It multiplies the quantities down the levels (2 axles with 2 wheels each make 4 wheels) and adds up over
+    several wholes (×3 in one and ×2 in another make 5). Only compositions and aggregations count. An element
+    that is part of nothing is one, and so is a part whose one relationship has no `quantity`.
+  - Part of several wholes, each relationship needs a `quantity`: without it there is no telling whether the
+    wholes share one or have one each, so the value stays empty and Validate says why. A share that is counted
+    in another whole already gets the quantity 0.
+  - `own instances` is how many the formula's own element stands for. Where a pump stands in each of 10 racks,
+    `sum([power] * instances of "cools") / own instances` is what one pump cools.
+  - Under the formula, the editor lists the related elements with their number: *Rack A ×116, Rack B ×9*.
+  - Rules read it too: `instances > 100`.
 - `any of "is provided by" where [fulfilment degree] >= 0.8` (a rule) checks the relationships' values.
 
 ## Model rules and pattern libraries

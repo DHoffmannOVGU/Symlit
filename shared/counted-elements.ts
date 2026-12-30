@@ -1,4 +1,4 @@
-import { pathExpressions, readFormula, readOptionsOf, scopedReferences, type AggregateExpr, type Expr } from "./expression";
+import { pathExpressions, pathsReadingInstances, printExpression, readFormula, readOptionsOf, scopedReferences, type AggregateExpr, type Expr } from "./expression";
 import { groupedFormulaIssues, type FormulaProblem, type ValidationIssue } from "./model-validation";
 import {
   isCalculatedAttribute,
@@ -6,15 +6,11 @@ import {
   resolveAttributeReference,
   type GraphAttribute,
   type GraphElement,
-  type GraphRelationship,
   type RelatedCalculator,
   type RelatedElement,
   type RelatedGraph,
 } from "./related-formula";
-import { quantityLabel, relationshipQuantity } from "./relationships";
-
-/** The relationship a whole is made of its parts by: its quantity says how many the part stands for (#49). */
-const isPartOf = (relationship: GraphRelationship) => relationship.kind === "composition" || relationship.kind === "aggregation";
+import { leadsToPart, quantityLabel, relationshipQuantity } from "./relationships";
 
 /** The numbers a value is made from: the named attributes of a related element and of the relationship to it, and what those are calculated from. */
 function numbersRead(calculator: RelatedCalculator, related: RelatedElement, names: string[]): Set<number> {
@@ -47,6 +43,20 @@ function numbersRead(calculator: RelatedCalculator, related: RelatedElement, nam
   return numbers;
 }
 
+/** How many an element stands for; null when that cannot be told. */
+function instancesOrNull(calculator: RelatedCalculator, id: string): number | null {
+  try {
+    return calculator.instancesOf(id);
+  } catch {
+    return null;
+  }
+}
+
+/** The aggregate with each value times how many its element stands for; `shared`: per one of the formula's own element, which stands for many too. */
+const timesInstances = (aggregate: AggregateExpr, shared: boolean) =>
+  printExpression({ ...aggregate, value: { kind: "binary", operator: "*", left: aggregate.value!, right: { kind: "instances", scope: "focus" } } }) +
+  (shared ? " / own instances" : "");
+
 /**
  * Aggregates that add up elements standing for many as if they were one
  * (#316): "Booster rack ×116" on the relationship to its whole, and a cooling
@@ -55,8 +65,8 @@ function numbersRead(calculator: RelatedCalculator, related: RelatedElement, nam
  *
  * A quantity both ends share says nothing (a pump and the board it cools in
  * the same rack ×116). What already takes the number into account is left
- * alone: a relationship with a quantity of its own, a formula that reads one,
- * or a value calculated with that very number ([installed] * [rate per unit]).
+ * alone: a relationship with a quantity of its own, a formula that reads one
+ * or multiplies by `instances`, or a value calculated with that very number ([installed] * [rate per unit]).
  *
  * `along "consists of"` reaches the parts of the parts, but not how many of
  * each there are, so there the parts themselves are looked at too (#147).
@@ -69,7 +79,7 @@ export function uncountedElementIssues(
   const wholes = new Map<string, Array<{ whole: string; key: string; quantity: number }>>();
   let counted = false;
   for (const relationship of graph.relationships) {
-    if (!isPartOf(relationship)) continue;
+    if (!leadsToPart(relationship)) continue;
     const quantity = relationshipQuantity(relationship) ?? 1;
     if (quantity > 1) counted = true;
     const above = wholes.get(relationship.target) ?? [];
@@ -101,7 +111,6 @@ export function uncountedElementIssues(
   };
 
   const problems: FormulaProblem[] = [];
-  const alongProblems: FormulaProblem[] = [];
   for (const id of Array.from(new Set(elementIds))) {
     const element = calculator.element(id);
     for (const attribute of element?.attributes ?? []) {
@@ -114,10 +123,11 @@ export function uncountedElementIssues(
         continue; // invalidFormulaIssues reports it.
       }
       const references = scopedReferences(node);
+      const countsInstances = pathsReadingInstances(node);
       const readsQuantity = (aggregate: AggregateExpr) =>
         references.some((reference) => reference.within === aggregate && /quantity|count/i.test(reference.name));
       for (const { node: aggregate, nested } of pathExpressions(node)) {
-        if (nested || aggregate.kind !== "aggregate" || aggregate.fn !== "sum" || readsQuantity(aggregate)) continue;
+        if (nested || aggregate.kind !== "aggregate" || aggregate.fn !== "sum" || readsQuantity(aggregate) || countsInstances.has(aggregate)) continue;
         const own = factorsOf(id);
         const { selector } = aggregate.path[0];
         for (const related of calculator.related(id, selector)) {
@@ -129,11 +139,20 @@ export function uncountedElementIssues(
           if (many.length === 0) continue;
           const product = many.reduce((total, [, quantity]) => total * quantity, 1);
           const numbers = numbersRead(calculator, related, references.filter((reference) => reference.within === aggregate).map((reference) => reference.name));
-          if (numbers.has(product) || many.some(([, quantity]) => numbers.has(quantity))) continue;
-          (selector.along ? alongProblems : problems).push({
+          const instances = instancesOrNull(calculator, related.id);
+          // What both ends share is not the factor: only without that is it how many there are.
+          const stands = own.size === 0 && instances !== null ? instances : product;
+          if (numbers.has(product) || numbers.has(stands) || many.some(([, quantity]) => numbers.has(quantity))) continue;
+          problems.push({
             attribute: nameAsWritten(attribute),
             formula,
-            problem: `${related.name || "an element"} stands for ${quantityLabel(product)} in its whole, and is added up once`,
+            problem: `${related.name || "an element"} stands for ${quantityLabel(stands)} in its whole, and is added up once. ${
+              selector.along
+                ? '"along" takes each element once and cannot read quantities; to count them, let each level add up the one below: [mass] + sum([quantity] * [total mass] of "consists of")'
+                : instances === null
+                  ? "If it means all of them, give the relationship a quantity and multiply by it"
+                  : `If it means all of them, multiply by how many there are: ${timesInstances(aggregate, own.size > 0)}`
+            }`,
             elementId: id,
             elementName: element!.name,
           });
@@ -142,16 +161,5 @@ export function uncountedElementIssues(
       }
     }
   }
-  return [
-    ...groupedFormulaIssues(
-      problems,
-      (group) =>
-        `"${group.attribute}" ${group.where} may be too small: ${group.problem}. If it means all of them, give the relationship a quantity and multiply by it. Formula: ${group.formula}`,
-    ),
-    ...groupedFormulaIssues(
-      alongProblems,
-      (group) =>
-        `"${group.attribute}" ${group.where} may be too small: ${group.problem}. "along" takes each element once and cannot read quantities; to count them, let each level add up the one below: [mass] + sum([quantity] * [total mass] of "consists of"). Formula: ${group.formula}`,
-    ),
-  ];
+  return groupedFormulaIssues(problems, (group) => `"${group.attribute}" ${group.where} may be too small: ${group.problem}. Formula: ${group.formula}`);
 }

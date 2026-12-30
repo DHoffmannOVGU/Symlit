@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Sums count quantities over any relationship** (#316): `instances` in a formula or rule is how many an element
+  stands for, from the quantities on the relationships to its wholes: `sum([power] * instances of "cools")` adds up
+  116 racks where the rack is drawn once. `own instances` is the formula's own element's number. Validate suggests it
+  where a sum counts such an element once. Existing formulas give the same results.
 - **Import can use a metamodel you have** (#58): when a file brings a metamodel that is in the workspace
   already, Symlit asks whether to use yours or add a copy, so that models imported one by one share types,
   patterns and rules. If yours differs, the message says in what. API: `POST /api/projects/import/check`,

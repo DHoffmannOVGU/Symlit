@@ -158,7 +158,8 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
 - in a metamodel, that no entered attribute takes the place of one the type inherits as a
   calculation; its elements would hold, and the rules read, whatever is entered,
 - that no formula adds up an element once that stands for many (`×116` on the relationship to its
-  whole) over a relationship that does not say how many,
+  whole) over a relationship that does not say how many; the message gives the formula that counts them all, with
+  [`instances`](Metamodels#calculated-over-related-elements),
 - that a formula which looks for an element by its name (`where name = own [doing]`) can find one: a name that
   no element of the model has, misspelt in a Table or changed since, would count as 0. Over a time span the first
   moment it happens is named,
