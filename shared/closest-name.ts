@@ -9,6 +9,14 @@ const keyOf = (name: string) => name.trim().toLowerCase();
 /** What looking for names may do altogether, in steps: 500 misspelt names of 10 letters among 1,000 take a third. */
 export const LOOKING_FOR_NAMES = 1_000_000;
 
+/** What looking for names took so far for one model: the same `about` (its elements, its calculator) shares one limit. */
+const looking = new WeakMap<object, Work>();
+export function lookingIn(about: object): Work {
+  const work = looking.get(about) ?? new Work(LOOKING_FOR_NAMES);
+  looking.set(about, work);
+  return work;
+}
+
 /** The number of single-letter edits between two names (for "did you mean"), or Infinity when it is more than `most`. */
 function editDistance(a: string, b: string, most: number): number {
   if (Math.abs(a.length - b.length) > most) return Infinity;
@@ -38,6 +46,7 @@ export function closestName(name: string, known: Iterable<string>, work = new Wo
   if (key.length > LONGEST_NAME) return null;
   const most = Math.max(1, Math.floor(key.length / 4));
   return unlessTooMuch(() => {
+    work.spend(); // Before the names are gone through: they are many, too.
     let best: { name: string; distance: number } | null = null;
     for (const candidate of Array.from(known)) {
       const other = keyOf(candidate);

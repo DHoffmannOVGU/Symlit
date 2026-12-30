@@ -545,6 +545,8 @@
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time
   can reach the limit: 50 tanks in a row over 24 steps are calculated, 100 are not.
+- **Lists of elements as CSV or Excel** have at most a million cells; a larger one says to export fewer diagrams or JSON.
+  Validate also answers sooner in large models where many names are not found.
 - Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
   drawn in the usual colour again.
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an

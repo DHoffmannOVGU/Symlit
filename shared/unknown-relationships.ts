@@ -4,7 +4,8 @@
  * lines have no label, and without a word it passes for a rule that is
  * followed.
  */
-import { closestName } from "./closest-name";
+import { Work } from "./calculation-work";
+import { closestName, LOOKING_FOR_NAMES } from "./closest-name";
 import type { ModelRule } from "./contracts";
 import { namedSelectors, type Expr } from "./expression";
 import type { ValidationIssue } from "./model-validation";
@@ -18,10 +19,18 @@ export function relationshipNameCheck(graph: Pick<RelatedGraph, "relationships">
   const names = [...Array.from(relationNames), ...graph.relationships.map(({ name }) => name)].filter((name): name is string => !!name?.trim());
   const known = new Set(names.map(lower));
   const unlabelled = graph.relationships.filter(({ name }) => !name.trim()).length;
+  // Many formulas name the same relationship, and all that ask share one limit.
+  const work = new Work(LOOKING_FOR_NAMES);
+  const suggestions = new Map<string, string | null>();
+  const suggestionFor = (name: string) => {
+    const suggestion = suggestions.has(name) ? suggestions.get(name)! : closestName(name, names, work);
+    suggestions.set(name, suggestion);
+    return suggestion;
+  };
   return ({ relationship, direction }: { relationship: string | null; direction?: string }): string | null => {
     const name = relationship?.trim() ?? "";
     if (!name || name.startsWith("rel:") || known.has(lower(name))) return null;
-    const suggestion = closestName(name, names);
+    const suggestion = suggestionFor(name);
     const all = `of all ${direction === "incoming" ? "incoming" : "outgoing"}`;
     const why = suggestion
       ? `did you mean "${suggestion}"?`

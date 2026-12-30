@@ -30,7 +30,7 @@ import {
   type RelatedCalculator,
   type RelatedElement,
 } from "./related-formula";
-import { closestName } from "./closest-name";
+import { closestName, lookingIn } from "./closest-name";
 
 /** Which relationship leads from a requirement to the elements its check is read on. */
 export interface CheckRelationship {
@@ -208,7 +208,7 @@ export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphE
       if (reference.scope === "source" || reference.scope === "target") problems.push(ENDS_OUTSIDE);
       else if (reference.scope === "own") {
         if (named(reference, requirement)) continue;
-        const close = closestName(name, requirement.attributes.map(nameAsWritten));
+        const close = closestName(name, requirement.attributes.map(nameAsWritten), lookingIn(calculator));
         problems.push(`the requirement has no attribute "${name}"${close ? `. Did you mean own [${close}]?` : ""}`);
       } else if (foci.length > 0 && !(within && readsField(within, reference)) && !foci.some((focus) => named(reference, focus))) {
         const whose = foci.length === 1 ? nameOf(foci[0]) : within && !followed(within) ? `none of the ${foci.length} related elements` : `none of the ${foci.length} elements that satisfy it`;
@@ -216,7 +216,7 @@ export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphE
           problems.push(`${foci.length === 1 ? `the relationship to ${whose}` : "none of the relationships to them"} has ${foci.length === 1 ? "no" : "an"} attribute "${name}"`);
           continue;
         }
-        const close = closestName(name, foci.flatMap((focus) => focus.attributes.map(nameAsWritten)));
+        const close = closestName(name, foci.flatMap((focus) => focus.attributes.map(nameAsWritten)), lookingIn(calculator));
         const ownOne = requirement.attributes.find((candidate) => nameAsWritten(candidate).trim().toLowerCase() === name.toLowerCase());
         const advice = close ? `. Did you mean [${close}]?` : ownOne ? `. Did you mean own [${nameAsWritten(ownOne)}], the requirement's?` : "";
         problems.push(`${whose} has ${foci.length === 1 ? "no" : "an"} attribute "${name}"${advice}`);
