@@ -76,7 +76,7 @@ const LESSONS: TutorialLesson[] = [
   {
     id: "attribute-types",
     title: "Attributes have types",
-    goal: "tell the attribute types apart and fill in a number, a choice between options and a Yes/No value",
+    goal: "tell the kinds of attribute apart and fill in a number, a choice between options and a Yes/No value",
     why:
       "To find the print job that loses money, its cost has to be worked out from what is known about it: what it is made of, how heavy it is, how long it prints, what the customer pays. Each of these is an attribute, and its type decides how the value is entered and what can be done with it later: only numbers can be calculated with.",
     steps: [
@@ -86,7 +86,7 @@ const LESSONS: TutorialLesson[] = [
         instruction:
           "You are in the metamodel Quote types. Double-click the type Print job and read its five attributes: each line shows the name and, in grey, the type.",
         hint: "material is a Choice: one of PLA, PETG or ABS. rush order is Yes/No. mass, print time and price are Numbers, each with a unit.",
-        done: "Five attributes, three types: a Choice between fixed options, Yes/No for a fact that is true or not, Number for a quantity with a unit. Press Cancel to close the editor.",
+        done: "Five attributes, three kinds: a Choice between fixed options, Yes/No for a fact that is true or not, Number for a quantity with a unit. Press Cancel to close the editor.",
         scope: "metamodel",
         check: (state) => editing(state, "Print job"),
         highlight: [JOB_TYPE],
@@ -121,7 +121,7 @@ const LESSONS: TutorialLesson[] = [
       },
     ],
     question: {
-      prompt: "Filament comes in black, white or red. Which attribute type fits the colour?",
+      prompt: "Filament comes in black, white or red. Which kind of attribute fits the colour?",
       options: [
         { text: "Text", feedback: "Text accepts anything, also Black, blak and dark. A rule or a filter cannot rely on it." },
         { text: "Choice", correct: true, feedback: "Right. A fixed set of options is a Choice: quick to enter and always spelled the same." },
@@ -134,7 +134,7 @@ const LESSONS: TutorialLesson[] = [
     title: "A first formula",
     goal: "give a type a default value and an attribute that is calculated from others",
     why:
-      "What does a job cost to make? The printer costs 4 € for every hour it runs, so the machine cost is the print time multiplied by that rate. Nobody should work this out by hand for every job. An attribute of the type Derived Formula calculates it, and because it is defined on the type, every print job gets it.",
+      "What does a job cost to make? The printer costs 4 € for every hour it runs, so the machine cost is the print time multiplied by that rate. Nobody should work this out by hand for every job. An attribute of the kind Derived Formula calculates it, and because it is defined on the type, every print job gets it.",
     steps: [
       {
         id: "add-rate",
@@ -153,7 +153,7 @@ const LESSONS: TutorialLesson[] = [
         id: "add-machine-cost",
         title: "Calculate the machine cost",
         instruction:
-          "Open Print job again and add an attribute named machine cost. Set its Type to Derived Formula and enter the formula [print time] * [machine rate]. First guess: what can the type calculate, when no print time is filled in on it? Look at the Calculated Value, then press Add attribute and Apply.",
+          "Open Print job again and add an attribute named machine cost. Set its Kind to Derived Formula and enter the formula [print time] * [machine rate]. First guess: what can the type calculate, when no print time is filled in on it? Look at the Calculated Value, then press Add attribute and Apply.",
         hint: "Other attributes are referred to by their name in square brackets; typing [ offers the names. A formula can use + - * / and parentheses, numbers written with a point (0.5), and functions such as max or round.",
         done: "The Calculated Value says it cannot be calculated yet: the type has no print time. That is as it should be. The type holds the formula; each job will supply its own print time.",
         scope: "metamodel",

@@ -7,7 +7,7 @@ can be sorted.
 
 **New project** asks what you want to do, and nothing is chosen until you say so: a **metamodel** says which types of
 things there are, a **model** holds the things themselves. Then it asks for the name. A model also asks which metamodel its types come from (the
-built-in types if none). A metamodel offers every kind and relationship type unless you narrow
+built-in types if none). A metamodel offers every kind of type and relationship unless you narrow
 them. The description is added later with **Edit** on the project's card.
 
 While there is nothing to continue yet, the project list leads with the first tutorial and, beside

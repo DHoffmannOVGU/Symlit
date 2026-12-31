@@ -303,7 +303,7 @@ export function relationPairIssues(
 export const RELATION_PAIR_ISSUE_TEXT: Record<RelationPairIssue, string> = {
   "ends-differ": "the other ends are not the same concept",
   "opposite-direction": "opposite direction",
-  "kind-differs": "different relationship type",
+  "kind-differs": "different kind of relationship",
 };
 
 /**

@@ -70,13 +70,13 @@ test("reports missing instance types and unknown type references", () => {
   assert.deepEqual(
     issues.map(({ id, message }) => ({ id, message })),
     [
-      { id: "untyped", message: 'Node "Untyped" has no type selected.' },
+      { id: "untyped", message: 'Element "Untyped" has no type selected.' },
       {
         id: "stale",
-        message: `Node "Stale" references missing type "removed-type". ${gone}`,
+        message: `Element "Stale" references missing type "removed-type". ${gone}`,
       },
       // By the name it had, not its id (#491).
-      { id: "named", message: `Node "New Tank 1" references missing type "Tank". ${gone}` },
+      { id: "named", message: `Element "New Tank 1" references missing type "Tank". ${gone}` },
     ],
   );
 });
@@ -120,15 +120,15 @@ test("reports missing endpoints, unsupported relations, and invalid labels", () 
     [
       {
         id: "missing-target",
-        message: 'Edge "missing-target" references a missing target "gone" node.',
+        message: 'Relationship "missing-target" references a missing element: target "gone".',
       },
       {
         id: "wrong-kind",
-        message: 'Edge "observes" is not allowed for Component → Sensor.',
+        message: 'Relationship "observes" is not allowed for Component → Sensor.',
       },
       {
         id: "wrong-label",
-        message: 'Edge "controls" has an invalid label. Allowed: observes.',
+        message: 'Relationship "controls" has an invalid label. Allowed: observes.',
       },
     ],
   );
@@ -226,9 +226,9 @@ test("reports elements with too few or too many relationships for their multipli
   assert.deepEqual(
     issues.map((issue) => [issue.id, issue.message]),
     [
-      ["base", `Node "base" has 3 "PP' relation" to Process, allows at most 2 (multiplicity 1..2).`],
-      ["extra", `Node "extra" has 0 "PP' relation" to Process, needs at least 1 (multiplicity 1..2).`],
-      ["rotating", `Node "rotating" has 1 "PP' relation" from Product, needs at least 2 (multiplicity 2..*).`],
+      ["base", `Element "base" has 3 "PP' relation" to Process, allows at most 2 (multiplicity 1..2).`],
+      ["extra", `Element "extra" has 0 "PP' relation" to Process, needs at least 1 (multiplicity 1..2).`],
+      ["rotating", `Element "rotating" has 1 "PP' relation" from Product, needs at least 2 (multiplicity 2..*).`],
     ],
   );
   assert.deepEqual(issues[2].relatedNodeIds, ["base"]);
@@ -311,7 +311,7 @@ test("multiplicities count the relationships of all the model's diagrams, each o
   const short = validateInstanceModel(diagram, ppMetamodel, { ...whole, edges: whole.edges.filter((edge) => edge.id !== "d") });
   assert.deepEqual(
     short.map((issue) => [issue.id, issue.message]),
-    [["glossing", `Node "glossing" has 1 "PP' relation" from Product, needs at least 2 (multiplicity 2..*).`]],
+    [["glossing", `Element "glossing" has 1 "PP' relation" from Product, needs at least 2 (multiplicity 2..*).`]],
   );
   assert.deepEqual(short[0].relatedNodeIds, ["extra"]);
   // Only elements of the open diagram are reported: "baking" (1 product) is not shown here.
@@ -340,9 +340,9 @@ test("reports list, multiselect and date values the attribute cannot hold (#150)
 
   assert.deepEqual(messages([grade("elevated"), zones('["1","2"]'), opened("2019-09-29"), grade("")]), []);
   assert.deepEqual(messages([grade("subway"), zones('["2","5"]'), opened("2030-13-45")]), [
-    'Node "Probe": "grade" holds "subway", which is not one of its options (underground, elevated, at grade). Rules and formulas cannot use it: choose from the options, or add it as an option to the type.',
-    'Node "Probe": "zones" holds "5", which is not one of its options (1, 2, 3, 4). Rules and formulas cannot use it: choose from the options, or add it as an option to the type.',
-    'Node "Probe": "opened" holds "2030-13-45", which is not a valid date (write it as YYYY-MM-DD). Rules and formulas cannot use it: enter a valid date.',
+    'Element "Probe": "grade" holds "subway", which is not one of its options (underground, elevated, at grade). Rules and formulas cannot use it: choose from the options, or add it as an option to the type.',
+    'Element "Probe": "zones" holds "5", which is not one of its options (1, 2, 3, 4). Rules and formulas cannot use it: choose from the options, or add it as an option to the type.',
+    'Element "Probe": "opened" holds "2030-13-45", which is not a valid date (write it as YYYY-MM-DD). Rules and formulas cannot use it: enter a valid date.',
   ]);
   // February has no 30th.
   assert.equal(messages([zones(""), opened("2022-02-30")]).length, 1);
@@ -358,7 +358,7 @@ test("a relationship drawn the wrong way round is told the direction there is (#
   });
   assert.equal(
     validateInstanceModel(line("sensor", "component"), metamodel)[0].message,
-    'Edge "unnamed" is not allowed for Sensor → Component. The metamodel has "observes" the other way round, Component → Sensor: reverse it.',
+    'Relationship "unnamed" is not allowed for Sensor → Component. The metamodel has "observes" the other way round, Component → Sensor: reverse it.',
   );
 });
 

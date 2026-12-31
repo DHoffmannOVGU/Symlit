@@ -203,7 +203,7 @@ test("in a model, the panel chooses among the metamodel's relationships, and the
   await expect.poll(async () => (await drawn(page)).dash).toBe("5, 5");
   expect((await drawn(page)).stroke).not.toBe(RED);
   await expect(page.getByTitle("Edit relationship", { exact: true })).toBeVisible();
-  await expect(page.getByTitle("Switch relationship type")).toHaveCount(0);
+  await expect(page.getByTitle("Switch the kind of relationship")).toHaveCount(0);
 
   await saveDiagram(page);
   const saved: SavedEdge = (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).edges[0];

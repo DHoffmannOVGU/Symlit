@@ -88,11 +88,11 @@ export function MetamodelSetupFields({ value, onChange, customizeOpen = false }:
       >
         <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
         <span>
-          Kinds and relationship types it offers:{" "}
+          Kinds of types and relationships it offers:{" "}
           <span className="font-normal">
             {allOffered
               ? "all"
-              : `${nodeTypes.length} of ${magicNodeTypeCatalog.length} kinds, ${relationTypes.length} of ${setupRelationTypeCatalog.length} relationship types`}
+              : `${nodeTypes.length} of ${magicNodeTypeCatalog.length} kinds, ${relationTypes.length} of ${setupRelationTypeCatalog.length} kinds of relationship`}
           </span>
         </span>
       </CollapsibleTrigger>
@@ -124,7 +124,7 @@ export function MetamodelSetupFields({ value, onChange, customizeOpen = false }:
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
           <TypeSelectionList
-            title="Kinds"
+            title="Kinds of type"
             description="The kinds of types you will define."
             items={magicNodeTypeCatalog}
             selected={nodeTypes}
@@ -141,7 +141,7 @@ export function MetamodelSetupFields({ value, onChange, customizeOpen = false }:
             testIdPrefix="checkbox-metamodel-node"
           />
           <TypeSelectionList
-            title="Relationship types"
+            title="Kinds of relationship"
             description="How your types can be connected."
             items={setupRelationTypeCatalog}
             selected={relationTypes}

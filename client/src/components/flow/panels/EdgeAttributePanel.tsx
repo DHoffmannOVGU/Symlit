@@ -352,7 +352,7 @@ export function EdgeAttributePanel({
 
             {choice.free && (
             <div className="space-y-2">
-              <Label>Relationship Type</Label>
+              <Label>Kind</Label>
               <ToggleGroup
                 type="single"
                 value={edgeType}

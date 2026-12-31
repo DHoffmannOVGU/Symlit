@@ -522,7 +522,7 @@ const ElementRow = memo(function ElementRow({
             className="h-8 min-w-[120px] border-transparent bg-transparent px-2 shadow-none focus:ring-1 focus:ring-slate-300"
             onClick={(event) => event.stopPropagation()}
           >
-            <SelectValue placeholder="Type" />
+            <SelectValue placeholder={projectType === "instance" ? "Type" : "Kind"} />
           </SelectTrigger>
           <SelectContent>
             {projectType === "instance" && (
@@ -690,7 +690,7 @@ const RelationshipRow = memo(function RelationshipRow({
             className="h-8 min-w-[120px] border-transparent bg-transparent px-2 shadow-none focus:ring-1 focus:ring-slate-300"
             onClick={(event) => event.stopPropagation()}
           >
-            <SelectValue placeholder="Type" />
+            <SelectValue placeholder="Kind" />
           </SelectTrigger>
           <SelectContent>
             {magicRelationTypeCatalog.map((relation) => (
@@ -921,7 +921,7 @@ export function CanvasTableMode({
               <Input
                 value={nodeTableFilter}
                 onChange={(event) => onNodeTableFilterChange(event.target.value)}
-                placeholder="Filter by name, type, tag, description or attribute value"
+                placeholder={`Filter by name, ${isMetamodel ? "kind" : "type"}, tag, description or attribute value`}
                 data-testid="input-node-table-filter"
               />
             </div>
@@ -930,7 +930,7 @@ export function CanvasTableMode({
                 <TableHeader>
                   <TableRow className="bg-slate-50">
                     <SortableHead column="name" label="Name" className="min-w-[220px]" {...elementHead} />
-                    <SortableHead column="type" label="Type" {...elementHead} />
+                    <SortableHead column="type" label={isMetamodel ? "Kind" : "Type"} {...elementHead} />
                     <SortableHead column="description" label="Description" className="min-w-[160px]" {...elementHead} />
                     {showTags ? <SortableHead column="tags" label="Tags" className="min-w-[120px]" testId="table-tags-column" {...elementHead} /> : null}
                     {attributeColumns.map((name) => {

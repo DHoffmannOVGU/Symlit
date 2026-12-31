@@ -18,7 +18,7 @@ test("deleting a type says which model uses it, and the model then names the typ
   await expect(card(page, "Zone")).toHaveCount(0);
   await saveDiagram(page);
 
-  expect((await water.issues()).join("\n")).toContain('Node "Town" references missing type "Zone". It was deleted, or its metamodel is no longer used');
+  expect((await water.issues()).join("\n")).toContain('Element "Town" references missing type "Zone". It was deleted, or its metamodel is no longer used');
 });
 
 test("deleting an element of a model has no such warning", async ({ page, request }) => {

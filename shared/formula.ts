@@ -231,7 +231,7 @@ export const ROUTE_OPERATORS = ["less-than", "less-than-or-equal", "greater-than
 export type RouteOperator = (typeof ROUTE_OPERATORS)[number];
 
 export const RELATED_ONLY_MESSAGE =
-  'Values of related elements ("… of …") need an attribute of the type Related Formula; a Derived Formula sees only its own element.';
+  'Values of related elements ("… of …") need an attribute of the kind Related Formula; a Derived Formula sees only its own element.';
 
 interface FormulaFunction {
   /** How it is written, for the help: `min(a, b, …)`. */

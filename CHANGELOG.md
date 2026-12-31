@@ -462,6 +462,9 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **A type is what a metamodel defines, everything built in is a kind** (#654): the panels ask for the *Kind* of a type, an
+  attribute and a relationship, as the wiki and the tables already say, and *Type* is only an element's type. Validate
+  says element and relationship where it said node and edge. Only texts change; files and the API stay as they are.
 - **Node.js 24** runs the Docker image, Replit and CI; Symlit now needs Node.js 22.12 or newer. Version 20 has had no
   security fixes since April 2026 (#638). To update on your own machine: install Node.js 24, then run `npm ci`.
 - **Hosting**: requests to the AI assistant are limited to 20 per address and hour (`SYMLIT_AI_REQUESTS_PER_HOUR`),

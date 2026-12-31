@@ -2217,7 +2217,7 @@ describe("validating through the API (#51, #52)", () => {
     const messages = issues.map((issue) => `${issue.id.replace(`-${model.id}`, "")}: ${issue.message}`).sort();
     assert.deepEqual(messages, [
       // Its colour is missing too, but nothing reads it.
-      'bare: Node "Imported platform" lacks the attribute "mass" of its type "Offshore platform": a formula or rule reads it, and leaves this element out. Add it in the element\'s attributes.',
+      'bare: Element "Imported platform" lacks the attribute "mass" of its type "Offshore platform": a formula or rule reads it, and leaves this element out. Add it in the element\'s attributes.',
       "p: Model rule · Light: Topside A: is light",
       "s: Metamodel rule · Heavy lift by name: Hornsea substation: needs a heavy-lift vessel",
       "s: Metamodel rule · Heavy lift: Hornsea substation: needs a heavy-lift vessel",
@@ -2280,7 +2280,7 @@ describe("validating through the API (#51, #52)", () => {
     const whole = await request("POST", `/api/projects/${model.id}/validate`);
     assert.equal(whole.status, 200, whole.text);
     const { issues } = whole.json as { issues: Array<{ id: string; message: string }> };
-    assert.deepEqual(issues.map((issue) => [issue.id, issue.message]), [[untyped.id, 'Node "Loose" has no type selected.']]);
+    assert.deepEqual(issues.map((issue) => [issue.id, issue.message]), [[untyped.id, 'Element "Loose" has no type selected.']]);
     assert.equal((await request("POST", "/api/projects/999999/validate")).status, 404);
   });
 

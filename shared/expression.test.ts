@@ -367,7 +367,7 @@ test("values of related elements are read where a place allows it", () => {
   ];
   for (const text of texts) {
     // A Derived Formula sees only its own element.
-    assert.match(message(() => readFormula(text)), /need an attribute of the type Related Formula/, text);
+    assert.match(message(() => readFormula(text)), /need an attribute of the kind Related Formula/, text);
     assert.equal(message(() => readFormula(text, { related: true })), "", text);
   }
   // A condition reads them unless told otherwise.
