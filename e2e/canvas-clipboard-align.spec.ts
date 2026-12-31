@@ -329,6 +329,8 @@ test("Ctrl+V in a text field pastes text there, not elements", async ({ page, re
   await card(page, "Pump").dblclick();
   const label = page.getByTestId("input-node-label");
   await label.focus();
+  // The name is selected (#653), and pasting an empty clipboard over it would clear it.
+  await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+v");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("node-attribute-panel")).toBeHidden();

@@ -47,6 +47,14 @@
 - **A pattern asks for a value on each insert** (#379): a word in braces, such as `{level}`, is asked for when the
   pattern is inserted and goes into names, values (`[level] = {level}`) and counts (`{apartments}` under **Repeat**).
   **Update from pattern** remembers the answers. API: `values` on instantiate, `blanks` in the pattern list.
+- **Charts in a sheet** (#281): a column of a sheet can be drawn above the table, as a line or as bars, over the rows in
+  their order. Columns of one unit share a chart. Saved with the sheet as an optional field (`chart`).
+- **A relationship can be moved to another element** (#658): drag the end of a selected line onto it. Label, values and look
+  come along, the metamodel is asked as for a new line, and other diagrams that show the relationship follow when saved
+  (also when it is turned round, which left them as they were). The question before deleting a relationship names its two ends.
+- **A list without a metamodel fills its columns** (part of #657): what one element without a type got by hand is a cell to fill
+  for the others of its kind, and **Add to 5** gives it to all. While there is no metamodel, **Reference Metamodels** leads to a new one.
+- **Naming an element** (#653): its panel opens with the name selected, so double-click, type, `Enter`.
 - **New project asks what you want to do** (#608): neither **Metamodel** nor **Model** is chosen to start with, and each
   says what it is for, so that a list of things no longer ends up as types in a metamodel by accident.
 - **Along a relationship** (part of #147): `along "feeds"` in the place of `of "feeds"` takes the elements any

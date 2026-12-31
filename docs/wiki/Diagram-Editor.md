@@ -6,6 +6,9 @@ The same editor is used for metamodels and models.
 
 - Each element has one handle per side; drag from a handle to draw a relationship, and let go on
   a handle of the other element or anywhere on it (it connects to the nearest handle).
+- A selected relationship has a round handle at each end. Drag it along the element's edge to change where the line
+  ends, or onto another element to [attach the relationship there](Models#relationships). To draw a second line from
+  the same spot, click beside the selected one first.
 - **Auto layout** arranges the diagram and redraws the relationships: in
   horizontal and vertical lines around the elements, attached to the sides that face where they
   go, with a place for every label. Many like elements that hang on the same elements become a
@@ -30,6 +33,8 @@ Click a column's heading to sort by it, again for the other way round, and a thi
 usual order. Empty cells come last, and the order stays while you type in a value.
 An attribute that a type got after its elements were made has a column too: a value typed there adds it to
 the element, and **Add to 7** in the heading adds it to the seven elements of the diagram that lack it.
+Elements without a type share their columns in the same way with the others of their kind: give the first boat a year and a
+price, and the next ones have a cell for each.
 `Enter` goes to the same column of the next row, `Shift + Enter` to the one before.
 **Add element** under the rows adds one of the type chosen beside it, with its name ready to be typed over, and
 gives it a free place in the diagram (in a metamodel, whose rows are types, it says **Add type**, and **New model
@@ -76,7 +81,7 @@ marker back to see the diagram as it was, and restore an earlier state from ther
 | `Ctrl/Cmd + A` | Select all elements of the diagram |
 | `F2` | Rename the selected element on its card (`Enter` confirms, `Esc` cancels) |
 | `Delete` / `Backspace` | Delete the selected elements or relationships |
-| Double-click | Open the editor of an element or relationship |
+| Double-click | Open the editor of an element, with its name ready to be typed over, or of a relationship |
 | `Shift` + drag | Select several elements with a box. `Ctrl/Cmd`-click adds one at a time. Without `Shift`, dragging the empty canvas moves the view |
 | Drag from a side handle | Draw a relationship to another element, or onto empty canvas to create one there (near its start, rest a moment before letting go) |
 | `Esc` | Close a menu or dialog |

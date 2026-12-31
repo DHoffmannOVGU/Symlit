@@ -78,6 +78,13 @@ a model to see a metamodel's sheet filled in: the metamodel itself has no elemen
 What cannot be shown as defined (a type the model does not have, a formula that does not read)
 is listed above the table.
 
+**Charts.** The chart button of a column, in the sheet's editor, draws its numbers above the table, as a line or as bars.
+The rows, in their order, are the horizontal axis, so order the level by what they follow, such as `[hour]` or
+`[chainage]`. Columns of one level with the same unit share a chart: the power of each hour as bars and the limit as a line across them.
+A line stops at an empty cell and where the level above changes. Point at the chart, or use the arrow keys, to read the
+values of one row. A column whose values are in different units is not drawn, and the sheet says so. The Excel file has the
+table only.
+
 Sheets are part of the project: a project file, a duplicate and a workspace backup carry them.
 An Ecore or XMI export keeps them as annotations.
 

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { formatBalanceNumber, formatCurveNumber, type SpaceCurveValues } from "@shared/balance-spaces";
 import type { TimeUnit } from "@shared/time-units";
 import { Button } from "@/components/ui/button";
+import { scaleOf, short, ticksOf, tickText } from "@/lib/chart-scale";
 import { cn } from "@/lib/utils";
 
 /*
@@ -37,23 +38,8 @@ export function chartsOf(curves: SpaceCurveValues[]): Chart[] {
   return charts;
 }
 
-/** Round numbers that cover a range of values, a handful of them. */
-export function ticksOf(low: number, high: number, wanted = 4): number[] {
-  if (!(high > low)) {
-    const about = Math.abs(low) || 1;
-    return [low - about / 2, low, low + about / 2];
-  }
-  const rough = (high - low) / wanted;
-  const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power).find((candidate) => candidate >= rough)!;
-  const ticks: number[] = [];
-  for (let index = Math.floor(low / step + 1e-9); index * step < high + step * (1 - 1e-9); index += 1) ticks.push(Number((index * step).toPrecision(12)));
-  return ticks;
-}
-
 const nameOf = (curve: SpaceCurveValues, all: SpaceCurveValues[]) =>
   all.every((other) => other.elementId === all[0].elementId) ? curve.attribute : `${curve.element}: ${curve.attribute}`;
-const short = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
 const shown = (curve: SpaceCurveValues, index: number, none: string) => {
   const value = curve.points[index]?.value;
   return value === null || value === undefined ? none : formatCurveNumber(value, curve.points);
@@ -140,13 +126,7 @@ function CurveChart({
   const right = named ? NAMES : 16;
   const moments = curves[0].points;
   const { ticks, x, y } = useMemo(() => {
-    const values = curves.flatMap((curve) => curve.points.flatMap((point) => (point.value === null ? [] : [point.value])));
-    const [low, high] = [Math.min(...values), Math.max(...values)];
-    // From 0 where that costs no more than half the height; a pressure of 149 to 192 bar is shown for itself.
-    const from = low > 0 && low < high / 2 ? 0 : low;
-    // A curve that moves by a rounding is a straight line.
-    const flat = high - from <= 1e-6 * Math.max(Math.abs(high), Math.abs(low));
-    const steps = values.length === 0 ? [0, 1] : flat ? ticksOf(high, high) : ticksOf(from, high);
+    const steps = scaleOf(curves.flatMap((curve) => curve.points.flatMap((point) => (point.value === null ? [] : [point.value]))));
     const [bottom, top] = [steps[0], steps[steps.length - 1]];
     return {
       ticks: steps,
@@ -234,7 +214,7 @@ function CurveChart({
             <g key={tick}>
               <line x1={LEFT} x2={WIDTH - right} y1={y(tick)} y2={y(tick)} className="stroke-border" strokeWidth={1} />
               <text x={LEFT - 6} y={y(tick) + 3.5} textAnchor="end" className="fill-muted-foreground text-[10px] tabular-nums">
-                {tick.toLocaleString("en", { maximumSignificantDigits: 6, notation: Math.abs(tick) >= 1e6 ? "compact" : "standard" })}
+                {tickText(tick)}
               </text>
             </g>
           ))}

@@ -181,3 +181,52 @@ test("the requirements have a list of their own, without a stakeholder need in f
   await expect(rows).toHaveCount(8);
   await expect(rows.filter({ hasText: "SR-07" })).toContainText("not allocated");
 });
+
+test("a column's chart stands above the table, over the rows in their order, and is saved with the sheet (#281)", async ({ page, request }) => {
+  const hours = Array.from({ length: 14 }, (_, index) => ({ name: `${String((18 + index) % 24).padStart(2, "0")}:00`, order: index, power: Math.round(700 + 650 * Math.sin((index / 13) * Math.PI)) }));
+  const number = (id: string, name: string, value: number, unit = "") => ({ id, name, type: "number", value: String(value), unit, visibility: "public" });
+  const created = await createProjectWithViews(request, {
+    name: "Bus depot",
+    projectType: "instance",
+    views: [
+      {
+        name: "Night",
+        nodes: hours.map(({ name, order, power }, index) => ({
+          id: `h${index}`,
+          type: "part",
+          position: { x: index * 220, y: 0 },
+          data: { label: name, type: "Hour", attributes: [number(`o${index}`, "order", order), number(`p${index}`, "power", power, "kW"), number(`l${index}`, "share", 1200, "kW")] },
+        })),
+        edges: [],
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  const column = (header: string, value: string) => ({ header, value });
+  const levels = [{ type: "Hour", sortBy: "[order]", columns: [column("Hour", "name"), column("Power", "[power]"), column("Share", "[share]")] }];
+  expect((await request.patch(`/api/projects/${project.id}`, { data: { sheets: [{ id: "night", name: "Load of the night", levels }] } })).ok()).toBe(true);
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await page.getByTestId("button-sheets").click();
+  await expect(page.getByTestId("sheet-table").locator("tbody tr")).toHaveCount(14);
+  await expect(page.getByTestId("sheet-charts")).toHaveCount(0);
+
+  // Ticked in the editor, it shows beside the definition before anything is saved.
+  await page.getByTestId("button-sheet-edit").click();
+  await page.getByTestId("button-sheet-chart-0-1").click();
+  await page.getByTestId("select-sheet-chart-0-1").selectOption("bars");
+  await page.getByTestId("button-sheet-chart-0-2").click();
+  const chart = page.getByTestId("sheet-chart");
+  await expect(chart).toHaveCount(1);
+  await expect(chart.getByTestId("sheet-chart-bar-Power")).toHaveCount(14);
+  await page.getByTestId("button-sheet-save").click();
+  await expect(page.getByTestId("sheet-editor")).toHaveCount(0);
+
+  await page.reload();
+  await page.getByTestId("button-sheets").click();
+  await expect(chart.locator("figcaption")).toHaveText(/kW\s*Power\s*Share/);
+  await expect(chart.getByTestId("sheet-chart-place").first()).toHaveText("18:00");
+  await chart.locator("svg").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("sheet-chart-reading")).toHaveText(/19:00\s*856 kW\s*Power\s*1,200 kW\s*Share/);
+});

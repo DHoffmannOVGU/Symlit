@@ -19,6 +19,11 @@ When the metamodel has them only the other way round, the line is turned to that
 message says so. When it has none, the line stays, and Validate reports it. **Reverse** on the line's
 bar turns it later and gives it the name it has in that direction.
 
+When a relationship leads somewhere else now, such as a bike that stands at another station, select its line and drag
+the round handle at its end onto the other element. Its values, label and look come along. If the metamodel has
+another relationship between the two types, and only one, it becomes that one; if it does not allow it there, a message says
+so and Validate reports it.
+
 ## Several diagrams
 
 A project can have several diagrams. An element is stored once and can appear in more than
@@ -35,6 +40,7 @@ diagram changes it in the others when you save, while its line (colour, style, r
 diagram's own. Formulas, rules, multiplicity, the relationships CSV and the Ecore export count it
 once. Deleting it in one diagram only hides it there. Two relationships drawn separately, each in
 its own diagram, stay two relationships.
+Moved to another element, it is moved in every diagram that shows both elements; a diagram without one of them no longer shows it.
 
 ## Several metamodels
 
