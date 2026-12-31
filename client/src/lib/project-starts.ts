@@ -30,6 +30,18 @@ export const BLANK_OPTIONS: ProjectStartOption[] = [
   },
 ];
 
+const START_PARAM = "startTemplate";
+
+/** The project list with the dialog for a new metamodel open (#657). */
+export const NEW_METAMODEL_HREF = `/projects?${START_PARAM}=${BLANK_METAMODEL}`;
+
+/** What an address of the project list asks to start: `undefined` leaves the choice open, null asks for nothing. */
+export function startAskedFor(search: string): { start?: string } | null {
+  const start = new URLSearchParams(search).get(START_PARAM);
+  if (start === BLANK_METAMODEL) return { start };
+  return start === "blank" ? {} : null;
+}
+
 const NEW_MODEL_PARAM = "newModelOf";
 
 /** The project list with the dialog for a new model of this metamodel open. */

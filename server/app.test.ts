@@ -461,6 +461,41 @@ describe("views and diagrams", () => {
     assert.equal(importedGraph.relationships.length, 1);
   });
 
+  test("a relationship moved to another element, or turned round, is moved in every diagram that shows it (#658)", async () => {
+    const project = await createProject({ projectType: "instance" });
+    const flow = sampleFlow(`moved${project.id}`);
+    const [bike, library] = flow.nodes;
+    const harbour = { ...library, id: `${library.id}-harbour`, data: { ...library.data, label: "Harbour" } };
+    const edge = { ...flow.edges[0], source: bike.id, target: library.id, sourceHandle: "right", targetHandle: "left", data: { label: "parkedAt" } };
+    const copy = (name: string) => ({ ...edge, id: `${edge.id}-${name}`, sourceHandle: "bottom", targetHandle: "top", data: { ...edge.data, copyOf: edge.id, strokeColor: "#f00" } });
+    const save = async (name: string, nodes: object[], edges: object[], view?: { id: number }) => {
+      const saved = view ?? (await createView(project.id, name));
+      const response = await request("POST", `/api/views/${saved.id}/sync`, { nodes, edges });
+      assert.equal(response.status, 200, response.text);
+      return saved;
+    };
+    const all = [bike, library, harbour];
+    const first = await save("Town", all, [edge]);
+    const both = await save("Stations", all, [copy("both")]);
+    const without = await save("Library only", [bike, library], [copy("without")]);
+    const edgesOf = async (view: { id: number }) => (await request("GET", `/api/views/${view.id}/flow`)).json.edges;
+
+    await save("Town", all, [{ ...edge, target: harbour.id }], first);
+    const [moved] = await edgesOf(both);
+    assert.deepEqual([moved.source, moved.target, moved.sourceHandle], [bike.id, harbour.id, "bottom"]);
+    assert.equal(moved.data.strokeColor, "#f00");
+    // The harbour is not in this one: what it showed is no longer so.
+    assert.deepEqual(await edgesOf(without), []);
+
+    // Turned round in the copy: each element keeps the side its line is on.
+    await save("Stations", all, [{ ...moved, source: harbour.id, target: bike.id, sourceHandle: "top", targetHandle: "bottom" }], both);
+    const [turned] = await edgesOf(first);
+    assert.deepEqual([turned.source, turned.target], [harbour.id, bike.id]);
+    assert.deepEqual([turned.sourceHandle, turned.targetHandle], [edge.targetHandle, edge.sourceHandle]);
+    const { relationships } = (await request("GET", `/api/projects/${project.id}/graph`)).json;
+    assert.deepEqual(relationships.map(({ source, target }: { source: string; target: string }) => [source, target]), [[harbour.id, bike.id]]);
+  });
+
   test("a relationship keeps its attributes, and the graph gives them to formulas and rules", async () => {
     const project = await createProject({ projectType: "instance" });
     const view = await createView(project.id, "Links");

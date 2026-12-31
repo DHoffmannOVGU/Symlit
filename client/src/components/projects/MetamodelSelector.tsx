@@ -22,6 +22,8 @@ interface MetamodelSelectorProps {
   selectedIds: number[];
   onSelectionChange: (ids: number[]) => void;
   unavailableMetamodelIds?: number[];
+  /** Leads to a new metamodel, from the list while it is empty. */
+  onNewMetamodel?: () => void;
   /** What the button says while none is chosen. */
   emptyLabel?: string;
 }
@@ -31,6 +33,7 @@ export function MetamodelSelector({
   selectedIds, 
   onSelectionChange,
   unavailableMetamodelIds = [],
+  onNewMetamodel,
   emptyLabel = "Reference Metamodels",
 }: MetamodelSelectorProps) {
   const [open, setOpen] = useState(false);
@@ -67,8 +70,22 @@ export function MetamodelSelector({
         <Command>
           <CommandInput placeholder="Search metamodels..." />
           <CommandList>
-            <CommandEmpty>No metamodel found.</CommandEmpty>
-            <CommandGroup heading="Available Metamodels">
+            {availableMetamodels.length > 0 ? (
+              <CommandEmpty>No metamodel found.</CommandEmpty>
+            ) : (
+              <div className="space-y-2 p-3 text-sm text-muted-foreground" data-testid="metamodel-selector-empty">
+                <p>
+                  There is no metamodel yet. It says which types of things there are, such as Boat, and which attributes
+                  each has, so that every element of a type has the same.
+                </p>
+                {onNewMetamodel ? (
+                  <Button type="button" size="sm" variant="outline" onClick={onNewMetamodel} data-testid="button-selector-new-metamodel">
+                    New metamodel, or one from the library
+                  </Button>
+                ) : null}
+              </div>
+            )}
+            <CommandGroup heading={availableMetamodels.length > 0 ? "Available Metamodels" : undefined}>
               {availableMetamodels.map((metamodel) => {
                 const isUnavailable = unavailableMetamodelIds.includes(
                   metamodel.id,

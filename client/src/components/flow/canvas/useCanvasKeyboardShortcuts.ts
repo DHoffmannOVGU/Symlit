@@ -1,3 +1,4 @@
+import { theRelationship } from "./relationship-name";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useEffect } from "react";
 
@@ -111,8 +112,7 @@ export function useCanvasKeyboardShortcuts({
         selectionCount === 1
           ? selectedNodes[0]
             ? selectedNodes[0].data.label || "this element"
-            : selectedEdges[0]?.data?.label ||
-              "this relationship"
+            : theRelationship(selectedEdges[0], nodes)
           : `${selectionCount} items`;
 
       requestDelete({

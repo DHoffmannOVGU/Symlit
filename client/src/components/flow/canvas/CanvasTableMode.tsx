@@ -1,7 +1,7 @@
 import type { NodeAttribute } from "../types";
 import { isPerEntry, unfoldAttributes, withValue } from "@shared/value-lists";
 import { useValueLists } from "@/components/lists/ValueLists";
-import { useMissingTypeAttributes } from "../hooks/useMissingTypeAttributes";
+import { useOfferedAttributes } from "../hooks/useOfferedAttributes";
 import { describeLookupTable } from "@shared/lookup-table";
 import { MultiselectValue } from "../panels/node-attribute/MultiselectValue";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
@@ -70,7 +70,7 @@ export type NodeTableRow = {
   isReadOnly: boolean;
   parentId: string;
   attributes: NodeAttribute[];
-  /** Attributes its type defines that the element does not have yet, empty: typing a value adds one (#582). */
+  /** Attributes the element does not have yet and its type defines (#582), or without a type others of its kind have (#657), empty: typing a value adds one. */
   offered: NodeAttribute[];
   /** The tags model rules give the element. */
   tags: Array<{ label: string; color?: string }>;
@@ -100,7 +100,7 @@ export interface CanvasTableModeProps {
   nodeTableRows: NodeTableRow[];
   /** Attribute names that get a column each. */
   attributeColumns: string[];
-  /** How many elements lack a column's attribute though their type has it, by its name in lower case. */
+  /** How many elements lack a column's attribute that is offered to them, by its name in lower case. */
   offeredCounts: Map<string, number>;
   /**
    * Called when a field is focused (a dropdown of options opened): its changes from then on,
@@ -109,7 +109,7 @@ export interface CanvasTableModeProps {
   onBeginEdit: () => void;
   /** `unit`: a number typed with its unit gives the attribute that unit (#570). */
   onAttributeValueChange: (nodeId: string, attributeId: string, value: string, unit?: string) => void;
-  /** Gives the attribute of this column to every element whose type defines it. */
+  /** Gives the attribute of this column to every element it is offered to. */
   onAddColumnToAll: (name: string) => void;
   filteredNodeTableRows: NodeTableRow[];
   /** Called with the row's id when something is typed in one of its fields (not chosen from a list). */
@@ -172,7 +172,7 @@ function AttributeCell({
   disabled: boolean;
   onBegin: () => void;
   onChange: (attributeId: string, value: string, unit?: string) => void;
-  /** Its type defines the attribute and the element does not have it yet. */
+  /** The element does not have the attribute yet, and a value typed here adds it. */
   offered: boolean;
   /** Why there is nothing to fill in where the attribute is not there. */
   lacks: string;
@@ -304,7 +304,7 @@ function AttributeCell({
   return (
     <TableCell
       data-testid={`table-attribute-${attribute.name}`}
-      title={offered ? `Its type has "${attribute.name}", this element not yet. A value here adds it; the button in the heading adds it to all.` : undefined}
+      title={offered ? `This element does not have "${attribute.name}" yet. A value here adds it; the button in the heading adds it to all.` : undefined}
     >
       <div className="flex items-center gap-1">
         {field}
@@ -947,7 +947,7 @@ export function CanvasTableMode({
                             <button
                               type="button"
                               className="block text-xs font-normal text-primary hover:underline"
-                              title={`${lacking === 1 ? "1 element does" : `${lacking} elements do`} not have "${name}" yet, though ${lacking === 1 ? "its type has" : "their type has"} it`}
+                              title={`${lacking === 1 ? "1 element does" : `${lacking} elements do`} not have "${name}" yet, though ${lacking === 1 ? "its" : "their"} type or others of the kind have it`}
                               onClick={() => onAddColumnToAll(name)}
                               data-testid={`table-add-to-all-${name}`}
                             >
@@ -1141,15 +1141,15 @@ export function ConnectedCanvasTableMode(
     [snapshotOnFirstChange],
   );
   const lists = useValueLists();
-  const { missingOf, addToAll } = useMissingTypeAttributes();
+  const { offeredTo, addToAll } = useOfferedAttributes();
   const changeAttributeValue = useCallback((nodeId: string, attributeId: string, value: string, unit?: string) => {
     snapshotOnFirstChange();
     setNodes((current) =>
       current.map((node) => {
         if (node.id !== nodeId) return node;
         const own = node.data.attributes ?? [];
-        // A value for an attribute the element does not have yet brings it from its type.
-        const added = missingOf(node).filter((attribute) => unfoldAttributes([attribute] as GraphAttribute[], lists).some(({ id }) => id === attributeId));
+        // A value for an attribute the element does not have yet brings it from its type, or from the others like it.
+        const added = offeredTo(node).filter((attribute) => unfoldAttributes([attribute] as GraphAttribute[], lists).some(({ id }) => id === attributeId));
         return {
           ...node,
           data: {
@@ -1163,7 +1163,7 @@ export function ConnectedCanvasTableMode(
         };
       }),
     );
-  }, [lists, missingOf, setNodes, snapshotOnFirstChange]);
+  }, [lists, offeredTo, setNodes, snapshotOnFirstChange]);
   const setHelpDialogOpen = useDiagramStore((state) => state.setHelpDialogOpen);
   const { ruleGraph } = useRelatedCalculation();
   const { data: views } = useViews(projectId);

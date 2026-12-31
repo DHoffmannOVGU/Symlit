@@ -410,7 +410,7 @@ export async function syncFlow(
     const labels = new Map<string, string>();
     const before = isTimelineView(view) ? await readViewSnapshot(tx, view, nodeIds, labels) : null;
     const storedEdges = new Map(
-      (await tx.select({ id: edges.id, edgeType: edges.edgeType, data: edges.data }).from(edges).where(eq(edges.viewId, viewId)))
+      (await tx.select({ id: edges.id, source: edges.source, target: edges.target, edgeType: edges.edgeType, data: edges.data }).from(edges).where(eq(edges.viewId, viewId)))
         .map((row) => [row.id, row]),
     );
     await tx.delete(nodeViews).where(eq(nodeViews.viewId, viewId));
@@ -461,12 +461,17 @@ export async function syncFlow(
       const edgesWithView = newEdges.map((edge) => ({ ...normalizeRelationship(edge), viewId }));
       for (const chunk of chunks(edgesWithView)) await tx.insert(edges).values(chunk);
       // A relationship this diagram changed is changed in the other diagrams that show it (#130).
+      // So is one that leads elsewhere now, or the other way round: of copies with different ends only one is counted (#658).
+      const endsMoved = (edge: (typeof edgesWithView)[number]) => {
+        const stored = storedEdges.get(edge.id);
+        return stored !== undefined && (stored.source !== edge.source || stored.target !== edge.target);
+      };
       const changed = edgesWithView.filter((edge) => {
         const stored = storedEdges.get(edge.id);
         if (!stored) return relationshipKey(edge) !== edge.id;
-        return stored.edgeType !== edge.edgeType || !sameRelationshipData(stored.data, edge.data);
+        return stored.edgeType !== edge.edgeType || !sameRelationshipData(stored.data, edge.data) || endsMoved(edge);
       });
-      if (changed.length > 0) await updateLinkedCopies(tx, view, changed);
+      if (changed.length > 0) await updateLinkedCopies(tx, view, changed, new Set(changed.filter(endsMoved).map(relationshipKey)));
     }
 
     const keptIds = new Set(nodeIds);
@@ -492,18 +497,21 @@ export async function syncFlow(
 
 /**
  * Gives the other copies of the changed relationships (in other diagrams of
- * the project) the changed values, keeping how each copy is drawn. Each
- * diagram changed this way is a step of the modeling timeline.
+ * the project) the changed values, keeping how each copy is drawn. Those of a
+ * `moved` one lead where it does now; a diagram without one of its elements
+ * no longer shows it. Each diagram changed this way is a step of the modeling
+ * timeline.
  */
 async function updateLinkedCopies(
   tx: Transaction,
   view: { id: number; projectId: number },
-  changed: Array<{ id: string; edgeType: string; data: Record<string, unknown> }>,
+  changed: Array<{ id: string; source: string; target: string; edgeType: string; data: Record<string, unknown> }>,
+  moved: ReadonlySet<string>,
 ) {
   const byKey = new Map(changed.map((edge) => [relationshipKey(edge), edge]));
   const keys = Array.from(byKey.keys());
   const copies = await tx
-    .select({ id: edges.id, viewId: edges.viewId, edgeType: edges.edgeType, data: edges.data })
+    .select({ id: edges.id, viewId: edges.viewId, source: edges.source, target: edges.target, sourceHandle: edges.sourceHandle, targetHandle: edges.targetHandle, edgeType: edges.edgeType, data: edges.data })
     .from(edges)
     .innerJoin(views, eq(edges.viewId, views.id))
     .where(
@@ -513,25 +521,67 @@ async function updateLinkedCopies(
         or(inArray(edges.id, keys), inArray(sql<string>`${edges.data}->>'copyOf'`, keys)),
       ),
     );
+  const elsewhere = copies.filter((copy) => {
+    const from = moved.has(relationshipKey(copy)) ? byKey.get(relationshipKey(copy)) : undefined;
+    return from && (copy.source !== from.source || copy.target !== from.target);
+  });
+  const placed = new Set<string>();
+  if (elsewhere.length > 0) {
+    const ends = elsewhere.flatMap((copy) => [byKey.get(relationshipKey(copy))!.source, byKey.get(relationshipKey(copy))!.target]);
+    const rows = await tx
+      .select({ viewId: nodeViews.viewId, nodeId: nodeViews.nodeId })
+      .from(nodeViews)
+      .where(and(inArray(nodeViews.viewId, elsewhere.map((copy) => copy.viewId)), inArray(nodeViews.nodeId, ends)));
+    for (const row of rows) placed.add(`${row.viewId} ${row.nodeId}`);
+  }
+  const removed = elsewhere.filter((copy) => {
+    const from = byKey.get(relationshipKey(copy))!;
+    return !placed.has(`${copy.viewId} ${from.source}`) || !placed.has(`${copy.viewId} ${from.target}`);
+  });
   const updates = copies.flatMap((copy) => {
     const from = byKey.get(relationshipKey(copy));
-    if (!from) return [];
-    if (copy.edgeType === from.edgeType && sameRelationshipData(copy.data, from.data)) return [];
-    return [{ ...copy, edgeType: from.edgeType, data: withSharedData(copy.data, from.data) }];
+    if (!from || removed.includes(copy)) return [];
+    const ends = elsewhere.includes(copy) ? redrawnEnds(copy, from) : undefined;
+    if (!ends && copy.edgeType === from.edgeType && sameRelationshipData(copy.data, from.data)) return [];
+    const data = withSharedData(copy.data, from.data);
+    return [{ ...copy, ...ends, edgeType: from.edgeType, data: ends ? { ...data, sourceAnchor: ends.sourceAnchor, targetAnchor: ends.targetAnchor, route: undefined } : data }];
   });
-  if (updates.length === 0) return;
-  const viewIds = Array.from(new Set(updates.map((update) => update.viewId)));
+  if (updates.length === 0 && removed.length === 0) return;
+  const viewIds = Array.from(new Set([...updates, ...removed].map((copy) => copy.viewId)));
   const otherViews = await tx.select().from(views).where(inArray(views.id, viewIds));
   const labels = new Map<string, string>();
   const before = new Map<number, Awaited<ReturnType<typeof readViewSnapshot>>>();
   for (const other of otherViews) if (isTimelineView(other)) before.set(other.id, await readViewSnapshot(tx, other, [], labels));
   for (const update of updates) {
-    await tx.update(edges).set({ edgeType: update.edgeType, data: update.data }).where(eq(edges.id, update.id));
+    const { source, target, sourceHandle, targetHandle, edgeType, data } = update;
+    await tx.update(edges).set({ source, target, sourceHandle, targetHandle, edgeType, data }).where(eq(edges.id, update.id));
   }
+  if (removed.length > 0) await tx.delete(edges).where(inArray(edges.id, removed.map((copy) => copy.id)));
   for (const other of otherViews) {
     const snapshot = before.get(other.id);
     if (snapshot) await recordViewChanges(tx, other, snapshot, await readViewSnapshot(tx, other, [], labels), labels);
   }
+}
+
+/** Where a copy that leads elsewhere now is drawn: an element it keeps keeps its place on it, also when it is the other end now. */
+function redrawnEnds(
+  copy: { source: string; target: string; sourceHandle: string | null; targetHandle: string | null; data: unknown },
+  from: { source: string; target: string },
+) {
+  const drawn = (copy.data ?? {}) as Record<string, unknown>;
+  const places = new Map([
+    [copy.target, { handle: copy.targetHandle, anchor: drawn.targetAnchor }],
+    [copy.source, { handle: copy.sourceHandle, anchor: drawn.sourceAnchor }],
+  ]);
+  const [source, target] = [places.get(from.source), places.get(from.target)];
+  return {
+    source: from.source,
+    target: from.target,
+    sourceHandle: source ? source.handle : copy.sourceHandle,
+    targetHandle: target ? target.handle : copy.targetHandle,
+    sourceAnchor: source?.anchor,
+    targetAnchor: target?.anchor,
+  };
 }
 
 export async function insertNodeIntoView(

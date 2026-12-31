@@ -9,6 +9,12 @@ export function relationshipName(
   return `Relationship${text} from ${end(edge.source)} to ${end(edge.target)}`;
 }
 
+/** The same in the middle of a sentence, to tell it from others of its name: "the relationship parkedAt from B-104 to Library" (#658). */
+export function theRelationship(edge: Parameters<typeof relationshipName>[0], nodes: ReadonlyArray<{ id: string; data?: { label?: string } }>): string {
+  const name = relationshipName(edge, new Map(nodes.map((node) => [node.id, node.data?.label?.trim()])));
+  return `the r${name.slice(1)}`;
+}
+
 /** React Flow's texts for screen readers, in Symlit's words. */
 export const CANVAS_ARIA_LABELS = {
   "node.a11yDescription.default":

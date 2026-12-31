@@ -1,7 +1,11 @@
 import { isCalculatedKind } from "@shared/attribute-kinds";
-import type { NodeAttribute } from "../types";
+import type { DiagramNode, NodeAttribute } from "../types";
 
 const nameKey = (attribute: Pick<NodeAttribute, "name">) => attribute.name?.trim().toLowerCase() ?? "";
+
+/** Made by hand, and set up the same elsewhere: a formula reads what is around it, and a table is its content. */
+const isOffered = (attribute: NodeAttribute) =>
+  nameKey(attribute) !== "" && !attribute.inheritedFrom && !isCalculatedKind(attribute.type) && attribute.type !== "table";
 
 /**
  * The attributes made by hand on other relationships (or elements) of the
@@ -15,7 +19,7 @@ export function attributeSuggestions(own: NodeAttribute[], others: Array<NodeAtt
   const found = new Map<string, { count: number; attribute: NodeAttribute }>();
   for (const attribute of others.flatMap((attributes) => attributes ?? [])) {
     const name = nameKey(attribute);
-    if (!name || taken.has(name) || attribute.inheritedFrom || isCalculatedKind(attribute.type) || attribute.type === "table") continue;
+    if (taken.has(name) || !isOffered(attribute)) continue;
     // The same name with another unit is another offer: which of them is meant, only the modeller knows.
     const key = JSON.stringify([name, attribute.type, attribute.unit?.trim() ?? ""]);
     const known = found.get(key);
@@ -38,4 +42,25 @@ export function attributeLike(attribute: NodeAttribute, id: string): NodeAttribu
     value: attribute.type === "boolean" ? "false" : "",
     ...(attribute.per ? { values: {} } : {}),
   };
+}
+
+/**
+ * For the elements without a type: what the others of their kind (Object,
+ * Performer, ...) have, empty, each name once in the order it first appears.
+ * An element's copy has the attribute's id, as one from a type does.
+ */
+export function attributesByKind(nodes: DiagramNode[]): (node: DiagramNode) => NodeAttribute[] {
+  const kindOf = (node: DiagramNode) => (node.data?.type || "Object").trim().toLowerCase();
+  const byKind = new Map<string, Map<string, NodeAttribute>>();
+  for (const node of nodes) {
+    if (node.type !== "part" || node.data?.typeId) continue;
+    const kind = kindOf(node);
+    const known = byKind.get(kind) ?? new Map<string, NodeAttribute>();
+    byKind.set(kind, known);
+    for (const attribute of node.data?.attributes ?? []) {
+      if (isOffered(attribute) && !known.has(nameKey(attribute))) known.set(nameKey(attribute), attributeLike(attribute, attribute.id));
+    }
+  }
+  const lists = new Map(Array.from(byKind, ([kind, attributes]) => [kind, Array.from(attributes.values())]));
+  return (node) => lists.get(kindOf(node)) ?? [];
 }

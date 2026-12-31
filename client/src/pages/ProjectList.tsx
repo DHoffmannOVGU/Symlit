@@ -64,7 +64,7 @@ import { backupSizeProblem } from "@shared/import-limits";
 import { apiCall } from "@/lib/api-client";
 import { ImportMetamodelsDialog, type ComparedMetamodel } from "@/components/projects/ImportMetamodelsDialog";
 import { isWorkspaceBackup } from "@shared/project-file";
-import { BLANK_MODEL, BLANK_OPTIONS, newModelOf } from "@/lib/project-starts";
+import { BLANK_MODEL, BLANK_OPTIONS, newModelOf, startAskedFor } from "@/lib/project-starts";
 import {
   getRecentProjects,
   rememberRecentProject,
@@ -572,8 +572,9 @@ export default function ProjectList() {
     if (authLoading || !userId || typeof window === "undefined") return;
     // From a metamodel's table: a model of it (#608).
     const metamodelId = newModelOf(window.location.search);
-    if (metamodelId === null && new URLSearchParams(window.location.search).get("startTemplate") !== "blank") return;
-    setCreateDialog(metamodelId === null ? { open: true } : { open: true, start: BLANK_MODEL, basedOn: metamodelId });
+    const asked = startAskedFor(window.location.search);
+    if (metamodelId === null && !asked) return;
+    setCreateDialog(metamodelId === null ? { open: true, ...asked } : { open: true, start: BLANK_MODEL, basedOn: metamodelId });
     window.history.replaceState({}, document.title, window.location.pathname);
   }, [authLoading, userId]);
 

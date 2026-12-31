@@ -11,7 +11,7 @@ import { useFilteredRows } from "./useFilteredRows";
 import { type CustomEdgeData } from "../edges/CustomEdges";
 import { evaluateModelRuleResults } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
-import { useMissingTypeAttributes } from "../hooks/useMissingTypeAttributes";
+import { useOfferedAttributes } from "../hooks/useOfferedAttributes";
 
 export interface UseCanvasTableRowsParams {
   nodeTableFilter: string;
@@ -44,7 +44,7 @@ export function useCanvasTableRows({
   const { isExternalNode, activeModelRules, relationChoiceBetween } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const lists = useValueLists();
-  const { missingOf } = useMissingTypeAttributes();
+  const { offeredTo } = useOfferedAttributes();
   // The tags model rules give each element right now, as the cards show them.
   const tagsById = useMemo(() => {
     const tags = new Map<string, Array<{ label: string; color?: string }>>();
@@ -74,10 +74,10 @@ export function useCanvasTableRows({
           parentId: node.parentId || data?.typeId || "",
           // One with a value for each entry of a list has a column for each (#473).
           attributes: unfoldAttributes((data?.attributes ?? []) as GraphAttribute[], lists).filter((attr) => attr.name?.trim()) as NodeAttribute[],
-          offered: unfoldAttributes(missingOf(node).map(emptied) as GraphAttribute[], lists) as NodeAttribute[],
+          offered: unfoldAttributes(offeredTo(node).map(emptied) as GraphAttribute[], lists) as NodeAttribute[],
         };
       }),
-    [nodes, isExternalNode, lists, missingOf, tagsById],
+    [nodes, isExternalNode, lists, offeredTo, tagsById],
   );
 
   const nameById = useMemo(
@@ -101,7 +101,7 @@ export function useCanvasTableRows({
     return names;
   }, [nodeTableRows]);
 
-  /** How many elements lack the attribute of a column that their type defines, by the column's name in lower case. */
+  /** How many elements lack the attribute of a column that is offered to them, by the column's name in lower case. */
   const offeredCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const row of nodeTableRows) {

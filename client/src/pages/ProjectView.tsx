@@ -39,6 +39,7 @@ import {
   dispatchDiagramEvent,
   subscribeDiagramEvent,
 } from "@/lib/diagram-events";
+import { NEW_METAMODEL_HREF } from "@/lib/project-starts";
 import { rememberRecentProject } from "@/lib/recent-projects";
 import { TutorialCoach } from "@/components/tutorial/TutorialCoach";
 import { useTutorialCoach } from "@/components/tutorial/useTutorialCoach";
@@ -370,6 +371,11 @@ export default function ProjectView() {
                       selectedIds={selectedMetamodelIds}
                       onSelectionChange={handleMetamodelChange}
                       unavailableMetamodelIds={unavailableMetamodelIds}
+                      onNewMetamodel={() => {
+                        // Unsaved changes are asked about first; it can be chosen here once it is there.
+                        if (activeDiagramDirtyState || hasUnsavedRules) dispatchDiagramEvent("diagram-leave-request", { href: NEW_METAMODEL_HREF });
+                        else setLocation(NEW_METAMODEL_HREF);
+                      }}
                       emptyLabel={project.projectType === "metamodel" ? "Build on metamodels" : undefined}
                     />
                   </div>
