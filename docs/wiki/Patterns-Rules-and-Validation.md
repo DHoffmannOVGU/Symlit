@@ -110,6 +110,10 @@ for Street network where sum([power] of "consists of") > 2000
 - `any along`, `all along` and `none along` look at the elements any number of steps away, each once:
   `for Supply zone where any along incoming "feeds" has [nitrate] > 50` finds the zones that water over the
   limit gets to, through whatever reservoirs and mains (see *Calculated over related elements*).
+- A number can have its **unit**: `[suction] > 125 mmHg` also finds a pump of 18 kPa, because the number is converted
+  to the unit of each value it is compared with. Without a unit the bare numbers compare; where the elements use
+  different units, the panel and Validate say so. A total or calculation (`sum([mass] of "loads") > 2 t`) is not converted;
+  units that do not fit there are named.
 - In `where` and `has`, `own [attribute]` is the element's own value, to compare a related element's with:
   `any of "includes" where type = "HV component" has [voltage rating] < own [max voltage]`. When the element
   has no such value, the comparison does not hold.

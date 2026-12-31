@@ -19,7 +19,7 @@
  */
 import { literalValue, readCondition, type Expr, type FieldExpr, type InstancesExpr, type PathExpr, type QuantifiedExpr, type ReferenceExpr } from "./expression";
 import { quoteText, type RelatedSelector } from "./formula";
-import { FormulaUnits } from "./formula-units";
+import { unitsFor } from "./formula-units";
 import {
   CircularFormulaError,
   ELEMENT_FIELDS,
@@ -150,13 +150,6 @@ const nameOf = (element: GraphElement) => element.name.trim() || "an unnamed ele
 const takenBy = (path: PathExpr): Expr | null => (path.kind === "quantified" ? path.has : path.value);
 /** A repeated text only once. */
 const once = (texts: string[]) => Array.from(new Set(texts));
-
-const unitsOf = new WeakMap<RelatedCalculator, FormulaUnits>();
-const unitsFor = (calculator: RelatedCalculator) => {
-  const units = unitsOf.get(calculator) ?? new FormulaUnits(calculator);
-  unitsOf.set(calculator, units);
-  return units;
-};
 
 /** Plays one requirement's check. Throws only when the check is in a loop of formulas with itself. */
 export function evaluateCheck(calculator: RelatedCalculator, requirement: GraphElement, attribute: GraphAttribute): CheckResult {

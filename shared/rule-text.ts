@@ -53,7 +53,7 @@ export function parseRuleCondition(text: string, options: { placeholders?: boole
   if (!options.placeholders && text.includes(RULE_PLACEHOLDER)) {
     throw new Error(`The condition is not finished: choose what ${RULE_PLACEHOLDER} stands for.`);
   }
-  return readCondition(text, { related: true });
+  return readCondition(text, { related: true, units: true });
 }
 
 /** A rule's condition as written (what follows `where`). */
@@ -62,10 +62,25 @@ export const printRuleCondition = (condition: Expr | null): string => (condition
 const chainOf = (node: Expr, kind: "and" | "or"): Expr[] =>
   node.kind === kind ? [...chainOf(node.left, kind), ...chainOf(node.right, kind)] : [node];
 
-/** A value to compare with, from what the lists hold: a number, yes/no, or a text. */
-function literalOperand(value: string | undefined): Expr {
+/** A number with its unit, as the lists hold it (`125 mmHg`); null for anything else. */
+function quantityOperand(text: string): Expr | null {
+  if (!/^\s*-?\d/.test(text)) return null;
+  try {
+    const read = readCondition(`1 = ${text}`, { units: true });
+    const value = read?.kind === "compare" ? read.right : null;
+    const number = value?.kind === "negate" ? value.operand : value;
+    return number?.kind === "number" && number.unit ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A value to compare with, from what the lists hold: a number, yes/no, or a text. `measured`: the number may have a unit. */
+function literalOperand(value: string | undefined, measured?: boolean): Expr {
   const text = value ?? "";
   if (!text.trim()) return { kind: "text", value: RULE_PLACEHOLDER };
+  const quantity = measured ? quantityOperand(text) : null;
+  if (quantity) return quantity;
   const printed = printConditionValue(text);
   if (TRUTH_WORDS.has(printed)) return { kind: "truth", value: printed as "yes" | "no" | "true" | "false" };
   if (printed === text.trim() && /^-?\d/.test(printed)) {
@@ -97,6 +112,8 @@ export interface RuleBuilderComparison {
   attribute?: string;
   operator: ConditionOperator;
   value?: string;
+  /** The attribute holds numbers, so `125 mmHg` is a number with its unit and not a text (#641). */
+  measured?: boolean;
 }
 
 export interface RuleBuilderGroup {
@@ -112,7 +129,7 @@ const subjectOf = (field: RuleBuilderComparison["field"], attribute: string | un
     : { kind: "field", scope: "focus", field: field === "exists" ? "name" : field };
 
 function conditionFromComparison(comparison: RuleBuilderComparison): Expr {
-  const right = operatorTakesNoValue(comparison.operator) ? null : literalOperand(comparison.value);
+  const right = operatorTakesNoValue(comparison.operator) ? null : literalOperand(comparison.value, comparison.measured);
   if (comparison.source === "self") {
     return { kind: "compare", operator: comparison.operator, left: subjectOf(comparison.field, comparison.attribute), right };
   }
@@ -151,6 +168,14 @@ export const ruleFromModelCondition = (condition: ModelRuleCondition): Expr | nu
 /** What the lists hold for a placeholder: nothing chosen. */
 const chosen = (text: string) => (text === RULE_PLACEHOLDER ? "" : text);
 
+/** The fixed value a row of the lists shows; null when it is read or calculated. */
+function valueIn(node: Expr | null): Pick<RuleBuilderComparison, "value" | "measured"> | null {
+  const literal = literalValue(node);
+  if (literal === null || !node) return null;
+  const number = node.kind === "negate" ? node.operand : node;
+  return number.kind === "number" && number.unit ? { value: printExpression(node), measured: true } : { value: chosen(literal) };
+}
+
 /** What a row of the lists shows on its left: an attribute, or the name, description or type of the element looked at. */
 function subjectIn(node: Expr): Pick<RuleBuilderComparison, "field" | "attribute"> | null {
   if (node.kind === "field" && node.scope === "focus") return { field: node.field };
@@ -162,9 +187,9 @@ function comparisonOf(node: Expr): RuleBuilderComparison | null {
   if (node.kind === "compare") {
     const subject = subjectIn(node.left);
     // The lists compare with fixed values only.
-    const literal = node.right ? literalValue(node.right) : "";
-    if (!subject || literal === null) return null;
-    return { kind: "comparison", source: "self", ...subject, operator: node.operator, ...(node.right ? { value: chosen(literal) } : {}) };
+    const value = node.right ? valueIn(node.right) : {};
+    if (!subject || value === null) return null;
+    return { kind: "comparison", source: "self", ...subject, operator: node.operator, ...value };
   }
   if (node.kind !== "quantified") return null;
   const [{ selector, where }] = node.path;
@@ -200,9 +225,9 @@ function comparisonOf(node: Expr): RuleBuilderComparison | null {
   if (!has) return base;
   if (has.kind !== "compare") return null;
   const subject = subjectIn(has.left);
-  const literal = has.right ? literalValue(has.right) : "";
-  if (!subject || literal === null) return null;
-  return { ...base, ...subject, operator: has.operator, ...(operatorTakesNoValue(has.operator) ? {} : { value: chosen(literal) }) };
+  const value = has.right ? valueIn(has.right) : {};
+  if (!subject || value === null) return null;
+  return { ...base, ...subject, operator: has.operator, ...(operatorTakesNoValue(has.operator) ? {} : value) };
 }
 
 /**

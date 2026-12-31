@@ -33,7 +33,7 @@ const FORMULAS: string[] = [
   "A formula can use another calculated attribute, so a calculation can be built up in steps. It cannot use itself, directly or in a circle.",
   "When an attribute it uses has no value yet, or it would divide by zero, the result is not calculated yet: it stays empty, and nothing is blocked.",
   "Results follow their inputs wherever those are edited: in the element's editor, in the table, and for a new element of a type.",
-  "Units are labels. Nothing converts them: grams to kilograms is a division by 1000 in the formula.",
+  "A formula calculates with the numbers alone and does not convert units: grams to kilograms is a division by 1000 in the formula. Validate names units that do not fit.",
   "A formula defined on a type is copied to each new element, which calculates with its own values. Changing the formula on the type later does not reach existing elements.",
   'An attribute of the type Related Formula is calculated over the elements this one is related to: count, sum, avg, min, max, list (the different values, also texts) or only (the one value they share), followed by the relationship, for example sum([mass] of "consists of"), count(of incoming "feeds"), list([country] of "made by") or count(of all). A where keeps some of them: where [status] = "released" and [mass] > 1, or type = "Pump", name contains "valve", [notes] is set.',
   "Like a Derived Formula, a Related Formula follows renamed attributes and relationships. Inside an aggregate this holds for attributes the related elements share because they got them from one type, and for relationships of the metamodel; anything else is matched by name, and the editor says so.",

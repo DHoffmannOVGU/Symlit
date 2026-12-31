@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { comparisonAdviceIssues, unusedDefaultOf } from "./comparison-advice";
 import type { ModelRule } from "./contracts";
+import { ruleHolds } from "./rule-evaluation";
+import { parseRuleCondition } from "./rule-text";
 import { RelatedCalculator, type GraphElement, type RelatedGraph } from "./related-formula";
 
 /* Hints for comparisons that cannot be meant: list options (#421), a rule's units (#410), a default never used (#415). */
@@ -85,4 +87,54 @@ test("`of all` in a rule for elements that nothing is related to is explained (#
   assert.match(found("sum([power] of all) > 2000")[0], /"of all" means all related elements, and nothing is related to the elements it looks at\. To add up several elements/);
   // An element without relationships can be what is looked for, and a named relationship may come.
   assert.deepEqual([...found("count(of all) = 0"), ...found("none of all"), ...found('sum([power] of "has") > 5')], []);
+});
+
+const pump = (id: string, value: string, unit?: string): GraphElement => ({
+  id, name: id, type: "Pump", attributes: [{ id: "s", name: "suction", type: "number", value, unit } as GraphElement["attributes"][number]],
+});
+const pumps: RelatedGraph = {
+  elements: [pump("Alma", "120", "mmHg"), pump("Birk", "18", "kPa"), pump("Cleo", "0.15", "bar"), pump("Dora", "125", "mmHg")],
+  relationships: [],
+};
+const pumpRule = (text: string) => comparisonAdviceIssues(pumps, new RelatedCalculator(pumps), pumps.elements.map(({ id }) => id), [rule(text, "Pump")]).map(({ message }) => message);
+const strong = (text: string) => {
+  const calculator = new RelatedCalculator(pumps);
+  return pumps.elements.filter((element) => ruleHolds(parseRuleCondition(text), element, calculator)).map(({ id }) => id);
+};
+
+test("a rule's number without a unit, compared with values in several units, is named (#641)", () => {
+  const [message, ...more] = pumpRule("[suction] > 125");
+  assert.deepEqual(more, []);
+  assert.match(message, /^Units: rule "Probe" may be off: it compares one number with values in mmHg \(Alma\) and kPa \(Birk\): 1 mmHg = 0\.133\d* kPa\. Write the number with its unit/);
+  // Also from the left, and when only elements of one unit are in the diagram.
+  assert.equal(pumpRule("125 < [suction]").length, 1);
+  assert.equal(comparisonAdviceIssues(pumps, new RelatedCalculator(pumps), ["Birk"], [rule("[suction] > 125", "Pump")]).length, 1);
+  // 0 is 0 in each of them; what is set, or a text, has no unit; one unit needs none.
+  assert.deepEqual([...pumpRule("[suction] > 0"), ...pumpRule("[suction] is set"), ...pumpRule('[suction] = "high"')], []);
+  assert.deepEqual(advice([rule("[power] > 5")]), []);
+});
+
+test("a rule's number with a unit is converted to each value's (#641)", () => {
+  assert.deepEqual(strong("[suction] > 125"), []);
+  assert.deepEqual(strong("[suction] > 125 mmHg"), ["Birk"]);
+  assert.deepEqual(strong("125 mmHg < [suction]"), ["Birk"]);
+  assert.deepEqual(strong("[suction] = 150 mbar"), ["Cleo"]);
+  assert.deepEqual(strong("not [suction] <= 16 kPa"), ["Birk", "Dora"]);
+  assert.deepEqual(pumpRule("[suction] > 125 mmHg"), []);
+  // What cannot be converted is said.
+  assert.match(pumpRule("[suction] > 125 kg")[0], /it compares mmHg and kg, which measure different things/);
+  const warm: RelatedGraph = { elements: [pump("Hall", "20", "°C"), pump("Yard", "-5", "°C")], relationships: [] };
+  const holds = (text: string) => warm.elements.filter((element) => new RelatedCalculator(warm).meets(element, parseRuleCondition(text)!)).map(({ id }) => id);
+  assert.deepEqual(holds("[suction] > 280 K"), ["Hall"]);
+  assert.deepEqual(holds("[suction] < -1 °C"), ["Yard"]);
+});
+
+test("a related element's value is compared in its own unit too (#641)", () => {
+  const graph: RelatedGraph = {
+    elements: [{ id: "Ward", name: "Ward", type: "Ward", attributes: [] }, ...pumps.elements],
+    relationships: pumps.elements.map(({ id }) => ({ source: "Ward", target: id, name: "has" })),
+  };
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(ruleHolds(parseRuleCondition('any of "has" has [suction] > 130 mmHg'), graph.elements[0], calculator), true);
+  assert.equal(ruleHolds(parseRuleCondition('any of "has" has [suction] > 140 mmHg'), graph.elements[0], calculator), false);
 });

@@ -72,6 +72,21 @@ test("a list pasted into a model without a metamodel brings its columns as attri
   await expect(page.locator('[data-element-name="Tank"]').getByTestId("table-attribute-colour").locator("input")).toHaveValue("blue");
 });
 
+test("a pasted list has its sum under it, and the filter gives a partial one (#642)", async ({ page, request }) => {
+  const { project, firstViewId } = await (await createProjectWithViews(request, { name: unique("Trees"), projectType: "instance", views: [{ name: "Main", nodes: [], edges: [] }] })).json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await page.getByTestId("button-toolbar-table").click();
+  await expect(page.getByTestId("table-totals")).toHaveCount(0);
+  await page.getByTestId("button-table-paste-rows").click();
+  await page.getByTestId("input-paste-rows").fill("Name\tCost (€)\tkind\nTree 1\t120\toak\nTree 2\t80,5\tash\nTree 3\t40\toak");
+  await page.getByTestId("button-paste-rows-add").click();
+  const total = page.getByTestId("table-total-Cost");
+  await expect(total).toHaveText("240.5 €");
+  await expect(page.getByTestId("table-totals")).toContainText("Sum of the 3 rows shown");
+  await page.getByTestId("input-node-table-filter").fill("oak");
+  await expect(total).toHaveText("160 €");
+});
+
 test("a Stock in no balance space leads to one, and to its curve (#552)", async ({ page, request }) => {
   const { project, firstViewId } = await (await createProjectWithViews(request, { name: unique("Nursery"), projectType: "instance", views: [{ name: "Main", nodes: [object("Water tank", 0)], edges: [] }] })).json();
   await page.goto(`/project/${project.id}/view/${firstViewId}`);

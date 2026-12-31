@@ -107,3 +107,34 @@ test("a rule that names a relationship nothing has says so while it is written, 
   await expect(panel.getByTestId("rule-text-advice")).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "Model rules" }).locator("..")).toContainText("1 match");
 });
+
+test("a rule's bare number against several units is named instead of ticked, and one with its unit converts (#641)", async ({ page, request }) => {
+  const pump = (id: string, value: string, unit: string, x: number) => {
+    const node = element(id, "suction", value, x);
+    return { ...node, data: { ...node.data, attributes: [{ ...node.data.attributes[0], unit }] } };
+  };
+  const created = await createProjectWithViews(request, {
+    name: "Suction pumps",
+    projectType: "instance",
+    views: [{ name: "Ward", nodes: [pump("Alma", "120", "mmHg", 0), pump("Birk", "18", "kPa", 300)], edges: [] }],
+  });
+  await open(page, created);
+  await page.getByTestId("button-model-rules").click();
+  const panel = page.getByTestId("model-rules-panel");
+  await panel.getByTestId("button-add-rule").click();
+  const text = panel.getByTestId("rule-text");
+  await text.fill("for all elements where [suction] > 125");
+  await expect(panel.getByTestId("rule-text-advice")).toContainText("It compares one number with values in mmHg (Alma) and kPa (Birk)");
+  await expect(panel.getByTestId("rules-doubtful")).toBeVisible();
+  await expect(panel.getByText("No element matches a rule.", { exact: true })).toHaveCount(0);
+  await panel.getByTestId("button-save-rules").click();
+  await expect(page.getByText(/^Model rules saved/).first()).toBeVisible();
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByTestId("validation-issue-0")).toContainText('Units: rule "New rule" may be off');
+
+  // The unit typed into the value field of the lists.
+  await panel.getByPlaceholder("value", { exact: true }).fill("125 mmHg");
+  await expect(text).toHaveValue("for all elements where [suction] > 125 mmHg");
+  await expect(panel.getByTestId("rule-text-advice")).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "Model rules" }).locator("..")).toContainText("1 match");
+});

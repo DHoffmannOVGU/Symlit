@@ -65,6 +65,8 @@ import {
 } from "./formula";
 import { solveLinear, spectralRadius } from "./loop-solver";
 import { checkValue, evaluateCheck, type CheckRelationship } from "./requirement-check";
+import { unitsFor, unitWritten } from "./formula-units";
+import { convertedValue, type Unit } from "./unit-algebra";
 import { type TimeProblem, between, followOverTime, settle, TimeSolverError, type TimePoint } from "./time-solver";
 import { secondsOf, timeText, type TimeUnit } from "./time-units";
 import { getTypeAncestors, typeParentMap } from "./metamodel-inheritance";
@@ -3485,7 +3487,8 @@ export class RelatedCalculator {
    * calculated leaves it undecided, except for is set and is not set, which
    * ask just that.
    */
-  private compares(node: CompareExpr, frame: Frame, strict: boolean): Verdict {
+  private compares(written: CompareExpr, frame: Frame, strict: boolean): Verdict {
+    const node = this.inUnitsRead(written, frame);
     const { operator } = node;
     if (node.right && (readsTime(node.left) || readsTime(node.right))) {
       const answer = this.comparesTime(node.left, operator, node.right, frame);
@@ -3520,6 +3523,32 @@ export class RelatedCalculator {
     if (a === null || b === null) return false;
     if (typeof a === "number" && typeof b === "number") return compareNumbers(a, operator, b);
     return compareInCondition(typeof a === "number" ? formatCalculatedValue(a) : a, operator, typeof b === "number" ? formatCalculatedValue(b) : b);
+  }
+
+  /**
+   * `[suction] > 125 mmHg` on a value in kPa (#641): the number in the unit
+   * of the attribute it is compared with. As it was where they do not
+   * convert, or the other side is a calculation; Validate names those.
+   */
+  private inUnitsRead(node: CompareExpr, frame: Frame): CompareExpr {
+    const { left, right } = node;
+    if (!right) return node;
+    const [number, read] = unitWritten(right) ? [right, left] : [left, right];
+    const from = unitWritten(number);
+    if (!from || read.kind !== "reference") return node;
+    let unit: Unit | undefined;
+    try {
+      const { owner, attribute } = this.resolve(read, frame);
+      const known = unitsFor(this).attributeUnit(owner, attribute);
+      unit = known.kind === "unit" ? known.unit : undefined;
+    } catch {
+      return node; // The comparison itself says what is wrong.
+    }
+    const value = unit ? convertedValue(Number(literalValue(number)), from, unit) : null;
+    if (value === null) return node;
+    const rounded = Number(value.toPrecision(12));
+    const converted: Expr = rounded < 0 ? { kind: "negate", operand: { kind: "number", value: -rounded } } : { kind: "number", value: rounded };
+    return number === right ? { ...node, right: converted } : { ...node, left: converted };
   }
 
   /** Whether a reference names a calculated value that cannot be calculated (`absentOnly`: one that is not there). */
