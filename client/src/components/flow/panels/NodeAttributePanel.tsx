@@ -548,7 +548,7 @@ export function NodeAttributePanel({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="node-type-select">Type</Label>
+                <Label htmlFor="node-type-select">{node.type === "part" ? "Type" : "Kind"}</Label>
                 <Select
                   value={
                     nodeTypeId ||

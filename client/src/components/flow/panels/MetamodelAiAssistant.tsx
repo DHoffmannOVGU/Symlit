@@ -313,7 +313,7 @@ export function MetamodelAiAssistant({
         <Layers3 className="h-3 w-3" />
         <span>
           Vocabulary: {allowedNodeKinds.length} element types ·{" "}
-          {allowedRelationTypes.length} relationship types
+          {allowedRelationTypes.length} kinds of relationship
         </span>
       </div>
       <ScrollArea className="min-h-0 flex-1">

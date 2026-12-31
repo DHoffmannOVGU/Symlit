@@ -138,7 +138,7 @@ export function validateInstanceModel(
       issues.push({
         type: "node",
         id: node.id,
-        message: `Node "${nodeLabel}" has no type selected.`,
+        message: `Element "${nodeLabel}" has no type selected.`,
       });
       return;
     }
@@ -147,7 +147,7 @@ export function validateInstanceModel(
       issues.push({
         type: "node",
         id: node.id,
-        message: `Node "${nodeLabel}" references missing type "${data.type?.trim() || data.typeId}". It was deleted, or its metamodel is no longer used: choose another type in the element's editor.`,
+        message: `Element "${nodeLabel}" references missing type "${data.type?.trim() || data.typeId}". It was deleted, or its metamodel is no longer used: choose another type in the element's editor.`,
       });
     }
 
@@ -155,7 +155,7 @@ export function validateInstanceModel(
       issues.push({
         type: "node",
         id: node.id,
-        message: `Node "${nodeLabel}" has the abstract type "${typeLabelById.get(data.typeId) || data.typeId}". Choose a type that specializes it.`,
+        message: `Element "${nodeLabel}" has the abstract type "${typeLabelById.get(data.typeId) || data.typeId}". Choose a type that specializes it.`,
       });
     }
 
@@ -167,7 +167,7 @@ export function validateInstanceModel(
       issues.push({
         type: "node",
         id: node.id,
-        message: `Node "${nodeLabel}" lacks ${missing.length === 1 ? "the attribute" : "the attributes"} ${missing.map((name) => `"${name}"`).join(", ")} of its type "${typeLabel}": a formula or rule reads ${missing.length === 1 ? "it" : "them"}, and leaves this element out. Add ${missing.length === 1 ? "it" : "them"} in the element's attributes.`,
+        message: `Element "${nodeLabel}" lacks ${missing.length === 1 ? "the attribute" : "the attributes"} ${missing.map((name) => `"${name}"`).join(", ")} of its type "${typeLabel}": a formula or rule reads ${missing.length === 1 ? "it" : "them"}, and leaves this element out. Add ${missing.length === 1 ? "it" : "them"} in the element's attributes.`,
       });
     }
   });
@@ -211,7 +211,7 @@ function realizeEdges(
       issues.push({
         type: "edge",
         id: edge.id,
-        message: `Edge "${edge.id}" references a missing ${missingEndpoints} node.`,
+        message: `Relationship "${edge.id}" references a missing element: ${missingEndpoints}.`,
       });
       return;
     }
@@ -257,7 +257,7 @@ function realizeEdges(
       issues.push({
         type: "edge",
         id: edge.id,
-        message: `Edge "${edgeLabel || "unnamed"}" is not allowed for ${from} → ${to}.${advice}`,
+        message: `Relationship "${edgeLabel || "unnamed"}" is not allowed for ${from} → ${to}.${advice}`,
       });
       return;
     }
@@ -282,7 +282,7 @@ function realizeEdges(
       issues.push({
         type: "edge",
         id: edge.id,
-        message: `Edge "${edgeLabel || "unnamed"}" has an invalid label. Allowed: ${allowedLabels || "(none)"}.`,
+        message: `Relationship "${edgeLabel || "unnamed"}" has an invalid label. Allowed: ${allowedLabels || "(none)"}.`,
       });
     }
   });
@@ -326,7 +326,7 @@ function invalidValueIssues(
     issues.push({
       type: "node",
       id: nodeId,
-      message: `Node "${nodeLabel}": "${attribute.name || "an attribute"}" ${problem}. Rules and formulas cannot use it: ${attribute.type === "date" ? "enter a valid date" : "choose from the options, or add it as an option to the type"}.`,
+      message: `Element "${nodeLabel}": "${attribute.name || "an attribute"}" ${problem}. Rules and formulas cannot use it: ${attribute.type === "date" ? "enter a valid date" : "choose from the options, or add it as an option to the type"}.`,
     });
   }
   return issues;
@@ -435,7 +435,7 @@ function checkMultiplicities(
         issues.push({
           type: "node",
           id: node.id,
-          message: `Node "${node.data?.label || node.id}" has ${count} "${name}" ${direction} ${typeLabel(otherTypeId)}, ${countPhrase(count, range)} (multiplicity ${formatMultiplicityRange(range)}).`,
+          message: `Element "${node.data?.label || node.id}" has ${count} "${name}" ${direction} ${typeLabel(otherTypeId)}, ${countPhrase(count, range)} (multiplicity ${formatMultiplicityRange(range)}).`,
           relatedNodeIds: own.map((edge) => (direction === "to" ? edge.target : edge.source)),
         });
       }

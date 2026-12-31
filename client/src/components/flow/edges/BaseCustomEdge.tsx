@@ -277,7 +277,7 @@ export const BaseCustomEdge = ({
             <button
               type="button"
               className="inline-flex h-5 w-5 items-center justify-center rounded-md text-slate-700 transition-colors hover:bg-slate-100"
-              title="Switch relationship type"
+              title="Switch the kind of relationship"
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.preventDefault();

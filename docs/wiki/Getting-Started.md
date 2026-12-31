@@ -27,7 +27,7 @@ of their own:
 | --- | --- | --- |
 | Symlit basics | Delivery drone | the tool |
 | Production with PPR | Shelf bracket | product, process, resource; tracing requirements |
-| Calculate with attributes | 3D-printing quotes | attribute types, formulas, a rule on a calculated value |
+| Calculate with attributes | 3D-printing quotes | kinds of attribute, formulas, a rule on a calculated value |
 | Classify and review | Control cabinet | rules that tag, combined conditions, rules for every model, the table |
 | Structure and views | Espresso machine | relationship kinds, Generalization, several diagrams |
 | Reuse and variants | Sensor nodes | type styles, copies, pattern libraries, a second metamodel, project files |

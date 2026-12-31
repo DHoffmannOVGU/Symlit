@@ -48,7 +48,7 @@ export function ProjectEditDialog({
           <DialogTitle>Edit Project</DialogTitle>
           <DialogDescription>
             {isMetamodel
-              ? "Update the metamodel's name, description, and the kinds and relationship types it offers."
+              ? "Update the metamodel's name, description, and the kinds of types and relationships it offers."
               : "Update the project name and description."}
           </DialogDescription>
         </DialogHeader>

@@ -34,7 +34,7 @@ test("a line the metamodel has in neither direction stays, and is said not to be
 
 test("Reverse gives a line the name it has the other way round, and Validate says to reverse it", async ({ page, request }) => {
   const water = await createWaterSupply(request, [["Plant", "Well", ""]]);
-  expect(await water.issues()).toEqual(['Edge "unnamed" is not allowed for Works → Source. The metamodel has "feeds" the other way round, Source → Works: reverse it.']);
+  expect(await water.issues()).toEqual(['Relationship "unnamed" is not allowed for Works → Source. The metamodel has "feeds" the other way round, Source → Works: reverse it.']);
 
   await page.goto(water.url);
   await expect(card(page, "Town")).toBeVisible();

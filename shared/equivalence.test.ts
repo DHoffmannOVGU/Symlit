@@ -160,7 +160,7 @@ test("suggestions pair outgoing, then incoming, then inverses, and leave the res
   const { pairs, ambiguous } = suggestRelationPairs(machine, resource, same);
   assert.deepEqual(pairs, [
     // Same name and ends, but an Aggregation on one side: similar, and it says why.
-    { sourceRelationId: "a-uses", targetRelationId: "b-uses", match: "similar", note: "different relationship type" },
+    { sourceRelationId: "a-uses", targetRelationId: "b-uses", match: "similar", note: "different kind of relationship" },
     // "runs on" arrives at Machine, "executes" leaves Resource: an inverse.
     { sourceRelationId: "a-runs", targetRelationId: "b-exec", match: "similar", note: "different name, opposite direction" },
   ]);

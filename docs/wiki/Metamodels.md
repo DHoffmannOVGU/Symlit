@@ -14,8 +14,8 @@ performance indicator, rather than an attribute of something else. Give it a Num
 a unit for its value; formulas and rules use it like any other type's attributes, and a Related
 Formula on, say, a Process can sum the measures linked to it.
 
-A new metamodel offers every kind and every relationship type in the palette. To offer fewer,
-open *Kinds and relationship types it offers* when you create it, or use **Edit** on the
+A new metamodel offers every kind of type and of relationship in the palette. To offer fewer,
+open *Kinds of types and relationships it offers* when you create it, or use **Edit** on the
 metamodel's card in the project list later; a preset ticks a typical choice (a system context, a
 requirements language, and so on). Nothing already drawn is removed, only what the palette offers
 changes.

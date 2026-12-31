@@ -157,7 +157,7 @@ guide(
       await g.click(panel.getByTestId("button-add-attribute"));
       await g.type(attribute.getByLabel("Name", { exact: true }), "load");
     });
-    await g.step("Change **Type** from **Number** to **Related Formula**.", () =>
+    await g.step("Change **Kind** from **Number** to **Related Formula**.", () =>
       g.choose(attribute.getByRole("combobox").first(), "Related Formula"),
     );
     await g.step('Under **Formula over related elements** type `sum([mass] of "carries")`.', () =>

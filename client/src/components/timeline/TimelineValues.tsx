@@ -3,6 +3,7 @@ import { TableProperties, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useDiagramModel } from "@/components/flow/state/DiagramModelProvider";
 import { cellOf, valueColumns, type EarlierElement } from "./timeline-values";
 
 /**
@@ -72,6 +73,7 @@ export function TimelineValuesTable({
   onOpen: (id: string) => void;
   onClose: () => void;
 }) {
+  const typeHeading = useDiagramModel().projectType === "metamodel" ? "Kind" : "Type";
   const [filter, setFilter] = useState("");
   const columns = useMemo(() => valueColumns(elements), [elements]);
   const shown = useMemo(() => {
@@ -87,7 +89,7 @@ export function TimelineValuesTable({
         <Input
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          placeholder="Filter by name or type"
+          placeholder={`Filter by name or ${typeHeading.toLowerCase()}`}
           className="ml-auto h-8 w-56"
           aria-label="Filter elements"
         />
@@ -100,7 +102,7 @@ export function TimelineValuesTable({
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
-              <TableHead>Type</TableHead>
+              <TableHead>{typeHeading}</TableHead>
               {columns.map((column) => (
                 <TableHead key={column}>{column}</TableHead>
               ))}

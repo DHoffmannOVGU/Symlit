@@ -81,9 +81,9 @@ const LESSONS: TutorialLesson[] = [
         id: "open-composition",
         title: "Look inside a relationship",
         instruction:
-          "You are in the metamodel Machine types. Double-click the relationship consists of, between Machine and Component, and look at its Label and its Relationship Type.",
+          "You are in the metamodel Machine types. Double-click the relationship consists of, between Machine and Component, and look at its Label and its Kind.",
         hint: "Double-click the line or its label. The filled diamond sits at the whole: a Machine consists of Components, not the other way round.",
-        done: "Its type is Composition: the components are parts of the machine. An Association would only say that the two have something to do with each other. Press Cancel to close the editor.",
+        done: "Its kind is Composition: the components are parts of the machine. An Association would only say that the two have something to do with each other. Press Cancel to close the editor.",
         scope: "metamodel",
         check: (state) => !!state.editingRelationship && same(state.editingRelationship.name, "consists of"),
         highlight: [{ selector: ".react-flow__edgelabel-renderer div", text: "consists of" }, card("Machine")],
@@ -165,7 +165,7 @@ const LESSONS: TutorialLesson[] = [
         id: "generalize",
         title: "Make the Grinder a Component",
         instruction:
-          "First guess: once the Grinder is a Component, will a machine be allowed to consist of a grinder? Draw a relationship from Grinder to Component. Then double-click it, choose Generalization as its Relationship Type and press Apply.",
+          "First guess: once the Grinder is a Component, will a machine be allowed to consist of a grinder? Draw a relationship from Grinder to Component. Then double-click it, choose Generalization as its Kind and press Apply.",
         hint: "The direction is from the special to the general: start at Grinder. The hollow triangle then points at Component. If it points at the Grinder, click the line once and use Reverse direction.",
         done: "A Grinder is a Component now. Without another line, a machine may consist of a grinder, and every grinder will have a part number and a mass.",
         scope: "metamodel",

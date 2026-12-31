@@ -53,7 +53,7 @@ This is the sum you would otherwise do again after every change. You write it on
 
 1. Double-click *Trailer* and click **Add attribute**. Name it `load`.
 
-2. Change **Type** from **Number** to **Related Formula**.
+2. Change **Kind** from **Number** to **Related Formula**.
 
 3. Under **Formula over related elements** type `sum([mass] of "carries")`.
 

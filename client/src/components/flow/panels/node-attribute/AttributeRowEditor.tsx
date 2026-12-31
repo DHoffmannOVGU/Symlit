@@ -240,7 +240,7 @@ export function AttributeRowEditor({
               </div>
             )}
             <div className="space-y-1">
-              <Label className="text-xs">Type</Label>
+              <Label className="text-xs">Kind</Label>
               {kinds.length < 2 ? (
                 <p className="text-sm" data-testid={`text-attr-type-${index}`}>{kinds[0]?.label ?? attr.type}</p>
               ) : (
