@@ -10,8 +10,6 @@ import { useDiagramStore } from "../state/DiagramStoreProvider";
  */
 export function useMissingTypeAttributes() {
   const { availablePartDefNodes, parentMap, isExternalNode } = useDiagramModel();
-  const setNodes = useDiagramStore((state) => state.setNodes);
-  const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   const attributesOf = useMemo(() => typeAttributesByType(availablePartDefNodes, parentMap), [availablePartDefNodes, parentMap]);
 
   const missingOf = useCallback(
@@ -22,8 +20,14 @@ export function useMissingTypeAttributes() {
     [attributesOf, isExternalNode],
   );
 
-  /** Gives every element that lacks one of these attributes a copy of it, as one undo step. */
-  const addToAll = useCallback(
+  return { missingOf, addToAll: useAddToAll(missingOf) };
+}
+
+/** Gives every element that lacks one of the wanted attributes a copy of it, as one undo step. */
+export function useAddToAll(missingOf: (node: DiagramNode) => NodeAttribute[]) {
+  const setNodes = useDiagramStore((state) => state.setNodes);
+  const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
+  return useCallback(
     (wanted: (attribute: NodeAttribute) => boolean) => {
       takeSnapshot();
       setNodes((current) =>
@@ -37,6 +41,4 @@ export function useMissingTypeAttributes() {
     },
     [missingOf, setNodes, takeSnapshot],
   );
-
-  return { missingOf, addToAll };
 }

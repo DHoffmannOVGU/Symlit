@@ -67,9 +67,10 @@ export function useDiagramHelpContent(
       { key: "Ctrl/Cmd + A", description: "Select all elements of the diagram." },
       { key: "F2", description: "Rename the selected element on its card (Enter confirms, Esc cancels)." },
       { key: "Delete / Backspace", description: "Delete the selected elements or relationships." },
-      { key: "Double-click", description: "Open the editor of an element or relationship." },
+      { key: "Double-click", description: "Open the editor of an element, with its name ready to be typed over, or of a relationship." },
       { key: "Shift + drag", description: "Select several elements with a box. Ctrl/Cmd-click adds one at a time." },
       { key: "Drag from a side handle", description: "Draw a relationship to another element, or onto empty canvas to create one there." },
+      { key: "Drag a selected line's end", description: "Attach the relationship to another element, or move where it meets its own." },
       { key: "Esc", description: "Close a menu or dialog." },
     ];
 

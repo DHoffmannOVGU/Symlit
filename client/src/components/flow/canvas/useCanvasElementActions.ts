@@ -11,6 +11,7 @@ import { getEdgeSemanticDefaults, getEdgeMarkers, type CustomEdgeData } from "..
 import { metaRelationIdOf } from "@shared/related-formula";
 import { attributesForRelationChange } from "@/lib/type-attributes";
 import { allowedRelations, relationAfterReverse, typeIdOf } from "../utils/relationship-defaults";
+import { theRelationship } from "./relationship-name";
 import { useDiagramClipboard } from "./useDiagramClipboard";
 
 export interface UseCanvasElementActionsParams {
@@ -276,12 +277,9 @@ export function useCanvasElementActions({
   const handleDeleteEdge = useCallback(
     (edgeId: string) => {
       const target = edges.find((e) => e.id === edgeId);
-      const label =
-        (target?.data as CustomEdgeData | undefined)?.label ||
-        "this relationship";
-      requestDelete({ nodeIds: [], edgeIds: [edgeId], label });
+      requestDelete({ nodeIds: [], edgeIds: [edgeId], label: target ? theRelationship(target, nodes) : "this relationship" });
     },
-    [edges, requestDelete],
+    [edges, nodes, requestDelete],
   );
 
   const handleToggleEdgeType = useCallback(

@@ -157,7 +157,7 @@ test("the table shows names and attribute values instead of ids, and values can 
   // No internal ids anywhere; the attribute has its own column with the unit.
   await expect(page.getByText(/drone-[0-9a-f]{8}/)).toHaveCount(0);
   await expect(page.getByTestId("table-attribute-column-mass")).toBeVisible();
-  const mass = page.getByTestId("table-attribute-mass");
+  const mass = page.locator(`[data-element-name="Courier with a long descriptive name"]`).getByTestId("table-attribute-mass");
   await expect(mass).toContainText("kg");
   // Relationships name the elements they connect.
   const relationship = page.getByRole("row", { name: /powered by/ });

@@ -429,3 +429,34 @@ test("the Process FMEA form gives a cause of two failure modes the RPN and actio
   for (const row of worn) assert.equal(Number(row[5]), Number(row[1]) * Number(occurrence) * Number(detection), row.join(" | "));
   assert.notEqual(worn[0][5], worn[1][5]);
 });
+
+test("a column can be drawn as a chart: it says its attribute's unit, and mixed units are not drawn (#281)", () => {
+  const hour = (id: string, name: string, power: string, unit: string): GraphElement => ({
+    id,
+    name,
+    type: "Hour",
+    attributes: [
+      { id: `${id}-p`, name: "power", type: "number", value: power, unit },
+      { id: `${id}-f`, name: "fill", type: "number", value: "80", unit: "%" },
+    ],
+  });
+  const definition = sheet([
+    {
+      type: "Hour",
+      columns: [
+        { header: "Hour", value: "name" },
+        { header: "Power", value: "[power]", chart: "bars" },
+        { header: "Fill", value: "[fill]", chart: "line" },
+        { header: "Double", value: "[fill] * 2", chart: "line" },
+      ],
+    },
+  ]);
+  const model = (unit: string): RelatedGraph => ({ elements: [hour("h1", "1", "400", "kW"), hour("h2", "2", "", "MW"), hour("h3", "3", "1", unit)], relationships: [] });
+  const table = buildSheetTable(definition, model("kW"));
+  assert.deepEqual(table.columns.map(({ chart, unit }) => [chart, unit]), [[undefined, undefined], ["bars", "kW"], ["line", "%"], ["line", undefined]]);
+  assert.deepEqual(table.problems, []);
+  const mixed = buildSheetTable(definition, model("MW"));
+  assert.equal(mixed.columns[1].chart, undefined);
+  assert.deepEqual(mixed.problems, ['Column "Power" has no chart: its values are in different units (kW, MW).']);
+  assert.equal(readProjectSheets([definition])[0].levels[0].columns[1].chart, "bars");
+});

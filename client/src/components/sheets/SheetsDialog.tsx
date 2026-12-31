@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus, X } from "lucide-react";
+import { ChartNoAxesCombined, Download, Plus, X } from "lucide-react";
 import { api, buildUrl } from "@shared/routes";
 import { leftOutText, newSheetId, sheetSchema, type AvailableSheet, type Sheet, type SheetLevel, type SheetTable } from "@shared/sheets";
 import { DefinitionDialog } from "@/components/editing/DefinitionDialog";
@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiCall } from "@/lib/api-client";
 import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
+import { SheetCharts } from "./SheetCharts";
 
 /*
  * Sheets (shared/sheets.ts): the tables a project defines, such as an FMEA
@@ -266,6 +267,7 @@ export function SheetTableView({ table, onOpenElement }: { table: SheetTable; on
           </ul>
         </div>
       ))}
+      <SheetCharts table={table} />
       <table className="w-full border-collapse text-sm" data-testid="sheet-table">
         <thead className="sticky top-0 z-10">
           <tr>
@@ -349,7 +351,8 @@ function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) 
         attribute such as <code>[severity]</code>, or a formula over related elements such as <code>list([name] of "leads to")</code>.
         Everything behind an element, over any number of steps, is <code>list([name] along all outgoing)</code>, and how many that
         are <code>count(along all outgoing)</code>; <code>along "leads to"</code> follows one relationship only.{" "}
-        <code>above [severity]</code> reads the nearest level above in the same row that has the attribute.
+        <code>above [severity]</code> reads the nearest level above in the same row that has the attribute. The chart button of a
+        column draws its numbers above the table.
       </p>
       {sheet.levels.map((level, index) => (
         <div key={index} className="grid gap-2 rounded-md border bg-background p-2" data-testid={`sheet-level-${index}`}>
@@ -426,7 +429,7 @@ function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) 
             const setColumn = (change: Partial<typeof column>) =>
               setLevel(index, { columns: level.columns.map((entry, position) => (position === at ? { ...entry, ...change } : entry)) });
             return (
-              <div key={at} className="grid grid-cols-[1fr_1.4fr_auto] items-center gap-1">
+              <div key={at} className="grid grid-cols-[1fr_1.4fr_auto_auto] items-center gap-1">
                 <Input
                   className="h-8"
                   value={column.header}
@@ -444,6 +447,19 @@ function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) 
                   data-testid={`input-sheet-value-${index}-${at}`}
                 />
                 <Button
+                  type="button"
+                  size="icon"
+                  variant={column.chart ? "secondary" : "ghost"}
+                  className={cn("h-6 w-6", column.chart && "text-primary")}
+                  aria-label={`Chart of ${column.header || "the column"}`}
+                  aria-pressed={!!column.chart}
+                  title={column.chart ? "Take the chart away" : "Draw it as a chart above the table, over the rows in their order"}
+                  onClick={() => setColumn({ chart: column.chart ? undefined : "line" })}
+                  data-testid={`button-sheet-chart-${index}-${at}`}
+                >
+                  <ChartNoAxesCombined className="h-4 w-4" />
+                </Button>
+                <Button
                   size="icon"
                   variant="ghost"
                   className="h-6 w-6"
@@ -452,6 +468,20 @@ function SheetForm({ sheet, onChange, suggestions, definedIn }: SheetFormProps) 
                 >
                   <X className="h-4 w-4" />
                 </Button>
+                {column.chart ? (
+                  <label className="col-span-4 flex items-center gap-2 text-xs text-muted-foreground">
+                    Chart above the table, as
+                    <select
+                      className="h-7 rounded-md border bg-background px-1 text-xs text-foreground"
+                      value={column.chart}
+                      onChange={(event) => setColumn({ chart: event.target.value as "line" | "bars" })}
+                      data-testid={`select-sheet-chart-${index}-${at}`}
+                    >
+                      <option value="line">a line</option>
+                      <option value="bars">bars</option>
+                    </select>
+                  </label>
+                ) : null}
               </div>
             );
           })}

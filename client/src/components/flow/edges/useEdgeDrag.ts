@@ -5,19 +5,20 @@ import { useDiagramStoreApi } from "../state/DiagramStoreProvider";
 
 type Point = { x: number; y: number };
 
-/** What a move changes: these fields of the relationship's data, and the handles its ends are on. */
-type EdgeChange = Pick<Partial<DiagramEdge>, "sourceHandle" | "targetHandle"> & { data: Partial<CustomEdgeData> };
+/** What a move changes: these fields of the relationship's data, the handles its ends are on, and its elements. */
+type EdgeChange = Pick<Partial<DiagramEdge>, "sourceHandle" | "targetHandle" | "source" | "target"> & { data: Partial<CustomEdgeData> };
 
 /**
  * Dragging one of a relationship's handles. `start` goes on the handle's pointer down; `move`
  * gets the pointer's place in the diagram on every move and says what changes on the relationship
  * (null: nothing). The drag is one undo step, recorded before its first change, so pressing a
- * handle without moving it records nothing.
+ * handle without moving it records nothing. `onDropped` hears when a drag that changed something ends.
  */
 export function useEdgeDrag(
   edgeId: string,
   move: (point: Point) => EdgeChange | null,
   onDraggingChange?: (dragging: boolean) => void,
+  onDropped?: () => void,
 ) {
   const { screenToFlowPosition } = useReactFlow();
   const store = useDiagramStoreApi();
@@ -25,6 +26,8 @@ export function useEdgeDrag(
   // The latest `move`: it reads where the elements are now, while the listeners stay for the whole drag.
   const latestMove = useRef(move);
   latestMove.current = move;
+  const latestDropped = useRef(onDropped);
+  latestDropped.current = onDropped;
 
   useEffect(() => {
     if (!dragging) return;
@@ -42,7 +45,10 @@ export function useEdgeDrag(
         ),
       );
     };
-    const handleUp = () => setDragging(false);
+    const handleUp = () => {
+      setDragging(false);
+      if (recorded) latestDropped.current?.();
+    };
 
     window.addEventListener("pointermove", handleMove);
     window.addEventListener("pointerup", handleUp);

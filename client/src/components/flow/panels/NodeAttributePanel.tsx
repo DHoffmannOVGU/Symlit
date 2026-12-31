@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import { displayEntryNames, remapOwnReferences, storeEntryNames, storeRelatedFormula } from "@shared/related-formula";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
@@ -107,7 +107,9 @@ export function NodeAttributePanel({
   typeParentMap = NO_TYPE_PARENTS,
 }: NodeAttributePanelProps) {
   const { toast } = useToast();
-  const [label, setLabel] = useState("");
+  // There from the first render, so that it can be selected when the panel opens.
+  const [label, setLabel] = useState(() => String(node?.data?.label || ""));
+  const nameField = useRef<HTMLInputElement>(null);
   const [description, setDescription] = useState("");
   /** A type marked abstract: models use the types that specialize it, never it directly. */
   const [isAbstract, setIsAbstract] = useState(false);
@@ -508,7 +510,17 @@ export function NodeAttributePanel({
   return (
     <>
       <Sheet open={open} onOpenChange={(isOpen) => !isOpen && requestClose()}>
-      <SheetContent {...watch} className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6" data-testid="node-attribute-panel">
+      <SheetContent
+        {...watch}
+        className="w-full sm:max-w-[540px] overflow-y-auto px-4 sm:px-6"
+        data-testid="node-attribute-panel"
+        // Ready to be typed over: naming an element is what the panel is opened for most (#653).
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          nameField.current?.focus({ preventScroll: true });
+          nameField.current?.select();
+        }}
+      >
         <SheetHeader className="relative">
           <div className="flex items-center justify-between pr-8">
             <div>
@@ -539,6 +551,7 @@ export function NodeAttributePanel({
               <div className="space-y-2">
                 <Label htmlFor="node-label">Name</Label>
                 <Input
+                  ref={nameField}
                   id="node-label"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}

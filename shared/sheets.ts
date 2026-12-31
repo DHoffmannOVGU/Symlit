@@ -45,6 +45,8 @@ export const sheetColumnSchema = z.object({
    * attributes, related elements and the levels above in its row.
    */
   value: z.string().trim().min(1, "A column needs a value").max(400),
+  /** Drawn above the table as well, as a line or as bars, over the rows in their order (#281). */
+  chart: z.enum(["line", "bars"]).optional(),
 });
 
 export const sheetLevelSchema = z.object({
@@ -117,6 +119,9 @@ export interface SheetTableColumn {
   header: string;
   /** The spine level the column belongs to, from 0. */
   level: number;
+  /** How it is drawn above the table, and the unit of the attribute it shows. */
+  chart?: SheetColumn["chart"];
+  unit?: string;
 }
 
 export interface SheetCell {
@@ -161,7 +166,7 @@ export const sheetTableSchema: z.ZodType<SheetTable> = z.object({
   name: z.string(),
   description: z.string().optional(),
   levels: z.array(z.string()),
-  columns: z.array(z.object({ header: z.string(), level: z.number() })),
+  columns: z.array(z.object({ header: z.string(), level: z.number(), chart: sheetColumnSchema.shape.chart, unit: z.string().optional() })),
   rows: z.array(
     z.array(
       z
@@ -222,7 +227,7 @@ function entryColumns(column: SheetColumn, holders: Array<{ attributes?: GraphAt
   const reader = columnReader(column);
   const from = "attribute" in reader ? unfoldedNamed(holders.flatMap((holder) => holder.attributes ?? []), reader.attribute) : undefined;
   if (!from) return [column];
-  return from.list.entries.map((entry) => ({ header: `${column.header} (${entry.name})`, value: `[${entryAttributeName(from.name, entry)}]` }));
+  return from.list.entries.map((entry) => ({ ...column, header: `${column.header} (${entry.name})`, value: `[${entryAttributeName(from.name, entry)}]` }));
 }
 
 /**
@@ -250,7 +255,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
   const readers: ColumnReader[] = [];
   sheet.levels.forEach((level, index) => {
     for (const column of level.columns) {
-      columns.push({ header: column.header, level: index });
+      columns.push({ header: column.header, level: index, ...(column.chart ? { chart: column.chart } : {}) });
       const reader = columnReader(column);
       if ("error" in reader) problem(`Column "${column.header}": ${reader.error}`);
       readers.push(reader);
@@ -324,6 +329,14 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     else failed.set(columnIndex, { element, message, count: 1 });
   };
 
+  /** The attribute a column names: the element's own, or else the one of the relationship that leads to it along the spine. */
+  const attributeNamed = (element: GraphElement, name: string) => {
+    const named = (candidate: { name?: string }) => candidate.name?.trim().toLowerCase() === name;
+    const own = element.attributes.find(named);
+    const via = own ? undefined : (element as RelatedElement).via;
+    return { own, via, attribute: own ?? via?.attributes.find(named) };
+  };
+
   /** What a reader shows of an element under the levels `above` in its row, the nearest first; `onProblem` hears why a formula gave nothing. */
   const read = (element: GraphElement, above: RelatedElement[], reader: ColumnReader, onProblem: (message: string) => void): Omit<SheetCell, "rowSpan"> => {
     if ("error" in reader) return { text: "", elementId: element.id };
@@ -333,11 +346,7 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
     }
     if ("attribute" in reader) {
       // An element without the attribute (a subtype's, or one added later) leaves the cell empty.
-      // Its own attribute, or else the one of the relationship that leads to it along the spine.
-      const named = (candidate: { name?: string }) => candidate.name?.trim().toLowerCase() === reader.attribute;
-      const own = element.attributes.find(named);
-      const via = own ? undefined : (element as RelatedElement).via;
-      const attribute = own ?? via?.attributes.find(named);
+      const { own, via, attribute } = attributeNamed(element, reader.attribute);
       if (!attribute) return { text: "", elementId: element.id };
       const text = displayAttributeValue({ type: attribute.type, value: calculator.currentValue(via ?? element, attribute) });
       if (text === "" && own && isCalculatedAttribute(attribute)) {
@@ -459,6 +468,22 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
       while (element && row + span < paths.length && samePath(row, row + span, column.level)) span += 1;
       rows[row][columnIndex] = element ? { ...cellOf(element, aboveIn(path, column.level), columnIndex), rowSpan: span } : { text: "", rowSpan: 1 };
       row += span;
+    }
+  });
+
+  // A chart has one scale: it says the unit, and is not drawn over numbers that do not compare.
+  columns.forEach((column, columnIndex) => {
+    const reader = readers[columnIndex];
+    if (!column.chart || !("attribute" in reader)) return;
+    const units = new Set<string>();
+    rows.forEach((row, rowIndex) => {
+      const element = paths[rowIndex][column.level];
+      if (element && row[columnIndex]?.number !== undefined) units.add(attributeNamed(element, reader.attribute).attribute?.unit?.trim() ?? "");
+    });
+    if (units.size === 1) column.unit = Array.from(units)[0] || undefined;
+    if (units.size > 1) {
+      delete column.chart;
+      problem(`Column "${column.header}" has no chart: its values are in different units (${Array.from(units, (unit) => unit || "none").join(", ")}).`);
     }
   });
 
