@@ -159,7 +159,7 @@ export async function buildProjectExport(
           ...stored,
           views: withCalculatedValues(
             stored.views,
-            await metamodelKnowledge((stored.project.referencedMetamodels as number[] | null) ?? []),
+            await metamodelKnowledge((stored.project.referencedMetamodels as number[] | null) ?? [], stored.project.valueLists),
             readBalanceSpaces(stored.project.balanceSpaces),
           ),
         }

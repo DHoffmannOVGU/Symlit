@@ -18,7 +18,7 @@ import {
 } from "./related-formula";
 import type { ModelRule } from "./schema";
 import { followTypeAttributeChanges, changedTypeAttributes, linkedToTypeAttributes } from "./type-attributes";
-import { projectValueListsSchema, readValueLists, unfoldAttributes, withCalculated, type ValueList } from "./value-lists";
+import { listToCalculateFor, namesIn, pickEntry, projectValueListsSchema, readValueLists, unfoldAttributes, withCalculated, type ValueList } from "./value-lists";
 
 const GASES: ValueList = {
   id: "gases",
@@ -267,4 +267,21 @@ test("an attribute with a value for each entry is not taken for one that is miss
   // Once for the attribute, not once for each gas.
   const lacking = issuesFor(feed("A"), element("B"));
   assert.equal(lacking.filter((message) => message.startsWith('"in" of Mixer leaves elements out: 1 of the 2')).length, 1);
+});
+
+test("the names in a text, and the list a formula with one value is meant for (#537)", () => {
+  assert.deepEqual(namesIn(" protein, fat;fibre\n, "), ["protein", "fat", "fibre"]);
+  const unfolded = unfoldAttributes([{ id: "flow", name: "flow", type: "number", value: "", unit: "", per: "gases", values: {} }] as GraphAttribute[], [GASES]);
+  const errorOf = (wanted: Parameters<typeof pickEntry>[1]) => {
+    try {
+      pickEntry(unfolded, wanted);
+      return undefined;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  assert.equal(listToCalculateFor(errorOf(undefined), [GASES]), GASES);
+  // One gas that is not there is another mistake, which calculating for each does not mend.
+  assert.equal(listToCalculateFor(errorOf({ picked: "Xe" }), [GASES]), undefined);
+  assert.equal(listToCalculateFor(undefined, [GASES]), undefined);
 });

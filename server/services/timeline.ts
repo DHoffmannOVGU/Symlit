@@ -582,12 +582,12 @@ const hasCalculatedAttribute = (data: unknown) => {
 async function calculatedValuesOf(
   flows: FlowLike[],
   flow: FlowLike,
-  project: { referencedMetamodels: number[] | null; balanceSpaces: BalanceSpace[] },
+  project: { referencedMetamodels: number[] | null; balanceSpaces: BalanceSpace[]; valueLists?: unknown },
 ): Promise<Record<string, Record<string, string>>> {
   const result: Record<string, Record<string, string>> = {};
   if (!flow.nodes.some((node) => hasCalculatedAttribute(node.data))) return result;
   try {
-    const knowledge = await metamodelKnowledge(project.referencedMetamodels ?? []);
+    const knowledge = await metamodelKnowledge(project.referencedMetamodels ?? [], project.valueLists);
     const calculator = new RelatedCalculator(
       linkRelationships({ ...graphFromFlows(flows), spaces: readBalanceSpaces(project.balanceSpaces) }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists),
     );

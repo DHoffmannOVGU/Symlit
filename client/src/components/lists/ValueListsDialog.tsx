@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { api } from "@shared/routes";
-import { newListEntry, newValueList, projectValueListsSchema, readValueLists, type ListEntry, type ValueList } from "@shared/value-lists";
+import { namesIn, newListEntry, newValueList, projectValueListsSchema, readValueLists, type ListEntry, type ValueList } from "@shared/value-lists";
 import { UnsavedQuestion } from "@/components/editing/UnsavedQuestion";
 import { useWarnBeforeUnload } from "@/components/editing/useWarnBeforeUnload";
 import { DeleteConfirmDialog } from "@/components/flow/dialogs/DeleteConfirmDialog";
@@ -65,7 +65,7 @@ export function ValueListsDialog({ open, onOpenChange, projectId, canEdit }: Val
 
   const change = (id: string, patch: (list: ValueList) => ValueList) => setLists((current) => current.map((list) => (list.id === id ? patch(list) : list)));
   /** The names typed and not added yet, several with commas: H2, N2, NH3. */
-  const typedNames = (list: ValueList) => (entryDrafts[list.id] ?? "").split(/[,;\n\t]/).map((name) => name.trim()).filter(Boolean);
+  const typedNames = (list: ValueList) => namesIn(entryDrafts[list.id] ?? "");
   // They belong to the list when it is saved.
   const withTyped = (entryOf: (name: string, index: number) => ListEntry) =>
     lists.map((list) => ({ ...list, entries: [...list.entries, ...typedNames(list).map(entryOf)] }));
@@ -130,7 +130,8 @@ export function ValueListsDialog({ open, onOpenChange, projectId, canEdit }: Val
           <DialogTitle>Lists</DialogTitle>
           <DialogDescription>
             A list names things an attribute can have a value for each of: the gases of a stream, the months of a year. In an
-            attribute&apos;s editor, choose the list under Holds. Models based on this metamodel follow the list.
+            attribute&apos;s editor, choose the list under Holds.{" "}
+            {project?.projectType === "metamodel" ? "Models based on this metamodel follow the list." : null}
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">

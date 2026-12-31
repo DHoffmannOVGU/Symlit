@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -62,6 +62,8 @@ export function AttributeListSection({
 }: AttributeListSectionProps) {
   const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
   const lists = useValueLists();
+  // The attribute a list is being made for (#537): its window stays open until the list is there.
+  const [makingListFor, setMakingListFor] = useState<string | null>(null);
   const editedAttribute = editingAttribute ? attributes.find((attr) => attr.id === editingAttribute.id) : undefined;
   // As it was when its window opened: one being written is the element's own, whatever its name spells on the way.
   const opened = editingAttribute?.isNew ? undefined : editingAttribute?.before.find(({ id }) => id === editingAttribute.id);
@@ -158,8 +160,12 @@ export function AttributeListSection({
         isNew={!!editingAttribute?.isNew}
         elementLabel={ownerLabel}
         problem={editedAttributeProblem}
+        next={editedAttribute && makingListFor === editedAttribute.id ? "Press Use these first, or choose One value." : null}
         onDone={() => list.closeAttributeEditor(true)}
-        onCancel={() => list.closeAttributeEditor(false)}
+        onCancel={() => {
+          setMakingListFor(null);
+          list.closeAttributeEditor(false);
+        }}
         title={definer ? editedAttribute?.name : undefined}
         description={definer && `Its name, kind, description and options are defined in ${definer}, the same for all its elements.`}
         onDelete={
@@ -196,6 +202,8 @@ export function AttributeListSection({
               onAttributeTypeChange={list.handleAttributeTypeChange}
               lists={lists}
               onPerChange={list.handlePerChange}
+              makingList={makingListFor === editedAttribute.id}
+              onMakingListChange={(making) => setMakingListFor(making ? editedAttribute.id : null)}
               onChecksChange={list.handleChecksChange}
               onEntryValuesChange={list.handleEntryValuesChange}
               onListOptionDraftChange={list.handleListOptionDraftChange}

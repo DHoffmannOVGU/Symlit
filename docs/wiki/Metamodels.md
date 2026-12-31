@@ -327,10 +327,12 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 A stream carries several gases, a plant costs something every month. Instead of an attribute for each
 (`flow H2`, `flow N2`, `flow NH3`, …), one attribute can hold a value for each entry of a list.
 
-1. **Lists** in a metamodel's sidebar: give the list a name (Gases) and its entries (H2, N2, NH3).
-2. In the attribute's editor, choose **Holds: A value for each of Gases**. Number, Derived Formula,
-   Related Formula and Stock can; the unit and the range are the same for every entry. Before there is a list, the
-   editor says where to make one.
+1. In the attribute's editor, choose **Holds: One for each of several** and say what they are (Gases) and which
+   (H2, N2, NH3). This makes the list, in a model as in a metamodel. **Lists** in a metamodel's sidebar makes one too.
+2. The next attribute offers the list: **Holds: A value for each of Gases**. Number, Derived Formula,
+   Related Formula and Stock can; the unit and the range are the same for every entry.
+3. **Add another** beside the values adds an entry to a list of the open project, for everything that has a value for
+   each. **Lists** in the sidebar renames, sorts and takes out; a model shows it once it has a list of its own.
 
 Models based on the metamodel follow it: their elements have a field, or a result, for each gas. A gas
 added to the list is there everywhere, and a formula is written once:
