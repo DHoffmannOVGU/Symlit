@@ -3,6 +3,7 @@ import { cleanMetadata, type AttributeMetadataEntry } from "./attribute-metadata
 import { canHaveRange, cleanRange, type AttributeRange } from "./attribute-range";
 import { attributeChanges, diagramDetails, drawnElement, lineOf, type DiagramRecord, type DrawnRelationship, type OwnAttributes } from "./ecore-details";
 import { readBalanceSpaces } from "./balance-spaces";
+import { isFreePrefix, isPlainName, isWholeNumberType, keptDataType, ownFeaturesOf, SYMLIT_NAMESPACE } from "./ecore-types";
 import { ELEMENT_STYLE_KEYS, withoutElementStyle } from "./element-style";
 import { givenRelationship, type CheckRelationship } from "./requirement-check";
 import { readProjectSymbols } from "./symbols";
@@ -10,6 +11,7 @@ import { relationshipKey, sharedDataOf } from "./relationship-copies";
 import type { ModelRule } from "./contracts";
 import { displayRuleCondition, type RuleTextContext } from "./rule-text";
 import { parseMultiselectValue } from "./attribute-values";
+import { normalizeMetamodelSetup } from "./metamodel-setup";
 import { metaRelationIdOf } from "./relationships";
 import { parseMultiplicityRange, parseRelationshipMultiplicity, type MultiplicityRange } from "./multiplicity";
 
@@ -65,6 +67,8 @@ export const SYMLIT_SOURCE = {
 } as const;
 /** The class every exported class specializes. */
 export const ROOT_CLASS = "Element";
+/** Its name where the metamodel, from another tool's file, has a class of that name. */
+export const OTHER_ROOT_CLASS = "SymlitElement";
 
 // --- input ------------------------------------------------------------------
 
@@ -217,8 +221,11 @@ interface AttributePlan {
   original: string;
   type: string;
   ecoreType: string;
+  /** Its data type takes whole numbers only. */
+  whole: boolean;
   enumName?: string;
-  literals?: Array<{ name: string; original: string }>;
+  /** `written` is what stands for it in a model. */
+  literals?: Array<{ name: string; original: string; written: string }>;
   many: boolean;
   derived: boolean;
   defaultValue?: string;
@@ -262,6 +269,8 @@ interface ClassPlan {
   description?: string;
   details: Record<string, string>;
   attributes: AttributePlan[];
+  /** For a class of another tool's file: which of name and description it has. */
+  ownFeatures?: string[];
   /** The names, in lower case, of the inherited attributes that it redefines with a value to start with. */
   redefinedStarts: Set<string>;
   references: ReferencePlan[];
@@ -291,6 +300,8 @@ interface PackagePlan {
   nsPrefix: string;
   original: string;
   description?: string;
+  /** Read from another tool's Ecore file: names that Ecore takes stay as they are, as that tool knows them (#655). */
+  fromEcore: boolean;
   /** The metamodel's own names and kinds (shared/metamodel-setup.ts), as JSON. */
   setup?: string;
   classifierNames: Set<string>;
@@ -299,6 +310,8 @@ interface PackagePlan {
 
 export interface EcorePlan {
   root: PackagePlan;
+  /** The name of the class that every exported class specializes. */
+  rootClass: string;
   packages: Map<number, PackagePlan>;
   classes: Map<string, ClassPlan>;
   /** The attributes of each type as they are stored, by its node id. */
@@ -310,7 +323,7 @@ export interface EcorePlan {
   linkAttributes: Map<string, Rec[]>;
   enums: EnumPlan[];
   /** The metamodel relationship (edge id) each reference was made from. */
-  referenceByEdge: Map<string, { owner: string; name: string; containment: boolean; edgeId: string }>;
+  referenceByEdge: Map<string, { owner: string; name: string; containment: boolean; edgeId: string; /** The other end's name, where it takes several. */ opposite?: string }>;
   /** Relationships of the metamodels, for matching a model's relationships by label. */
   relationships: Array<{ edgeId: string; kind: string; label: string; source: string; target: string }>;
   notes: string[];
@@ -322,11 +335,19 @@ const isTypeNode = (node: EcoreSourceNode) => typeof node.type === "string" && T
 const nsSlug = (value: string, fallback: string) => identifier(value, "feature", fallback).toLowerCase();
 
 /** The namespace URI a metamodel of this name exports with: how an XMI file names the metamodel it is an instance of. */
-export const metamodelNsURI = (name: string) => `urn:symlit:metamodel:${nsSlug(name, "metamodel")}`;
+export const metamodelNsURI = (name: string) => `${SYMLIT_NAMESPACE}${nsSlug(name, "metamodel")}`;
+
+/** The namespace URIs a metamodel's models can name it by. */
+export const namespacesOf = (project: { name: string; metamodelSetup?: unknown }): { own?: string; byName: string } => ({
+  own: normalizeMetamodelSetup(project.metamodelSetup)?.ecore?.nsURI,
+  byName: metamodelNsURI(project.name),
+});
 
 const ecoreType = (name: string) => `ecore:EDataType ${ECORE_NS}#//${name}`;
 
-const dataTypeOf = (type: string) => {
+const dataTypeOf = (type: string, kept?: unknown) => {
+  const name = typeof kept === "string" ? keptDataType(kept, type) : undefined;
+  if (name) return ecoreType(name);
   switch (type) {
     case "number":
     case "derived":
@@ -347,7 +368,7 @@ const moreOf = (data: Rec, placed: ReadonlySet<string>): string | undefined => {
   const rest = Object.entries(data).filter(([key, value]) => !placed.has(key) && value !== undefined && value !== null && value !== "" && value !== false);
   return rest.length > 0 ? JSON.stringify(Object.fromEntries(rest)) : undefined;
 };
-const ATTRIBUTE_KEYS = new Set(["id", "name", "type", "unit", "formula", "checks", "value", "options", "unique", "range", "metadata", "description", "inheritedFrom"]);
+const ATTRIBUTE_KEYS = new Set(["id", "name", "type", "unit", "formula", "checks", "value", "options", "unique", "range", "metadata", "description", "inheritedFrom", "ecoreType"]);
 const TYPE_KEYS = new Set<string>(["label", "type", "typeId", "description", "abstract", "attributes", ...ELEMENT_STYLE_KEYS]);
 const RELATIONSHIP_KEYS = new Set(["edgeType", "label", "multiplicity", "variability", "sourceRole", "targetRole", "description", "attributes", "correspondences", "relationCorrespondences", "relationId"]);
 
@@ -365,15 +386,26 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   // Packages: the main metamodel is the root, every other one a sub-package.
   const packages = new Map<number, PackagePlan>();
   const rootSlug = nsSlug(main.project.name, "metamodel");
+  const usedURIs = new Set<string>();
+  const usedPrefixes = new Set<string>();
   const makePackage = (key: number, name: string, description: string | undefined, isRoot: boolean, taken: Set<string>): PackagePlan => {
     const packageName = claim(identifier(name, "feature", `metamodel${key}`), taken);
     const slug = packageName.toLowerCase();
     const setup = projectById.get(key)?.project.metamodelSetup;
+    const origin = normalizeMetamodelSetup(setup)?.ecore;
+    // Two packages of one file cannot share a namespace or a prefix, as copies of one import would.
+    const free = (wanted: string | undefined, given: string, taken: Set<string>) => {
+      let chosen = wanted && !taken.has(wanted) ? wanted : given;
+      for (let n = 2; taken.has(chosen); n++) chosen = `${given}${n}`;
+      taken.add(chosen);
+      return chosen;
+    };
     return {
       key,
       name: packageName,
-      nsURI: isRoot ? `urn:symlit:metamodel:${rootSlug}` : `urn:symlit:metamodel:${rootSlug}:${slug}`,
-      nsPrefix: isRoot ? slug : `${rootSlug}.${slug}`,
+      nsURI: free(origin?.nsURI, isRoot ? `${SYMLIT_NAMESPACE}${rootSlug}` : `${SYMLIT_NAMESPACE}${rootSlug}:${slug}`, usedURIs),
+      nsPrefix: free(origin && isFreePrefix(origin.nsPrefix) ? origin.nsPrefix : undefined, isRoot ? slug : `${rootSlug}.${slug}`, usedPrefixes),
+      fromEcore: origin !== undefined,
       original: name,
       description,
       setup: setup ? JSON.stringify(setup) : undefined,
@@ -385,7 +417,6 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   const root = makePackage(main.project.id, main.project.name, text(main.project.description) || undefined, true, new Set());
   subPackageNames.add(root.name.toLowerCase());
   packages.set(main.project.id, root);
-  root.classifierNames.add(ROOT_CLASS.toLowerCase());
   const packageOf = (key: number) => {
     let found = packages.get(key);
     if (!found) {
@@ -412,6 +443,13 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     }
   }
 
+  const takesPlace = Array.from(typeNodes.values()).some(({ node, owner }) => owner === root.key && root.fromEcore && text(recordOf(node.data).label) === ROOT_CLASS);
+  const rootClass = takesPlace ? OTHER_ROOT_CLASS : ROOT_CLASS;
+  root.classifierNames.add(rootClass.toLowerCase());
+  /** A name in the package: as written where the package is another tool's, whose names have to stay. */
+  const nameIn = (packageKey: number, original: string, style: "class" | "feature" | "literal", fallback: string) =>
+    packages.get(packageKey)?.fromEcore && isPlainName(original) ? original : identifier(original, style, fallback);
+
   const classes = new Map<string, ClassPlan>();
   // Owner first so packages are created in the order of the input.
   const ordered = Array.from(typeNodes.values()).sort(
@@ -421,7 +459,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     const data = recordOf(node.data);
     const pkg = packageOf(owner);
     const original = text(data.label) || node.id;
-    const name = claim(identifier(original, "class", "Type"), pkg.classifierNames);
+    const name = claim(nameIn(owner, original, "class", "Type"), pkg.classifierNames);
     const details: Record<string, string> = { id: node.id };
     if (name !== original) details.name = original;
     if (text(data.type)) details.kind = text(data.type);
@@ -447,6 +485,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       supers: [],
       description: text(data.description) || undefined,
       details,
+      ownFeatures: ownFeaturesOf(data),
       attributes: [],
       redefinedStarts: new Set(),
       references: [],
@@ -535,10 +574,11 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     const type = text(raw.type) || "string";
     const plan: AttributePlan = {
       id: text(raw.id) || original,
-      name: claim(identifier(original, "feature", "attribute"), taken),
+      name: claim(nameIn(owner.packageKey, original, "feature", "attribute"), taken),
       original,
       type,
-      ecoreType: dataTypeOf(type),
+      ecoreType: dataTypeOf(type, raw.ecoreType),
+      whole: type === "number" && isWholeNumberType(text(raw.ecoreType)),
       many: type === "multiselect",
       // What a check holds is its text, which each requirement has its own of; whether it is met is not exported.
       derived: isCalculatedKind(type) && !isCheckKind(type),
@@ -555,18 +595,19 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
       const pkg = packages.get(owner.packageKey)!;
       const options = Array.isArray(raw.options) ? raw.options.filter((option): option is string => typeof option === "string" && !!option.trim()) : [];
       const literalNames = new Set<string>();
-      const literals = options.map((option) => ({ name: claim(identifier(option, "literal", "value"), literalNames), original: option }));
+      const literals = options.map((option) => ({ name: claim(nameIn(owner.packageKey, option, "literal", "value"), literalNames), original: option }));
       const enumName = claim(`${owner.name}${identifier(original, "class", "Value")}`, pkg.classifierNames);
       enums.push({ name: enumName, packageKey: owner.packageKey, literals });
       plan.enumName = enumName;
-      plan.literals = literals;
+      // Another tool's file has the literal as it is written there; in Symlit's own, its name.
+      plan.literals = literals.map((literal) => ({ ...literal, written: pkg.fromEcore ? literal.original : literal.name }));
     }
     if (isCheckKind(type)) plan.defaultValue = plan.formula;
     const value = text(raw.value);
     if (value && !plan.derived) {
-      if (type === "number" && Number.isFinite(Number(value))) plan.defaultValue = String(Number(value));
+      if (type === "number" && Number.isFinite(Number(value)) && (!plan.whole || Number.isInteger(Number(value)))) plan.defaultValue = String(Number(value));
       else if (type === "boolean") plan.defaultValue = /^(true|yes|ja|1)$/i.test(value) ? "true" : "false";
-      else if (type === "list") plan.defaultValue = plan.literals?.find((literal) => literal.original === value)?.name;
+      else if (type === "list") plan.defaultValue = plan.literals?.find((literal) => literal.original === value)?.written;
       else if (type === "string") plan.defaultValue = value;
       else if (type === "date" || type === "table") plan.start = value;
     }
@@ -581,7 +622,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     const redefined: string[] = [];
     const redefinedRaw: Array<{ index: number; attribute: Rec }> = [];
     for (const [index, raw] of attributes.entries()) {
-      const name = identifier(text(raw.name), "feature", "attribute");
+      const name = nameIn(plan.packageKey, text(raw.name), "feature", "attribute");
       // An attribute copied from a general type, or one that redefines it, is the general type's attribute in Ecore.
       const fromAncestor = recordOf(raw.inheritedFrom).nodeId;
       if ((typeof fromAncestor === "string" && ancestorsOf(plan.nodeId).has(fromAncestor)) || (inherited.has(name.toLowerCase()) && name !== "name" && name !== "description")) {
@@ -627,7 +668,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     const containment = kind === "composition";
     const sourceNames = namesFor(source);
     const wanted = text(data.targetRole) || label || target.original;
-    const name = claim(identifier(wanted, "feature", "reference"), sourceNames);
+    const name = claim(nameIn(source.packageKey, wanted, "feature", "reference"), sourceNames);
     const details: Record<string, string> = { id: edge.id, kind };
     if (label) details.label = label;
     if (text(data.multiplicity)) details.multiplicity = text(data.multiplicity);
@@ -655,7 +696,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
     if (sourceRole || multiplicity.source || containment) {
       // The other end, navigable from the target: a container reference for a composition.
       if (!(containment && !sourceRole && !multiplicity.source)) {
-        const oppositeName = claim(identifier(sourceRole || `${label || "related"} ${source.original}`, "feature", "reference"), namesFor(target));
+        const oppositeName = claim(nameIn(target.packageKey, sourceRole || `${label || "related"} ${source.original}`, "feature", "reference"), namesFor(target));
         let bounds = multiplicity.source ?? { lower: 0, upper: -1 };
         if (containment && (bounds.upper === -1 || bounds.upper > 1)) {
           // A part has at most one whole in Ecore.
@@ -663,6 +704,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
           details.containerBounds = "Ecore allows one container: the opposite end is limited to 1.";
         }
         reference.opposite = oppositeName;
+        if (!containment && bounds.upper !== 1) referenceByEdge.get(edge.id)!.opposite = oppositeName;
         target.references.push({
           name: oppositeName,
           edgeId: edge.id,
@@ -702,7 +744,7 @@ export function planEcore(main: EcoreSourceProject, referenced: EcoreSourceProje
   }
 
   const stored = new Map(Array.from(typeNodes, ([id, { node }]) => [id, listOf(recordOf(node.data).attributes).map(recordOf)]));
-  return { root, packages, classes, stored, firstCopies, links, linkAttributes: storedOnLinks, enums, referenceByEdge, relationships, notes };
+  return { root, rootClass, packages, classes, stored, firstCopies, links, linkAttributes: storedOnLinks, enums, referenceByEdge, relationships, notes };
 }
 
 // --- writing Ecore ------------------------------------------------------------
@@ -843,7 +885,7 @@ function writeClassifiers(plan: EcorePlan, key: number) {
   const parts: string[] = [];
   if (key === plan.root.key) {
     parts.push(
-      `<eClassifiers xsi:type="ecore:EClass" name="${ROOT_CLASS}">` +
+      `<eClassifiers xsi:type="ecore:EClass" name="${plan.rootClass}">` +
         documentation("What every Symlit element has: a name and a description. Every type of this metamodel specializes it.") +
         `<eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="${ecoreType("EString")}"/>` +
         `<eStructuralFeatures xsi:type="ecore:EAttribute" name="description" eType="${ecoreType("EString")}"/>` +
@@ -852,7 +894,7 @@ function writeClassifiers(plan: EcorePlan, key: number) {
   }
   for (const entry of plan.classes.values()) {
     if (entry.packageKey !== key) continue;
-    const supers = entry.supers.length > 0 ? entry.supers.map((parent) => classRef(plan, parent)) : [`#//${ROOT_CLASS}`];
+    const supers = entry.supers.length > 0 ? entry.supers.map((parent) => classRef(plan, parent)) : [`#//${plan.rootClass}`];
     parts.push(
       `<eClassifiers xsi:type="ecore:EClass"${attrs({ name: entry.name, abstract: entry.abstract ? "true" : undefined, eSuperTypes: supers.join(" ") })}>` +
         documentation(entry.description) +
@@ -869,7 +911,7 @@ function writeClassifiers(plan: EcorePlan, key: number) {
   for (const link of plan.links) {
     if (link.packageKey !== key) continue;
     parts.push(
-      `<eClassifiers xsi:type="ecore:EClass"${attrs({ name: link.name, eSuperTypes: `#//${ROOT_CLASS}` })}>` +
+      `<eClassifiers xsi:type="ecore:EClass"${attrs({ name: link.name, eSuperTypes: `#//${plan.rootClass}` })}>` +
         documentation(`A "${plan.classes.get(link.sourceNode)!.original}" relationship with its attributes (association class).`) +
         annotation(SYMLIT_SOURCE.link, { relationship: link.edgeId, reference: link.referenceName }) +
         `<eStructuralFeatures xsi:type="ecore:EReference" name="source" lowerBound="1" eType="${classRef(plan, link.sourceNode)}"/>` +
@@ -885,7 +927,7 @@ function writeClassifiers(plan: EcorePlan, key: number) {
         entry.literals
           .map(
             (literal, index) =>
-              `<eLiterals${attrs({ name: literal.name, value: index || undefined })}>` +
+              `<eLiterals${attrs({ name: literal.name, value: index || undefined, literal: plan.packages.get(key)!.fromEcore && literal.name !== literal.original ? literal.original : undefined })}>` +
               (literal.name !== literal.original ? annotation(SYMLIT_SOURCE.attribute, { name: literal.original }) : "") +
               `</eLiterals>`,
           )
@@ -1086,6 +1128,8 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
         alone.add(edge.id);
       }
       targets.add(edge.target);
+      // EMF reads a reference with several at both of its ends only when both are written, as it does itself.
+      if (reference.opposite) targetsOf(refs, edge.target, reference.opposite).add(edge.source);
     }
   }
   // A containment cycle would nest an element inside itself: break it.
@@ -1173,17 +1217,17 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       if (attribute.many) {
         const chosen = parseMultiselectValue(raw.value).map((option) => attribute.literals?.find((entry) => entry.original === option));
         if (chosen.includes(undefined)) keepValue();
-        else for (const literal of chosen) children.push(`<${attribute.name}>${xmlEscape(literal!.name)}</${attribute.name}>`);
+        else for (const literal of chosen) children.push(`<${attribute.name}>${xmlEscape(literal!.written)}</${attribute.name}>`);
         continue;
       }
       if (attribute.type === "number") {
-        if (Number.isFinite(Number(value))) scalar[attribute.name] = String(Number(value));
+        if (Number.isFinite(Number(value)) && (!attribute.whole || Number.isInteger(Number(value)))) scalar[attribute.name] = String(Number(value));
         else keepValue();
       } else if (attribute.type === "boolean") {
         scalar[attribute.name] = /^(true|yes|ja|1)$/i.test(value) ? "true" : "false";
       } else if (attribute.type === "list") {
         const literal = attribute.literals?.find((entry) => entry.original === value);
-        if (literal) scalar[attribute.name] = literal.name;
+        if (literal) scalar[attribute.name] = literal.written;
         else keepValue();
       } else {
         scalar[attribute.name] = value;
@@ -1204,16 +1248,23 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       Object.entries(rest).filter(([key, value]) => !["label", "description", "typeId", "attributes", ...(cls ? ["type"] : [])].includes(key) && value !== undefined && value !== null && !(key === "inheritStyle" && value === true) && !(key === "type" && value === "Object")),
     );
   };
+  const hasFeature = (cls: ClassPlan | undefined, feature: "name" | "description") =>
+    !cls || nearestFirst(cls.nodeId).some((id) => plan.classes.get(id)!.ownFeatures?.includes(feature) ?? true);
   const write = (id: string, tag: string): string => {
     const { node, cls } = elements.get(id)!;
     const data = recordOf(node.data);
-    const typeAttr = cls ? `${prefixOf(cls.packageKey)}:${cls.name}` : `${plan.root.nsPrefix}:${ROOT_CLASS}`;
+    const typeAttr = cls ? `${prefixOf(cls.packageKey)}:${cls.name}` : `${plan.root.nsPrefix}:${plan.rootClass}`;
     const scalar: Record<string, string> = {};
     const children: string[] = [];
     let own: OwnAttributes | undefined;
     // As written: a formula or rule can name it with a space at its end.
-    if (text(data.label)) scalar.name = data.label as string;
-    if (text(data.description)) scalar.description = text(data.description);
+    // Another tool's class may have no such feature, and could not be read with it (#655).
+    const elsewhere: Rec = {};
+    if (text(data.label)) {
+      if (hasFeature(cls, "name")) scalar.name = data.label as string;
+      else elsewhere.label = data.label;
+    }
+    if (text(data.description)) (hasFeature(cls, "description") ? scalar : elsewhere).description = text(data.description);
     if (cls) {
       const plans: AttributePlan[] = [];
       const redefinedStarts = new Set<string>();
@@ -1225,7 +1276,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       }
       own = writeValues(data.attributes, plans, ancestors.flatMap((id) => plan.stored.get(id) ?? []), scalar, children, redefinedStarts);
     } else own = writeValues(data.attributes, [], [], scalar, children);
-    const more = ownData(data, cls);
+    const more = { ...ownData(data, cls), ...elsewhere };
     if (own || Object.keys(more).length > 0) ownOfElements[xmiId(id)] = JSON.stringify({ ...(Object.keys(more).length > 0 ? { data: more } : {}), ...(own ? { own } : {}) });
     const referenceAttrs: Record<string, string> = {};
     for (const [name, targets] of refs.get(id) ?? []) referenceAttrs[name] = Array.from(targets, xmiId).join(" ");
@@ -1242,7 +1293,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     roots
       .map((id) => {
         const cls = elements.get(id)!.cls;
-        return write(id, cls ? `${prefixOf(cls.packageKey)}:${cls.name}` : `${plan.root.nsPrefix}:${ROOT_CLASS}`);
+        return write(id, cls ? `${prefixOf(cls.packageKey)}:${cls.name}` : `${plan.root.nsPrefix}:${plan.rootClass}`);
       })
       .join("") +
     // A relationship's values: an object of its link class, after the elements (#64).
@@ -1323,7 +1374,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
     .join("");
   const only = "are in the annotations at the end, which only Symlit reads";
   const comments = [
-    kept.untyped ? `${kept.untyped} element(s) without a type of the metamodel are written as ${ROOT_CLASS}.` : "",
+    kept.untyped ? `${kept.untyped} element(s) without a type of the metamodel are written as ${plan.rootClass}.` : "",
     kept.values ? `${kept.values} value(s) without an attribute in the metamodel (or where it calculates one, or not one of its options) ${only}.` : "",
     kept.relationships ? `${kept.relationships} relationship(s) that the metamodel does not define ${only}.` : "",
     kept.repeated ? `${kept.repeated} relationship(s) ${only}: a reference names each element once.` : "",
@@ -1331,7 +1382,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
   ].filter(Boolean);
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<!-- Exported from Symlit: the model "${model.project.name.replace(/--/g, "–")}", an instance of ${plan.root.nsURI}. -->\n` +
+    `<!-- Exported from Symlit: the model "${model.project.name.replace(/--/g, "–")}", an instance of ${plan.root.nsURI.replace(/--/g, "–")}. -->\n` +
     comments.map(comment).join("") +
     `<xmi:XMI xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="${ECORE_NS}"${namespaces}>` +
     body +

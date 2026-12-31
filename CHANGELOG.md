@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **A quantity that is not counted is named** (#656): `instances` counts the quantities on compositions and aggregations.
+  A ×12 on an association, as a line drawn in a model without a metamodel is, was left out without a word. The note under
+  the value and Validate now say which one is left out and that a composition would count it. No value changes.
 - **Sums count quantities over any relationship** (#316): `instances` in a formula or rule is how many an element
   stands for, from the quantities on the relationships to its wholes: `sum([power] * instances of "cools")` adds up
   116 racks where the rack is drawn once. `own instances` is the formula's own element's number. Validate suggests it
@@ -584,6 +587,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- **A model from another tool's Ecore and XMI files goes back to that tool** (#655): exports keep the package's namespace and
+  prefix, its names, the data types of its numbers (`EInt`), its options as written, and give no name to elements whose
+  class has none. Before, the XMI file named a metamodel that only Symlit knew. This holds for files imported from now on.
+  Also, EMF could not read a model with a relationship that has several elements at both of its ends.
 - **How much a model may calculate** has a limit, far above the largest models built so far. Beyond it Validate
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time

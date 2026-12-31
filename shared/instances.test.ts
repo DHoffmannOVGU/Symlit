@@ -117,6 +117,43 @@ test("it reads wherever related elements do, and prints as it is written", () =>
   assert.equal(new RelatedCalculator(named).value("Loop", "heat"), 7);
 });
 
+/** The house of #656: ×12 rooms with ×2 heaters each, and a circuit that feeds the heaters. */
+const house = (roomKind: string, heaterKind: string, feeds?: string) => ({
+  elements: [element("House"), element("Room"), element("Heater", number("watts", "750", "W")), element("Circuit", related("load", "sum([watts] * instances of all)", "W"))],
+  relationships: [
+    partOf("House", "Room", "12", roomKind),
+    partOf("Room", "Heater", "2", heaterKind),
+    partOf("Circuit", "Heater", feeds, "association"),
+  ],
+});
+
+test("a quantity that is left out because its relationship is no composition is named (#656)", () => {
+  const said = (graph: ReturnType<typeof house>) => {
+    const calculator = new RelatedCalculator(graph);
+    const { uncounted } = calculator.explain("Circuit", "load").explanations[0];
+    const issues = uncountedElementIssues(graph, calculator, ["Circuit"]).map(({ message }) => message);
+    assert.equal(issues.length, uncounted ? 1 : 0);
+    if (uncounted) assert.ok(issues[0].includes(uncounted), issues[0]);
+    return uncounted;
+  };
+  assert.equal(new RelatedCalculator(house("association", "association")).value("Circuit", "load"), 750);
+  assert.equal(
+    said(house("association", "association")),
+    "×2 from Room to Heater is not counted, because the relationship is an association. If Heater is a part of Room, make it a composition",
+  );
+  // Further up, too.
+  assert.match(said(house("dependency", "composition"))!, /^×12 from House to Room is not counted, because the relationship is a dependency/);
+  assert.equal(said(house("composition", "aggregation")), undefined);
+  assert.equal(new RelatedCalculator(house("composition", "aggregation")).value("Circuit", "load"), 18000);
+  // A quantity on the relationship the formula itself follows is there for it to read.
+  assert.equal(said(house("composition", "composition", "3")), undefined);
+  // Where a composition says how many there are, another relationship's quantity is about something else.
+  const elsewhere = house("composition", "composition");
+  elsewhere.elements.push(element("Supplier"));
+  elsewhere.relationships.push(partOf("Supplier", "Heater", "24", "association"));
+  assert.equal(said(elsewhere), undefined);
+});
+
 test("Validate offers it for a sum that counts such an element once, and is content with it", () => {
   const issues = (formula: string) => {
     const graph = jupiter(formula);

@@ -518,4 +518,39 @@ test("instances counts how many an element stands for, over a relationship that 
   await formula.fill('sum([power] * instances of "cools")');
   await expect(result).toContainText("Calculated value: 15259");
   await expect(result).toContainText("2 related elements: Rack A ×116, Rack B ×9");
+  await expect(result.getByTestId(/^related-formula-uncounted-/)).toHaveCount(0);
+});
+
+test("a quantity on an association, which instances does not count, is named under the value and by Validate (#656)", async ({ page, request }) => {
+  const part = (id: string, x: number, attributes: object[] = []) => ({ id, type: "part", position: { x, y: 60 }, data: { label: id, type: "Object", attributes } });
+  const line = (id: string, source: string, target: string, quantity?: string) => ({
+    id, source, target, edgeType: "association",
+    data: { edgeType: "association", attributes: quantity ? [{ id: `${id}q`, name: "quantity", type: "number", unit: "", value: quantity }] : [] },
+  });
+  const created = await request.post("/api/projects/import", {
+    data: {
+      export: { version: 1 },
+      project: { id: 1, name: `Uncounted ${Date.now()}`, projectType: "instance" },
+      views: [
+        {
+          name: "Rooms",
+          nodes: [
+            part("Room", 0),
+            part("Heater", 320, [{ id: "w", name: "watts", type: "number", unit: "W", value: "750" }]),
+            part("Circuit", 640, [{ id: "l", name: "load", type: "related", unit: "W", value: "", formula: "sum([watts] * instances of all)" }]),
+          ],
+          edges: [line("e1", "Room", "Heater", "12"), line("e2", "Circuit", "Heater")],
+        },
+      ],
+    },
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  const said = "×12 from Room to Heater is not counted, because the relationship is an association";
+  await openElement(page, "Circuit");
+  await page.getByTestId(/^button-attr-edit-/).first().click();
+  await expect(page.getByTestId(/^related-formula-uncounted-/)).toContainText(said);
+  await page.reload();
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByTestId("validation-results")).toContainText(said);
 });

@@ -9,6 +9,7 @@ import {
   type RelatedCalculator,
   type RelatedElement,
   type RelatedGraph,
+  uncountedText,
 } from "./related-formula";
 import { leadsToPart, quantityLabel, relationshipQuantity } from "./relationships";
 
@@ -70,6 +71,9 @@ const timesInstances = (aggregate: AggregateExpr, shared: boolean) =>
  *
  * `along "consists of"` reaches the parts of the parts, but not how many of
  * each there are, so there the parts themselves are looked at too (#147).
+ *
+ * Where a sum does count them, a quantity that `instances` leaves out is
+ * named, as the line shows it all the same (#656).
  */
 export function uncountedElementIssues(
   graph: RelatedGraph,
@@ -87,7 +91,6 @@ export function uncountedElementIssues(
     if (!above.some((entry) => entry.key === key)) above.push({ whole: relationship.source, key, quantity });
     wholes.set(relationship.target, above);
   }
-  if (!counted) return [];
 
   // The quantities on the way up from an element, one per relationship.
   const factors = new Map<string, Map<string, number>>();
@@ -127,7 +130,18 @@ export function uncountedElementIssues(
       const readsQuantity = (aggregate: AggregateExpr) =>
         references.some((reference) => reference.within === aggregate && /quantity|count/i.test(reference.name));
       for (const { node: aggregate, nested } of pathExpressions(node)) {
-        if (nested || aggregate.kind !== "aggregate" || aggregate.fn !== "sum" || readsQuantity(aggregate) || countsInstances.has(aggregate)) continue;
+        if (!nested && aggregate.kind === "aggregate" && countsInstances.has(aggregate)) {
+          const leftOut = calculator
+            .related(id, aggregate.path[0].selector)
+            .map((related) => calculator.uncountedQuantity(related.id, id))
+            .find(Boolean);
+          if (leftOut) {
+            problems.push({ attribute: nameAsWritten(attribute), formula, problem: uncountedText(leftOut), elementId: id, elementName: element!.name });
+          }
+          continue;
+        }
+        if (!counted) continue;
+        if (nested || aggregate.kind !== "aggregate" || aggregate.fn !== "sum" || readsQuantity(aggregate)) continue;
         const own = factorsOf(id);
         const { selector } = aggregate.path[0];
         for (const related of calculator.related(id, selector)) {

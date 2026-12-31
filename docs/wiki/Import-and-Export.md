@@ -136,6 +136,12 @@ relationships the metamodel does not define, such as a second whole of a part. E
 keeps them when it saves the file, but only Symlit makes something of them; comments at the top of the file count the
 values and relationships that other tools will miss.
 
+A metamodel that came from another tool's Ecore file keeps that file's namespace (`nsURI`) and prefix, its names where they
+are valid, the data types of its numbers (`EInt`, `EFloat`), and its options as they were written. A model of it, exported as
+XMI, is then an instance of the original metamodel, and the program it came from can read it. This holds as long as the
+types, attributes and relationships keep their names, and for what the original metamodel defines. A value that its
+attribute cannot hold (2.5 in an `EInt`), or a name for an element whose class has none, is kept in the annotations.
+
 You can change the files in another tool in between. The elements in the file count: one that was deleted there
 is gone from the diagrams too, and one that was added goes below the others in the first diagram.
 

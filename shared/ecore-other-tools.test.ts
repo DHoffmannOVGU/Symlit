@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { metamodelToEcore, modelToXmi, type EcoreSourceProject } from "./ecore-export";
 import { ecoreToProjectFile, xmiToProjectFile } from "./ecore-import";
 import { projectFileSchema } from "./project-file";
 
@@ -169,4 +170,63 @@ test("a file with several packages at its top is one metamodel that builds on th
   assert.equal(project.name, "shop");
   assert.deepEqual(referencedMetamodels!.map((entry) => entry.project.name), ["people"]);
   assert.deepEqual(views[0].edges.map((edge) => (edge.data as { label: string }).label), ["by"]);
+});
+
+/** The model and its metamodels as their exports. */
+const exportedAgain = (xmi: string, ecore: string, change: (model: EcoreSourceProject, metamodels: EcoreSourceProject[]) => void = () => {}) => {
+  const { referencedMetamodels, ...model } = projectFileSchema.parse(xmiToProjectFile(xmi, ecore, "City").file) as unknown as EcoreSourceProject & { referencedMetamodels: EcoreSourceProject[] };
+  change(model, referencedMetamodels);
+  const [first, ...rest] = referencedMetamodels;
+  return { xmi: modelToXmi(model, referencedMetamodels), ecore: metamodelToEcore(first, rest) };
+};
+type Named = { data: { label: string; attributes: Attribute[] } };
+const nodeNamed = (project: EcoreSourceProject, label: string) => project.views[0].nodes.find((node) => (node as Named).data.label === label) as unknown as Named;
+
+test("a model exported again is still an instance of the metamodel it came with (#655)", () => {
+  const again = exportedAgain(byPosition, library);
+  assert.match(again.xmi, /xmlns:lib="http:\/\/example\.org\/library"/);
+  assert.doesNotMatch(again.xmi, /urn:symlit:metamodel:/);
+  assert.match(again.ecore, /nsURI="http:\/\/example\.org\/library" nsPrefix="lib"/);
+  assert.match(again.ecore, /name="pages" eType="ecore:EDataType [^"]*#\/\/EInt"/);
+  assert.match(again.ecore, /name="weight" eType="ecore:EDataType [^"]*#\/\/EDoubleObject"/);
+  // EMF names an option by its literal, and reads what has several at both ends only with both written.
+  assert.match(again.xmi, /genre="Science fiction"/);
+  assert.match(again.xmi, /name="Ann Lee" books="/);
+  // The original Ecore file reads it, and a Book, which has no name there, gets none.
+  assert.doesNotMatch(again.xmi, /<books[^>]* name=/);
+  const { names, relationships, notes, valuesOf } = read(again.xmi, library);
+  assert.deepEqual(names, read(byPosition).names);
+  assert.deepEqual(relationships, city);
+  assert.equal(valuesOf("Dune").pages, "412");
+  assert.deepEqual(notes, read(byPosition).notes);
+  // So does the exported one, which exports the same once more.
+  const { xmi: _xmi, ...metamodel } = exportedAgain(again.xmi, again.ecore);
+  assert.equal(metamodel.ecore, again.ecore);
+});
+
+test("a name given in Symlit to an element whose class has none there is kept beside it", () => {
+  const again = exportedAgain(byPosition, library, (model) => { nodeNamed(model, "Dune").data.label = "Dune, first edition"; });
+  assert.ok(read(again.xmi, library).names.includes("Dune, first edition"));
+});
+
+test("names stay as the other tool wrote them, also one called Element", () => {
+  const ecore = `<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="odd" nsURI="urn:odd" nsPrefix="xmi">
+    <eClassifiers xsi:type="ecore:EClass" name="Element"><eStructuralFeatures xsi:type="ecore:EAttribute" name="is_open" ${type("EBoolean")}/><eStructuralFeatures xsi:type="ecore:EReference" name="Next_One" eType="#//bike_stand"/></eClassifiers>
+    <eClassifiers xsi:type="ecore:EClass" name="bike_stand"/>
+  </ecore:EPackage>`;
+  const model = `<xmi:XMI xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:o="urn:odd"><o:Element is_open="true" Next_One="/1"/><o:bike_stand/></xmi:XMI>`;
+  const again = exportedAgain(model, ecore);
+  assert.match(again.xmi, /<odd:Element [^>]*is_open="true" Next_One="/);
+  assert.match(again.xmi, /<odd:bike_stand /);
+  // xmi is taken: a prefix is free to choose, the namespace is not.
+  assert.match(again.xmi, /xmlns:odd="urn:odd"/);
+  assert.match(again.ecore, /<eClassifiers xsi:type="ecore:EClass" name="SymlitElement">/);
+  assert.equal(read(again.xmi, again.ecore).relationships.length, 1);
+});
+
+test("a fraction in an attribute for whole numbers is kept for Symlit and does not break the file", () => {
+  const again = exportedAgain(byPosition, library, (model) => { nodeNamed(model, "Dune").data.attributes.find((attribute) => attribute.name === "pages")!.value = "412.5"; });
+  assert.doesNotMatch(again.xmi, /pages="412/);
+  assert.match(again.xmi, /<!-- 1 value\(s\) /);
+  assert.equal(read(again.xmi, library).valuesOf("Dune").pages, "412.5");
 });

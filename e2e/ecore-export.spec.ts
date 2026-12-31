@@ -147,3 +147,19 @@ test("exported Ecore and XMI files import again from the project list", async ({
   const { nodes } = await (await request.get(`/api/views/${viewId}/flow`)).json();
   expect(nodes.map((node: { position: object }) => node.position)).toEqual([{ x: 80, y: 80 }]);
 });
+
+test("editing a metamodel's details keeps the namespace of the Ecore file it came from (#655)", async ({ page, request }) => {
+  const name = `bikes${Date.now()}`;
+  const nsURI = `http://city.example/${name}`;
+  const ecore = `<ecore:EPackage xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="${name}" nsURI="${nsURI}" nsPrefix="b"><eClassifiers xsi:type="ecore:EClass" name="Station"/></ecore:EPackage>`;
+  const { project } = await (await request.post("/api/projects/import-ecore", { data: { ecore } })).json();
+  await page.goto("/");
+  await page.getByTestId(`button-edit-project-${project.id}`).click();
+  await page.getByTestId("textarea-edit-project-description").fill("Where the bikes stand");
+  await page.getByTestId("textarea-edit-project-description").press("Tab");
+  await page.getByRole("dialog").getByRole("button", { name: /^Save/ }).click();
+  await expect(page.getByTestId("input-edit-project-name")).toBeHidden();
+  const saved = await (await request.get(`/api/projects/${project.id}`)).json();
+  expect(saved.description).toBe("Where the bikes stand");
+  expect(saved.metamodelSetup.ecore).toEqual({ nsURI, nsPrefix: "b" });
+});

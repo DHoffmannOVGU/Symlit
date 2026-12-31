@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isCalculatedKind, withKnownAttributeKinds } from "@shared/attribute-kinds";
 import type { ImportWork } from "@shared/import-limits";
-import { normalizeMetamodelSetup } from "@shared/metamodel-setup";
+import { normalizeMetamodelSetup, openMetamodelSetup } from "@shared/metamodel-setup";
 import type { ProjectFile } from "@shared/project-file";
 import { relationshipKey } from "@shared/relationship-copies";
 import { normalizeRelationship } from "@shared/relationships";
@@ -80,7 +80,7 @@ const withoutMark = (name: string) => name.trim().replace(/ \(imported(?: \d+)?\
 /** How things look, what `description` tells a reader, and in which diagrams a relationship is shown: not what a metamodel defines. */
 const LOOK = new Set([
   "description", "icon", "color", "inheritStyle", "_nodeStyle", "strokeWidth", "strokeColor", "lineStyle",
-  "sourceArrow", "targetArrow", "pathType", "animated", "sourceAnchor", "targetAnchor", "route", "copyOf",
+  "sourceArrow", "targetArrow", "pathType", "animated", "sourceAnchor", "targetAnchor", "route", "copyOf", "ecore",
 ]);
 
 /** What names a type or a relationship by its id. */
@@ -127,7 +127,7 @@ function definition(data: unknown, ids: (id: string) => string): { rest: unknown
   return {
     rest: comparable(Object.fromEntries(Object.entries(rest).filter(([key]) => !LOOK.has(key))), ids),
     attributes: (Array.isArray(attributes) ? attributes : []).map((attribute) => {
-      const { description: _description, ...content } = asData(attribute);
+      const { description: _description, ecoreType: _ecoreType, ...content } = asData(attribute);
       // A calculated value follows from the formula.
       if (isCalculatedKind(content.type)) {
         delete content.value;
@@ -271,8 +271,11 @@ function compareMetamodels(
     }
   }
 
-  const setupOf = (content: Content) =>
-    content.project.metamodelSetup ? normalizeMetamodelSetup(content.project.metamodelSetup) : null;
+  // Where it was imported from says nothing about what it offers.
+  const setupOf = (content: Content) => {
+    const { ecore: _origin, ...offers } = normalizeMetamodelSetup(content.project.metamodelSetup) ?? openMetamodelSetup();
+    return offers;
+  };
   const [setup, ownSetup] = [setupOf(file), setupOf(own)];
   if (!isDeepStrictEqual(setup, ownSetup)) throw new Difference("it offers other kinds of elements or relationships");
   const requireEntries = <T extends { id: string; name: string }>(what: string, wanted: T[], present: T[]) => {

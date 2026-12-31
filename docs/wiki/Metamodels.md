@@ -488,6 +488,8 @@ gets a `quantity` of its own.
   - It multiplies the quantities down the levels (2 axles with 2 wheels each make 4 wheels) and adds up over
     several wholes (×3 in one and ×2 in another make 5). Only compositions and aggregations count. An element
     that is part of nothing is one, and so is a part whose one relationship has no `quantity`.
+  - A quantity on another kind of relationship, such as an association, is not counted. Where an element has no
+    whole, the note under the formula and Validate say so: *×12 from House to Room is not counted*.
   - Part of several wholes, each relationship needs a `quantity`: without it there is no telling whether the
     wholes share one or have one each, so the value stays empty and Validate says why. A share that is counted
     in another whole already gets the quantity 0.

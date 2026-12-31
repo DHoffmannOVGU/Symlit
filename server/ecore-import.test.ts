@@ -124,3 +124,26 @@ test("a class diagram from another tool is laid out", async () => {
   assert.equal(edges.length, 4);
   assert.ok(edges.every((edge: any) => edge.data.route && edge.sourceHandle && edge.targetHandle), "every line has a route");
 });
+
+test("a model from another tool goes back to it under its own namespace (#655)", async () => {
+  const nsURI = "http://city.example/bikes";
+  const ecoreOf = (more = "") => `<ecore:EPackage xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="bikes" nsURI="${nsURI}" nsPrefix="b"><eClassifiers xsi:type="ecore:EClass" name="Station"><eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/><eStructuralFeatures xsi:type="ecore:EAttribute" name="docks" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>${more}</eClassifiers></ecore:EPackage>`;
+  const xmi = `<b:Station xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:b="${nsURI}" name="Town Hall" docks="16"/>`;
+  const { project } = await call("POST", "/api/projects/import-ecore", { ecore: ecoreOf(), xmi });
+  const metamodelOf = async (id: number) => (await call("GET", `/api/projects/${id}`)).referencedMetamodels[0];
+  const metamodelId = await metamodelOf(project.id);
+  await call("PATCH", `/api/projects/${metamodelId}`, { name: "Bikes of the city" });
+  const again = await exported(project.id, "xmi");
+  assert.match(again, /<b:Station [^>]*name="Town Hall" docks="16"/);
+  assert.ok(again.includes(`xmlns:b="${nsURI}"`));
+  assert.ok((await exported(metamodelId, "ecore")).includes(`nsURI="${nsURI}"`));
+
+  // The model alone uses the metamodel that is here, by its namespace.
+  const alone = await call("POST", "/api/projects/import-ecore", { xmi: again });
+  assert.equal(await metamodelOf(alone.project.id), metamodelId);
+  // An Ecore file of the other tool is read: it can say more than the one imported before.
+  const newer = ecoreOf('<eStructuralFeatures xsi:type="ecore:EAttribute" name="opened" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>');
+  const second = await call("POST", "/api/projects/import-ecore", { ecore: newer, xmi: xmi.replace("/>", ' opened="2014"/>') });
+  assert.deepEqual(second.notes, []);
+  assert.notEqual(await metamodelOf(second.project.id), metamodelId);
+});

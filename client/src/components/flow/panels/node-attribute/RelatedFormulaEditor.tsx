@@ -194,6 +194,11 @@ export function RelatedFormulaEditor({
         {(state?.explanations ?? []).map((explanation, position) => (
           <div key={position} className="mt-1 text-xs text-muted-foreground">
             <p data-testid={`related-formula-used-${index}`}>{describeExplanation(explanation)}</p>
+            {explanation.uncounted ? (
+              <p className="mt-1 text-amber-700 dark:text-amber-400" data-testid={`related-formula-uncounted-${index}`}>
+                {explanation.uncounted}.
+              </p>
+            ) : null}
             {explanation.routes ? (
               <ol className="mt-1 space-y-0.5" data-testid={`related-formula-routes-${index}`}>
                 {explanation.routes.listed.map((route, place) => (

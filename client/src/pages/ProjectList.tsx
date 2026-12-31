@@ -784,7 +784,7 @@ export default function ProjectList() {
         name: editProjectName.trim(),
         description: editProjectDesc.trim(),
         ...(editingProject.projectType === "metamodel" && editMetamodelSetup
-          ? { metamodelSetup: normalizeMetamodelSetup({ version: 1, ...editMetamodelSetup }) }
+          ? { metamodelSetup: normalizeMetamodelSetup({ version: 1, ...editMetamodelSetup, ecore: normalizeMetamodelSetup(editingProject.metamodelSetup)?.ecore }) }
           : {}),
       });
       toast({ title: "Project updated", description: "Project details were saved." });
