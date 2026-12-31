@@ -23,4 +23,4 @@ if git -C "$work" diff --cached --quiet; then
 fi
 git -C "$work" commit --quiet -m "Publish wiki from $(git -C "$root" rev-parse --short HEAD)"
 git -C "$work" push --quiet
-echo "Published to $wiki"
+echo "Published the wiki."
