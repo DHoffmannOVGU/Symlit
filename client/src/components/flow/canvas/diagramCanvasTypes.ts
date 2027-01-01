@@ -45,6 +45,8 @@ export type DiagramDirtyStateDetail = {
 export type DiagramSaveStateDetail = {
   viewId: number;
   isSaving: boolean;
+  /** The last save did not go through: the changes are only in this tab. */
+  saveFailed: boolean;
 };
 
 export type DiagramModelNodeCreatedDetail = {

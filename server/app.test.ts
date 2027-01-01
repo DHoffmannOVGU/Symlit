@@ -592,7 +592,11 @@ describe("views and diagrams", () => {
     });
     assert.equal(saved.status, 200, saved.text);
 
+    const opened = (await request("GET", `/api/views/${view.id}/flow`)).json;
     assert.ok((await recordRelationshipLinks()) >= 1);
+    // A tab that opened the diagram before can save: nobody changed the diagram. The link stays.
+    const fromBefore = await request("POST", `/api/views/${view.id}/sync`, { nodes: opened.nodes, edges: opened.edges, baseRevision: opened.revision });
+    assert.equal(fromBefore.status, 200, fromBefore.text);
     const flow = (await request("GET", `/api/views/${view.id}/flow`)).json;
     assert.equal(flow.edges[0].data.relationId, relationId);
     // Once recorded, nothing is left to do for it.

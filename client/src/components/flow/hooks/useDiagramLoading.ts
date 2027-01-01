@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useReactFlow } from "@xyflow/react";
-import { useFlow } from "@/hooks/use-flow";
+import { useQueryClient } from "@tanstack/react-query";
+import { SAVE_DIAGRAM_KEY, useFlow } from "@/hooks/use-flow";
 import { useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import type { FlowData } from "@/components/layout/sidebar-parts/types";
 import { useDiagramModel } from "../state/DiagramModelProvider";
@@ -19,6 +20,7 @@ export function useDiagramLoading(suspended: boolean) {
   const diagramStore = useDiagramStoreApi();
   const lastFittedViewId = useRef<number | null>(null);
   const loadedViewId = useRef<number | null>(null);
+  const queryClient = useQueryClient();
 
   const load = useCallback(
     (flow: FlowData, options: { discardLocalChanges?: boolean } = {}) => {
@@ -30,6 +32,9 @@ export function useDiagramLoading(suspended: boolean) {
       const sameDiagram = loadedViewId.current === viewId && state.savedSignature !== "";
       loadedViewId.current = viewId;
       if (sameDiagram && !options.discardLocalChanges) {
+        // While a save is under way this may be the state before or after it; what
+        // is stored is fetched again when the save is through.
+        if (queryClient.isMutating({ mutationKey: SAVE_DIAGRAM_KEY }) > 0) return;
         // The server copy is what the canvas was loaded from or saved as
         // (the refresh after a save): nothing to load. Replacing the canvas
         // here would drop the undo history and edits made since.
@@ -56,11 +61,16 @@ export function useDiagramLoading(suspended: boolean) {
       state.setRevision(revision);
       state.setSaveConflict(false);
     },
-    [diagramStore, projectType, viewId],
+    [diagramStore, projectType, queryClient, viewId],
   );
 
+  // Each server copy is loaded once: after a pause (`suspended`) the one from before it may
+  // be older than what was saved since.
+  const loaded = useRef<{ flowData: unknown; load: unknown } | null>(null);
   useEffect(() => {
     if (!flowData || suspended) return;
+    if (loaded.current?.flowData === flowData && loaded.current.load === load) return;
+    loaded.current = { flowData, load };
     load(flowData);
   }, [flowData, load, suspended]);
 

@@ -39,7 +39,7 @@ test("an element's edit bar goes below it when above would cover the canvas tool
   await expect(bar).toHaveAttribute("data-placement", "above");
 });
 
-test("the save button says what it does; the state is shown next to it; Ctrl+S saves", async ({ page, request }) => {
+test("the diagram saves itself and the header shows it; Ctrl+S saves at once", async ({ page, request }) => {
   const created = await createProjectWithViews(request, {
       name: "Saving",
       projectType: "instance",
@@ -58,19 +58,78 @@ test("the save button says what it does; the state is shown next to it; Ctrl+S s
   const { project, firstViewId } = await created.json();
   await page.goto(`/project/${project.id}/view/${firstViewId}`);
 
-  const save = page.getByTestId("button-save-diagram-header");
   const status = page.getByTestId("diagram-save-status");
-  await expect(save).toHaveText("Save");
-  await expect(save).toBeDisabled();
   await expect(status).toHaveText("All changes saved");
 
   await autoLayout(page);
-  await expect(status).toHaveText("Unsaved changes");
-  await expect(save).toBeEnabled();
-
+  await expect(status).toHaveText("Saving…");
   await page.keyboard.press("ControlOrMeta+s");
+  await expect(status).toHaveText("All changes saved", { timeout: 1_000 });
+
+  // There is no button to press: the next change is stored a moment later, without a message.
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  const places = async () =>
+    (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).nodes.map((node: { position: { x: number; y: number } }) => `${node.position.x},${node.position.y}`);
+  const before = await places();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(places).not.toEqual(before);
   await expect(status).toHaveText("All changes saved");
-  await expect(save).toBeDisabled();
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+  // Saving keeps the undo history.
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect.poll(places).toEqual(before);
+});
+
+test("a save that fails says so, leaving then asks, and Try again stores the change", async ({ page, request }) => {
+  const created = await createProjectWithViews(request, {
+    name: "Saving fails",
+    projectType: "instance",
+    views: ["Main", "Second"].map((name) => ({
+      name,
+      nodes: name === "Main" ? [{ id: "a", type: "part", position: { x: 0, y: 0 }, data: { label: "Pump", type: "Object", attributes: [] } }] : [],
+      edges: [],
+    })),
+  });
+  const { project, firstViewId } = await created.json();
+  const labels = async () =>
+    (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).nodes.map((node: { data: { label: string } }) => node.data.label);
+  const rename = async (name: string) => {
+    await page.locator(".react-flow__node").click();
+    await page.keyboard.press("F2");
+    await page.getByTestId("input-rename-element").fill(name);
+    await page.keyboard.press("Enter");
+  };
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  const status = page.getByTestId("diagram-save-status");
+  await page.route("**/sync", (route) => route.fulfill({ status: 500, json: { message: "The disk is full" } }));
+  await rename("Pump 1");
+  await expect(status).toHaveText("Not saved");
+  await page.getByTestId("button-save-again").click();
+  await expect(status).toHaveText("Not saved");
+
+  // Nothing is lost by leaving without noticing.
+  await page.getByRole("tab", { name: "Diagrams" }).click();
+  await page.getByRole("link", { name: "Second" }).click();
+  const question = page.getByRole("dialog").filter({ hasText: "The diagram could not be saved" });
+  await question.getByRole("button", { name: "Stay" }).click();
+  await expect(page.locator(".react-flow__node")).toContainText("Pump 1");
+
+  await page.unroute("**/sync");
+  await page.getByTestId("button-save-again").click();
+  await expect(status).toHaveText("All changes saved");
+  expect(await labels()).toEqual(["Pump 1"]);
+
+  // A change made just before leaving is stored without a question, also with the browser's Back button.
+  await rename("Pump 2");
+  await page.getByRole("link", { name: "Second" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(0);
+  expect(await labels()).toEqual(["Pump 2"]);
+  await page.goto("/projects");
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await rename("Pump 3");
+  await page.getByRole("link", { name: "All projects" }).click();
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect.poll(labels).toEqual(["Pump 3"]);
 });
 
 test("validation lists issues beside the canvas and shows the element; a clean result is only a note", async ({ page, request }) => {
@@ -216,48 +275,4 @@ test("a metamodel that builds on another lists its types to specialize, without 
   await expect(page.getByTestId("button-create-sidebar-partdef")).toHaveCount(0);
   await group.getByText("Alarm").click();
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
-});
-
-test("auto-save is off by default; switched on, changes save by themselves and quietly", async ({ page, request }) => {
-  const created = await createProjectWithViews(request, {
-    name: "Auto-save",
-    projectType: "instance",
-    views: [
-      {
-        name: "Main",
-        nodes: [
-          { id: "a", type: "part", position: { x: 0, y: 0 }, data: { label: "Pump", type: "Object", attributes: [] } },
-          { id: "b", type: "part", position: { x: 0, y: 0 }, data: { label: "Valve", type: "Object", attributes: [] } },
-        ],
-        edges: [],
-      },
-    ],
-  });
-  const { project, firstViewId } = await created.json();
-  await page.goto(`/project/${project.id}/view/${firstViewId}`);
-  const status = page.getByTestId("diagram-save-status");
-  const positions = async () =>
-    (await (await request.get(`/api/views/${firstViewId}/flow`)).json()).nodes.map(
-      (node: { position: { x: number; y: number } }) => `${node.position.x},${node.position.y}`,
-    );
-
-  // Off by default: a change stays unsaved until the user saves.
-  await autoLayout(page);
-  await expect(status).toHaveText("Unsaved changes");
-  await page.waitForTimeout(2500);
-  await expect(status).toHaveText("Unsaved changes");
-  expect(new Set(await positions()).size).toBe(1);
-
-  // Switched on, the pending change is saved without a click and without a "Saved" toast.
-  await page.getByTestId("button-toolbar-settings").click();
-  await page.getByTestId("toggle-auto-save").click();
-  await page.keyboard.press("Escape");
-  await expect(status).toHaveText("All changes saved");
-  await expect(page.getByText("Your diagram has been saved successfully.")).toHaveCount(0);
-  expect(new Set(await positions()).size).toBe(2);
-
-  // The setting is remembered.
-  await page.reload();
-  await page.getByTestId("button-toolbar-settings").click();
-  await expect(page.getByTestId("toggle-auto-save")).toHaveAttribute("data-state", "checked");
 });

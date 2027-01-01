@@ -90,8 +90,8 @@ balances: attributes by name, such as `mass flow`.
 
 ### Over time
 
-The balance is added up from the model as saved. While the diagram has changes that are not saved, the
-dialog says so and offers to save them.
+The balance is added up from the model as saved, which follows a change within a moment. The dialog says so
+when the latest changes could not be saved.
 
 Time passes only in a balance space, and only when it has a time span. **Edit** a space, choose **Over
 a time span**, and give the span, its unit and how often a value is shown. The

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { createProjectWithViews } from "./support/create-project";
 
 // A list typed into a model without a metamodel (#657), and naming an element as its panel opens (#653).
@@ -42,8 +43,7 @@ test("what the first element got by hand is a column to fill for the others of i
   await page.getByTestId("table-add-to-all-Price").click();
   await expect(page.getByTestId("table-add-to-all-Price")).toHaveCount(0);
 
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   const { nodes } = await (await request.get(`/api/views/${firstViewId}/flow`)).json();
   const saved = Object.fromEntries(
     nodes.map((node: { data: { label: string; attributes?: Array<{ name: string; value: string }> } }) => [node.data.label, (node.data.attributes ?? []).map(({ name, value }) => `${name}=${value}`)]),
@@ -51,7 +51,7 @@ test("what the first element got by hand is a column to fill for the others of i
   expect(saved).toEqual({ "Coxed four": ["Year=2016", "Price=21000"], Eight: ["Year=2011", "Price="], Pair: ["Price="], Anna: [] });
 });
 
-test("without any metamodel the list of metamodels leads to a new one, after the question about unsaved changes (#657)", async ({ page, request }) => {
+test("without any metamodel the list of metamodels leads to a new one, with the latest changes saved (#657)", async ({ page, request }) => {
   const created = await createProjectWithViews(request, { name: "First list", projectType: "instance", views: [{ name: "Boats", nodes: [boat("four", "Coxed four", 0)], edges: [] }] });
   const { project, firstViewId } = await created.json();
   // Other tests' metamodels are in the same workspace.
@@ -67,7 +67,6 @@ test("without any metamodel the list of metamodels leads to a new one, after the
   await page.getByTestId("button-metamodel-selector").click();
   await expect(page.getByTestId("metamodel-selector-empty")).toContainText("There is no metamodel yet");
   await page.getByTestId("button-selector-new-metamodel").click();
-  await page.getByRole("button", { name: /save and leave/i }).click();
   await expect(page.getByRole("dialog").getByTestId("select-template-blank-metamodel")).toBeChecked();
   await expect(page).toHaveURL(/\/projects$/);
 });

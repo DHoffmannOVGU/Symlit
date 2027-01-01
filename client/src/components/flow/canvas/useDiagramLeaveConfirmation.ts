@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useWarnBeforeUnload } from "@/components/editing/useWarnBeforeUnload";
 import { openingElement } from "@/lib/open-element";
+import { isSaveConflict } from "@/hooks/use-flow";
 import {
   dispatchDiagramEvent,
   subscribeDiagramEvent,
 } from "@/lib/diagram-events";
+import { useDiagramStoreApi } from "../state/DiagramStoreProvider";
 
 interface UseDiagramLeaveConfirmationArgs {
   viewId: number;
@@ -14,14 +16,16 @@ interface UseDiagramLeaveConfirmationArgs {
   unsavedRules: boolean;
   saveRules: () => Promise<boolean>;
   isSaving: boolean;
+  saveFailed: boolean;
   setSuspendFlowLoad: (suspended: boolean) => void;
   handleSaveAsync: () => Promise<unknown>;
 }
 
+/** Why leaving asks: rules that are not saved, or a diagram that could not be saved. */
+export type LeaveQuestion = "rules" | "diagram";
+
 interface UseDiagramLeaveConfirmationResult {
-  /** What would be lost, as it reads in the question. */
-  unsavedIn: string;
-  leaveDialogOpen: boolean;
+  question: LeaveQuestion | null;
   isLeaving: boolean;
   handleCancelLeave: () => void;
   handleLeaveWithoutSaving: () => void;
@@ -29,14 +33,14 @@ interface UseDiagramLeaveConfirmationResult {
 }
 
 /**
- * Manages the "unsaved changes" confirmation flow for a diagram view:
+ * Leaving a diagram: its changes are saved first, without a question (#90).
  *  - Publishes `diagram-dirty-state` / `diagram-save-state` so the rest of
  *    the app can react.
- *  - Intercepts in-app navigation (wouter location changes) and out-of-app
- *    navigation (`beforeunload`) when the diagram is dirty or the rules panel has rules that are not saved.
- *  - Listens for `diagram-leave-request` events from other parts of the UI.
- *  - Returns dialog state + the three resolution handlers (cancel /
- *    leave-without-saving / save-and-leave).
+ *  - Intercepts in-app navigation (wouter location changes, and
+ *    `diagram-leave-request` events from other parts of the UI) while
+ *    something is not saved; the browser warns when the page is closed.
+ *  - Asks only about model rules, which have a Save of their own, and when
+ *    the diagram could not be saved.
  */
 export function useDiagramLeaveConfirmation({
   viewId,
@@ -44,15 +48,17 @@ export function useDiagramLeaveConfirmation({
   unsavedRules,
   saveRules,
   isSaving,
+  saveFailed,
   setSuspendFlowLoad,
   handleSaveAsync,
 }: UseDiagramLeaveConfirmationArgs): UseDiagramLeaveConfirmationResult {
+  const diagramStore = useDiagramStoreApi();
   const [location, setLocation] = useLocation();
   const lastLocationRef = useRef(location);
   const pendingLocationRef = useRef<string | null>(null);
   /** The element to open where the pending address leads. */
   const pendingElementRef = useRef<string | undefined>(undefined);
-  const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
+  const [question, setQuestion] = useState<LeaveQuestion | null>(null);
   const [isLeaving, setIsLeaving] = useState(false);
 
   const unsaved = isDirty || unsavedRules;
@@ -64,24 +70,58 @@ export function useDiagramLeaveConfirmation({
   }, [isDirty, unsavedRules, viewId]);
 
   useEffect(() => {
-    dispatchDiagramEvent("diagram-save-state", { viewId, isSaving });
-  }, [isSaving, viewId]);
+    dispatchDiagramEvent("diagram-save-state", { viewId, isSaving, saveFailed });
+  }, [isSaving, saveFailed, viewId]);
+
+  const stay = useCallback(() => {
+    pendingLocationRef.current = null;
+    setSuspendFlowLoad(false);
+    setQuestion(null);
+  }, [setSuspendFlowLoad]);
+
+  const go = useCallback(() => {
+    const pending = pendingLocationRef.current;
+    stay();
+    if (!pending) return;
+    lastLocationRef.current = pending;
+    setLocation(pending, openingElement(pendingElementRef.current));
+  }, [setLocation, stay]);
+
+  /** Saves the diagram and leaves; when that fails, the user decides. */
+  const saveDiagramAndGo = useCallback(async () => {
+    setIsLeaving(true);
+    try {
+      await handleSaveAsync();
+      go();
+    } catch (error) {
+      // A conflict has a dialog of its own, which needs the diagram open.
+      if (isSaveConflict(error)) stay();
+      else setQuestion("diagram");
+    } finally {
+      setIsLeaving(false);
+    }
+  }, [go, handleSaveAsync, stay]);
+
+  const requestLeave = useCallback(
+    (href: string, openNodeId?: string) => {
+      pendingLocationRef.current = href;
+      pendingElementRef.current = openNodeId;
+      setSuspendFlowLoad(true);
+      if (unsavedRules) setQuestion("rules");
+      else void saveDiagramAndGo();
+    },
+    [saveDiagramAndGo, setSuspendFlowLoad, unsavedRules],
+  );
 
   // External request to leave (e.g. sidebar nav).
   useEffect(
     () =>
       subscribeDiagramEvent("diagram-leave-request", (detail) => {
         if (!detail.href) return;
-        if (!unsaved) {
-          setLocation(detail.href, openingElement(detail.openNodeId));
-          return;
-        }
-        pendingLocationRef.current = detail.href;
-        pendingElementRef.current = detail.openNodeId;
-        setLeaveDialogOpen(true);
-        setSuspendFlowLoad(true);
+        if (unsaved) requestLeave(detail.href, detail.openNodeId);
+        else setLocation(detail.href, openingElement(detail.openNodeId));
       }),
-    [unsaved, setLocation, setSuspendFlowLoad],
+    [requestLeave, setLocation, unsaved],
   );
 
   // In-app navigation guard.
@@ -91,58 +131,32 @@ export function useDiagramLeaveConfirmation({
       lastLocationRef.current = location;
       return;
     }
-    pendingLocationRef.current = location;
-    pendingElementRef.current = undefined;
-    setSuspendFlowLoad(true);
+    requestLeave(location);
     setLocation(lastLocationRef.current);
-    setLeaveDialogOpen(true);
-  }, [unsaved, location, setLocation, setSuspendFlowLoad]);
-
-  const handleCancelLeave = useCallback(() => {
-    pendingLocationRef.current = null;
-    setSuspendFlowLoad(false);
-    setLeaveDialogOpen(false);
-  }, [setSuspendFlowLoad]);
+  }, [location, requestLeave, setLocation, unsaved]);
 
   const handleLeaveWithoutSaving = useCallback(() => {
-    const pending = pendingLocationRef.current;
-    pendingLocationRef.current = null;
-    setSuspendFlowLoad(false);
-    setLeaveDialogOpen(false);
-    if (pending) {
-      lastLocationRef.current = pending;
-      setLocation(pending, openingElement(pendingElementRef.current));
-    }
-  }, [setLocation, setSuspendFlowLoad]);
-
-  const handleSaveAndLeave = useCallback(async () => {
-    const pending = pendingLocationRef.current;
-    if (!pending) {
-      setLeaveDialogOpen(false);
+    if (question === "rules") {
+      // Only the rules are given up.
+      void saveDiagramAndGo();
       return;
     }
-    setIsLeaving(true);
-    try {
-      if (unsavedRules && !(await saveRules())) return;
-      if (isDirty) await handleSaveAsync();
-      pendingLocationRef.current = null;
-      setSuspendFlowLoad(false);
-      setLeaveDialogOpen(false);
-      lastLocationRef.current = pending;
-      setLocation(pending, openingElement(pendingElementRef.current));
-    } catch {
-      // Save failure toast is handled in mutation; keep dialog open.
-    } finally {
-      setIsLeaving(false);
-    }
-  }, [handleSaveAsync, isDirty, saveRules, setLocation, setSuspendFlowLoad, unsavedRules]);
+    // Nothing of this diagram may be saved any more, least of all into the next one.
+    diagramStore.getState().setSavedSignature("");
+    go();
+  }, [diagramStore, go, question, saveDiagramAndGo]);
 
-  return {
-    unsavedIn: !unsavedRules ? "this diagram" : isDirty ? "this diagram and the model rules" : "the model rules",
-    leaveDialogOpen,
-    isLeaving,
-    handleCancelLeave,
-    handleLeaveWithoutSaving,
-    handleSaveAndLeave,
-  };
+  const handleSaveAndLeave = useCallback(async () => {
+    if (question === "rules") {
+      setIsLeaving(true);
+      try {
+        if (!(await saveRules())) return;
+      } finally {
+        setIsLeaving(false);
+      }
+    }
+    await saveDiagramAndGo();
+  }, [question, saveDiagramAndGo, saveRules]);
+
+  return { question, isLeaving, handleCancelLeave: stay, handleLeaveWithoutSaving, handleSaveAndLeave };
 }

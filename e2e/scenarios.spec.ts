@@ -161,16 +161,11 @@ test("S03 does the tank run dry: the level hour by hour, before and after a chan
   await test.step("When the pump is turned up to 14, then the level follows everywhere", async () => {
     await setValues(page, { inflow: 14 });
     await saveEditor(page);
-    // Not saved yet: the balance says that it does not count the change, and offers to save.
-    let dialog = await openFromSidebar(page, "Balance spaces");
-    await expect(dialog.getByTestId("balance-unsaved")).toBeVisible();
-    await dialog.getByTestId("button-balance-save-diagram").click();
-    await expect(dialog.getByTestId("balance-unsaved")).toBeHidden();
-    await closeDialog(page);
+    // The diagram saves itself; nothing has to be pressed for the balance to count the change.
     await openEditor(page, "Tank");
     await expect(attributeRow(page, "level")).toContainText("68");
     await page.getByTestId("button-cancel-attributes").click();
-    dialog = await openFromSidebar(page, "Balance spaces");
+    const dialog = await openFromSidebar(page, "Balance spaces");
     // The dialog remembers whether the table was open.
     if (!(await dialog.getByTestId("balance-curves-table").isVisible())) await dialog.getByTestId("button-balance-curves-table").click();
     await expect(hour("0")).toContainText("20");

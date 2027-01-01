@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { createProjectWithViews } from "./support/create-project";
 
 // Saving an element in its panel. In a metamodel, an element given a built-in kind's name becomes
@@ -10,8 +11,7 @@ async function saveInPanel(page: Page, label: string | null) {
   if (label) await page.locator(".react-flow__node", { hasText: label }).dblclick();
   await expect(page.getByTestId("node-attribute-panel")).toBeVisible();
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 }
 
 const storedNodes = async (request: APIRequestContext, viewId: number) =>

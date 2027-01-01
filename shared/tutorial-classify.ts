@@ -264,7 +264,7 @@ const LESSONS: TutorialLesson[] = [
         id: "meta-rule",
         title: "Write the rule in the metamodel",
         instruction:
-          "Switch back to Diagram and save it. Then open Component types, open Model rules there and add the same rule: name Needs a second supplier, elements Component (under Types in this diagram), conditions single source · is true and criticality · equals · high, tag Second source. Save the rules.",
+          "Switch back to Diagram. Then open Component types, open Model rules there and add the same rule: name Needs a second supplier, elements Component (under Types in this diagram), conditions single source · is true and criticality · equals · high, tag Second source. Save the rules.",
         hint: "In a metamodel, the rule's elements are chosen from the types in the diagram. The attributes offered in the condition are those of the types.",
         done: "The rule is part of what a Component is now. Every model that uses Component types applies it.",
         scope: "metamodel",
@@ -345,7 +345,7 @@ const LESSONS: TutorialLesson[] = [
         id: "export-csv",
         title: "Export the parts list",
         instruction:
-          "Clear the filter and save the diagram. Then use Export Project at the bottom of the sidebar, choose the format Model elements (CSV) and download it.",
+          "Clear the filter. Then use Export Project at the bottom of the sidebar, choose the format Model elements (CSV) and download it.",
         hint: "The file has one row per element of the diagram, the cabinet included, with all attribute values together in one column. The table's filter does not apply, and tags are not in the file: rules work them out.",
         done: "The parts list is a file a spreadsheet can open. It carries the values, not the tags: the classification stays with the rules in Symlit.",
         signal: "exported-csv",

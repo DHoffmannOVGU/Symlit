@@ -1,5 +1,5 @@
 import { inheritedAttributes } from "@shared/type-attributes";
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
 import type { ProjectType } from "@shared/schema";
 import {
   getConfiguredMagicNodeTypes,
@@ -64,11 +64,17 @@ function useDiagramModelValue({
 
   // Elements whose owning project differs from this one come from a
   // referenced project and are read-only here.
+  const lastExternalNodeIds = useRef(new Set<string>());
   const externalNodeIds = useMemo(() => {
     const ids = new Set<string>();
     for (const node of flowQuery.data?.nodes ?? []) {
       if (node.projectId !== projectId) ids.add(node.id);
     }
+    // The diagram is fetched again after every save. The same elements keep the same set, or
+    // every row of a large table would be drawn anew each time the diagram saves itself.
+    const last = lastExternalNodeIds.current;
+    if (ids.size === last.size && Array.from(ids).every((id) => last.has(id))) return last;
+    lastExternalNodeIds.current = ids;
     return ids;
   }, [flowQuery.data, projectId]);
   const isExternalNode = useCallback((nodeId: string) => externalNodeIds.has(nodeId), [externalNodeIds]);

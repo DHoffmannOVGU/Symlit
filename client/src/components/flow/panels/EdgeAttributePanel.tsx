@@ -668,7 +668,7 @@ export function EdgeAttributePanel({
           </Button>
         </div>
         <p className="pt-2 text-right text-xs text-muted-foreground">
-          Apply updates the diagram. Use Save in the header to keep it.
+          Apply updates the diagram, which saves itself.
         </p>
       </SheetContent>
     </Sheet>

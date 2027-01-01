@@ -104,7 +104,7 @@ test("there is one layout button, it shows that it works, and a failure leaves t
   await expect(page.getByText("Auto layout did not work", { exact: true })).toBeVisible();
   await expect(button).not.toHaveAttribute("aria-busy", "true");
   expect(await places()).toEqual(before);
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 
   await page.unroute("**/api/views/*/layout");
   await autoLayout(page);

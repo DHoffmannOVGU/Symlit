@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { withoutCalculatedValues } from "@shared/related-formula";
-import { normalizeRelationship } from "@shared/relationships";
+import { isQualifiedRelationId, normalizeRelationship } from "@shared/relationships";
 import { copyOfRelationship, hiddenRelationships, relationshipKey, sameRelationshipData, withSharedData } from "@shared/relationship-copies";
 import { db } from "../db";
 import { NotFoundError } from "../errors";
@@ -112,6 +112,36 @@ async function readFlows(viewIds: number[], reader: Reader): Promise<Map<number,
   return byView;
 }
 
+const recordOf = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+/** Without which metamodel relationship it stands for: Symlit works that out itself (`recordRelationshipLinks`). */
+const withoutRelationLink = (data: unknown): unknown => {
+  if (recordOf(data).relationId === undefined) return data;
+  const { relationId: _relationId, ...rest } = recordOf(data);
+  return rest;
+};
+
+/**
+ * A save from before Symlit recorded which metamodel relationship a relationship
+ * stands for does not know it: it is kept while ends, kind and name are the same.
+ */
+function keepRelationLink<T extends { source: string; target: string; edgeType: string; data: Record<string, unknown> }>(
+  edge: T,
+  stored: { source: string; target: string; edgeType: string; data: unknown } | undefined,
+): T {
+  const sent = edge.data.relationId;
+  const recorded = recordOf(stored?.data).relationId;
+  if (!stored || typeof recorded !== "string" || !recorded) return edge;
+  if (typeof sent === "string" && sent && !isQualifiedRelationId(sent)) return edge;
+  const same =
+    stored.source === edge.source &&
+    stored.target === edge.target &&
+    stored.edgeType === edge.edgeType &&
+    (recordOf(stored.data).label ?? "") === (edge.data.label ?? "");
+  return same ? { ...edge, data: { ...edge.data, relationId: recorded } } : edge;
+}
+
 /**
  * A fingerprint of everything a diagram shows: its elements' data (shared
  * with other diagrams), their placement here and its relationships. A save
@@ -138,7 +168,7 @@ export function flowRevision(flow: { nodes: FlowNodeWithPosition[]; edges: FlowE
       edge.edgeType,
       edge.sourceHandle ?? null,
       edge.targetHandle ?? null,
-      canonical(withoutCalculatedValues(edge.data) ?? null),
+      canonical(withoutRelationLink(withoutCalculatedValues(edge.data)) ?? null),
     ]),
   };
   return createHash("sha1").update(JSON.stringify(content)).digest("hex").slice(0, 16);
@@ -458,7 +488,7 @@ export async function syncFlow(
     }
 
     if (newEdges.length > 0) {
-      const edgesWithView = newEdges.map((edge) => ({ ...normalizeRelationship(edge), viewId }));
+      const edgesWithView = newEdges.map((edge) => ({ ...keepRelationLink(normalizeRelationship(edge), storedEdges.get(edge.id)), viewId }));
       for (const chunk of chunks(edgesWithView)) await tx.insert(edges).values(chunk);
       // A relationship this diagram changed is changed in the other diagrams that show it (#130).
       // So is one that leads elsewhere now, or the other way round: of copies with different ends only one is counted (#658).

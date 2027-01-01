@@ -476,6 +476,10 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **The diagram saves itself** (#90, #75): the **Save** button, the setting *Save automatically* and the question on leaving are gone.
+  Saving runs in the background a moment after each change, and at once on leaving, with `Ctrl/Cmd + S`, and before a sheet, a balance or an
+  export reads the model. The top right shows how it stands; **Not saved** comes with **Try again**. Going back to a tab shows
+  what another one saved, so two tabs taking turns no longer ask which version to keep. The tutorials have no Save steps any more.
 - **A type is what a metamodel defines, everything built in is a kind** (#654): the panels ask for the *Kind* of a type, an
   attribute and a relationship, as the wiki and the tables already say, and *Type* is only an element's type. Validate
   says element and relationship where it said node and edge. Only texts change; files and the API stay as they are.

@@ -75,8 +75,6 @@ test("Reuse and variants: styles, a copy, a pattern library, a second metamodel,
   // --- Lesson 1: a style for every element of a type ---
   await pickColour(page, "Battery", "Amber");
   await expectDone(page, "style-type");
-  await saveDiagram(page);
-  await expectDone(page, "save-style");
   await openOtherProject(page, "Battery pack");
   // The element follows its type's new colour.
   await expectDone(page, "see-style");
