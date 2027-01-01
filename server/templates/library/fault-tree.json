@@ -2,7 +2,7 @@
   "template": {
     "id": "library-fault-tree",
     "name": "Fault tree",
-    "description": "What has to go wrong for an unwanted event to happen: faults joined by AND, OR and 2-of-3 gates down to basic events, as in a fault tree analysis (IEC 61025). Calculates every probability from given values or failure rates, what each event contributes to the top event, and which single failures are enough to cause it.",
+    "description": "What has to go wrong for an unwanted event to happen: faults joined by AND, OR and 2-of-3 gates down to basic events, as in a fault tree analysis (IEC 61025). Calculates every probability from given values or failure rates, what each event contributes to the top event, and which single failures are enough to cause it. Mark events as occurred to see what they trigger.",
     "library": {
       "version": 1
     }
@@ -14,7 +14,7 @@
   "project": {
     "id": 2,
     "name": "Safety shutdown · Fault tree",
-    "description": "Two fault trees: a safety function with two detection paths and two valves, with the numbers of a published example, and a pump stop with 2-of-3 voting that is more probable to fail than allowed. Open Sheets for what to improve first.",
+    "description": "Two fault trees: a safety function with two detection paths and two valves, with the numbers of a published example, and a pump stop with 2-of-3 voting that is more probable to fail than allowed. In the pump stop, two stuck level switches are marked as occurred, which triggers the top event. Open Sheets for what to improve first.",
     "projectType": "instance",
     "referencedMetamodels": [
       1
@@ -44,6 +44,18 @@
             "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
               {
                 "id": "attr-probability-from",
                 "name": "probability from",
@@ -187,6 +199,18 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
                 "id": "attr-probability-from",
                 "name": "probability from",
                 "type": "list",
@@ -328,6 +352,18 @@
             "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
               {
                 "id": "attr-probability-from",
                 "name": "probability from",
@@ -471,6 +507,15 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
                 "type": "number",
@@ -572,6 +617,18 @@
             "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
               {
                 "id": "attr-probability-from",
                 "name": "probability from",
@@ -715,6 +772,18 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
                 "id": "attr-probability-from",
                 "name": "probability from",
                 "type": "list",
@@ -857,6 +926,15 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
                 "type": "number",
@@ -959,6 +1037,15 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
                 "type": "number",
@@ -1060,6 +1147,18 @@
             "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
               {
                 "id": "attr-probability-from",
                 "name": "probability from",
@@ -1203,6 +1302,18 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
                 "id": "attr-probability-from",
                 "name": "probability from",
                 "type": "list",
@@ -1345,6 +1456,15 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
                 "type": "number",
@@ -1446,6 +1566,15 @@
             "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -1795,6 +1924,18 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "yes",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
                 "id": "attr-probability-from",
                 "name": "probability from",
                 "type": "list",
@@ -1936,6 +2077,18 @@
             "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "yes",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
               {
                 "id": "attr-probability-from",
                 "name": "probability from",
@@ -2079,6 +2232,18 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
                 "id": "attr-probability-from",
                 "name": "probability from",
                 "type": "list",
@@ -2221,6 +2386,15 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
                 "type": "number",
@@ -2322,6 +2496,18 @@
             "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
               {
                 "id": "attr-probability-from",
                 "name": "probability from",
@@ -2465,6 +2651,18 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
                 "id": "attr-probability-from",
                 "name": "probability from",
                 "type": "list",
@@ -2607,6 +2805,18 @@
             "inheritStyle": true,
             "attributes": [
               {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
                 "id": "attr-probability-from",
                 "name": "probability from",
                 "type": "list",
@@ -2748,6 +2958,15 @@
             "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -3136,6 +3355,10 @@
                     "value": "list([name] of \"has input\")"
                   },
                   {
+                    "header": "Occurred",
+                    "value": "[occurred]"
+                  },
+                  {
                     "header": "Probability",
                     "value": "[probability]"
                   },
@@ -3242,6 +3465,18 @@
               "outcome": {
                 "kind": "tag",
                 "label": "Alone enough",
+                "color": "#d97706"
+              }
+            },
+            {
+              "id": "rule_ft_occurred",
+              "name": "An event that has occurred, or is triggered",
+              "enabled": true,
+              "targetType": "node:node_3f413b8d-e74a-58a2-c58f-19e3cf7d721f",
+              "expression": "[occurred] = \"yes\"",
+              "outcome": {
+                "kind": "tag",
+                "label": "Occurred",
                 "color": "#dc2626"
               }
             }
@@ -3277,6 +3512,15 @@
                 "label": "Fault",
                 "description": "The top event, or a fault on the way to it. Use one of its three gates, which say how its inputs cause it.",
                 "attributes": [
+                  {
+                    "id": "attr-occurred",
+                    "name": "occurred",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                    "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+                  },
                   {
                     "id": "attr-allowed-probability",
                     "name": "allowed probability",
@@ -3435,6 +3679,18 @@
                 "label": "Basic event",
                 "description": "A failure that is not taken apart further. Its probability is given, or worked out from a failure rate.",
                 "attributes": [
+                  {
+                    "id": "attr-occurred",
+                    "name": "occurred",
+                    "type": "list",
+                    "unit": "",
+                    "value": "no",
+                    "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                    "options": [
+                      "no",
+                      "yes"
+                    ]
+                  },
                   {
                     "id": "attr-probability-from",
                     "name": "probability from",

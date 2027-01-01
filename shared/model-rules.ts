@@ -13,6 +13,7 @@ import {
   type TypeNames,
   type TypeParents,
 } from "./related-formula";
+import { getTypeAncestors, type ParentMap } from "./metamodel-inheritance";
 import { magicNodeTypeCatalog } from "./metamodel-setup";
 import {
   asRuleSeesIt,
@@ -53,6 +54,9 @@ export type ModelRuleViolation = ModelRuleResult & {
 };
 
 export type ModelRuleTargetOption = { value: string; label: string };
+
+/** Whether rules are checked on what the project's diagrams show: on elements, not on a metamodel's types (#678). */
+export const appliesRules = (projectType: ProjectType | undefined) => projectType === "instance";
 
 export const supportsModelRules = (projectType: ProjectType | undefined) =>
   projectType === "metamodel" || projectType === "instance";
@@ -368,6 +372,10 @@ function rulesOverTime(rules: ModelRule[], nodes: RuleNode[], edges: RuleEdge[],
  * The issues Validate lists for the rules: one per element a rule with an
  * issue outcome reports. In a model, a rule from a metamodel (`inherited`) is
  * a "Metamodel rule", the model's own a "Model rule".
+ *
+ * A metamodel's rules are for the elements of its models. Its types have no
+ * values or relationships of their own, so there the rules are not applied
+ * (`appliesRules`), only read: one that names an attribute there is not says so (#678).
  */
 export function modelRuleIssues(
   rules: ModelRule[],
@@ -380,6 +388,7 @@ export function modelRuleIssues(
     options.projectType === "metamodel"
       ? `${rule.name}: `
       : `${options.inheritedRuleIds?.has(rule.id) ? "Metamodel rule" : "Model rule"} · ${rule.name}: `;
+  if (!appliesRules(options.projectType)) return misspeltRuleIssues(rules, nodes, edges, graph, prefix, true);
   const issues: Array<{ type: "node"; id: string; message: string; relatedNodeIds?: string[] }> = rulesOverTime(rules, nodes, edges, graph).map(
     (violation) => ({
       type: "node",
@@ -470,6 +479,20 @@ export function unknownRuleTargetIssues(
   });
 }
 
+/** A metamodel's types, each with the attributes of the types it specializes. */
+function withInheritedAttributes(graph: RelatedGraph): RelatedGraph {
+  const parents = graph.typeParents as ParentMap | undefined;
+  if (!parents || parents.size === 0) return graph;
+  const byId = new Map(graph.elements.map((element) => [element.id, element]));
+  return {
+    ...graph,
+    elements: graph.elements.map((element) => ({
+      ...element,
+      attributes: Array.from(new Set([element.id, ...Array.from(getTypeAncestors(element.id, parents))])).flatMap((id) => byId.get(id)?.attributes ?? []),
+    })),
+  };
+}
+
 /**
  * One issue per rule that reads an attribute no element it looks at has
  * (#215): a misspelt `[reliabilty] < [threshold]` never holds, so the rule passed silently. It
@@ -481,8 +504,11 @@ function misspeltRuleIssues(
   edges: RuleEdge[],
   graph: RelatedGraph | null | undefined,
   prefix: (rule: { id: string; name: string }) => string,
+  /** The elements are a metamodel's types: each has the attributes of the types it specializes too. */
+  ofTypes = false,
 ): Array<{ type: "node"; id: string; message: string }> {
-  const model = graph ?? diagramGraph(nodes, edges);
+  const drawn = graph ?? diagramGraph(nodes, edges);
+  const model = ofTypes ? withInheritedAttributes(drawn) : drawn;
   return rules
     .filter((rule) => rule.enabled && !rule.check && rule.outcome)
     .flatMap((rule) => {
@@ -497,7 +523,8 @@ function misspeltRuleIssues(
       const targets = own.length > 0 ? own : ofType(graph?.typeParents).map((element) => asRuleSeesIt(element, rule.targetType, condition, graph));
       const unknown = unknownRuleAttributes(condition, targets.length > 0 ? targets : [graphElementOf(first)], model);
       if (unknown.length === 0) return [];
-      const typeName = (first.data as RuleNodeData | undefined)?.type?.trim();
+      const firstData = first.data as RuleNodeData | undefined;
+      const typeName = (ofTypes ? firstData?.label : firstData?.type)?.trim();
       const whose = (related: boolean) =>
         related ? "no element or relationship of the model has" : rule.targetType && rule.targetType !== "all" && typeName ? `no ${typeName} has` : "no element it looks at has";
       const parts = unknown.map((entry) => `[${entry.name}], which ${whose(entry.related)}${entry.suggestion ? ` (did you mean [${entry.suggestion}]?)` : ""}`);

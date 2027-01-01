@@ -51,6 +51,8 @@ description: Verified metamodels shipped with Symlit that every user can copy an
 - **V7-V8** The fault tree agrees with a published example (arXiv:2507.05509)
   and with adding up every combination of failures; it says where a tree
   cannot be calculated gate by gate.
+- **V9** An event marked as occurred triggers the gates above it, in every
+  combination of the basic events.
 - **V4-V6** An example shows its metamodel's sheets, also as Excel; its
   issues are counted per diagram; no rule sits in the example's diagrams.
 

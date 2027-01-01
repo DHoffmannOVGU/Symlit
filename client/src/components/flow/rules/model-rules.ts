@@ -6,6 +6,7 @@ import type { NodeData } from "../types";
 
 // Evaluating rules is shared with the server's validate.
 export {
+  appliesRules,
   canonicalizeReferencedModelRule,
   diagramGraph,
   evaluateModelRuleResults,

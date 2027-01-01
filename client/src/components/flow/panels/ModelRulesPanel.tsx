@@ -36,6 +36,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useUpdateModelRules, useUpdateView } from "@/hooks/use-views";
 import { MoveRuleDialog } from "./MoveRuleDialog";
 import {
+  appliesRules,
   evaluateModelRuleResults,
   getModelRuleTargetOptions,
   MODEL_RULE_CHECK_LABELS,
@@ -353,7 +354,9 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
   const selectOptions: TargetOptions = { ...targetOptions, labelOf: getTargetLabel, inModel: isInstanceEditor };
   const allRules = useMemo(() => [...inheritedRules, ...rules], [inheritedRules, rules]);
   const inheritedRuleIds = useMemo(() => new Set(inheritedRules.map((rule) => rule.id)), [inheritedRules]);
-  const results = useMemo(() => evaluateModelRuleResults(allRules, nodes, edges, ruleGraph), [allRules, nodes, edges, ruleGraph]);
+  // A metamodel's rules are for the elements of its models, not for its types (#678).
+  const applies = appliesRules(projectType);
+  const results = useMemo(() => (applies ? evaluateModelRuleResults(allRules, nodes, edges, ruleGraph) : []), [allRules, applies, nodes, edges, ruleGraph]);
   /** Said while the rule is written: that it adds up nothing but the element's own value (#566), or names a relationship nothing has (#622). */
   const ruleAdvice = (rule: ModelRule): string[] => {
     try {
@@ -558,7 +561,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
       </div>
       <header className="flex items-center justify-between border-b px-5 py-3">
         <div>
-          <div className="flex items-center gap-2"><h2 className="font-semibold">{isInstanceEditor ? "Model rules (this model and its metamodels)" : "Model rules"}</h2><Badge variant={issueCount ? "destructive" : "secondary"}>{issueCount ? `${issueCount} issue${issueCount === 1 ? "" : "s"}` : `${results.length} match${results.length === 1 ? "" : "es"}`}</Badge></div>
+          <div className="flex items-center gap-2"><h2 className="font-semibold">{isInstanceEditor ? "Model rules (this model and its metamodels)" : "Model rules"}</h2><Badge variant={issueCount ? "destructive" : "secondary"}>{!applies ? `${rules.length} rule${rules.length === 1 ? "" : "s"}` : issueCount ? `${issueCount} issue${issueCount === 1 ? "" : "s"}` : `${results.length} match${results.length === 1 ? "" : "es"}`}</Badge></div>
           <p className="text-xs text-muted-foreground">{isInstanceEditor ? `Rules from the metamodels apply here and are read-only. ${rulesOfWholeModel ? "Rules you add apply to all diagrams of this model." : "Rules you add apply to this pattern only."}` : "Describe elements by their attributes and relationships, then add a tag or report an issue."} Write a rule as text, or build it with the lists: both stay in step.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -660,7 +663,7 @@ export function ModelRulesPanel({ open, onClose, height: panelHeight, onHeightCh
           </div>}
         </div>
         <aside className="overflow-y-auto border-l bg-muted/20 p-4"><h3 className="mb-2 text-sm font-semibold">{rulesOfWholeModel ? "Live results in this diagram" : "Live results"}</h3>
-          {results.length === 0 && doubtful ? <div className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400" data-testid="rules-doubtful" key="doubtful"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />No element matches a rule, but a rule here may not say what is meant: see the note under it.</div> : results.length === 0 ? <div className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />No element matches a rule.</div> : <div className="space-y-2">{results.map((result, index) => <div key={`${result.ruleId}:${result.nodeId}:${index}`} className="rounded-md border bg-background p-2 text-xs"><div className="flex items-center gap-1 font-medium">{result.outcome.kind === "tag" ? <Tag className="h-3.5 w-3.5" style={{ color: result.outcome.color }} /> : <AlertTriangle className={result.outcome.severity === "error" ? "h-3.5 w-3.5 text-destructive" : "h-3.5 w-3.5 text-amber-500"} />}{result.ruleName}<Badge variant="outline" className="ml-auto text-[9px]">{inheritedRuleIds.has(result.ruleId) ? "Metamodel" : rulesOfWholeModel ? "This model" : isInstanceEditor ? "This pattern" : "This diagram"}</Badge></div><p className="mt-1 text-muted-foreground">{result.message}</p></div>)}</div>}
+          {!applies ? <p className="text-sm text-muted-foreground" data-testid="rules-for-models">These rules are checked in the models that use this metamodel, not on its types.</p> : results.length === 0 && doubtful ? <div className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400" data-testid="rules-doubtful" key="doubtful"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />No element matches a rule, but a rule here may not say what is meant: see the note under it.</div> : results.length === 0 ? <div className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />No element matches a rule.</div> : <div className="space-y-2">{results.map((result, index) => <div key={`${result.ruleId}:${result.nodeId}:${index}`} className="rounded-md border bg-background p-2 text-xs"><div className="flex items-center gap-1 font-medium">{result.outcome.kind === "tag" ? <Tag className="h-3.5 w-3.5" style={{ color: result.outcome.color }} /> : <AlertTriangle className={result.outcome.severity === "error" ? "h-3.5 w-3.5 text-destructive" : "h-3.5 w-3.5 text-amber-500"} />}{result.ruleName}<Badge variant="outline" className="ml-auto text-[9px]">{inheritedRuleIds.has(result.ruleId) ? "Metamodel" : rulesOfWholeModel ? "This model" : isInstanceEditor ? "This pattern" : "This diagram"}</Badge></div><p className="mt-1 text-muted-foreground">{result.message}</p></div>)}</div>}
         </aside>
       </div>
       <UnsavedQuestion

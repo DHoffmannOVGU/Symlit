@@ -6,7 +6,9 @@ import { attribute, ExampleDiagram, libraryFile, notationSymbol, symbolIconName,
  * IEC 61025. Works out each probability, what every event contributes to the
  * top event, and which single failures cause it. The
  * gates are calculated one by one, which is exact as long as no basic event
- * reaches a gate by two ways; a rule says where that is not so.
+ * reaches a gate by two ways; a rule says where that is not so. Beside the
+ * probabilities, a basic event can be marked as occurred: every fault it
+ * triggers through the gates is then tagged, up to the top event.
  * Drawn in the usual notation: the gate's symbol, a circle for a basic event
  * and a diamond for an undeveloped one, each under a box with its name.
  * Examples: a safety instrumented function with a published result, and a
@@ -52,6 +54,10 @@ const CONTRIBUTION_OF_INPUT =
 
 const SINGLE = `count(of ${PARENTS} where type = "OR gate" and [single failure] = "yes") > 0`;
 
+/* What if: how many inputs must have occurred for the gate to follow. */
+const TRIGGERED =
+  `if(count(of ${INPUTS} where [occurred] = "yes") >= if(type = "AND gate", max(count(of ${INPUTS}), 1), if(type = "2 of 3 gate", 2, 1)), "yes", "no")`;
+
 const TYPES: TypeDef[] = [
   {
     name: "Fault tree event",
@@ -74,6 +80,7 @@ const TYPES: TypeDef[] = [
     description: "The top event, or a fault on the way to it. Use one of its three gates, which say how its inputs cause it.",
     position: { x: 100, y: 300 },
     attributes: [
+      attribute("occurred", "related", "Whether the events that are marked as occurred trigger it, through its gate", { formula: TRIGGERED }),
       attribute("allowed probability", "number", "The most it may be, for example from a risk assessment; it can stay empty"),
       attribute("probability", "related", "From the probabilities of its inputs, which must be independent of each other", {
         formula: `if(type = "AND gate", ${AND}, if(type = "2 of 3 gate", ${TWO_OF_THREE}, ${OR}))`,
@@ -127,6 +134,7 @@ const TYPES: TypeDef[] = [
     description: "A failure that is not taken apart further. Its probability is given, or worked out from a failure rate.",
     position: { x: 800, y: 300 },
     attributes: [
+      attribute("occurred", "list", "What if: choose yes to see which faults it triggers; the probabilities stay as they are", { value: "no", options: ["no", "yes"] }),
       attribute("probability from", "list", "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed", {
         value: "given",
         options: ["given", "mission time", "proof tests", "repair"],
@@ -218,6 +226,7 @@ const SHEETS: SheetDef[] = [
           { header: "Top event", value: "[top event]" },
           { header: "Gate", value: "type" },
           { header: "Inputs", value: 'list([name] of "has input")' },
+          { header: "Occurred", value: "[occurred]" },
           { header: "Probability", value: "[probability]" },
           { header: "Allowed", value: "[allowed probability]" },
           { header: "Contribution %", value: "round([contribution], 2)" },
@@ -232,7 +241,7 @@ export const FAULT_TREE: LibraryDef = {
   name: "Fault tree",
   version: 1,
   description:
-    "What has to go wrong for an unwanted event to happen: faults joined by AND, OR and 2-of-3 gates down to basic events, as in a fault tree analysis (IEC 61025). Calculates every probability from given values or failure rates, what each event contributes to the top event, and which single failures are enough to cause it.",
+    "What has to go wrong for an unwanted event to happen: faults joined by AND, OR and 2-of-3 gates down to basic events, as in a fault tree analysis (IEC 61025). Calculates every probability from given values or failure rates, what each event contributes to the top event, and which single failures are enough to cause it. Mark events as occurred to see what they trigger.",
   metamodel: {
     name: "Fault tree",
     description:
@@ -309,14 +318,21 @@ export const FAULT_TREE: LibraryDef = {
         name: "A single failure that causes the top event",
         type: "Basic event",
         expression: '[single failure] = "yes"',
-        outcome: { kind: "tag", label: "Alone enough", color: "#dc2626" },
+        outcome: { kind: "tag", label: "Alone enough", color: "#d97706" },
+      },
+      {
+        id: "rule_ft_occurred",
+        name: "An event that has occurred, or is triggered",
+        type: "Fault tree event",
+        expression: '[occurred] = "yes"',
+        outcome: { kind: "tag", label: "Occurred", color: "#dc2626" },
       },
     ],
   },
   example: {
     name: "Safety shutdown · Fault tree",
     description:
-      "Two fault trees: a safety function with two detection paths and two valves, with the numbers of a published example, and a pump stop with 2-of-3 voting that is more probable to fail than allowed. Open Sheets for what to improve first.",
+      "Two fault trees: a safety function with two detection paths and two valves, with the numbers of a published example, and a pump stop with 2-of-3 voting that is more probable to fail than allowed. In the pump stop, two stuck level switches are marked as occurred, which triggers the top event. Open Sheets for what to improve first.",
   },
 };
 
@@ -346,10 +362,10 @@ const valve = (number: number): EventDef => ({
   component: `Valve V${number}`,
   values: proofTested("0.0000015", "8760"),
 });
-const levelSwitch = (letter: string): EventDef => ({
+const levelSwitch = (letter: string, occurred = "no"): EventDef => ({
   name: `Level switch ${letter} stuck`,
   component: `Level switch ${letter}`,
-  values: proofTested("0.000002", "8760"),
+  values: { ...proofTested("0.000002", "8760"), occurred },
 });
 
 /** Structure and numbers from H. Jahanian, Basic Computations in Fault Tree Analysis (arXiv:2507.05509), Fig. 1; the names of the faults are ours. */
@@ -395,7 +411,7 @@ const PUMP_STOP: FaultDef = {
   gate: "OR",
   allowed: "0.001",
   inputs: [
-    { name: "High level not detected", gate: "2 of 3", inputs: [levelSwitch("A"), levelSwitch("B"), levelSwitch("C")] },
+    { name: "High level not detected", gate: "2 of 3", inputs: [levelSwitch("A", "yes"), levelSwitch("B", "yes"), levelSwitch("C")] },
     {
       name: "Controller fails",
       component: "Controller",

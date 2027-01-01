@@ -79,3 +79,33 @@ test("the fault tree is drawn in its own notation, and a type can be drawn as it
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(element("Component").getByTestId("element-symbol")).toBeVisible();
 });
+
+test("a library metamodel has no issues of its own: its rules are for the models (#678)", async ({ page, request }) => {
+  const { project } = await copyFromLibrary(request, "library-fault-tree");
+  const [types] = (await (await request.get(`/api/projects/${project.id}/views`)).json()) as Array<{ id: number }>;
+  await page.goto(`/project/${project.id}/view/${types.id}`);
+  await expect(page.locator(".react-flow__node", { hasText: "Component" })).toBeVisible();
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByText("No issues in this diagram", { exact: true }).first()).toBeVisible();
+  await page.getByTestId("button-model-rules").click();
+  await expect(page.getByTestId("rules-for-models")).toBeVisible();
+});
+
+test("a fault tree shows what the events marked as occurred trigger, and follows a change", async ({ page, request }) => {
+  const { example } = await copyFromLibrary(request, "library-fault-tree");
+  const views = (await (await request.get(`/api/projects/${example.id}/views`)).json()) as Array<{ id: number; name: string }>;
+  await page.goto(`/project/${example.id}/view/${views.find(({ name }) => name === "Pump stop")!.id}`);
+  const element = (name: string) => page.locator(".react-flow__node", { hasText: name });
+  const occurred = (name: string) => element(name).getByText("Occurred", { exact: true });
+  // Two of three switches are stuck: the vote fails, and with it the top event.
+  for (const name of ["Level switch A stuck", "Level switch B stuck", "High level not detected", "Pump does not stop at high level"]) await expect(occurred(name)).toBeVisible();
+  await expect(occurred("Controller fails")).toHaveCount(0);
+
+  await element("Level switch B stuck").dblclick();
+  await page.getByRole("combobox").filter({ hasText: /^yes$/ }).click();
+  await page.getByRole("option", { name: "no", exact: true }).click();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(occurred("Pump does not stop at high level")).toHaveCount(0);
+  await expect(occurred("High level not detected")).toHaveCount(0);
+  await expect(occurred("Level switch A stuck")).toBeVisible();
+});
