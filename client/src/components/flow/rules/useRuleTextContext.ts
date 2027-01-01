@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useValueLists } from "@/components/lists/ValueLists";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
-import { isOfTargetType, metaRelationIdOf, metamodelRelationsOf, type MetaRelation } from "@shared/related-formula";
+import { isOfTargetType, metaRelationIdOf, metamodelRelationsOf, withPartRelations, withPartRelationships, type MetaRelation } from "@shared/related-formula";
 import type { RuleTextContext } from "@shared/rule-text";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
@@ -28,7 +28,7 @@ const attributesOf = (data: unknown): Attribute[] => {
 export function useRuleTextContext(): (targetType: string) => RuleTextContext {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const { projectType, typeMetaById, availablePartDefNodes, relationEdges, parentMap } = useDiagramModel();
+  const { projectType, typeMetaById, availablePartDefNodes, relationEdges, parentMap, interfaceTypes } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const lists = useValueLists();
 
@@ -46,10 +46,13 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
       ...options.viewTypes.map((option) => ({ ...option, preferred: metamodel })),
     ];
     const own = metamodel ? metamodelRelationsOf(graph) : null;
-    const relations: MetaRelation[] = own
-      ? own.relations
-      : relationEdges.map((edge) => ({ ...edge, edgeType: edge.edgeType ?? "association" }));
     const parents = own?.parentMap ?? parentMap;
+    // A part has the relationships of its interfaces too (#217).
+    const relations: MetaRelation[] = withPartRelations(
+      own ? own.relations : relationEdges.map((edge) => ({ ...edge, edgeType: edge.edgeType ?? "association" })),
+      own?.interfaceTypes ?? interfaceTypes,
+      parents,
+    );
     const everyAttribute: Attribute[] = [
       ...nodes.flatMap((node) => attributesOf(node.data)),
       ...graph.elements.flatMap((element) => element.attributes),
@@ -99,22 +102,25 @@ export function useRuleTextContext(): (targetType: string) => RuleTextContext {
         },
       };
     };
-  }, [availablePartDefNodes, edges, lists, nodes, parentMap, projectType, relationEdges, ruleGraph, typeMetaById]);
+  }, [availablePartDefNodes, edges, interfaceTypes, lists, nodes, parentMap, projectType, relationEdges, ruleGraph, typeMetaById]);
 }
 
 /** The relationship names an element of a type takes part in, by direction, for the rules panel to offer. */
 export function useRuleRelationshipNames(): (targetType: string) => Array<{ name: string; direction: "outgoing" | "incoming" }> {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const { projectType, relationEdges, parentMap } = useDiagramModel();
+  const { projectType, relationEdges, parentMap, interfaceTypes } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   return useMemo(() => {
     const graph = ruleGraph ?? diagramGraph(nodes, edges);
     const own = projectType === "metamodel" ? metamodelRelationsOf(graph) : null;
-    const relations: MetaRelation[] = own
-      ? own.relations
-      : relationEdges.map((edge) => ({ ...edge, edgeType: edge.edgeType ?? "association" }));
     const parents = own?.parentMap ?? parentMap;
+    // A part has the relationships of its interfaces too (#217).
+    const relations: MetaRelation[] = withPartRelations(
+      own ? own.relations : relationEdges.map((edge) => ({ ...edge, edgeType: edge.edgeType ?? "association" })),
+      own?.interfaceTypes ?? interfaceTypes,
+      parents,
+    );
     return (targetType: string) => {
       const all = !targetType || targetType === "all";
       const typeId = all ? null : targetType.startsWith("node:") ? targetType.slice("node:".length) : targetType;
@@ -133,13 +139,13 @@ export function useRuleRelationshipNames(): (targetType: string) => Array<{ name
       const targets = new Set(
         nodes.filter((node) => nodeMatchesTarget(node, targetType)).map((node) => node.id),
       );
-      for (const relationship of graph.relationships) {
+      for (const relationship of withPartRelationships(graph)) {
         if (targets.has(relationship.source)) add(relationship.name, "outgoing");
         if (targets.has(relationship.target)) add(relationship.name, "incoming");
       }
       return Array.from(found.values()).sort((a, b) => a.name.localeCompare(b.name) || a.direction.localeCompare(b.direction));
     };
-  }, [edges, nodes, parentMap, projectType, relationEdges, ruleGraph]);
+  }, [edges, interfaceTypes, nodes, parentMap, projectType, relationEdges, ruleGraph]);
 }
 
 /** The attributes the elements of a type have, by name, with their kind (for the lists' comparisons and values). */

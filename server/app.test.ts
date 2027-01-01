@@ -2321,9 +2321,12 @@ describe("validating through the API (#51, #52)", () => {
     };
     const invalid = issues.filter((issue) => issue.message.includes("invalid formula"));
     assert.equal(invalid.length, 1, JSON.stringify(issues));
-    assert.equal(invalid[0].id, `s${model.id}-0`);
-    assert.deepEqual(invalid[0].relatedNodeIds, [0, 1, 2].map((index) => `s${model.id}-${index}`));
-    assert.match(invalid[0].message, /^"volume" of 3 elements \(Mash-in, Lautering, Boil\) has an invalid formula and stays empty/);
+    // The elements come as the database reads them: PostgreSQL may put rows saved together into space that became free, in any order.
+    const named = invalid[0].relatedNodeIds ?? [];
+    assert.deepEqual([...named].sort(), [0, 1, 2].map((index) => `s${model.id}-${index}`));
+    assert.equal(invalid[0].id, named[0]);
+    const labels = named.map((id) => ["Mash-in", "Lautering", "Boil"][Number(id.slice(-1))]).join(", ");
+    assert.ok(invalid[0].message.startsWith(`"volume" of 3 elements (${labels}) has an invalid formula and stays empty`), invalid[0].message);
     assert.ok(invalid[0].message.endsWith(`Formula: ${formula}`));
 
     // In a metamodel, the type's formula is reported though it has no rules.

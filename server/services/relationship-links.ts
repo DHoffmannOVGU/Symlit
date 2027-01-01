@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { interfaceTypeIds } from "@shared/interfaces";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { qualifiedTypeId, typeParentMap } from "@shared/metamodel-inheritance";
 import { deriveRelationId, graphElementOf, graphRelationshipOf, type GraphAttribute, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
@@ -41,11 +42,12 @@ export async function valueListsOf(project: ProjectWithLists): Promise<ValueList
  * and the names of the attributes their types and relationships define.
  * `ownLists`: the lists of the model itself (#537), which come first.
  */
-export async function metamodelKnowledge(metamodelIds: number[], ownLists?: unknown): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists">> & { attributeNames: string[] }> {
+export async function metamodelKnowledge(metamodelIds: number[], ownLists?: unknown): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists" | "interfaceTypes">> & { attributeNames: string[] }> {
   const relations: MetaRelation[] = [];
   const typeNames = new Map<string, string>();
   const attributeNames = new Set<string>();
   const lists: ValueList[] = readValueLists(ownLists);
+  const types: Array<{ id: string; type?: string }> = [];
   const typeAttributes = new Map<string, GraphAttribute[]>();
   const specializations: Array<{ id: string; data: { typeId: string } }> = [];
   const queue = [...metamodelIds];
@@ -63,6 +65,7 @@ export async function metamodelKnowledge(metamodelIds: number[], ownLists?: unkn
       const ownerOf = new Map(view.nodes.map((node) => [node.id, (node as { projectId?: number }).projectId ?? metamodelId]));
       const typeIdOf = (nodeId: string) => `mm:${ownerOf.get(nodeId) ?? metamodelId}:${nodeId}`;
       for (const node of view.nodes) {
+        types.push({ id: typeIdOf(node.id), type: node.type });
         const label = recordOf(node.data).label;
         if (typeof label === "string" && label.trim() && !typeNames.has(typeIdOf(node.id))) typeNames.set(typeIdOf(node.id), label);
         const { attributes } = graphElementOf(node);
@@ -94,6 +97,7 @@ export async function metamodelKnowledge(metamodelIds: number[], ownLists?: unkn
     parentMap,
     typeNames,
     lists,
+    interfaceTypes: interfaceTypeIds(types),
     attributeNames: Array.from(attributeNames),
     sameAs: sameAsOf(relations, (typeId) => typeAttributes.get(typeId), parentMap),
   };
