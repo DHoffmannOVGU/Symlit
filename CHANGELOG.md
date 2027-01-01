@@ -36,8 +36,11 @@
   Stored as `minExclusive` and `maxExclusive` with the range.
 - **From a Stock to its curve** (#552): a Stock that is in no balance space has a button that opens one around its
   element, over a time span in the unit of its rate. Under curves, the dialog no longer says that nothing is balanced.
-- **The way to a value for each entry** (part of #537): the attribute's editor says what an attribute holds also before
-  there is a list, and where lists are made.
+- **A value for each of several, made where it is entered** (#537): the attribute's editor asks what an attribute holds,
+  one value or one for each of several (months, gases), and makes the list there, also in a model without a metamodel.
+  **Add another** beside the values adds an entry, and every sum follows. A formula with one value that reads such an
+  attribute offers to be calculated for each. A model's own lists are in its project file, in XMI and in what the server
+  calculates.
 - **Ecore and XMI bring a project back whole** (#388, #311): diagrams, sheets, lists, patterns, balance spaces, and the
   ranges, formulas and metadata an element has of its own are kept as annotations that Eclipse EMF reads and saves again.
   What another tool changes in the file counts. A model exported and imported this way calculates the same values.

@@ -10,6 +10,7 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarFooter, SidebarMenu, SidebarMenuItem, SidebarMenuButton } from "@/components/ui/sidebar";
 import { AI_ASSISTANT_ENABLED } from "@/lib/feature-flags";
 import { supportsModelRules } from "@/components/flow/rules/model-rules";
+import { useValueListEditor } from "@/components/lists/ValueLists";
 import { ThemeSwitch } from "@/components/theme/ThemeSwitch";
 
 export interface SidebarFooterActionsProps {
@@ -35,6 +36,7 @@ export function SidebarFooterActions({
   setListsDialogOpen,
   handleLinkClick,
 }: SidebarFooterActionsProps) {
+  const hasOwnLists = !!useValueListEditor()?.own.length;
   return (
     <SidebarFooter className="px-3 py-2 border-t border-fg/10 bg-sidebar gap-1">
               <Separator className="bg-fg/10" />
@@ -88,7 +90,9 @@ export function SidebarFooterActions({
                   <BalanceIcon className="w-4 h-4 mr-2" />
                   Balance spaces
                 </Button>
-              ) : (
+              ) : null}
+              {/* A model shows it once it has a list of its own, which is made where an attribute needs it (#537). */}
+              {projectType !== "instance" || hasOwnLists ? (
                 <Button
                   variant="ghost"
                   className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"
@@ -98,7 +102,7 @@ export function SidebarFooterActions({
                   <ListIcon className="w-4 h-4 mr-2" />
                   Lists
                 </Button>
-              )}
+              ) : null}
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start text-fg/70 hover:text-fg hover:bg-fg/10"

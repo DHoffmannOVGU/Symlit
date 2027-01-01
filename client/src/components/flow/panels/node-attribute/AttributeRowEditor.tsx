@@ -25,11 +25,12 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { canBePerEntry, isPerEntry, type ValueList } from "@shared/value-lists";
+import { canBePerEntry, isPerEntry, listToCalculateFor, type ValueList } from "@shared/value-lists";
+import { NewListFields } from "@/components/lists/NewListFields";
+import { useValueListEditor } from "@/components/lists/ValueLists";
 import { EntryValues, type EntryResult } from "./EntryValues";
 import type { CheckRelationship, CheckResult } from "@shared/requirement-check";
 import type { NodeAttribute } from "../../types";
-import { useDiagramModel } from "../../state/DiagramModelProvider";
 import { canHaveRange, type AttributeRange } from "@shared/attribute-range";
 import { isEnteredOrCalculated } from "@/lib/type-attributes";
 import { AttributeRangeButton } from "./AttributeRangeButton";
@@ -49,6 +50,10 @@ import { FormulaUnitNote } from "./FormulaUnitNote";
 
 /** The choice of one value in the "Holds" list; no list has this id. */
 const ONE_VALUE = "one";
+/** The choice that makes a list. */
+const NEW_LIST = "new";
+const HOLDS_CHOICE =
+  "h-9 flex-1 border border-muted-foreground/30 text-sm data-[state=on]:border-foreground data-[state=on]:bg-foreground data-[state=on]:text-background";
 
 export type DerivedAttributeStateMap = globalThis.Map<
   string,
@@ -102,6 +107,9 @@ export interface AttributeRowEditorProps {
   /** The lists an attribute can have a value for each entry of (#473). */
   lists: ValueList[];
   onPerChange: (id: string, listId: string | undefined) => void;
+  /** A list is being made for it (#537). */
+  makingList: boolean;
+  onMakingListChange: (making: boolean) => void;
   /** Which relationship leads to the elements a check is read on. */
   onChecksChange: (id: string, checks: CheckRelationship | undefined) => void;
   onEntryValuesChange: (id: string, values: Record<string, string>) => void;
@@ -149,6 +157,8 @@ export function AttributeRowEditor({
   onAttributeTypeChange,
   lists,
   onPerChange,
+  makingList,
+  onMakingListChange,
   onChecksChange,
   onEntryValuesChange,
   onListOptionDraftChange,
@@ -181,13 +191,30 @@ export function AttributeRowEditor({
           .slice(0, 8)
       : [];
 
-  const { projectType } = useDiagramModel();
+  const listEditor = useValueListEditor();
   // Of what the type defines, an element chooses only whether a number is entered or calculated.
   const kinds = definedByType
     ? typeOptions.filter(({ value }) => value === attr.type || (isEnteredOrCalculated(value) && isEnteredOrCalculated(attr.type)))
     : typeOptions;
   const list = lists.find(({ id }) => id === attr.per);
   const state = derivedAttributeState.get(attr.id);
+  const holdsShown =
+    canBePerEntry(attr.type) && (lists.length > 0 || isPerEntry(attr) || (!!listEditor && !attr.inheritedFrom && !definedByType));
+  const entryLikeName = (among: ValueList) => among.entries.find(({ name }) => name.toLowerCase() === attr.name.trim().toLowerCase());
+  const namedLikeEntry = !attr.inheritedFrom && !definedByType && !!list && !!entryLikeName(list);
+  const takeNewList = (made: ValueList) => {
+    onPerChange(attr.id, made.id);
+    // What was entered as "protein" is the value for protein.
+    const entry = entryLikeName(made);
+    if (entry && attr.type === "number" && attr.value.trim()) onEntryValuesChange(attr.id, { [entry.id]: attr.value });
+    onMakingListChange(false);
+    // On to what is to be typed next: a name that fits all of them, or the first value.
+    window.setTimeout(() => {
+      const name = document.getElementById(`attr-name-${attr.id}`) as HTMLInputElement | null;
+      if (entry || !attr.name.trim()) name?.select();
+      else document.querySelector<HTMLInputElement>(`[data-testid="input-attr-entries-${index}"] input`)?.focus();
+    });
+  };
   const entryFields = (calculated: boolean) =>
     list ? (
       <EntryValues
@@ -200,11 +227,17 @@ export function AttributeRowEditor({
         onChange={(values) => onEntryValuesChange(attr.id, values)}
       />
     ) : null;
+  // A sum over what has a value for each nutrient is meant for each nutrient, more often than not.
+  const wantedList = isPerEntry(attr) || attr.inheritedFrom || definedByType ? undefined : listToCalculateFor(state?.error, lists);
   const listsRead = lists.filter(({ id }) => attributes.some((candidate) => candidate.per === id));
   const example = listsRead.flatMap(({ entries }) => entries)[0];
   // How formulas read attributes with a value for each entry, once there are any.
   const listSyntax =
-    isCalculatedAttribute(attr) && attr.type !== "check" && example ? (
+    wantedList && canBePerEntry(attr.type) ? (
+      <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => onPerChange(attr.id, wantedList.id)} data-testid={`button-attr-for-each-${index}`}>
+        Calculate it for each of {wantedList.name}
+      </Button>
+    ) : isCalculatedAttribute(attr) && attr.type !== "check" && example ? (
       <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`list-syntax-${index}`}>
         An attribute with a value for each of {listsRead.map(({ name }) => name).join(", ")} is read for the entry being calculated;{" "}
         <code>[flow] for &quot;{example.name}&quot;</code> reads one entry, <code>sum([flow])</code> goes over all of them.
@@ -291,20 +324,7 @@ export function AttributeRowEditor({
             </div>
           )}
 
-          {canBePerEntry(attr.type) && lists.length === 0 && !isPerEntry(attr) && !attr.inheritedFrom && !definedByType ? (
-            // Nothing else says that an attribute can hold more than one value (#537).
-            <div className="space-y-1" data-testid={`attr-holds-hint-${index}`}>
-              <Label className="text-xs">Holds</Label>
-              <p className="text-sm">One value</p>
-              <p className="text-[11px] leading-4 text-muted-foreground">
-                The same for each nutrient, month or load case? An attribute can hold a value for each entry of a list, and
-                one formula then calculates them all. Lists are made in {projectType === "metamodel" ? "this metamodel" : "a model's metamodel"},
-                under <strong>Lists</strong> in {projectType === "metamodel" ? "the" : "its"} sidebar.
-              </p>
-            </div>
-          ) : null}
-
-          {canBePerEntry(attr.type) && (lists.length > 0 || isPerEntry(attr)) ? (
+          {holdsShown ? (
             <div className="space-y-1">
               <Label className="text-xs">Holds</Label>
               {attr.inheritedFrom || definedByType ? (
@@ -312,8 +332,30 @@ export function AttributeRowEditor({
                 <p className="text-sm" data-testid={`text-attr-holds-${index}`}>
                   {isPerEntry(attr) ? `A value for each of ${list?.name ?? "a list that is not there"}` : "One value"}, as its type says
                 </p>
+              ) : lists.length === 0 && !isPerEntry(attr) ? (
+                // Both in sight: nothing else says that an attribute can hold more than one value (#537).
+                <ToggleGroup
+                  type="single"
+                  value={makingList ? NEW_LIST : ONE_VALUE}
+                  onValueChange={(value) => value && onMakingListChange(value === NEW_LIST)}
+                  className="w-full"
+                  data-testid={`toggle-attr-holds-${index}`}
+                >
+                  <ToggleGroupItem value={ONE_VALUE} className={HOLDS_CHOICE}>
+                    One value
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value={NEW_LIST} className={HOLDS_CHOICE} data-testid={`button-attr-holds-several-${index}`}>
+                    One for each of several
+                  </ToggleGroupItem>
+                </ToggleGroup>
               ) : (
-                <Select value={attr.per ?? ONE_VALUE} onValueChange={(value) => onPerChange(attr.id, value === ONE_VALUE ? undefined : value)}>
+                <Select
+                  value={makingList ? NEW_LIST : (attr.per ?? ONE_VALUE)}
+                  onValueChange={(value) => {
+                    onMakingListChange(value === NEW_LIST);
+                    if (value !== NEW_LIST) onPerChange(attr.id, value === ONE_VALUE ? undefined : value);
+                  }}
+                >
                   <SelectTrigger className="h-9 text-sm" data-testid={`select-attr-holds-${index}`}>
                     <SelectValue placeholder="A value for each entry of a list that is not there" />
                   </SelectTrigger>
@@ -324,9 +366,19 @@ export function AttributeRowEditor({
                         A value for each of {name}
                       </SelectItem>
                     ))}
+                    {listEditor ? <SelectItem value={NEW_LIST}>A value for each of something else …</SelectItem> : null}
                   </SelectContent>
                 </Select>
               )}
+              {lists.length === 0 && !makingList && !isPerEntry(attr) && listEditor && !attr.inheritedFrom && !definedByType ? (
+                <p className="text-[11px] leading-4 text-muted-foreground">Several: one for each month, gas or product, and one formula calculates them all.</p>
+              ) : null}
+              {makingList ? <NewListFields onMade={takeNewList} /> : null}
+              {namedLikeEntry ? (
+                <p className="text-xs text-amber-700" data-testid={`attr-named-like-entry-${index}`}>
+                  “{attr.name.trim()}” is one of {list!.name} now. Give the attribute a name that fits all of them, such as “amount”.
+                </p>
+              ) : null}
             </div>
           ) : null}
 

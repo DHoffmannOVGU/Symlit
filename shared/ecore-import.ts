@@ -1263,6 +1263,7 @@ export function xmiToProjectFile(
         balanceSpaces: parseJson(ownModel.balanceSpaces),
         symbols: parseJson(ownModel.symbols),
         sheets: parseJson(ownModel.sheets),
+        valueLists: parseJson(ownModel.valueLists),
       },
       views: arrangeDiagrams(diagrams, [{ name, nodes, edges, modelRules: [] }], {
         nodeOf: (id) => nodeById.get(id),

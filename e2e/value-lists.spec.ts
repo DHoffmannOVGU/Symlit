@@ -120,3 +120,123 @@ test("a list of gases on the metamodel gives an attribute a value for each, in t
   await panel.getByTestId("button-attr-open-1").click();
   await expect(page.getByTestId("input-attr-formula-1")).toHaveValue('[flow] for "Hydrogen" + [flow] for "N2"');
 });
+
+test("a model without a metamodel makes its list where the attribute is, and one sum follows it (#537)", async ({ page, request }) => {
+  const dish = (id: string, x: number) => ({ id, type: "part", position: { x, y: 320 }, data: { label: id, type: "Object", attributes: [] } });
+  const { project } = await (
+    await request.post("/api/projects/import", {
+      data: {
+        export: { version: 1, kind: "instance-model" },
+        project: { id: 2, name: "Lunch by nutrient", description: "", projectType: "instance", referencedMetamodels: [], metamodelSetup: null },
+        views: [
+          {
+            id: 2,
+            name: "Menu",
+            description: "",
+            modelRules: [],
+            nodes: [dish("Soup", 100), dish("Cod", 420), { ...dish("Lunch", 260), position: { x: 260, y: 80 } }],
+            edges: ["Soup", "Cod"].map((target) => ({ id: `to${target}`, source: "Lunch", target, type: "composition", data: { label: "consists of", edgeType: "composition" } })),
+          },
+        ],
+        patterns: [],
+      },
+    })
+  ).json();
+  const [view] = await (await request.get(`/api/projects/${project.id}/views`)).json();
+  await page.goto(`/project/${project.id}/view/${view.id}`);
+  const panel = page.getByTestId("node-attribute-panel");
+  const editor = page.getByTestId("attribute-editor-dialog");
+  const open = (label: string) => page.locator(".react-flow__node", { hasText: label }).dblclick();
+  const apply = async () => {
+    await panel.getByTestId("button-save-attributes").click();
+    await expect(panel).toHaveCount(0);
+  };
+  await expect(page.getByTestId("button-sheets")).toBeVisible();
+  await expect(page.getByTestId("button-value-lists")).toHaveCount(0);
+
+  // Named after the first nutrient, as people do; what was typed stays its value.
+  await open("Soup");
+  await panel.getByTestId("button-add-attribute").click();
+  await editor.getByTestId("input-attr-name-0").fill("protein");
+  await editor.getByTestId("input-attr-value-0").fill("12");
+  await editor.getByTestId("button-attr-holds-several-0").click();
+  await expect(editor.getByTestId("button-attribute-done")).toBeDisabled();
+  await editor.getByTestId("input-new-list-name").fill("Nutrients");
+  await editor.getByTestId("input-new-list-entries").fill("protein, protein");
+  await editor.getByTestId("button-new-list-make").click();
+  await expect(editor.getByTestId("new-list-fields")).toContainText("same name");
+  await editor.getByTestId("input-new-list-entries").fill("protein, fat");
+  await editor.getByTestId("input-new-list-entries").press("Enter");
+  await expect(editor.getByTestId("select-attr-holds-0")).toContainText("A value for each of Nutrients");
+  await expect(editor.getByTestId("input-attr-entries-0-protein")).toHaveValue("12");
+  await expect(editor.getByTestId("attr-named-like-entry-0")).toBeVisible();
+  await editor.getByTestId("input-attr-name-0").fill("content");
+  await expect(editor.getByTestId("attr-named-like-entry-0")).toHaveCount(0);
+  await editor.getByTestId("input-attr-entries-0-fat").fill("5");
+  await editor.getByTestId("button-attribute-done").click();
+  await apply();
+
+  // The next dish takes the attribute over, list and all.
+  await open("Cod");
+  await panel.getByTestId("button-add-suggested-content").click();
+  await panel.getByTestId("attr-entries-0-protein").fill("34");
+  await panel.getByTestId("attr-entries-0-fat").fill("14");
+  await apply();
+
+  // A sum written for one value is one click from being the sum of each.
+  await open("Lunch");
+  await panel.getByTestId("button-add-attribute").click();
+  await editor.getByTestId("input-attr-name-0").fill("total");
+  await editor.getByTestId("select-attr-type-0").click();
+  await page.getByRole("option", { name: "Related Formula" }).click();
+  await editor.getByTestId("input-attr-formula-0").fill('sum([content] of "consists of")');
+  await editor.getByTestId("button-attr-for-each-0").click();
+  await expect(editor.getByTestId("input-attr-entries-0-protein")).toHaveText("46");
+  await expect(editor.getByTestId("input-attr-entries-0-fat")).toHaveText("19");
+  await editor.getByTestId("button-attribute-done").click();
+  await apply();
+
+  // Fibre is one more entry, added beside the values; the sum is not touched.
+  await open("Soup");
+  await panel.getByTestId("attr-entries-0-add").click();
+  await panel.getByTestId("attr-entries-0-new").fill("fibre");
+  await panel.getByTestId("attr-entries-0-new").press("Enter");
+  await expect(panel.getByTestId("attr-entries-0-fibre")).toBeFocused();
+  await panel.getByTestId("attr-entries-0-fibre").fill("9");
+  await apply();
+  await open("Cod");
+  await panel.getByTestId("attr-entries-0-fibre").fill("5");
+  await apply();
+  await open("Lunch");
+  await expect(panel.getByTestId("attr-entries-0-fibre")).toHaveText("14");
+  await panel.getByTestId("button-save-attributes").click();
+  await page.getByTestId("button-save-diagram-header").click();
+  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("button-value-lists")).toBeVisible();
+
+  // The server calculates the same, and a project file brings the list along.
+  const totalsOf = async (id: number) => {
+    const { elements } = await (await request.get(`/api/projects/${id}/graph`)).json();
+    const lunch = elements.find((element: { name: string }) => element.name === "Lunch");
+    return Object.values(lunch.attributes.find((attribute: { name: string }) => attribute.name === "total").values).map(Number).sort((a, b) => b - a);
+  };
+  expect(await totalsOf(project.id)).toEqual([46, 19, 14]);
+  const exported = await (await request.post(`/api/projects/${project.id}/export`, { data: { format: "json" } })).json();
+  const copy = await (await request.post("/api/projects/import", { data: exported })).json();
+  expect(await totalsOf(copy.project.id)).toEqual([46, 19, 14]);
+});
+
+test("a model's own list goes through XMI and back (#537)", async ({ request }) => {
+  const own = structuredClone(file) as typeof file & { project: { valueLists?: unknown } };
+  own.project.name = "Plant with its own list";
+  own.referencedMetamodels[0].project.name = "Process without lists";
+  own.project.valueLists = [{ id: "months", name: "Months", entries: [{ id: "janu", name: "January" }, { id: "febr", name: "February" }] }];
+  own.views[0].nodes[0].data.attributes = [{ id: "cost", name: "cost", type: "number", unit: "", value: "", visibility: "public", per: "months", values: { janu: "3", febr: "4" } } as never];
+  const { project } = await (await request.post("/api/projects/import", { data: own })).json();
+  const xmi = await (await request.post(`/api/projects/${project.id}/export`, { data: { format: "xmi" } })).text();
+  const back = await (await request.post("/api/projects/import-ecore", { data: { xmi } })).json();
+  const read = await (await request.get(`/api/projects/${back.project.id}`)).json();
+  expect(read.valueLists).toEqual(own.project.valueLists);
+  const { elements } = await (await request.get(`/api/projects/${back.project.id}/graph`)).json();
+  expect(elements[0].attributes.find((attribute: { name: string }) => attribute.name === "cost")).toMatchObject({ per: "months", values: { janu: "3", febr: "4" } });
+});

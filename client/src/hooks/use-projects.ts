@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 import { api } from "@shared/routes";
+import type { ValueList } from "@shared/value-lists";
 import { apiCall } from "@/lib/api-client";
 import type { InsertProject } from "@shared/schema";
 
@@ -74,6 +76,20 @@ export function useUpdateProject() {
       });
     },
   });
+}
+
+/** Keeps a project's own lists (#537). They are there when it is done, for the attribute that has values for one. */
+export function useSaveValueLists(id: number) {
+  const queryClient = useQueryClient();
+  const { mutateAsync } = useUpdateProject();
+  return useCallback(
+    async (valueLists: ValueList[]) => {
+      await mutateAsync({ id, valueLists });
+      queryClient.setQueryData<Awaited<ReturnType<typeof apiCall<typeof api.projects.get>>>>([api.projects.get.path, id], (project) => project && { ...project, valueLists });
+      await queryClient.invalidateQueries({ queryKey: [api.projects.graph.path] });
+    },
+    [id, mutateAsync, queryClient],
+  );
 }
 
 export function useDeleteProject() {

@@ -39,12 +39,13 @@ export async function valueListsOf(project: ProjectWithLists): Promise<ValueList
  * The relationships and Generalizations of metamodels (and of the metamodels
  * they build on), with type ids as models refer to them (`mm:<project>:<type>`),
  * and the names of the attributes their types and relationships define.
+ * `ownLists`: the lists of the model itself (#537), which come first.
  */
-export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists">> & { attributeNames: string[] }> {
+export async function metamodelKnowledge(metamodelIds: number[], ownLists?: unknown): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists">> & { attributeNames: string[] }> {
   const relations: MetaRelation[] = [];
   const typeNames = new Map<string, string>();
   const attributeNames = new Set<string>();
-  const lists: ValueList[] = [];
+  const lists: ValueList[] = readValueLists(ownLists);
   const typeAttributes = new Map<string, GraphAttribute[]>();
   const specializations: Array<{ id: string; data: { typeId: string } }> = [];
   const queue = [...metamodelIds];
