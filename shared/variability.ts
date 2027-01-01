@@ -372,7 +372,15 @@ const BLANK = /\{(\p{L}[\p{L}\p{N} _-]{0,39})\}/gu;
 const blanksIn = (text: unknown): string[] => (typeof text === "string" ? Array.from(text.matchAll(BLANK), (match) => match[1].trim()) : []);
 
 /** The text with what is known filled in; other blanks stay as they are. */
-const fillText = (text: string, fills: Fills) => text.replace(BLANK, (blank, name: string) => fills.get(key(name)) ?? blank);
+function fillText(text: string, fills: Fills): string {
+  let size = text.length;
+  return text.replace(BLANK, (blank, name: string) => {
+    const value = fills.get(key(name));
+    size += value?.length ?? 0;
+    if (size > MAX_COPIED_TEXT) throw new PresenceSyntaxError("With its blanks filled in, a text gets too long");
+    return value ?? blank;
+  });
+}
 
 /** What was typed on insert, ready to be looked up; empty answers are left out. */
 export function fillsFrom(values: Record<string, string> | undefined, name?: string): Map<string, string> {
@@ -428,6 +436,8 @@ export function blanksOf(nodes: { id: string; data?: unknown; position?: { x: nu
 
 /** How many elements, and how many relationships, repeating makes of a pattern at most. */
 export const MAX_COPIES = 10_000;
+/** How many characters the copies may have together: about what one project can hold. */
+const MAX_COPIED_TEXT = 12_000_000;
 
 /** A whole number from 0 to 500, or null. */
 export function readCount(text: string): number | null {
@@ -599,6 +609,12 @@ export function configurePattern<
     throw new PresenceSyntaxError(`Repeat: this makes more than ${MAX_COPIES} elements or relationships. Repeat fewer, or nest them less deep`);
   };
   let copied = 0;
+  let written = 0;
+  const write = (data: unknown, copies: number) => {
+    if (copies < 2) return;
+    written += (JSON.stringify(data) ?? "").length * copies;
+    if (written > MAX_COPIED_TEXT) throw new PresenceSyntaxError("Repeat: the copies hold too much text together. Repeat fewer, or shorten their names and values");
+  };
   /** The ids of an element's copies: one per repeat, and per copy of what it is nested in. */
   const copyIds = new Map<string, Array<{ id: string; parentId: string | null; n: number; count: number }>>();
   const copiesOf = (node: N, depth = 0): Array<{ id: string; parentId: string | null; n: number; count: number }> => {
@@ -630,7 +646,9 @@ export function configurePattern<
     } catch (error) {
       throw new PresenceSyntaxError(`Values of ${labelOf(node.data)}: ${(error as Error).message}`);
     }
-    return copiesOf(node).map((copy) => {
+    const copies = copiesOf(node);
+    write(data, copies.length);
+    return copies.map((copy) => {
       const position = (node as { position?: { x: number; y: number } }).position;
       return {
         ...node,
@@ -654,6 +672,7 @@ export function configurePattern<
           ? sources.map((source, index) => [source.id, targets[index].id])
           : sources.flatMap((source) => targets.map((target) => [source.id, target.id] as [string, string]))
         : sources.flatMap((source) => targets.map((target) => [source.id, target.id] as [string, string]));
+    write(edge.data, pairs.length);
     const id = (edge as { id?: string }).id;
     return pairs.map(([source, target], index) => ({
       ...edge,

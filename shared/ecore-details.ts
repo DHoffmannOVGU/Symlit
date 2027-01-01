@@ -145,13 +145,18 @@ export function readDiagram(details: Record<string, string>): DiagramRecord {
 export class PlacedRelationships {
   readonly originals = new Set<DiagramEdge>();
   private readonly ids = new Set<string>();
+  /** How many copies an id has had, so that the next one is not looked for from the start. */
+  private readonly copies = new Map<string, number>();
 
   /** `edge` as the next diagram draws it: itself the first time, a copy of it after that. */
   next(edge: DiagramEdge, drawn?: DrawnRelationship): DiagramEdge {
     const first = !this.originals.has(edge);
     this.originals.add(edge);
-    let id = first || !drawn ? edge.id! : drawn.id;
-    while (this.ids.has(id)) id = `${id}_copy`;
+    const wanted = first || !drawn ? edge.id! : drawn.id;
+    let id = wanted;
+    let copy = this.copies.get(wanted) ?? 0;
+    for (; this.ids.has(id); copy += 1) id = `${wanted}_copy${copy === 0 ? "" : copy + 1}`;
+    this.copies.set(wanted, copy);
     this.ids.add(id);
     return {
       ...edge,
@@ -212,9 +217,11 @@ export function arrangeDiagrams(
     return diagram;
   });
   for (const view of read) {
+    options.spend(1 + diagrams.length / 10);
     const home = diagrams.find((diagram) => diagram.name === view.name) ?? diagrams[0];
     home.modelRules.push(...view.modelRules);
     const ids = idsIn.get(home)!;
+    options.spend(home.nodes.length / 10);
     const bottom = home.nodes.reduce((lowest, node) => Math.max(lowest, node.position.y + 240), 0);
     let added = 0;
     const add = (node: DiagramNode | undefined) => {

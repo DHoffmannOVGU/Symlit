@@ -587,6 +587,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Large diagrams and files**: Symlit goes on answering while it lays out a diagram. A layout that takes longer than
+  10 seconds is given up with a message, and an import leaves such a diagram in rows. Ecore and XMI files with many
+  copies of one relationship are read sooner. Files with very long names repeated very often, patterns whose copies
+  hold more than 12 million characters, and reviews of very many copies of a pattern are refused with a message.
+- Updating a diagram takes its own fields only, and an update without any is answered with the diagram as it is.
 - **How much a model may calculate** has a limit, far above the largest models built so far. Beyond it Validate
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time

@@ -527,6 +527,9 @@ export async function instantiatePattern(
   };
 }
 
+/** How many elements and relationships a review of a pattern's copies may compare, all inserts together. */
+const MAX_COMPARED = 200_000;
+
 /**
  * What changed in a pattern since the diagram's copies of it were inserted or
  * last updated, per insert. Nothing is changed: the editor shows the changes
@@ -576,8 +579,12 @@ export async function reviewPatternUpdate(
     return origin?.patternId === pattern.id && origin.shared;
   });
   const insertions = [];
+  let compared = 0;
   for (const { origin, reviewed, nodes, edges } of groups.values()) {
     if (reviewed.size === 0) continue;
+    // Each insert is compared with the whole pattern, and placed among the elements around it.
+    compared += reviewed.size * (flow.nodes.length + flow.edges.length) + (others.nodes.length + others.edges.length + sharedCopies.length) / 10;
+    if (compared > MAX_COMPARED) throw new PatternError("These are too many copies of the pattern to compare at once. Update them in several steps.", 400);
     const asConfigured = configuredLeniently(flow, origin.configuration, fillsFrom(origin.values, origin.name));
     const own = new Set(nodes);
     insertions.push(
