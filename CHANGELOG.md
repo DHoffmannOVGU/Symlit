@@ -476,6 +476,9 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **Rules in large models**: when a model has more rules and comparisons than can be calculated, Validate says that
+  the rules were not checked for every element. Before, those rules were left out without a word. Validate also
+  answers sooner for such models, and the unit hints for rules take less work.
 - **A type is what a metamodel defines, everything built in is a kind** (#654): the panels ask for the *Kind* of a type, an
   attribute and a relationship, as the wiki and the tables already say, and *Type* is only an element's type. Validate
   says element and relationship where it said node and edge. Only texts change; files and the API stay as they are.

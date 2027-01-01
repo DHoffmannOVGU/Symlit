@@ -32,6 +32,11 @@ export class Work {
     if (!(this.left >= 0)) throw new TooMuchWorkError();
   }
 
+  /** Whether more than the limit was done: every further step throws, so a loop can end here. */
+  get usedUp() {
+    return !(this.left >= 0);
+  }
+
   get spent() {
     return this.limit - this.left;
   }
