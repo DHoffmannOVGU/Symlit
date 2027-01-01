@@ -179,6 +179,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
     renameInputRef.current?.select();
   }, [isRenaming]);
   const cardRef = useRef<HTMLDivElement>(null);
+  const [hovered, setHovered] = useState(false);
   // The edit/duplicate/delete bar sits above the element, unless that would put
   // it under the canvas toolbar at the top: then it goes below.
   const [actionBarBelow, setActionBarBelow] = useState(false);
@@ -253,32 +254,21 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
             ? { backgroundColor: "transparent", padding: 0, minHeight: 0 }
             : {}),
           ...(appearance.borderRadius > 100 ? { paddingLeft: 28, paddingRight: 28 } : {}),
-          // A broken rule still gets its border; otherwise a symbol stands free.
+          // All through React: a colour written to the element from a pointer event stayed when the rule was kept again (#669).
+          // A symbol stands free and has no hover look, but a broken rule still gives it its border.
           borderColor: selected
             ? accentColor
             : symbol
               ? shouldShowRuleAccent ? idleAccentBorderColor : "transparent"
-              : alwaysShowAccent
-                ? idleAccentBorderColor
-                : undefined,
+              : hovered ? hoverAccentBorderColor : idleAccentBorderColor,
           boxShadow: selected
             ? selectedAccentShadow
             : symbol
               ? "none"
-              : alwaysShowAccent
-                ? idleAccentShadow
-                : undefined,
+              : hovered ? hoverAccentShadow : idleAccentShadow,
         } as React.CSSProperties}
-        onMouseEnter={(e) => {
-          if (selected || symbol) return;
-          e.currentTarget.style.borderColor = hoverAccentBorderColor;
-          e.currentTarget.style.boxShadow = hoverAccentShadow;
-        }}
-        onMouseLeave={(e) => {
-          if (selected || symbol) return;
-          e.currentTarget.style.borderColor = idleAccentBorderColor ?? "";
-          e.currentTarget.style.boxShadow = idleAccentShadow ?? "";
-        }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
       >
         {symbol ? (
           <div

@@ -40,7 +40,7 @@ export function SheetCharts({ table }: { table: SheetTable }) {
 function Chart({ chart }: { chart: SheetChart }) {
   const area = useRef<SVGSVGElement>(null);
   const [at, setAt] = useState<number | null>(null);
-  const { series, places, parts, unit } = chart;
+  const { series, places, parts, unit, note } = chart;
   const bars = series.filter(({ kind }) => kind === "bars");
   const ticks = useMemo(
     () => scaleOf(series.flatMap(({ values }) => values.filter((value) => value !== null)), series.some(({ kind }) => kind === "bars")),
@@ -184,6 +184,11 @@ function Chart({ chart }: { chart: SheetChart }) {
           </div>
         ) : null}
       </div>
+      {note ? (
+        <p className="text-xs text-muted-foreground" data-testid="sheet-chart-note">
+          {note}
+        </p>
+      ) : null}
     </figure>
   );
 }

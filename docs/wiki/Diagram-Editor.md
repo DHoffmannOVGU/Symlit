@@ -32,7 +32,8 @@ tags get a column too, and the filter finds elements by tag.
 Click a column's heading to sort by it, again for the other way round, and a third time for the
 usual order. Empty cells come last, and the order stays while you type in a value.
 Under the rows of a model stands the **sum** of each number column for the rows shown, so the filter gives the
-sum of a part. Values in another unit are converted; values calculated over other elements, such as a total mass,
+sum of a part. A row in which something was typed stays until the filter changes; if it no longer matches, it is pale, says so, and
+is not counted or added up. Values in another unit are converted; values calculated over other elements, such as a total mass,
 are left out so that nothing counts twice; temperatures and percentages are not added up. Each row counts once, also where
 a relationship says ×116. For a total that rules can read, relate the elements to one for the whole.
 An attribute that a type got after its elements were made has a column too: a value typed there adds it to

@@ -83,3 +83,44 @@ test("a row found by the filter stays while its text is changed, until the filte
   await page.keyboard.type("empties");
   await expect(relationship).toHaveValue("empties");
 });
+
+test("a row that no longer matches the filter says so, and is left out of the count and the sum (#670)", async ({ page, request }) => {
+  const number = (id: string, name: string, value: number, unit: string) => ({ id, name, type: "number", value: String(value), unit });
+  const tree = (id: string, state: string, cost: number, x: number) => ({
+    id,
+    type: "part",
+    position: { x, y: 0 },
+    data: { label: id.toUpperCase(), type: "Object", attributes: [{ id: `${id}-s`, name: "state", type: "string", value: state }, number(`${id}-c`, "cost", cost, "€")] },
+  });
+  const created = await createProjectWithViews(request, {
+    name: "Trees",
+    projectType: "instance",
+    views: [{ name: "Main", nodes: [tree("t1", "urgent", 860, 0), tree("t2", "urgent", 1200, 300), tree("t3", "urgent", 620, 600), tree("t4", "fine", 90, 900)], edges: [] }],
+  });
+  const { project, firstViewId } = await created.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.getByTestId("button-toolbar-table").click();
+  const rows = page.getByTestId("table-element-row");
+  const totals = page.getByTestId("table-totals");
+  const note = page.getByTestId("table-row-unmatched");
+  await page.getByTestId("input-node-table-filter").fill("urgent");
+  await expect(rows).toHaveCount(3);
+  await expect(totals).toContainText("Sum of the 3 rows shown");
+  await expect(page.getByTestId("table-total-cost")).toHaveText("2680 €");
+
+  const state = rows.first().getByLabel("state");
+  await state.fill("fine");
+  await expect(state).toBeFocused();
+  await expect(rows).toHaveCount(3);
+  await expect(note).toHaveCount(1);
+  await expect(rows.first()).toContainText("Does not match the filter");
+  await expect(page.getByTestId("canvas-table-mode")).toContainText("2 of 4 elements");
+  await expect(totals).toContainText("Sum of the 2 rows that match the filter");
+  await expect(page.getByTestId("table-total-cost")).toHaveText("1820 €");
+
+  // It matches again, and then everything is as before.
+  await state.fill("urgent");
+  await expect(note).toHaveCount(0);
+  await expect(page.getByTestId("table-total-cost")).toHaveText("2680 €");
+});

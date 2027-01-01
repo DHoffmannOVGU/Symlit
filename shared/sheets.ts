@@ -4,6 +4,7 @@ import { relationshipNameCheck, unknownRelationshipsIn } from "./unknown-relatio
 import { displayAttributeValue } from "./attribute-values";
 import { forRow, readFormula, type Expr } from "./expression";
 import { formatFormulaValue, isFormulaPending } from "./formula";
+import { FormulaUnits } from "./formula-units";
 import { Work } from "./calculation-work";
 import { closestName, LOOKING_FOR_NAMES } from "./closest-name";
 import { entryAttributeName, unfoldedNamed } from "./value-lists";
@@ -472,18 +473,31 @@ export function buildSheetTable(defined: Sheet, graph: RelatedGraph, known: Know
   });
 
   // A chart has one scale: it says the unit, and is not drawn over numbers that do not compare.
+  // A formula's unit is the one it works out, so that `above [limit]` shares the chart of what it limits (#671).
+  const units = new FormulaUnits(calculator);
   columns.forEach((column, columnIndex) => {
     const reader = readers[columnIndex];
-    if (!column.chart || !("attribute" in reader)) return;
-    const units = new Set<string>();
+    if (!column.chart || "field" in reader || "error" in reader) return;
+    const found = new Set<string>();
+    /** The units as entered, where a missing one is another unit; where a formula's cannot be told, it is not. */
+    const entered = new Set<string>();
     rows.forEach((row, rowIndex) => {
-      const element = paths[rowIndex][column.level];
-      if (element && row[columnIndex]?.number !== undefined) units.add(attributeNamed(element, reader.attribute).attribute?.unit?.trim() ?? "");
+      const path = paths[rowIndex];
+      const element = path[column.level];
+      if (!element || row[columnIndex]?.number === undefined) return;
+      if ("formula" in reader) {
+        found.add(units.cellUnitText(element, forRow(reader.formula, aboveIn(path, column.level))));
+        return;
+      }
+      const { via, attribute } = attributeNamed(element, reader.attribute);
+      entered.add(attribute?.unit?.trim() ?? "");
+      found.add(attribute ? units.attributeUnitText(via ?? element, attribute) : "");
     });
-    if (units.size === 1) column.unit = Array.from(units)[0] || undefined;
-    if (units.size > 1) {
+    const different = entered.size > 1 ? Array.from(entered) : Array.from(found).filter(Boolean);
+    if (found.size === 1) column.unit = Array.from(found)[0] || undefined;
+    if (different.length > 1) {
       delete column.chart;
-      problem(`Column "${column.header}" has no chart: its values are in different units (${Array.from(units, (unit) => unit || "none").join(", ")}).`);
+      problem(`Column "${column.header}" has no chart: its values are in different units (${different.map((unit) => unit || "none").join(", ")}).`);
     }
   });
 

@@ -460,3 +460,42 @@ test("a column can be drawn as a chart: it says its attribute's unit, and mixed 
   assert.deepEqual(mixed.problems, ['Column "Power" has no chart: its values are in different units (kW, MW).']);
   assert.equal(readProjectSheets([definition])[0].levels[0].columns[1].chart, "bars");
 });
+
+test("a charted formula is in the unit it works out, so a limit of the level above shares the chart (#671)", () => {
+  const number = (id: string, name: string, value: string, unit = "") => ({ id, name, type: "number", value, unit });
+  const model = (second = "mg/L"): RelatedGraph => ({
+    elements: [
+      { id: "b1", name: "Brook", type: "Brook", attributes: [number("n1", "trout need", "7", "mg/L")] },
+      { id: "b2", name: "Ditch", type: "Brook", attributes: [number("n2", "trout need", "5", second)] },
+      ...["p1", "p2", "p3"].map((id, index) => ({
+        id,
+        name: id,
+        type: "Measuring point",
+        attributes: [number(`${id}-o`, "oxygen", String(6 + index), "mg/L"), { id: `${id}-l`, name: "left", type: "derived", value: "", formula: "[oxygen] - 1" }],
+      })),
+    ],
+    relationships: [["b1", "p1"], ["b1", "p2"], ["b2", "p3"]].map(([source, target], index) => ({ id: `r${index}`, name: "is measured at", source, target, attributes: [] })),
+  });
+  const definition = sheet([
+    { type: "Brook", columns: [{ header: "Brook", value: "name" }] },
+    {
+      type: "Measuring point",
+      relationship: "is measured at",
+      columns: [
+        { header: "Oxygen", value: "[oxygen]", chart: "line" },
+        { header: "Need", value: "above [trout need]", chart: "line" },
+        { header: "Margin", value: "[oxygen] - above [trout need]", chart: "line" },
+        { header: "Left", value: "[left]", chart: "line" },
+        { header: "Ratio", value: "[oxygen] * 2", chart: "line" },
+      ],
+    },
+  ]);
+  const unitsIn = (graph: RelatedGraph) => buildSheetTable(definition, graph).columns.slice(1).map(({ unit }) => unit);
+  assert.deepEqual(unitsIn(model()), ["mg/L", "mg/L", "mg/L", "mg/L", undefined]);
+  // Limits in different units do not compare; a limit without one in a row leaves the chart as it was.
+  const mixed = buildSheetTable(definition, model("g/L"));
+  assert.equal(mixed.columns[2].chart, undefined);
+  assert.ok(mixed.problems.includes('Column "Need" has no chart: its values are in different units (mg/L, g/L).'), mixed.problems.join("\n"));
+  const without = buildSheetTable(definition, model(""));
+  assert.deepEqual([without.columns[2].chart, without.columns[2].unit, without.problems], ["line", undefined, []]);
+});

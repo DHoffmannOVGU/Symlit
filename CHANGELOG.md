@@ -626,6 +626,12 @@
 - **The AI assistant no longer drops a whole proposal for one bad item** (#386): it is offered only what the metamodel
   has switched on, and an item that does not fit is marked in the review. It also works in a metamodel that offers no
   kind of relationship, and says when its key is wrong or a proposal was cut off.
+- **The border of an element says what its rules say now** (#669): a broken rule colours it at once, not only after the
+  pointer has passed over the element, and the colour goes when the rule is kept again.
+- **A filtered table no longer counts a row that stopped matching** (#670): the row stays in place while you work in it,
+  but pale and with "Does not match the filter", and the count and the sums leave it out.
+- **A limit of the level above gets into a sheet's chart** (#671): a column with a formula, such as `above [trout need]`, is
+  in the unit its formula works out, so it shares the chart of that unit. A chart that stands alone says why.
 - **Lists of elements as CSV or Excel** have at most a million cells; a larger one says to export fewer diagrams or JSON.
   Validate also answers sooner in large models where many names are not found.
 - Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
