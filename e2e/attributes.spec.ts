@@ -69,8 +69,7 @@ const dialog = (page: Page) => page.getByTestId("attribute-editor-dialog");
 
 async function saveElementAndDiagram(page: Page) {
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 }
 
 test("an attribute is defined in its own editor and shown in short form", async ({ page, request }) => {
@@ -179,9 +178,13 @@ test("an element added before the diagram has loaded its metamodel still gets it
   await page.goto(instanceUrl);
   await page.getByTestId(`button-insert-referenced-class-${batteryTypeId}`).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
+  // The editor shows an element as it was when it opened: open it once the type has arrived.
+  const arrived = page.waitForResponse((response) => response.url().endsWith(`/api/projects/${metaId}`));
   release();
+  await (await arrived).finished();
 
   await expect(async () => {
+    await page.keyboard.press("Escape");
     await openElement(page, "New Battery");
     await expect(page.getByTestId("attribute-name-0")).toHaveText("capacity", { timeout: 1000 });
   }).toPass({ timeout: 10_000 });
@@ -326,8 +329,7 @@ test("a multiselect attribute: options on the type, several chosen on an element
   await page.getByRole("menuitemcheckbox", { name: "NiMH" }).click();
   await page.keyboard.press("Escape");
   await expect(cell).toContainText("Li-ion, LiPo, NiMH");
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   // Stored, and read back after a reload.
   await page.reload();

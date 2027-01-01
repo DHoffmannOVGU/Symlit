@@ -7,7 +7,7 @@ A metamodel defines the types and relationships that models can be built from.
 On the **Add elements** tab, click a kind to place a new type in a free spot, or drag it to
 where you want it. The kinds are:
 
-Object · Behavior · Concern · Performer · Need · Event · Capability · Measure
+Object · Behavior · Concern · Performer · Need · Event · Capability · Measure · Interface
 
 A **Measure** is a quantity in its own right, such as a cost, a performance parameter or a key
 performance indicator, rather than an attribute of something else. Give it a Number attribute with
@@ -159,6 +159,21 @@ element:
   over other elements.
 
 Model rules can test a calculated value like any other. The editor's **Help** lists the same.
+
+## Interfaces
+
+An **Interface** is where a part is connected to others: a port, a plug, a flange. It is an element of its own, and
+needs nothing but types and relationships:
+
+- Draw a type of the kind Interface, such as *Charging cable*, and a **Composition** from the part's type to it
+  (*Charger* has *Charging cable*). The multiplicity says how many a part has; a new Charger gets at least that many
+  straight away.
+- Draw the relationship between the two interface types that fit each other: *Charging cable* charges *Charging
+  socket*. Its multiplicity says how many connections each one must and can have: `controls` from *LAN switch* to *Network
+  port* with `1 : 0..24` means that every port needs one switch, and a switch takes up to 24 ports.
+- A relationship straight between two parts, such as *feeds*, stays possible where the interfaces do not matter.
+
+In a model, interfaces are [folded into their part](Models#interfaces) until they are needed.
 
 ## Lookup tables
 
@@ -327,10 +342,12 @@ max([lead time] of incoming "supplies" where [critical] = yes and [lead time] > 
 A stream carries several gases, a plant costs something every month. Instead of an attribute for each
 (`flow H2`, `flow N2`, `flow NH3`, …), one attribute can hold a value for each entry of a list.
 
-1. **Lists** in a metamodel's sidebar: give the list a name (Gases) and its entries (H2, N2, NH3).
-2. In the attribute's editor, choose **Holds: A value for each of Gases**. Number, Derived Formula,
-   Related Formula and Stock can; the unit and the range are the same for every entry. Before there is a list, the
-   editor says where to make one.
+1. In the attribute's editor, choose **Holds: One for each of several** and say what they are (Gases) and which
+   (H2, N2, NH3). This makes the list, in a model as in a metamodel. **Lists** in a metamodel's sidebar makes one too.
+2. The next attribute offers the list: **Holds: A value for each of Gases**. Number, Derived Formula,
+   Related Formula and Stock can; the unit and the range are the same for every entry.
+3. **Add another** beside the values adds an entry to a list of the open project, for everything that has a value for
+   each. **Lists** in the sidebar renames, sorts and takes out; a model shows it once it has a list of its own.
 
 Models based on the metamodel follow it: their elements have a field, or a result, for each gas. A gas
 added to the list is there everywhere, and a formula is written once:

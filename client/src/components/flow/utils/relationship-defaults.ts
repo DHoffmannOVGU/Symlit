@@ -167,6 +167,21 @@ export function relationOptions(relations: PartDefEdge[], typeMetaById: Map<stri
   });
 }
 
+/** The same where interfaces are folded into the elements: each choice also says between which of them. */
+export function wayOptions(
+  ways: Array<{ relation: PartDefEdge; source: string; target: string }>,
+  nameOf: (id: string) => string,
+): MetaRelationOption[] {
+  return ways.map(({ relation, source, target }) => ({
+    id: `${relation.id}|${source}|${target}`,
+    way: { relationId: relation.id, source, target },
+    edgeType: relation.edgeType,
+    label: relation.label,
+    attributes: relation.attributes,
+    displayLabel: `${relation.label?.trim() || relation.edgeType}: ${nameOf(source)} → ${nameOf(target)}`,
+  }));
+}
+
 /** A new relationship on the canvas, with the styling and markers of its type. */
 export function newRelationshipEdge(input: {
   id: string;

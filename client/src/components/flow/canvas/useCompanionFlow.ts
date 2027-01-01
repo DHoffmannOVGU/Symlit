@@ -20,11 +20,9 @@ import type { PatternInsertOptions } from "./useCanvasInsertion";
 export function useCompanionFlow({
   insertPatternIntoView,
   saveAsync,
-  isDirty,
 }: {
   insertPatternIntoView: (patternId: number, options?: PatternInsertOptions) => Promise<boolean>;
   saveAsync: () => Promise<void>;
-  isDirty: boolean;
 }) {
   const { viewId, projectId } = useDiagramModel();
   const diagramStore = useDiagramStoreApi();
@@ -62,7 +60,7 @@ export function useCompanionFlow({
           }
 
           try {
-            if (isDirty) await saveAsync();
+            await saveAsync();
             const result = await apiCall(api.patterns.addCompanion, {
               params: { nodeId: detail.nodeId, patternId: detail.patternId },
               body: { diagram: detail.diagram },
@@ -94,6 +92,6 @@ export function useCompanionFlow({
           }
         })();
       }),
-    [diagramStore, insertPatternIntoView, isDirty, navigate, projectId, queryClient, saveAsync, toast, viewId],
+    [diagramStore, insertPatternIntoView, navigate, projectId, queryClient, saveAsync, toast, viewId],
   );
 }

@@ -14,6 +14,7 @@ import { OPPOSITE_SIDE } from "../utils/edge-utils";
 import { EDGE_CREATE_DISTANCE_PX, EDGE_CREATE_MARKER_DELAY_MS, EDGE_CREATE_MARKER_MOVE_THRESHOLD_PX } from "../utils/edge-create";
 import { NODE_HEIGHT, NODE_WIDTH } from "../utils/node-size";
 import { defaultRelation, newRelationshipEdge, relationsToDraw, typeIdOf } from "../utils/relationship-defaults";
+import { useNewInterfaces } from "./useNewInterfaces";
 import { useAddRelationship, useDrawnNotice } from "./useConnectElements";
 
 type ConnectionSource = { nodeId: string; handleId?: string | null };
@@ -36,6 +37,8 @@ export function useDropOnCanvas() {
   const { screenToFlowPosition } = useReactFlow();
   const addRelationship = useAddRelationship();
   const sayHowDrawn = useDrawnNotice();
+  const newInterfaces = useNewInterfaces();
+  const setEdges = useDiagramStore((state) => state.setEdges);
 
   /** The element a relationship is being dragged from (drives canvas highlighting). */
   const [connectingFromNodeId, setConnectingFromNodeId] = useState<string | null>(null);
@@ -209,12 +212,17 @@ export function useDropOnCanvas() {
         }),
       );
       const { nodes: created } = diagramStore.getState();
+      const interfaces = newInterfaces(created.filter((node) => node.id === ghostId));
+      if (interfaces.nodes.length > 0) {
+        setNodes((current) => [...current, ...interfaces.nodes]);
+        setEdges((current) => [...current, ...interfaces.edges]);
+      }
       sayHowDrawn(drawn, sourceNode, created.find((node) => node.id === ghostId), suggested?.label);
       dispatchDiagramEvent("diagram-model-node-created", { viewId, nodeId: ghostId });
       setMenu(null);
       setSource(null);
     },
-    [addRelationship, availablePartDefNodes, diagramStore, menu, parentMap, fitMap, partDefStyleById, projectType, relationEdges, sayHowDrawn, setNodes, takeSnapshot, typeMetaById, viewId],
+    [addRelationship, availablePartDefNodes, diagramStore, menu, newInterfaces, parentMap, fitMap, partDefStyleById, projectType, relationEdges, sayHowDrawn, setEdges, setNodes, takeSnapshot, typeMetaById, viewId],
   );
 
   return {

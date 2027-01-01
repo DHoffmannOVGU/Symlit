@@ -34,6 +34,7 @@ import {
   Network,
   Package,
   Pencil,
+  Plug,
   Rocket,
   Ruler,
   Scan,
@@ -94,6 +95,7 @@ export const quickNodeIcons: NodeIconEntry[] = [
 
 export const extendedNodeIcons: NodeIconEntry[] = [
   { value: "Share2", icon: Share2 },
+  { value: "Plug", icon: Plug },
   { value: "Aperture", icon: Aperture },
   { value: "Atom", icon: Atom },
   { value: "Battery", icon: Battery },

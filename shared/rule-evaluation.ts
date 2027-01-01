@@ -221,7 +221,8 @@ export function ruleBlockers(condition: Expr | null, element: GraphElement, calc
   /** `related`: the related element a `where` or `has` is about; null for the rule's own element. */
   const walk = (node: Expr | null, related: RelatedElement | null) => {
     const focus = related ?? element;
-    if (!node || calculator.verdict(focus, node, element) !== undefined) return;
+    // Given up, nothing can be decided, and every part of the rule would be asked why.
+    if (!node || calculator.work.usedUp || calculator.verdict(focus, node, element) !== undefined) return;
     switch (node.kind) {
       case "and":
       case "or":

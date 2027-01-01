@@ -5,6 +5,8 @@
  */
 import type { z } from "zod";
 import { applyEdgeLayout } from "@shared/edge-route";
+import { foldingOf, interfaceTypeIds, shownElements, shownLines } from "@shared/interfaces";
+import { movedTo, type Placement } from "@shared/placement";
 import { normalizeHandleId, quantityLabel, relationshipQuantity } from "@shared/relationships";
 import { flowSyncInputSchema, type layoutInputSchema, type layoutResponseSchema } from "@shared/routes";
 import { storage } from "../storage";
@@ -43,13 +45,11 @@ const isActiveType = (node: { type?: string | null; data?: unknown }) => {
   return node.type === "actiondef" || node.type === "eventdef" || kind === "Behavior" || kind === "Action" || kind === "Event";
 };
 
-/**
- * The element types (`mm:<project>:<element>`) of a model's metamodels, and of
- * the metamodels they build on, that are Behaviors or Events: the elements of
- * these types are the ones a flow runs through.
- */
-export async function activeTypeIds(projectId: number): Promise<Set<string>> {
-  const active = new Set<string>();
+type MetamodelType = { id: string; type?: string | null; data?: unknown };
+
+/** The element types (`mm:<project>:<element>`) of a model's metamodels, and of the metamodels they build on. */
+export async function metamodelTypesOf(projectId: number): Promise<MetamodelType[]> {
+  const types: MetamodelType[] = [];
   const project = await storage.getProject(projectId);
   const queue = [...(((project?.referencedMetamodels as number[] | null) ?? []))];
   const seen = new Set<number>();
@@ -63,14 +63,16 @@ export async function activeTypeIds(projectId: number): Promise<Set<string>> {
     for (const view of await storage.getViews(metamodelId)) {
       const flow = await storage.getFlow(view.id);
       for (const node of flow.nodes) {
-        if (!isActiveType(node)) continue;
         const owner = (node as { projectId?: number | null }).projectId ?? metamodelId;
-        active.add(`mm:${owner}:${node.id}`);
+        types.push({ id: `mm:${owner}:${node.id}`, type: node.type, data: node.data });
       }
     }
   }
-  return active;
+  return types;
 }
+
+/** Those of the types that are Behaviors or Events: the elements of these types are the ones a flow runs through. */
+export const activeTypeIds = (types: MetamodelType[]) => new Set(types.filter(isActiveType).map((type) => type.id));
 
 /** Supertypes and realized types sit above the types that point at them. */
 const POINTS_UP = new Set(["generalization", "realization"]);
@@ -82,20 +84,30 @@ const labelOf = (data: Record<string, unknown>) => {
   return [label, multiplicity, quantity === undefined ? "" : quantityLabel(quantity)].filter(Boolean).join(" · ") || undefined;
 };
 
-type DiagramNode = { id: string; data?: unknown; position?: { x: number; y: number }; parentId?: string | null; type?: string };
+type DiagramNode = { id: string; data?: unknown; position?: Placement; parentId?: string | null; type?: string };
 type DiagramEdge = { id: string; source: string; target: string; edgeType?: string | null; data?: unknown };
 
-/** Lays out the given elements and relationships; nothing is read from or written to the store. */
+/**
+ * Lays out the given elements and relationships; nothing is read from or
+ * written to the store. Interfaces folded into their part are not drawn, so
+ * they are not placed: their relationships are laid out at the part.
+ */
 export async function layoutDiagram(
-  nodes: DiagramNode[],
-  edges: DiagramEdge[],
+  allNodes: DiagramNode[],
+  allEdges: DiagramEdge[],
   options: {
     direction?: LayoutDirection;
     sizes?: Record<string, Size>;
     /** Element types that are Behaviors or Events (see activeTypeIds): their elements carry the flow. */
     activeTypes?: Set<string>;
+    /** Element types that are interfaces (shared/interfaces.ts). */
+    interfaceTypes?: Set<string>;
   } = {},
 ): Promise<Omit<LayoutResponse, "saved" | "revision">> {
+  const unfolded = new Set(allNodes.filter((node) => node.position?.unfolded).map((node) => node.id));
+  const folding = foldingOf(allNodes, allEdges, options.interfaceTypes ?? interfaceTypeIds([]), (id) => unfolded.has(id));
+  const nodes = shownElements(allNodes, folding);
+  const edges = shownLines(allEdges, folding);
   // Elements inside another element move with it; they and their relationships are left as they are.
   const top = nodes.filter((node) => !node.parentId);
   const layoutNodes: LayoutNodeInput[] = top.map((node) => {
@@ -145,24 +157,26 @@ export async function layoutDiagram(
 export async function layoutView(viewId: number, input: LayoutInput): Promise<LayoutResponse | null> {
   const view = await storage.getView(viewId);
   if (!view) return null;
-  const activeTypes = await activeTypeIds(view.projectId);
+  const types = await metamodelTypesOf(view.projectId);
+  const activeTypes = activeTypeIds(types);
+  const interfaceTypes = interfaceTypeIds(types);
   if (input.preview) {
     const result = await layoutDiagram(
       input.preview.nodes.map((node) => ({ id: node.id, parentId: node.parentId, position: node.position, type: node.type, data: node.data })),
       input.preview.edges,
-      { direction: input.direction, activeTypes, sizes: Object.fromEntries(input.preview.nodes.filter((node) => node.width && node.height).map((node) => [node.id, { width: node.width!, height: node.height! }])) },
+      { direction: input.direction, activeTypes, interfaceTypes, sizes: Object.fromEntries(input.preview.nodes.filter((node) => node.width && node.height).map((node) => [node.id, { width: node.width!, height: node.height! }])) },
     );
     return { ...result, saved: false };
   }
   const flow = await storage.getFlow(viewId);
-  const result = await layoutDiagram(flow.nodes, flow.edges, { direction: input.direction, sizes: input.sizes, activeTypes });
+  const result = await layoutDiagram(flow.nodes, flow.edges, { direction: input.direction, sizes: input.sizes, activeTypes, interfaceTypes });
   const positions = new Map(result.nodes.map((node) => [node.id, node.position]));
   const routed = new Map(result.edges.map((edge) => [edge.id, edge]));
   const payload = flowSyncInputSchema.parse({
     nodes: flow.nodes.map((node) => ({
       id: node.id,
       type: node.type,
-      position: positions.get(node.id) ?? node.position,
+      position: movedTo(node.position, positions.get(node.id) ?? node.position),
       data: recordOf(node.data),
       parentId: node.parentId ?? null,
     })),

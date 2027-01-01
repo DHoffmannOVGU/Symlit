@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { card, waitForStillCanvas } from "./support/tutorial";
+import { card, waitForStillCanvas, saveDiagram } from "./support/tutorial";
 
 // An end of a relationship is dragged to another element, and takes the relationship along (#658).
 
@@ -39,8 +39,7 @@ async function bikes(page: Page, request: APIRequestContext) {
   await expect(card(page, "Library")).toBeVisible();
   await waitForStillCanvas(page);
   const saved = async () => {
-    await page.getByTestId("button-save-diagram-header").click();
-    await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+    await saveDiagram(page);
     const { edges } = await (await request.get(`/api/views/${model.view.id}/flow`)).json();
     expect(edges).toHaveLength(1);
     return { to: edges[0].target.replace(`-${id}`, ""), from: edges[0].source.replace(`-${id}`, ""), data: edges[0].data, sides: [edges[0].sourceHandle, edges[0].targetHandle] };

@@ -92,7 +92,7 @@ export interface IStorage {
     viewId: number,
     nodeId: string,
     position: { x: number; y: number },
-  ): Promise<void>;
+  ): ReturnType<typeof insertNodeIntoViewService>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -229,6 +229,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateView(id: number, update: Partial<InsertView>): Promise<View> {
+    if (Object.keys(update).length === 0) {
+      const current = await this.getView(id);
+      if (!current) throw new NotFoundError("Diagram not found");
+      return current;
+    }
     const [view] = await db
       .update(views)
       .set(update)
@@ -290,7 +295,7 @@ export class DatabaseStorage implements IStorage {
     viewId: number,
     nodeId: string,
     position: { x: number; y: number },
-  ): Promise<void> {
+  ): ReturnType<typeof insertNodeIntoViewService> {
     return insertNodeIntoViewService(viewId, nodeId, position);
   }
 }

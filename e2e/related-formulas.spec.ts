@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
-import { addElementOfType, confirmSuggestion, connect, openRelationship, saveRelationship } from "./support/tutorial";
+import { addElementOfType, confirmSuggestion, connect, openRelationship, saveRelationship, saveDiagram } from "./support/tutorial";
 
 // Full-stack: a Related Formula calculates over the elements an element is
 // related to, across all diagrams of the project, and follows unsaved changes.
@@ -97,8 +97,7 @@ test("a Related Formula adds up the related elements of all diagrams, with a whe
   await expect(panel.getByTestId("attribute-summary-1")).toContainText("7");
   await expect(panel.getByTestId("attribute-summary-2")).toContainText("2");
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   // An input changed in the table: the total follows before anything is saved,
   // and recalculating it is not a change of its own.
@@ -107,8 +106,7 @@ test("a Related Formula adds up the related elements of all diagrams, with a whe
   await expect(row("Machine").getByTestId("table-attribute-total mass")).toContainText("7");
   await row("Pump").getByTestId("table-attribute-mass").locator("input").fill("2.5");
   await expect(row("Machine").getByTestId("table-attribute-total mass")).toContainText("8");
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   // Stored values are recalculated on the way out: the export has them too.
   const exported = await (
@@ -123,7 +121,7 @@ test("a Related Formula adds up the related elements of all diagrams, with a whe
   await page.reload();
   await page.getByTestId("button-toolbar-table").click();
   await expect(row("Machine").getByTestId("table-attribute-total mass")).toContainText("8");
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 });
 
 test("defined on a type, a Related Formula is checked there and calculated by each element", async ({ page, request }) => {
@@ -190,8 +188,7 @@ test("defined on a type, a Related Formula is checked there and calculated by ea
   await expect(dialog.locator('[data-testid^="related-formula-by-name-"]')).toHaveCount(0);
   await page.getByTestId("button-attribute-done").click();
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   // The elements take the attribute from their type and roll up over two levels.
   await page.goto(`/project/${inst.id}/view/${instViewId}`);
@@ -216,8 +213,7 @@ test("defined on a type, a Related Formula is checked there and calculated by ea
 
   // A model from before #640 can have an attribute renamed on one element: it keeps working in every
   // formula that uses it, shows by its own name, and the panel says what its type calls it.
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   const older = await (await request.get(`/api/views/${instViewId}/flow`)).json();
   const names: Record<string, string> = { mass: "weight", "total mass": "assembly weight" };
   for (const item of older.nodes.find((node: any) => node.data.label === "Wrist").data.attributes) item.name = names[item.name];
@@ -265,8 +261,7 @@ test("defined on a type, a Related Formula is checked there and calculated by ea
   await addElementOfType(page, "Part");
   await connect(page, "Frame", "bottom", "New Part", "top");
   await confirmSuggestion(page);
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   const modelFlow = await (await request.get(`/api/views/${instViewId}/flow`)).json();
   const drawn = modelFlow.edges.find((edge: { data: { relationId?: string; label?: string } }) => edge.data.label === "contains");
   expect(drawn?.data.relationId).toBe(typeFlow.edges[0].id);
@@ -343,8 +338,7 @@ test("renaming a relationship: in the metamodel the formula follows it, in the m
   await addRelated("parts", 'count(of "consists of")', "2");
   await addRelated("parts mass", 'sum([mass] of "consists of")', "5");
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   // Stored by the metamodel relationship's id, which the drawn relationships record too.
   const relationId = typesFlow.edges[0].id;
@@ -362,8 +356,7 @@ test("renaming a relationship: in the metamodel the formula follows it, in the m
   await expect(page.getByTestId("input-edge-label")).toHaveValue("consists of");
   await page.getByTestId("input-edge-label").fill("contains");
   await saveRelationship(page);
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   // The model's relationships made from it take the new name, and saving says so.
   await expect(page.getByText("2 relationships in models now carry the new name.").first()).toBeVisible();
   const relabeled = (await (await request.get(`/api/views/${instViewId}/flow`)).json()).edges;

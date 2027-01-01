@@ -137,9 +137,9 @@ export const cancelEditor = async (page: Page) => {
   await page.getByTestId("button-cancel-attributes").click();
   await expect(page.getByTestId("node-attribute-panel")).toBeHidden();
 };
+/** The diagram saves itself a moment after each change (#90); this does not wait for the moment. */
 export const saveDiagram = async (page: Page) => {
-  await page.getByTestId("button-save-diagram-header").click();
-  // The button is disabled while saving too: what comes next may need the saved state.
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 };
 

@@ -9,6 +9,7 @@ export const magicNodeTypeEnum = [
   "eventdef",
   "capabilitydef",
   "measuredef",
+  "interfacedef",
 ] as const;
 
 export type MagicNodeType = (typeof magicNodeTypeEnum)[number];
@@ -160,6 +161,13 @@ export const magicNodeTypeCatalog: Array<{
     description: "A quantity that is measured or assessed, e.g. a cost or a performance indicator.",
     iconName: "Gauge",
     builtInTypeId: "__default_measure__",
+  },
+  {
+    id: "interfacedef",
+    label: "Interface",
+    description: "Where a part is connected to others, e.g. a port, a plug or a flange. Folded into the part that has it.",
+    iconName: "Plug",
+    builtInTypeId: "__default_interface__",
   },
 ];
 

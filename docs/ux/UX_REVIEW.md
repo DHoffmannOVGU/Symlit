@@ -53,6 +53,4 @@ One word per concept in everything a user reads (labels, tooltips, help, tutoria
 - **Element editor focus.** Clicking the Name field once did not focus it, so the name could not be changed;
   later it worked. Not reproduced since (opened by double-click). Watch for it, and note what was open just
   before (a menu, the tutorial's Show me, the table).
-- **Auto-save default.** Two levels of saving (an editor's Apply, then the diagram's Save; the rules panel has
-  its own). Auto-save is a setting, off by default; whether it becomes the default is still to decide.
 - The remaining interface items are in [`docs/BACKLOG.md`](../BACKLOG.md) under Client.

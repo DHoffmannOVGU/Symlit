@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // Options in patterns (docs/decisions/patterns.md, V1 to V6): a pattern's
 // feature model is drawn in the pattern; elements carry conditions over its
@@ -119,8 +120,7 @@ test("in a pattern, mark an element as an option and give another a condition", 
   await page.getByTestId("button-save-attributes").click();
   await expect(page.getByText("if not Manual")).toBeVisible();
 
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const saved = (await (await request.get(`/api/projects/${project.id}/patterns`)).json()).find(
     (candidate: { id: number }) => candidate.id === pattern.id,
   );
@@ -166,8 +166,7 @@ test("a pattern asks for its blanks on each insert and fills them into names, va
   await page.getByTestId("input-pattern-repeat").fill("{apartments}");
   await page.getByTestId("button-save-attributes").click();
   await expect(page.getByTestId("element-repeat-badge")).toHaveText("× {apartments}");
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
 
   await page.goto(`/project/${project.id}/view/${view.id}`);
   await page.getByRole("tab", { name: "Diagrams" }).click();
@@ -186,8 +185,7 @@ test("a pattern asks for its blanks on each insert and fills them into names, va
 
   await expect(element(page, "Storey 18")).toBeVisible();
   await expect(element(page, /Apartment \d/)).toHaveCount(3);
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const flow = await (await request.get(`/api/views/${view.id}/flow`)).json();
   const storey = flow.nodes.find((node: { data: { label: string } }) => node.data.label === "Storey 18");
   expect(storey.data.attributes[0].value).toBe("3.5");

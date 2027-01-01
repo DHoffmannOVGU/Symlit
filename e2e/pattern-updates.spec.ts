@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // Update from pattern (docs/decisions/patterns.md, U1 to U7): copies follow
 // changes made to their pattern only when the modeller reviews and applies
@@ -81,8 +82,7 @@ test("review what changed in a pattern and apply it to its copy", async ({ page,
   await expect(page.getByText("The copies match their patterns.", { exact: true })).toBeVisible();
   await expect(dialog).toBeHidden();
 
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const saved = await (await request.get(`/api/views/${view.id}/flow`)).json();
   expect(saved.nodes).toHaveLength(3);
   expect(saved.edges).toHaveLength(2);
@@ -140,8 +140,7 @@ test("a copy adapted to another size takes over a different change of its patter
   await expect(dialog.getByTestId("checkbox-pattern-change")).toHaveCount(1);
   await expect(dialog.getByTestId("checkbox-pattern-change")).toBeChecked();
   await page.getByTestId("button-apply-pattern-update").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const valuesSaved = async () =>
     (await (await request.get(`/api/views/${view.id}/flow`)).json()).nodes[0].data.attributes.map((a: { value: string }) => a.value);
   expect(await valuesSaved()).toEqual(["80", "1000", "1080"]);
@@ -154,6 +153,6 @@ test("a copy adapted to another size takes over a different change of its patter
   await expect(dialog).toContainText("bore (80 here, 100 in the pattern)");
   await boxes.nth(1).click();
   await page.getByTestId("button-apply-pattern-update").click();
-  await page.getByTestId("button-save-diagram-header").click();
+  await saveDiagram(page);
   await expect.poll(valuesSaved).toEqual(["100", "1200", "1300"]);
 });

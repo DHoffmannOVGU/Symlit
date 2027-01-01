@@ -45,6 +45,9 @@ gives it a free place in the diagram (in a metamodel, whose rows are types, it s
 from this metamodel** leads to where the things themselves are listed). `Enter` in the last row leads to the button, so a list of names goes in
 by keyboard alone: name, `Enter`, `Enter`, next name.
 
+[Interfaces](Models#interfaces) folded into their part have no row; the line above the table says how many there are and shows them
+on a click.
+
 **Paste rows from a spreadsheet** beside it takes a list out of Excel: copy the rows there, with their headings, and
 paste them. Each row becomes a new element of the type chosen; what is in the diagram already is not changed.
 - A column goes to the attribute its heading names (`mass`, `Mass [g]`), and the choice above each column changes
@@ -57,17 +60,18 @@ paste them. Each row becomes a new element of the type chosen; what is in the di
 
 ## Saving
 
-- **Save** in the header writes the diagram; its state is shown beside it. `Ctrl/Cmd + S` saves too.
-- The element and relationship panels say **Apply**: they change the diagram, Save writes it. `Enter` in the
+- The diagram saves itself, in the background, a moment after each change. The top right shows **Saving…** and then **All changes saved**;
+  nothing has to wait for it. `Ctrl/Cmd + S` saves at once. **Undo** and the [timeline](Timeline) take changes back.
+- When a save does not go through, the top right says **Not saved** and offers **Try again**. The changes stay in the diagram.
+- The element and relationship panels say **Apply**: what is typed there joins the diagram then. `Enter` in the
   name field or in a value applies too. Closing a panel with `Esc`, the X or a click beside it asks first when something was
   changed; **Cancel** discards at once.
 - **Sheets**, **Balance spaces**, **Lists** and **Model rules** are saved with the **Save** button of their own editor,
   apart from the diagram. They ask in the same way before typed changes are lost; rules that are not saved are also
   asked about before another diagram is opened. These changes have no undo and are no steps of the timeline.
-- **Auto-save** is optional and is turned on in the canvas settings.
-- If the diagram was changed elsewhere (another tab, or through another diagram), Symlit does
-  not overwrite it silently: a dialog lets you choose which version to keep.
-- Leaving a diagram with unsaved changes asks first.
+- Coming back to a tab shows what was saved elsewhere in the meantime. Only when the diagram was changed here and
+  elsewhere (another tab, or through another diagram) at the same time, a dialog lets you choose which version to keep.
+- Leaving a diagram saves it first. It asks only when that did not work, or when model rules are not saved.
 
 ## Timeline
 
@@ -78,7 +82,7 @@ marker back to see the diagram as it was, and restore an earlier state from ther
 
 | Key | Action |
 | --- | --- |
-| `Ctrl/Cmd + S` | Save the diagram |
+| `Ctrl/Cmd + S` | Save the diagram at once |
 | `Ctrl/Cmd + Z` | Undo. Add `Shift` (or use `Ctrl + Y`) to redo |
 | `Ctrl/Cmd + C` / `V` | Copy and paste the selected elements, with the relationships between them (not those that lead to others); each further paste goes one step beside the last |
 | `Ctrl/Cmd + D` | Duplicate the selected elements, as copy and paste do; what was copied before stays on the clipboard |

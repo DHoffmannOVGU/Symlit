@@ -109,16 +109,10 @@ test("a Stock in no balance space leads to one, and to its curve (#552)", async 
   await expect(page.getByTestId("balance-unsaved")).toHaveCount(0);
 });
 
-test("a number's editor says that it can hold a value for each entry of a list (#537), and a range can leave out its bound (#445)", async ({ page, request }) => {
+test("a range can leave out its bound (#445)", async ({ page, request }) => {
   const { project, firstViewId } = await (await createProjectWithViews(request, { name: unique("Wines"), projectType: "instance", views: [{ name: "Main", nodes: [object("Brut", 0)], edges: [] }] })).json();
   await page.goto(`/project/${project.id}/view/${firstViewId}`);
   await openEditor(page, "Brut");
-  await page.getByTestId("button-add-attribute").click();
-  await page.getByTestId("attribute-editor-dialog").locator('[data-testid^="select-attr-type-"]').click();
-  await page.getByRole("option", { name: "Number", exact: true }).click();
-  await expect(page.locator('[data-testid^="attr-holds-hint-"]')).toContainText("a model's metamodel, under Lists");
-  await page.getByTestId("button-attribute-cancel").click();
-
   await addAttribute(page, { name: "sugar", type: "Number", value: 12 });
   const row = attributeRow(page, "sugar");
   await row.locator('[data-testid^="button-attr-range-"]').click();

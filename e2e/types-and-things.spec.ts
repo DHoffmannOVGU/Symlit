@@ -5,7 +5,7 @@ import { createProjectWithViews } from "./support/create-project";
 
 const type = (id: string, label: string, x: number, attributes: object[] = []) => ({ id, type: "partdef", position: { x, y: 0 }, data: { label, type: "Object", attributes } });
 
-test("a metamodel's table speaks of types and leads to a model of it, unsaved changes included", async ({ page, request }) => {
+test("a metamodel's table speaks of types and leads to a model of it, the latest changes included", async ({ page, request }) => {
   const name = `Instruments ${Date.now()}`;
   const created = await createProjectWithViews(request, {
     name,
@@ -31,7 +31,6 @@ test("a metamodel's table speaks of types and leads to a model of it, unsaved ch
   await table.getByRole("button", { name: "Add type" }).click();
   await page.keyboard.type("Violin");
   await table.getByTestId("button-table-new-model").click();
-  await page.getByRole("button", { name: /save and leave/i }).click();
 
   // The dialog stands on Model, with this metamodel chosen.
   const dialog = page.getByRole("dialog");

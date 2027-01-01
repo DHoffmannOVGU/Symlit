@@ -379,3 +379,22 @@ test("without a metamodel, any relationship between built-in types is fine (#487
   // A metamodel's own types still take only the relationships it has.
   assert.match(validateInstanceModel(model("component", "device"), metamodel)[0].message, /is not allowed for Component → Device/);
 });
+
+test("an interface that lacks a connection is named as open, with the part that has it (#217)", () => {
+  const metamodel = {
+    typeNodes: [{ id: "charger", label: "Charger", nodeType: "partdef" }, { id: "port", label: "Network port", nodeType: "interfacedef" }, { id: "switch", label: "LAN switch", nodeType: "interfacedef" }],
+    relationEdges: [
+      { id: "has", sourceTypeId: "charger", targetTypeId: "port", edgeType: "composition", label: "has", multiplicity: "1" },
+      { id: "controls", sourceTypeId: "switch", targetTypeId: "port", edgeType: "association", label: "controls", multiplicity: "1 : 0..24" },
+    ],
+    parentMap: new Map<string, Set<string>>(),
+  };
+  const issues = validateInstanceModel(
+    {
+      nodes: [part("Charger 2", "charger"), part("Network port", "port")],
+      edges: [{ id: "h", source: "Charger 2", target: "Network port", edgeType: "composition", data: { label: "has", relationId: "has" } }],
+    },
+    metamodel,
+  );
+  assert.deepEqual(issues.map((issue) => issue.message), ['Interface "Network port" of Charger 2 is open: it needs exactly 1 "controls" from LAN switch and has 0 (multiplicity 1).']);
+});

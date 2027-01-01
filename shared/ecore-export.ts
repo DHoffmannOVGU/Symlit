@@ -1360,6 +1360,7 @@ export function modelToXmi(model: EcoreSourceProject, metamodels: EcoreSourcePro
       balanceSpaces: jsonOf(spaces),
       symbols: jsonOf(model.project.symbols),
       sheets: jsonOf(model.project.sheets),
+      valueLists: jsonOf(model.project.valueLists),
     }),
     Object.keys(ownOfElements).length > 0 ? annotation(SYMLIT_SOURCE.elements, ownOfElements) : "",
     ...diagrams.map((diagram) => annotation(SYMLIT_SOURCE.diagram, diagramDetails(diagram))),

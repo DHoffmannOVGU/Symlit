@@ -42,7 +42,8 @@ export function registerTimelineRoutes(app: Express) {
     try {
       const projectId = Number(req.params.projectId);
       // As before a save that renames a metamodel relationship: the ones made from it are found by the link they record.
-      if ((await storage.getProject(projectId))?.projectType === "metamodel") await recordRelationshipLinks();
+      const project = await storage.getProject(projectId);
+      if (project?.projectType === "metamodel") await recordRelationshipLinks(project.userId);
       const { followed, ...restored } = await restoreTimeline(projectId, step);
       const followedTypeChanges = followed.size > 0 ? await refreshFollowedProjects(followed) : 0;
       res.json({ ...restored, followedTypeChanges });

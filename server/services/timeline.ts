@@ -300,12 +300,14 @@ export async function recordPlacement(
   view: { id: number; projectId: number; name: string },
   node: { id: string; data: unknown },
   placement: TimelinePlacement,
+  /** What came with it: its interfaces. */
+  along: TimelineOp[] = [],
 ) {
   return recordSteps(
     tx,
     view.projectId,
     view,
-    [{ kind: "element-placed", subjectId: node.id, count: 1, ops: [{ op: "placement-add", viewId: view.id, nodeId: node.id, placement }] }],
+    [{ kind: "element-placed", subjectId: node.id, count: 1, ops: [{ op: "placement-add", viewId: view.id, nodeId: node.id, placement }, ...along] }],
     () => labelOfData(node.data),
   );
 }
@@ -582,12 +584,12 @@ const hasCalculatedAttribute = (data: unknown) => {
 async function calculatedValuesOf(
   flows: FlowLike[],
   flow: FlowLike,
-  project: { referencedMetamodels: number[] | null; balanceSpaces: BalanceSpace[] },
+  project: { referencedMetamodels: number[] | null; balanceSpaces: BalanceSpace[]; valueLists?: unknown },
 ): Promise<Record<string, Record<string, string>>> {
   const result: Record<string, Record<string, string>> = {};
   if (!flow.nodes.some((node) => hasCalculatedAttribute(node.data))) return result;
   try {
-    const knowledge = await metamodelKnowledge(project.referencedMetamodels ?? []);
+    const knowledge = await metamodelKnowledge(project.referencedMetamodels ?? [], project.valueLists);
     const calculator = new RelatedCalculator(
       linkRelationships({ ...graphFromFlows(flows), spaces: readBalanceSpaces(project.balanceSpaces) }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists),
     );

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { magicRelationTypeEnum, type MagicNodeType } from "./metamodel-setup";
 
 export const aiMetamodelNodeKindEnum = [
-  "object", "behavior", "concern", "performer", "requirement", "event", "capability", "measure",
+  "object", "behavior", "concern", "performer", "requirement", "event", "capability", "measure", "interface",
 ] as const;
 export type AiMetamodelNodeKind = (typeof aiMetamodelNodeKindEnum)[number];
 
@@ -16,6 +16,7 @@ export const aiMetamodelNodeTypes: Record<AiMetamodelNodeKind, MagicNodeType> = 
   event: "eventdef",
   capability: "capabilitydef",
   measure: "measuredef",
+  interface: "interfacedef",
 };
 
 const aiKindsByNodeType = new Map(

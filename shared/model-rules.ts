@@ -268,6 +268,8 @@ export function evaluateModelRuleResults(
     // A rule whose text cannot be read gives nothing (the panel says why).
     if (condition instanceof Error) return [];
     return nodes.filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames)).flatMap((node): ModelRuleResult[] => {
+      // Given up, no rule holds any more; modelRuleIssues says so.
+      if (condition && calculate().work.usedUp) return [];
       const element = asRuleSeesIt(calculate().element(node.id) ?? graphElementOf(node), rule.targetType, condition, graph);
       // A rule about an attribute with a value for each entry of a list is looked at for each (#473).
       const held = conditionsOf(condition, element, calculate()).filter((each) => ruleHolds(each.condition, element, calculate()));
@@ -424,6 +426,11 @@ export function modelRuleIssues(
       relatedNodeIds: members.map((member) => member.nodeId),
     });
   }
+  // Silence would read as if no rule held.
+  const given = graph && nodes.length > 0 && calculatorFor(graph).work.usedUp;
+  if (given && rules.some((rule) => rule.enabled && !rule.check && rule.outcome)) {
+    issues.push({ type: "node", id: nodes[0].id, message: "The rules were not checked for every element: the model takes too much calculation. Use fewer rules, or rules with fewer comparisons, or give each rule the type it is for." });
+  }
   issues.push(...misspeltRuleIssues(rules, nodes, edges, graph, prefix));
   return issues;
 }
@@ -549,6 +556,7 @@ export function uncheckedRuleElements(
       return nodes
         .filter((node) => nodeMatchesTarget(node, rule.targetType, graph?.typeParents, graph?.typeNames))
         .flatMap((node) => {
+          if (calculate().work.usedUp) return [];
           const element = asRuleSeesIt(calculate().element(node.id) ?? graphElementOf(node), rule.targetType, condition, graph);
           const blockers = conditionsOf(condition, element, calculate()).flatMap((each) =>
             ruleHolds(each.condition, element, calculate()) ? [] : ruleBlockers(each.condition, element, calculate()),

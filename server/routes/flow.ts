@@ -96,7 +96,7 @@ export function registerFlowRoutes(app: Express) {
       const project = await storage.getProject(view.projectId);
       if (project?.projectType === "metamodel") {
         const stored = await storage.getFlow(viewId);
-        if (renamedRelationships(stored.edges, input.edges).size > 0) await recordRelationshipLinks();
+        if (renamedRelationships(stored.edges, input.edges).size > 0) await recordRelationshipLinks(project.userId);
       }
       const { revision, relabeled, followed } = await storage.syncFlow(viewId, input.nodes, input.edges, {
         baseRevision: input.baseRevision,
@@ -138,8 +138,8 @@ export function registerFlowRoutes(app: Express) {
       const nodeId = String(req.params.nodeId);
       const input = api.flow.insertNode.input.parse(req.body);
       const revisionBefore = await currentRevision(viewId);
-      await storage.insertNodeIntoView(viewId, nodeId, input.position);
-      res.json({ success: true, revisionBefore, revision: await currentRevision(viewId) });
+      const along = await storage.insertNodeIntoView(viewId, nodeId, input.position);
+      res.json({ success: true, revisionBefore, revision: await currentRevision(viewId), ...along });
     } catch (err) {
       sendError(res, err);
     }

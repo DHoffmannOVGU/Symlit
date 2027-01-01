@@ -59,7 +59,7 @@ export async function projectSheetTable(projectId: number, sheetId: string, defi
 /** Any sheet filled in from a project as saved, over all its diagrams, with its values calculated. */
 export async function fillSheet(projectId: number, sheet: Sheet): Promise<SheetTable> {
   const data = await storage.getProjectExportData(projectId);
-  const knowledge = await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []);
+  const knowledge = await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? [], data.project.valueLists);
   const spaces = readBalanceSpaces(data.project.balanceSpaces);
   const views = data.project.projectType === "instance" ? withCalculatedValues(data.views, knowledge, spaces) : data.views;
   const graph = linkRelationships({ ...graphFromFlows(views), spaces }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);

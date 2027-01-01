@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { withoutCalculatedValues } from "@shared/related-formula";
-import { normalizeRelationship } from "@shared/relationships";
+import { isQualifiedRelationId, normalizeRelationship } from "@shared/relationships";
 import { copyOfRelationship, hiddenRelationships, relationshipKey, sameRelationshipData, withSharedData } from "@shared/relationship-copies";
+import { interfaceTypeIds } from "@shared/interfaces";
 import { db } from "../db";
 import { NotFoundError } from "../errors";
 import {
@@ -29,6 +30,7 @@ import { canonical } from "./timeline-engine";
 import { chunks } from "./chunks";
 import { jsonBytes, readInSteps } from "./read-steps";
 import { followTypeChanges, relabelModelRelationships, renamedRelationships, type FollowedTypeChanges } from "./metamodel-changes";
+import { metamodelTypesOf } from "./view-layout";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
 /**
@@ -112,6 +114,36 @@ async function readFlows(viewIds: number[], reader: Reader): Promise<Map<number,
   return byView;
 }
 
+const recordOf = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+/** Without which metamodel relationship it stands for: Symlit works that out itself (`recordRelationshipLinks`). */
+const withoutRelationLink = (data: unknown): unknown => {
+  if (recordOf(data).relationId === undefined) return data;
+  const { relationId: _relationId, ...rest } = recordOf(data);
+  return rest;
+};
+
+/**
+ * A save from before Symlit recorded which metamodel relationship a relationship
+ * stands for does not know it: it is kept while ends, kind and name are the same.
+ */
+function keepRelationLink<T extends { source: string; target: string; edgeType: string; data: Record<string, unknown> }>(
+  edge: T,
+  stored: { source: string; target: string; edgeType: string; data: unknown } | undefined,
+): T {
+  const sent = edge.data.relationId;
+  const recorded = recordOf(stored?.data).relationId;
+  if (!stored || typeof recorded !== "string" || !recorded) return edge;
+  if (typeof sent === "string" && sent && !isQualifiedRelationId(sent)) return edge;
+  const same =
+    stored.source === edge.source &&
+    stored.target === edge.target &&
+    stored.edgeType === edge.edgeType &&
+    (recordOf(stored.data).label ?? "") === (edge.data.label ?? "");
+  return same ? { ...edge, data: { ...edge.data, relationId: recorded } } : edge;
+}
+
 /**
  * A fingerprint of everything a diagram shows: its elements' data (shared
  * with other diagrams), their placement here and its relationships. A save
@@ -138,7 +170,7 @@ export function flowRevision(flow: { nodes: FlowNodeWithPosition[]; edges: FlowE
       edge.edgeType,
       edge.sourceHandle ?? null,
       edge.targetHandle ?? null,
-      canonical(withoutCalculatedValues(edge.data) ?? null),
+      canonical(withoutRelationLink(withoutCalculatedValues(edge.data)) ?? null),
     ]),
   };
   return createHash("sha1").update(JSON.stringify(content)).digest("hex").slice(0, 16);
@@ -458,7 +490,7 @@ export async function syncFlow(
     }
 
     if (newEdges.length > 0) {
-      const edgesWithView = newEdges.map((edge) => ({ ...normalizeRelationship(edge), viewId }));
+      const edgesWithView = newEdges.map((edge) => ({ ...keepRelationLink(normalizeRelationship(edge), storedEdges.get(edge.id)), viewId }));
       for (const chunk of chunks(edgesWithView)) await tx.insert(edges).values(chunk);
       // A relationship this diagram changed is changed in the other diagrams that show it (#130).
       // So is one that leads elsewhere now, or the other way round: of copies with different ends only one is counted (#658).
@@ -588,7 +620,7 @@ export async function insertNodeIntoView(
   viewId: number,
   nodeId: string,
   position: { x: number; y: number },
-): Promise<void> {
+): Promise<{ interfaces: SyncFlowNodeInput[]; relationships: FlowEdge[] }> {
   const [view] = await db.select().from(views).where(eq(views.id, viewId));
   if (!view) throw new NotFoundError("Diagram not found");
 
@@ -610,18 +642,66 @@ export async function insertNodeIntoView(
     throw new ForeignElementError("Element does not belong to this project or a referenced metamodel");
   }
 
-  await db.transaction(async (tx) => {
+  const interfaceTypes = interfaceTypeIds(await metamodelTypesOf(view.projectId));
+  return db.transaction(async (tx) => {
     const placed = await tx
       .insert(nodeViews)
       .values({ nodeId, viewId, position })
       .onConflictDoNothing()
       .returning({ nodeId: nodeViews.nodeId });
     // Already in the diagram: nothing happened, so nothing is recorded.
-    if (placed.length > 0 && isTimelineView(view)) {
-      await recordPlacement(tx, view, node, { position, parentId: null });
+    if (placed.length === 0) return { interfaces: [], relationships: [] };
+    const along = await interfacesToPlace(tx, view, nodeId, interfaceTypes);
+    for (const chunk of chunks(along.interfaces)) {
+      await tx.insert(nodeViews).values(chunk.map((each) => ({ nodeId: each.id, viewId, position })));
     }
+    for (const chunk of chunks(along.relationships)) await tx.insert(edges).values(chunk.map((each) => ({ ...each, viewId })));
+    if (isTimelineView(view)) {
+      await recordPlacement(tx, view, node, { position, parentId: null }, [
+        ...along.interfaces.map((each) => ({ op: "placement-add" as const, viewId, nodeId: each.id, placement: { position, parentId: null } })),
+        ...along.relationships.map((each) => ({ op: "edge-add" as const, viewId, edge: each })),
+      ]);
+    }
+    return { interfaces: along.interfaces.map((each) => ({ ...each, position })), relationships: along.relationships.map((each) => ({ ...each, viewId, createdAt: null })) };
   });
 }
+
+/**
+ * The interfaces an element has in the project's other diagrams that this one
+ * does not show, with copies of its relationships to them: placed along with
+ * the element, folded into it, so that it is the same part here (#217).
+ */
+async function interfacesToPlace(tx: Transaction, view: { id: number; projectId: number; viewType: string }, partId: string, interfaceTypes: Set<string>) {
+  const rows = await tx
+    .select({ edge: edges, element: { id: nodes.id, type: nodes.type, data: nodes.data, projectId: nodes.projectId } })
+    .from(edges)
+    .innerJoin(views, eq(edges.viewId, views.id))
+    .innerJoin(nodes, eq(edges.target, nodes.id))
+    .where(and(eq(views.projectId, view.projectId), eq(views.viewType, view.viewType), inArray(edges.edgeType, ["composition", "aggregation"])))
+    .orderBy(edges.viewId, edges.id);
+  const here = new Set(
+    (await tx.select({ nodeId: nodeViews.nodeId }).from(nodeViews).where(eq(nodeViews.viewId, view.id))).map((row) => row.nodeId),
+  );
+  const isInterface = ({ element }: (typeof rows)[number]) => interfaceTypes.has(String(recordOf(element.data).typeId ?? "")) && element.projectId === view.projectId;
+  const interfaces: Array<{ id: string; type: string; data: Record<string, unknown> }> = [];
+  const relationships: Array<ReturnType<typeof linkedCopy>> = [];
+  const parts = [partId];
+  for (let part = parts.shift(); part !== undefined; part = parts.shift()) {
+    for (const row of rows) {
+      if (row.edge.source !== part || here.has(row.element.id) || !isInterface(row)) continue;
+      here.add(row.element.id);
+      interfaces.push({ id: row.element.id, type: row.element.type, data: recordOf(row.element.data) });
+      relationships.push(linkedCopy(row.edge));
+      parts.push(row.element.id);
+    }
+  }
+  return { interfaces, relationships };
+}
+
+const linkedCopy = (edge: FlowEdge) => {
+  const copy = normalizeRelationship(copyOfRelationship(edge, `edge_${randomUUID()}`));
+  return { ...copy, sourceHandle: copy.sourceHandle ?? null, targetHandle: copy.targetHandle ?? null };
+};
 
 /**
  * The relationships of the project's other diagrams between elements this
@@ -648,7 +728,6 @@ export async function hiddenRelationshipsOf(viewId: number, nodeId?: string) {
     nodeId,
   );
   return hidden.map(({ key, viewIds, edge }) => {
-    const copy = normalizeRelationship(copyOfRelationship(edge, `edge_${randomUUID()}`));
-    return { key, viewIds, copy };
+    return { key, viewIds, copy: linkedCopy(edge) };
   });
 }

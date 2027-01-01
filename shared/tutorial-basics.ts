@@ -13,7 +13,6 @@ import {
   ofType,
   related,
   same,
-  SAVE_DIAGRAM,
   VALIDATE,
   type TutorialDefinition,
   type TutorialLesson,
@@ -107,9 +106,9 @@ const LESSONS: TutorialLesson[] = [
         id: "name-type",
         title: "Name it Camera",
         instruction:
-          "Double-click the new type, change its Name to Camera and press Apply at the bottom of the editor. Guess first: will the header still say Unsaved changes afterwards?",
-        hint: "The tutorial looks for a type named exactly Camera. Apply puts what you edited into the diagram; it does not store the diagram yet.",
-        done: "Symlit saves in two steps. Apply puts your edits to one type or element into the diagram. Save at the top right stores the whole diagram; until then the header shows Unsaved changes.",
+          "Double-click the new type, change its Name to Camera and press Apply at the bottom of the editor. Watch the top right of the window while you do.",
+        hint: "The tutorial looks for a type named exactly Camera. Until you press Apply, what you type is only in the editor.",
+        done: "Apply puts your edits into the diagram, and the diagram saves itself: a moment later the top right says All changes saved.",
         scope: "metamodel",
         check: (state) => named(state, "Camera").length > 0,
         highlight: ['[data-testid="input-node-label"]', { selector: ELEMENT_CARD, text: "New Object" }],
@@ -131,22 +130,10 @@ const LESSONS: TutorialLesson[] = [
         instruction:
           "Move the pointer over the Drone card: round handles appear on its sides. Drag from one of these handles and let go on the Camera card.",
         hint: "The direction matters: start at Drone and end on Camera. If the arrow points the wrong way, click the relationship, press Delete and draw it again.",
-        done: "You drew an Association: a drone can now be related to a camera. Models may only connect elements the way their types are related. The diamond on powered by marks a Composition, a stronger kind: a battery is part of its drone. Double-click a relationship to name it or change its kind.",
+        done: "You drew an Association: a drone can now be related to a camera. Models may only connect elements the way their types are related. The diamond on powered by marks a Composition, a stronger kind: a battery is part of its drone. Double-click a relationship to name it or change its kind. Camera is now available in every model that uses Drone types.",
         scope: "metamodel",
         check: (state) => related(state, named(state, "Drone"), named(state, "Camera")),
         highlight: [{ selector: ELEMENT_CARD, text: "Drone" }],
-      },
-      {
-        id: "save-metamodel",
-        title: "Save the metamodel",
-        instruction: "Press Save at the top right, so that the model can use the new type.",
-        done: "Saved. Camera is now available in every model that uses Drone types.",
-        scope: "metamodel",
-        // Judged on the saved diagram once the work before it is done: a save before
-        // the attribute and the relationship were there did not store them.
-        afterPrevious: true,
-        check: (state) => named(state, "Camera").length > 0 && !state.dirty,
-        highlight: [SAVE_DIAGRAM],
       },
     ],
     question: {
@@ -170,7 +157,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Add a camera",
         instruction:
           "Open Delivery drone. The Add elements tab lists the types from Drone types, now including Camera. Drag Camera onto the canvas.",
-        hint: "Clicking Camera instead of dragging places it in the middle of the canvas. If Camera is missing from the list, the metamodel was not saved: go back to Drone types and press Save.",
+        hint: "Clicking Camera instead of dragging places it in the middle of the canvas. If Camera is missing from the list, go back to Drone types and see whether the top right says All changes saved.",
         done: "A new element of type Camera, with a placeholder name such as New Camera 5.",
         scope: "instance",
         check: (state) => ofType(state, "Camera").length > 0,
@@ -196,20 +183,10 @@ const LESSONS: TutorialLesson[] = [
         instruction:
           "Drag from a handle on Courier X1 and let go on the camera. Symlit looks up which relationship the metamodel allows between a Drone and a Camera; confirm its suggestion with the check mark.",
         hint: "The relationship runs from Drone to Camera, as in the metamodel. If you start at the camera, Symlit turns the line round and says so.",
-        done: "The model now says that Courier X1 has this camera, in the way the metamodel allows.",
+        done: "The model now says that Courier X1 has this camera, in the way the metamodel allows. It contains a camera that did not exist as a concept ten minutes ago.",
         scope: "instance",
         check: (state) => related(state, ofType(state, "Drone"), ofType(state, "Camera")),
         highlight: [{ selector: ELEMENT_CARD, text: "Courier X1" }],
-      },
-      {
-        id: "save-instance",
-        title: "Save the model",
-        instruction: "Press Save at the top right.",
-        done: "Saved. The model now contains a camera that did not exist as a concept ten minutes ago.",
-        scope: "instance",
-        afterPrevious: true,
-        check: (state) => ofType(state, "Camera").length > 0 && !state.dirty,
-        highlight: [SAVE_DIAGRAM],
       },
     ],
     question: {
@@ -271,7 +248,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Write your own rule",
         instruction:
           "The city route is 15 km long. Open Model rules at the bottom of the sidebar: the rule that fired is there, Every battery needs a capacity. Below it, press Add rule and set it up: name Range covers the city route; in the list next to the name, change All elements to Drone; condition range · is less than · 15; then report an issue. Press Save in the rules panel.",
-        hint: "The tutorial looks for exactly this rule: for Drone, range · is less than · 15, report an issue. In the condition row, the second list picks the attribute (range) and the third the comparison. In the Then row, switch from add a tag to report an issue. The panel's Save stores the rules; it is separate from the diagram's Save.",
+        hint: "The tutorial looks for exactly this rule: for Drone, range · is less than · 15, report an issue. In the condition row, the second list picks the attribute (range) and the third the comparison. In the Then row, switch from add a tag to report an issue. Unlike the diagram, rules are stored with the panel's Save.",
         done: "A rule has three parts: which elements it looks at, a condition, and what happens when the condition holds. The text above the lists says the first two in one line: for Drone where [range] < 15. You can write rules there, too. Yours is stored with the diagram and checked on every validation.",
         scope: "instance",
         check: rangeRule,
@@ -380,8 +357,8 @@ const LESSONS: TutorialLesson[] = [
         id: "own-type",
         title: "Define a Charger type",
         instruction:
-          "In Drone types: add a type named Charger with an attribute power, relate Charger to Battery, and save the metamodel.",
-        hint: "This is lesson 2 again: drag Object, name it, add the attribute, drag from a handle on Charger and let go on Battery, press Save at the top right.",
+          "In Drone types: add a type named Charger with an attribute power, and relate Charger to Battery.",
+        hint: "This is lesson 2 again: drag Object, name it, add the attribute, drag from a handle on Charger and let go on Battery.",
         done: "Charger is part of the vocabulary now.",
         scope: "metamodel",
         check: (state) =>
@@ -415,7 +392,7 @@ const LESSONS: TutorialLesson[] = [
         id: "export",
         title: "Export the model",
         instruction:
-          "Save the diagram, then press Export Project at the bottom of the sidebar and download the Structured model package (JSON), the format it offers first.",
+          "Press Export Project at the bottom of the sidebar and download the Structured model package (JSON), the format it offers first.",
         hint: "The JSON package holds the model's diagrams. Referenced metamodels (ticked by default) includes Drone types, and Reusable patterns to include Drone with battery. The two CSV formats list either the elements or the relationships, for spreadsheets.",
         done: "The model is a file now: something you can share, archive or load into another tool.",
         signal: "exported",

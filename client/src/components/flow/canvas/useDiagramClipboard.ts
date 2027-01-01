@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { PASTE_OFFSET, pastedRelationships, pasteShift, relationshipsBetween } from "../utils/copied-relationships";
 import type { CopiedNodeSnapshot } from "./diagramCanvasTypes";
+import { withFoldedInterfaces, type Folding } from "@shared/interfaces";
 import type {
   DiagramEdge,
   DiagramNode as Node,
@@ -12,6 +13,8 @@ interface UseDiagramClipboardArgs {
   nodes: Node[];
   edges: DiagramEdge[];
   selectedNodes: Node[];
+  /** The interfaces folded into a part are copied with it. */
+  folding: Folding;
   setNodes: (updater: (current: Node[]) => Node[]) => void;
   setEdges: (updater: (current: DiagramEdge[]) => DiagramEdge[]) => void;
   setSelectedNodeId: (id: string | null) => void;
@@ -21,6 +24,8 @@ interface UseDiagramClipboardArgs {
 
 interface CopiedSelection {
   nodes: CopiedNodeSnapshot[];
+  /** Those that were folded into a copied part: they keep their names, and it is selected, not they. */
+  interfaceIds: Set<string>;
   relationships: ReturnType<typeof relationshipsBetween>;
 }
 
@@ -41,6 +46,7 @@ export function useDiagramClipboard({
   nodes,
   edges,
   selectedNodes,
+  folding,
   setNodes,
   setEdges,
   setSelectedNodeId,
@@ -53,7 +59,9 @@ export function useDiagramClipboard({
   const copySelection = useCallback((): CopiedSelection | null => {
     if (selectedNodes.length === 0) return null;
 
-    const copiedNodes = selectedNodes.map((node): CopiedNodeSnapshot => {
+    const taken = withFoldedInterfaces(selectedNodes.map((node) => node.id), folding);
+    const interfaceIds = new Set(selectedNodes.length === taken.size ? [] : Array.from(taken).filter((id) => folding.shownAt.has(id)));
+    const copiedNodes = [...selectedNodes, ...nodes.filter((node) => interfaceIds.has(node.id) && !node.selected)].map((node): CopiedNodeSnapshot => {
       const sourceData = (node.data ?? {}) as Record<string, unknown>;
       const attributes = Array.isArray(sourceData.attributes)
         ? sourceData.attributes.map((attr) => ({
@@ -74,16 +82,18 @@ export function useDiagramClipboard({
         width: node.width,
         height: node.height,
         parentId: node.parentId,
+        unfolded: node.unfolded,
       };
     });
 
     return {
       nodes: copiedNodes,
-      relationships: relationshipsBetween(edges, new Set(selectedNodes.map((node) => node.id))),
+      interfaceIds,
+      relationships: relationshipsBetween(edges, taken),
     };
-  }, [edges, selectedNodes]);
+  }, [edges, folding, nodes, selectedNodes]);
 
-  const paste = useCallback(({ nodes: copiedNodes, relationships }: CopiedSelection) => {
+  const paste = useCallback(({ nodes: copiedNodes, interfaceIds, relationships }: CopiedSelection) => {
     const copiedIdSet = new Set(copiedNodes.map((node) => node.id));
     const idMap = new Map(
       copiedNodes.map((node) => [
@@ -113,12 +123,13 @@ export function useDiagramClipboard({
         ...(nextParentId
           ? { parentId: nextParentId, extent: "parent" as const }
           : {}),
-        data: { ...sourceData, label: `${baseLabel} (copy)` },
+        data: interfaceIds.has(node.id) ? { ...sourceData } : { ...sourceData, label: `${baseLabel} (copy)` },
+        ...(node.unfolded ? { unfolded: true } : {}),
         className: node.className,
         style: node.style ? { ...node.style } : undefined,
         width: node.width,
         height: node.height,
-        selected: true,
+        selected: !interfaceIds.has(node.id),
       };
     });
 

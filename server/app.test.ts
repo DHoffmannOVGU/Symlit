@@ -333,6 +333,39 @@ describe("views and diagrams", () => {
     assert.deepEqual(loaded.json.nodes[0].position, { x: 42, y: 24 });
   });
 
+  test("a part placed in a second diagram brings its interfaces, and Auto layout keeps it folded or unfolded", async () => {
+    const project = await createProject({ projectType: "instance" });
+    const first = await createView(project.id, "First");
+    const second = await createView(project.id, "Second");
+    const id = (name: string) => `${name}-${project.id}`;
+    const element = (name: string, typeId: string, position: object) => ({ id: id(name), type: "part", position, data: { label: name, typeId, attributes: [] } });
+    const edge = (name: string, source: string, target: string, edgeType: string) => ({ id: id(name), source: id(source), target: id(target), edgeType, data: { edgeType, label: name } });
+    const saved = await request("POST", `/api/views/${first.id}/sync`, {
+      nodes: [
+        element("pump", "__default_part__", { x: 0, y: 0, unfolded: true }),
+        element("flange", "__default_interface__", { x: 300, y: 0 }),
+        element("tank", "__default_part__", { x: 900, y: 0 }),
+        element("nozzle", "__default_interface__", { x: 900, y: 0 }),
+      ],
+      edges: [edge("has", "pump", "flange", "composition"), edge("has2", "tank", "nozzle", "composition"), edge("fills", "flange", "nozzle", "association")],
+    });
+    assert.equal(saved.status, 200, saved.text);
+
+    const insert = await request("POST", `/api/views/${second.id}/nodes/${id("pump")}/insert`, { position: { x: 10, y: 20 } });
+    assert.ok(insert.status < 300, insert.text);
+    const flow = (await request("GET", `/api/views/${second.id}/flow`)).json;
+    assert.deepEqual(flow.nodes.map((n: any) => n.id).sort(), [id("flange"), id("pump")]);
+    assert.equal(flow.edges.length, 1);
+    assert.equal(flow.nodes.find((n: any) => n.id === id("pump")).position.unfolded, undefined);
+    assert.equal(flow.revision, insert.json.revision);
+
+    const layout = await request("POST", `/api/views/${first.id}/layout`, {});
+    assert.equal(layout.status, 200, layout.text);
+    const arranged = (await request("GET", `/api/views/${first.id}/flow`)).json.nodes;
+    assert.equal(arranged.find((n: any) => n.id === id("pump")).position.unfolded, true);
+    assert.equal(arranged.find((n: any) => n.id === id("tank")).position.unfolded, undefined);
+  });
+
   test("inserting an unknown element answers 404, one of an unrelated project 400", async () => {
     const project = await createProject();
     const view = await createView(project.id);
@@ -592,7 +625,11 @@ describe("views and diagrams", () => {
     });
     assert.equal(saved.status, 200, saved.text);
 
+    const opened = (await request("GET", `/api/views/${view.id}/flow`)).json;
     assert.ok((await recordRelationshipLinks()) >= 1);
+    // A tab that opened the diagram before can save: nobody changed the diagram. The link stays.
+    const fromBefore = await request("POST", `/api/views/${view.id}/sync`, { nodes: opened.nodes, edges: opened.edges, baseRevision: opened.revision });
+    assert.equal(fromBefore.status, 200, fromBefore.text);
     const flow = (await request("GET", `/api/views/${view.id}/flow`)).json;
     assert.equal(flow.edges[0].data.relationId, relationId);
     // Once recorded, nothing is left to do for it.

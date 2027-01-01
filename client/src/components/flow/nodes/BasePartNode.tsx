@@ -12,6 +12,7 @@ import { elementCardAppearance } from "@/lib/element-card";
 import { elementInk, elementTint, onSolidText, withAlpha } from "@/lib/element-colors";
 import { useFitText } from "@/lib/fit-text";
 import { useHiddenRelationships } from "./hidden-relationships-context";
+import { ElementInterfaces } from "./ElementInterfaces";
 
 interface PartNodeData {
   label: string;
@@ -47,6 +48,8 @@ interface PartNodeData {
   hasFixedSize?: boolean;
   /** Zoomed far out in a large diagram: drawn as a plain box (see OverviewNode). */
   overview?: boolean;
+  /** While a line is drawn: what of it the line can go to. */
+  connectionFit?: string;
 }
 
 export interface BasePartNodeConfig {
@@ -488,6 +491,21 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
             </span>
           </div>
         )}
+        {nodeData.connectionFit ? (
+          <span
+            className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 -translate-y-[calc(100%+6px)] whitespace-nowrap rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground shadow-sm"
+            data-testid="element-connection-fit"
+          >
+            {nodeData.connectionFit}
+          </span>
+        ) : null}
+        <ElementInterfaces
+          id={id}
+          label={nodeData.label}
+          showList={showActionToolbar && !suppressActionToolbar}
+          isReadOnly={isReadOnly}
+          listBelowBar={actionBarBelow}
+        />
         {hiddenRelationshipCount > 0 && (
           <button
             type="button"
