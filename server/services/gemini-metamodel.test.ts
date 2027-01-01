@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { aiMetamodelRequestSchema } from "@shared/ai-metamodel";
 import { DEFAULT_GEMINI_MODELS, GeminiMetamodelError, geminiModels, proposeMetamodel } from "./gemini-metamodel";
 
-const input = {
-  prompt: "Add a sensor",
-  messages: [],
-  currentModel: { nodes: [], edges: [] },
-};
+const input = aiMetamodelRequestSchema.parse({ prompt: "Add a sensor", currentModel: { nodes: [], edges: [] } });
 
 test("fails safely when the server secret is not configured", async () => {
   const previous = process.env.GEMINI_API_KEY;
@@ -66,7 +63,7 @@ test("falls back to another compatible Flash model when a model is unavailable",
   }
 });
 
-test("includes the configured vocabulary and rejects unsupported generated types", async () => {
+test("names the configured vocabulary, and leaves judging each proposed item to the review in the panel", async () => {
   const previousKey = process.env.GEMINI_API_KEY;
   const previousFetch = globalThis.fetch;
   process.env.GEMINI_API_KEY = "test-server-key";
@@ -76,21 +73,13 @@ test("includes the configured vocabulary and rejects unsupported generated types
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({
       summary: "Unsupported proposal",
       nodes: [{ id: "behavior", kind: "behavior", name: "Behavior", description: "", attributes: [] }],
-      edges: [],
+      edges: [{ source: "behavior", target: "ghost", relation: "composition", label: "", description: "" }],
     }) }] } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
   try {
-    await assert.rejects(
-      () => proposeMetamodel({
-        ...input,
-        allowedNodeKinds: ["object"],
-        allowedRelationTypes: ["association"],
-      }),
-      (error: unknown) =>
-        error instanceof GeminiMetamodelError &&
-        error.status === 422 &&
-        error.message.includes("not enabled"),
-    );
+    const proposal = await proposeMetamodel({ ...input, allowedNodeKinds: ["object"], allowedRelationTypes: ["association"] });
+    assert.deepEqual(proposal.nodes.map((node) => node.kind), ["behavior"]);
+    assert.deepEqual(proposal.edges.map((edge) => [edge.relation, edge.target]), [["composition", "ghost"]]);
     const prompt = requestBody?.contents?.[0]?.parts?.[0]?.text ?? "";
     assert.match(prompt, /Allowed node kinds: object/);
     assert.match(prompt, /Allowed relationship types: association/);

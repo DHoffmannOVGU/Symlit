@@ -3,14 +3,13 @@
 ## Unreleased
 
 ### Added
-- **A quantity that is not counted is named** (#656): `instances` counts the quantities on compositions and aggregations.
-  A ×12 on an association, as a line drawn in a model without a metamodel is, was left out without a word. The note under
-  the value and Validate now say which one is left out and that a composition would count it. No value changes.
 - **Interfaces between parts** (#217): a ninth kind of type, for ports, plugs and flanges. An interface is an element that
   its part *has*, and relationships run from interface to interface. In a model it is folded into its part until
   unfolded there, so a diagram stays as small as before. A part with an interface that must be connected and is not says
   "1 open"; selected, it lists its interfaces and what fits them, and connects them. New parts come with theirs, by the
   multiplicity in the metamodel. No migration: whether a part is unfolded is kept with its place in the diagram.
+  Formulas, rules, checks, sheets and balance spaces of a part read through to what its interfaces are connected to, each
+  once: a charger's `sum([battery] of "charges")` adds up the buses, though *charges* runs from cable to socket.
 - **Sums count quantities over any relationship** (#316): `instances` in a formula or rule is how many an element
   stands for, from the quantities on the relationships to its wholes: `sum([power] * instances of "cools")` adds up
   116 racks where the rack is drawn once. `own instances` is the formula's own element's number. Validate suggests it
@@ -34,6 +33,9 @@
   `[flow] for "NH3"` reads one, `sum([flow])` all of them. Rules and ranges are checked for each entry.
   The table, sheets, balance spaces, curves, the timeline and CSV, Ecore and XMI exports show one for
   each entry. Stored in `projects.valueLists` (migration 0015), and carried by project files.
+- **A quantity that is not counted is named** (#656): `instances` counts the quantities on compositions and aggregations.
+  A ×12 on an association, as a line drawn in a model without a metamodel is, was left out without a word. The note under
+  the value and Validate now say which one is left out and that a composition would count it. No value changes.
 - **On and off with two levels** (#474): a Stock can switch,
   `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
   off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
@@ -602,25 +604,30 @@
   available under Apache-2.0.
 
 ### Fixed
-- **A model from another tool's Ecore and XMI files goes back to that tool** (#655): exports keep the package's namespace and
-  prefix, its names, the data types of its numbers (`EInt`), its options as written, and give no name to elements whose
-  class has none. Before, the XMI file named a metamodel that only Symlit knew. This holds for files imported from now on.
-  Also, EMF could not read a model with a relationship that has several elements at both of its ends.
 - **Large diagrams and files**: Symlit goes on answering while it lays out a diagram. A layout that takes longer than
   10 seconds is given up with a message, and an import leaves such a diagram in rows. Ecore and XMI files with many
   copies of one relationship are read sooner. Files with very long names repeated very often, patterns whose copies
   hold more than 12 million characters, and reviews of very many copies of a pattern are refused with a message.
 - Updating a diagram takes its own fields only, and an update without any is answered with the diagram as it is.
+- **A model from another tool's Ecore and XMI files goes back to that tool** (#655): exports keep the package's namespace and
+  prefix, its names, the data types of its numbers (`EInt`), its options as written, and give no name to elements whose
+  class has none. Before, the XMI file named a metamodel that only Symlit knew. This holds for files imported from now on.
+  Also, EMF could not read a model with a relationship that has several elements at both of its ends.
 - **How much a model may calculate** has a limit, far above the largest models built so far. Beyond it Validate
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time
   can reach the limit: 50 tanks in a row over 24 steps are calculated, 100 are not.
+- **The AI assistant no longer drops a whole proposal for one bad item** (#386): it is offered only what the metamodel
+  has switched on, and an item that does not fit is marked in the review. It also works in a metamodel that offers no
+  kind of relationship, and says when its key is wrong or a proposal was cut off.
 - **Lists of elements as CSV or Excel** have at most a million cells; a larger one says to export fewer diagrams or JSON.
   Validate also answers sooner in large models where many names are not found.
 - Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
   drawn in the usual colour again.
 - An element from a project file or the API that has a colour or icon of its own, and does not say whether it matches its
   type, keeps them when it is renamed or edited in the panel or the table. It took its type's look.
+- **The AI assistant counts what it adds**: a relationship is only selected while both its elements are, and the
+  row says which one is missing. What is drawn while a proposal is being added stays.
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
 - **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit

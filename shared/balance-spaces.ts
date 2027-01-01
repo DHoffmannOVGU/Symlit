@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isNumericKind } from "./attribute-kinds";
-import { isCalculatedAttribute, RelatedCalculator, type CurvePoint, type GraphAttribute, type GraphElement, type GraphRelationship, type RelatedGraph } from "./related-formula";
+import { topOwners } from "./interface-relationships";
+import { interfacesIn, isCalculatedAttribute, RelatedCalculator, type CurvePoint, type GraphAttribute, type GraphElement, type GraphRelationship, type RelatedGraph } from "./related-formula";
 import { entryAttributeName, unfoldedNamed } from "./value-lists";
 import { secondsOf, TIME_UNIT_KEYS, timeUnitOf, type TimeUnit } from "./time-units";
 import { conversionFactor, parseUnit, sameDimension } from "./unit-algebra";
@@ -20,7 +21,8 @@ import { conversionFactor, parseUnit, sameDimension } from "./unit-algebra";
  * relationship itself, from the element at its outside end, and from the
  * element at its inside end: the first that has an attribute of that name.
  * A stream between two units is an element, so a boundary cut on either side
- * of the stream reads the stream.
+ * of the stream reads the stream. What crosses at an interface crosses at the
+ * part that has it, unless the space holds the interface itself.
  *
  * A balance space may also be looked at over time: a span and the steps it
  * is shown in. Its elements' Stock attributes are then followed over the span
@@ -197,6 +199,8 @@ interface Cut {
   direction: "in" | "out";
   inside: GraphElement;
   outside: GraphElement;
+  /** What can hold the quantity: the relationship, and at each end the element, or its interface that the relationship is drawn at and then the element (#217). */
+  holders: Array<{ readFrom: "relationship" | "outside" | "inside"; holder: { id?: string; attributes?: GraphAttribute[] } }>;
 }
 
 /** The relationships with one end inside the space, each once (a copy shown in several diagrams counts once). */
@@ -206,23 +210,33 @@ function cutsOf(space: BalanceSpace, graph: RelatedGraph): { cuts: Cut[]; member
     .map((id) => byId.get(id))
     .filter((element): element is GraphElement => !!element);
   const inside = new Set(members.map((element) => element.id));
+  // An interface is where the part that has it is, unless the space names it itself.
+  const partOf = topOwners(graph.relationships, interfacesIn(graph));
+  const standsFor = (id: string) => (inside.has(id) ? id : partOf(id));
   const seen = new Set<string>();
   const cuts: Cut[] = [];
   for (const relationship of graph.relationships) {
     if (relationship.kind === "generalization") continue;
-    const sourceIn = inside.has(relationship.source);
-    const targetIn = inside.has(relationship.target);
+    const ends = { source: standsFor(relationship.source), target: standsFor(relationship.target) };
+    const sourceIn = inside.has(ends.source);
+    const targetIn = inside.has(ends.target);
     if (sourceIn === targetIn) continue;
-    const source = byId.get(relationship.source);
-    const target = byId.get(relationship.target);
+    const source = byId.get(ends.source);
+    const target = byId.get(ends.target);
     if (!source || !target) continue;
     const key = relationship.key ?? relationship.id ?? `${relationship.source}>${relationship.name}>${relationship.target}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const at = (end: "source" | "target", readFrom: "outside" | "inside") =>
+      Array.from(new Set([relationship[end], ends[end]])).flatMap((id) => {
+        const holder = byId.get(id);
+        return holder ? [{ readFrom, holder }] : [];
+      });
+    const holders = (from: "source" | "target", to: "source" | "target"): Cut["holders"] => [{ readFrom: "relationship", holder: relationship }, ...at(from, "outside"), ...at(to, "inside")];
     cuts.push(
       targetIn
-        ? { relationship, direction: "in", inside: target, outside: source }
-        : { relationship, direction: "out", inside: source, outside: target },
+        ? { relationship, direction: "in", inside: target, outside: source, holders: holders("source", "target") }
+        : { relationship, direction: "out", inside: source, outside: target, holders: holders("target", "source") },
     );
   }
   return { cuts, members, missing: new Set(space.members).size - members.length };
@@ -252,7 +266,7 @@ function totalUnit(unit: string, heldUnit: string, timeUnit: TimeUnit): { factor
 
 /** A quantity as it is balanced: one with a value for each entry of a list (#473), entry by entry. */
 function entryQuantities(quantity: BalanceQuantity, cuts: Cut[], members: GraphElement[]): BalanceQuantity[] {
-  const attributes = [...cuts.flatMap(({ relationship, inside, outside }) => [relationship, outside, inside]), ...members].flatMap((holder) => holder.attributes ?? []);
+  const attributes = [...cuts.flatMap(({ holders }) => holders.map(({ holder }) => holder)), ...members].flatMap((holder) => holder.attributes ?? []);
   const from = unfoldedNamed(attributes, quantity.attribute);
   if (!from) return [quantity];
   const held = quantity.held;
@@ -304,12 +318,7 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
   };
 
   const read = (cut: Cut, name: string): Pick<BalanceCrossing, "readFrom" | "value" | "unit"> => {
-    const places: Array<[BalanceCrossing["readFrom"], { id?: string; attributes?: GraphAttribute[] }]> = [
-      ["relationship", cut.relationship],
-      ["outside", cut.outside],
-      ["inside", cut.inside],
-    ];
-    for (const [readFrom, holder] of places) {
+    for (const { readFrom, holder } of cut.holders) {
       const attribute = holder.attributes?.find((candidate) => sameName(candidate.name ?? "", name));
       if (!attribute) continue;
       const link = readFrom === "relationship" && holder.id ? calculator.link(holder.id) : undefined;
@@ -422,7 +431,7 @@ export function balanceOf(space: BalanceSpace, graph: RelatedGraph, calculator =
   const counts = new Map<string, { name: string; count: number }>();
   for (const cut of cuts) {
     const names = new Set<string>();
-    for (const holder of [cut.relationship, cut.outside, cut.inside]) {
+    for (const { holder } of cut.holders) {
       for (const attribute of holder.attributes ?? []) {
         const name = (attribute.of?.name ?? attribute.name ?? "").trim();
         if (isNumeric(attribute) && name) names.add(name);
