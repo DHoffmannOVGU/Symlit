@@ -39,6 +39,10 @@ An attribute that a type got after its elements were made has a column too: a va
 the element, and **Add to 7** in the heading adds it to the seven elements of the diagram that lack it.
 Elements without a type share their columns in the same way with the others of their kind: give the first boat a year and a
 price, and the next ones have a cell for each.
+**Make a type of these…** under the rows (or **Make a type of this…** in an element's panel) turns such elements into a
+type of their own, such as Boat: say what they are, untick those that are something else, and the type gets the first
+one's attributes. It is kept in a new metamodel, which the model then uses, or in one it uses already, together with
+the relationships the elements have. They keep their values; undo takes the type off them, and the metamodel stays.
 `Enter` goes to the same column of the next row, `Shift + Enter` to the one before.
 **Add element** under the rows adds one of the type chosen beside it, with its name ready to be typed over, and
 gives it a free place in the diagram (in a metamodel, whose rows are types, it says **Add type**, and **New model
@@ -48,7 +52,8 @@ by keyboard alone: name, `Enter`, `Enter`, next name.
 **Paste rows from a spreadsheet** beside it takes a list out of Excel: copy the rows there, with their headings, and
 paste them. Each row becomes a new element of the type chosen; what is in the diagram already is not changed.
 - A column goes to the attribute its heading names (`mass`, `Mass [g]`), and the choice above each column changes
-  that. Without headings the first column is the name, and the others are the type's attributes in their order.
+  that. An attribute with a value for each entry of a list has a column for each, named as in the table (`content for
+  Protein`) or by the entry alone (`Protein`) when only one attribute has it. Without headings the first column is the name, and the others are the type's attributes in their order.
 - A heading that no attribute has can become a **New attribute** of the elements. Where the elements' type has no
   attributes, it does so by itself.
 - Numbers are read as a number field reads them, also with a unit, which is converted. A cell that cannot be read is

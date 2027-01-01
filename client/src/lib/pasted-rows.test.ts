@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { NodeAttribute } from "@/components/flow/types";
+import type { GraphAttribute } from "@shared/related-formula";
+import { unfoldAttributes } from "@shared/value-lists";
 import { guessColumns, hasHeadings, readCell, readCells, readHeading, readRows } from "./pasted-rows";
 
 const attribute = (id: string, type: NodeAttribute["type"], more: Partial<NodeAttribute> = {}): NodeAttribute => ({ id, name: id, type, value: "", unit: "", ...more });
@@ -70,4 +72,18 @@ test("rows give elements; a row without a name is left out, a cell that cannot b
   assert.deepEqual(rows.elements.map(({ name, values }) => [name, values]), [["Pump", { mass: "3.2" }], ["Tank", { mass: "" }], ["Valve", {}]]);
   assert.equal(rows.nameless, 1);
   assert.deepEqual(rows.problems.map(({ row, column }) => [row, column]), [[2, 1]]);
+});
+
+test("a value for each entry of a list is a column for each, by the table's heading or the entry alone when one attribute has it (#665)", () => {
+  const lists = [{ id: "nutr", name: "Nutrients", entries: [{ id: "prot", name: "Protein" }, { id: "fatt", name: "Fat" }] }];
+  const unfolded = (...attributes: NodeAttribute[]) => unfoldAttributes(attributes as GraphAttribute[], lists) as NodeAttribute[];
+  const content = attribute("content", "number", { unit: "g", per: "nutr" });
+  const dish = unfolded(content, attribute("gone", "number", { per: "none" }));
+  const cells = readCells("Name\tcontent for Protein\tFat [mg]\tgone\nSoup\t3,5\t500\t1");
+  const columns = guessColumns(cells, hasHeadings(cells, dish), dish, true);
+  assert.deepEqual(columns, [{ kind: "name" }, { kind: "attribute", id: "content@prot" }, { kind: "attribute", id: "content@fatt" }, { kind: "none" }]);
+  assert.deepEqual(readRows(cells, true, columns, dish).elements[0].values, { "content@prot": "3.5", "content@fatt": "0.5" });
+  // With two attributes for each nutrient, Fat alone could be either.
+  const both = unfolded(content, attribute("limit", "number", { per: "nutr" }));
+  assert.deepEqual(guessColumns(readCells("Name\tFat\tlimit for Fat\nSoup\t1\t2"), true, both, true), [{ kind: "name" }, { kind: "none" }, { kind: "attribute", id: "limit@fatt" }]);
 });

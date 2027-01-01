@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Check, X } from "lucide-react";
 import type { DiagramNode as Node } from "../types";
+import { isWithoutType } from "@shared/model-validation";
 import { unreadableCheck } from "@shared/requirement-check";
 import { definedFormulaError, definedNote, previewState } from "../related/preview-state";
 
@@ -494,6 +495,13 @@ export function NodeAttributePanel({
     openBalanceSpaces(undefined, { name: label.trim() || stock.name.trim(), members: [node.id], time: firstSpan(stock.formula) });
   };
 
+  /** Applies what is typed, since the type is made of the element as it is in the diagram. */
+  const makeTypeOfThis = () => {
+    if (!node) return;
+    handleSave();
+    dispatchDiagramEvent("make-type-request", { viewId, nodeId: node.id });
+  };
+
   const { requestClose, watch, applyOnEnter, question } = useUnappliedChanges({
     edited: [
       label, description, isAbstract, isSlot, slotLabel, isShared, companions, optionLink, presence, repeat, valuesByOption,
@@ -599,6 +607,18 @@ export function NodeAttributePanel({
                     ))}
                   </SelectContent>
                 </Select>
+                {isPartNode && projectType === "instance" && !isPatternView && isWithoutType({ typeId: nodeTypeId }) ? (
+                  <button
+                    type="button"
+                    className="text-xs text-primary hover:underline disabled:opacity-50"
+                    onClick={makeTypeOfThis}
+                    disabled={hasDerivedFormulaErrors || hasDuplicateAttributeNames}
+                    title="A type of your own, such as Boat, with the attributes this element has"
+                    data-testid="button-make-type"
+                  >
+                    Make a type of this…
+                  </button>
+                ) : null}
               </div>
             </div>
 

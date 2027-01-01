@@ -1,4 +1,5 @@
 import { isCalculatedKind } from "@shared/attribute-kinds";
+import { isWithoutType } from "@shared/model-validation";
 import type { DiagramNode, NodeAttribute } from "../types";
 
 const nameKey = (attribute: Pick<NodeAttribute, "name">) => attribute.name?.trim().toLowerCase() ?? "";
@@ -53,7 +54,7 @@ export function attributesByKind(nodes: DiagramNode[]): (node: DiagramNode) => N
   const kindOf = (node: DiagramNode) => (node.data?.type || "Object").trim().toLowerCase();
   const byKind = new Map<string, Map<string, NodeAttribute>>();
   for (const node of nodes) {
-    if (node.type !== "part" || node.data?.typeId) continue;
+    if (node.type !== "part" || !isWithoutType(node.data)) continue;
     const kind = kindOf(node);
     const known = byKind.get(kind) ?? new Map<string, NodeAttribute>();
     byKind.set(kind, known);

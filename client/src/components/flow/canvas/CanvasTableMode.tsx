@@ -15,6 +15,7 @@ import { columnTotal, totalNotes } from "./table-totals";
 import { useSortedRows } from "./useSortedRows";
 import type { AddElementOptions } from "../hooks/useAddElement";
 import { useAddRows } from "../hooks/useAddRows";
+import { canMakeType } from "../utils/make-type";
 import { PasteRowsDialog } from "./PasteRowsDialog";
 import { useToast } from "@/hooks/use-toast";
 import type { PastedElement } from "@/lib/pasted-rows";
@@ -133,6 +134,8 @@ export interface CanvasTableModeProps {
   onAddRow: (type: string | undefined) => string;
   /** Asks for rows from a spreadsheet, which become elements (#489). */
   onPasteRows?: (type: string | undefined) => void;
+  /** Makes a type of elements that got attributes by hand (#657); undefined when there are none. */
+  onMakeType?: () => void;
   /** Leads from a metamodel to a new model of it. */
   onNewModel: () => void;
   onSelectNode: (id: string) => void;
@@ -384,6 +387,7 @@ function AddRow({
   types,
   onAdd,
   onPaste,
+  onMakeType,
 }: {
   /** What a row is: a type in a metamodel, an element in a model. */
   noun: string;
@@ -392,6 +396,8 @@ function AddRow({
   onAdd: (type: string | undefined) => void;
   /** Asks for rows from a spreadsheet; only a model's elements come that way. */
   onPaste?: (type: string | undefined) => void;
+  /** Makes a type of elements that got attributes by hand (#657); undefined when there are none. */
+  onMakeType?: () => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   // Until one is picked: the type of the last row that has one of these, so that a list goes on as it began.
@@ -421,6 +427,19 @@ function AddRow({
       {onPaste ? (
         <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => onPaste(type)} data-testid="button-table-paste-rows">
           Paste rows from a spreadsheet…
+        </Button>
+      ) : null}
+      {onMakeType ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-8"
+          onClick={onMakeType}
+          title="A type of your own, such as Boat: every new one then starts with the same attributes"
+          data-testid="button-table-make-type"
+        >
+          Make a type of these…
         </Button>
       ) : null}
     </div>
@@ -857,6 +876,7 @@ export function CanvasTableMode({
   newRowTypes,
   onAddRow,
   onPasteRows,
+  onMakeType,
   onNewModel,
   onSelectNode,
   onSelectEdge,
@@ -1037,7 +1057,7 @@ export function CanvasTableMode({
                 </TableBody>
                 {isMetamodel ? null : <TotalsRow rows={filteredNodeTableRows} columns={attributeColumns} before={showTags ? 4 : 3} />}
               </Table>
-              <AddRow noun={noun} rows={elements.rows} types={newRowTypes} onAdd={addRow} onPaste={onPasteRows} />
+              <AddRow noun={noun} rows={elements.rows} types={newRowTypes} onAdd={addRow} onPaste={onPasteRows} onMakeType={onMakeType} />
             </div>
           </CardContent>
         </Card>
@@ -1122,7 +1142,7 @@ export function ConnectedCanvasTableMode(
   > & { onAddElement: (options?: AddElementOptions) => string },
 ) {
   const { onAddElement } = props;
-  const { projectId, viewId, projectType, metamodelSetup, availablePartDefNodes, parentMap, isPatternView } = useDiagramModel();
+  const { projectId, viewId, projectType, metamodelSetup, availablePartDefNodes, parentMap, isPatternView, isExternalNode } = useDiagramModel();
   const { instanceNodeTypeOptions } = props;
   // What can be placed: in a metamodel the kinds, in a model the types that are not abstract.
   const newRowTypes = useMemo(() => {
@@ -1223,8 +1243,9 @@ export function ConnectedCanvasTableMode(
   /** The type chosen beside the button, while rows are asked for. */
   const [pasting, setPasting] = useState<{ type: string | undefined } | null>(null);
   const attributesOf = useCallback(
-    (type: string | undefined) => (type ? attributesForElementOfType(type, availablePartDefNodes, parentMap) : []),
-    [availablePartDefNodes, parentMap],
+    (type: string | undefined) =>
+      type ? (unfoldAttributes(attributesForElementOfType(type, availablePartDefNodes, parentMap) as GraphAttribute[], lists) as NodeAttribute[]) : [],
+    [availablePartDefNodes, lists, parentMap],
   );
   const addPasted = (pasted: PastedElement[], type: string | undefined) => {
     const ids = addRows(pasted, type ? { typeId: type, typeLabel: newRowTypes.find((option) => option.value === type)?.label ?? "" } : undefined);
@@ -1233,6 +1254,12 @@ export function ConnectedCanvasTableMode(
     setPasting(null);
     toast({ title: `${ids.length} ${ids.length === 1 ? "element" : "elements"} added`, description: "Undo takes them back." });
   };
+  // The first that has attributes of its own; the dialog lists those like it.
+  const makeTypeOf = useDiagramStore((state) =>
+    projectType === "instance" && !isPatternView
+      ? state.nodes.find((node) => canMakeType(node, isExternalNode) && (node.data.attributes ?? []).some((attribute) => attribute.name?.trim()))?.id
+      : undefined,
+  );
   return (
     <>
     <CanvasTableMode
@@ -1242,6 +1269,7 @@ export function ConnectedCanvasTableMode(
       newRowTypes={newRowTypes}
       onAddRow={addRow}
       onPasteRows={projectType === "instance" ? (type) => setPasting({ type }) : undefined}
+      onMakeType={makeTypeOf ? () => dispatchDiagramEvent("make-type-request", { viewId, nodeId: makeTypeOf }) : undefined}
       onOpenHelp={() => setHelpDialogOpen(true)}
       elsewhere={elsewhere}
       onNewModel={() => dispatchDiagramEvent("diagram-leave-request", { href: newModelHref(projectId) })}

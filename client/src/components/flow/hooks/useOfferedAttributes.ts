@@ -4,6 +4,7 @@ import type { DiagramNode, NodeAttribute } from "../types";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { attributesByKind } from "../utils/attribute-suggestions";
+import { isWithoutType } from "@shared/model-validation";
 import { useAddToAll, useMissingTypeAttributes } from "./useMissingTypeAttributes";
 
 /**
@@ -19,7 +20,7 @@ export function useOfferedAttributes() {
 
   const offeredTo = useCallback(
     (node: DiagramNode): NodeAttribute[] =>
-      node.type === "part" && !node.data?.typeId && !isExternalNode(node.id)
+      node.type === "part" && isWithoutType(node.data) && !isExternalNode(node.id)
         ? missingFrom(node.data?.attributes ?? [], byKind(node))
         : missingOf(node),
     [byKind, isExternalNode, missingOf],

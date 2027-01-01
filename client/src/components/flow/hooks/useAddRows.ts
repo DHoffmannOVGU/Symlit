@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { dispatchDiagramEvent } from "@/lib/diagram-events";
 import { newNodeId } from "@/lib/ids";
 import type { PastedElement } from "@/lib/pasted-rows";
+import { withValue } from "@shared/value-lists";
 import type { DiagramNode, NodeAttribute, NodeData } from "../types";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
@@ -30,7 +31,7 @@ export function useAddRows() {
         const base: NodeData = { label: row.name, attributes: [], ...(row.description ? { description: row.description } : {}), ...(type ? { type: type.typeLabel, typeId: type.typeId } : {}) };
         const data = type ? startOfType(base, type.typeId, { availablePartDefNodes, parentMap, partDefStyleById }) : base;
         const own = row.own.map((attribute, at): NodeAttribute => ({ id: `attr_${started}_${index}_${at}`, ...attribute }));
-        const filled = (data.attributes ?? []).map((attribute) => (attribute.id in row.values ? { ...attribute, value: row.values[attribute.id] } : attribute));
+        const filled = Object.entries(row.values).reduce((attributes, [id, value]) => withValue(attributes, id, value), data.attributes ?? []);
         return {
           id: newNodeId(),
           type: "part",

@@ -61,6 +61,38 @@ test("rows of a spreadsheet become elements: columns by their headings, what can
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
 });
 
+test("pasted rows fill a value for each entry of a list, under the table's own headings or the entry's name (#665)", async ({ page, request }) => {
+  const types = await createProjectWithViews(request, {
+    name: unique("Food types"), projectType: "metamodel",
+    views: [{
+      name: "Types", edges: [],
+      nodes: [{
+        id: "dish", type: "partdef", position: { x: 0, y: 0 },
+        data: { label: "Dish", type: "Object", attributes: [{ id: "content", name: "content", type: "number", value: "", unit: "g", per: "nutr", values: {} }] },
+      }],
+    }],
+  });
+  const { project: metamodel } = await types.json();
+  await request.patch(`/api/projects/${metamodel.id}`, {
+    data: { valueLists: [{ id: "nutr", name: "Nutrients", entries: [{ id: "prot", name: "Protein" }, { id: "fatt", name: "Fat" }] }] },
+  });
+  const { project, firstViewId } = await (await createProjectWithViews(request, {
+    name: unique("Lunch"), projectType: "instance", referencedMetamodels: [metamodel.id], views: [{ name: "Main", nodes: [], edges: [] }],
+  })).json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await page.getByTestId("button-toolbar-table").click();
+  await page.getByTestId("select-table-add-type").selectOption({ label: "Dish" });
+  await page.getByTestId("button-table-paste-rows").click();
+  await page.getByTestId("input-paste-rows").fill("Name\tcontent for Protein\tFat [mg]\nSoup\t3,5\t500\nBread\t8\t");
+  await expect(page.getByTestId("select-paste-column-1").locator("option:checked")).toHaveText("content for Protein (g)");
+  await page.getByTestId("button-paste-rows-add").click();
+  const value = (name: string, entry: string) => page.locator(`[data-element-name="${name}"]`).getByTestId(`table-attribute-content for ${entry}`).locator("input");
+  await expect(value("Soup", "Protein")).toHaveValue("3.5");
+  await expect(value("Soup", "Fat")).toHaveValue("0.5");
+  await expect(value("Bread", "Protein")).toHaveValue("8");
+  await expect(value("Bread", "Fat")).toHaveValue("");
+});
+
 test("a list pasted into a model without a metamodel brings its columns as attributes", async ({ page, request }) => {
   const { project, firstViewId } = await (await createProjectWithViews(request, { name: unique("Loose parts"), projectType: "instance", views: [{ name: "Main", nodes: [], edges: [] }] })).json();
   await page.goto(`/project/${project.id}/view/${firstViewId}`);

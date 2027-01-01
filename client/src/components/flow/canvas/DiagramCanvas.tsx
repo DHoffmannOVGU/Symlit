@@ -6,6 +6,7 @@ import { HiddenRelationshipsProvider } from "./HiddenRelationships";
 import { SavePatternDialog } from "./SavePatternDialog";
 import { PatternInsertDialog } from "./PatternInsertDialog";
 import { usePatternInsertFlow } from "./usePatternInsertFlow";
+import { MakeTypeDialog } from "./MakeTypeDialog";
 import { PatternUpdateDialog } from "./PatternUpdateDialog";
 import { usePatternUpdateFlow } from "./usePatternUpdateFlow";
 import { useCompanionFlow } from "./useCompanionFlow";
@@ -551,6 +552,7 @@ function FlowInner({
       <SavePatternDialog {...patternCreation} />
       <PatternInsertDialog dialog={patternInsert.dialog} />
       <PatternUpdateDialog dialog={patternUpdate.dialog} />
+      <MakeTypeDialog />
 
       <DiagramHelpDialog
         helpDialogOpen={helpDialogOpen}
