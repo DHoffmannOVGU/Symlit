@@ -35,18 +35,17 @@ test("F2 renames an element on its card; Escape cancels; undo restores", async (
   await page.keyboard.press("Enter");
   await expect(label).toHaveText("Camera");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(page.getByTestId("diagram-save-status")).toContainText("Unsaved changes");
+  await expect(page.getByTestId("diagram-save-status")).toContainText("Saving…");
 
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(label).toHaveText("Sensor");
 });
 
-test("in a narrow window Save stays reachable and the toolbar clears undo/redo", async ({ page, request }) => {
+test("in a narrow window the save state stays in view and the toolbar clears undo/redo", async ({ page, request }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await openDiagram(page, request, "A project with quite a long name to squeeze the header");
 
-  const save = page.getByTestId("button-save-diagram-header");
-  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("diagram-save-status")).toBeInViewport({ ratio: 1 });
 
   const redo = (await page.getByRole("button", { name: "Redo", exact: true }).boundingBox())!;
   const firstTool = (await page.getByTestId("button-toolbar-auto-layout").boundingBox())!;

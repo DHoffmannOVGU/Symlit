@@ -60,6 +60,7 @@ import { CanvasToolbar } from "./CanvasToolbar";
 import { useDiagramLoading } from "../hooks/useDiagramLoading";
 import { useDiagramSaving } from "../hooks/useDiagramSaving";
 import { useAutoSave } from "../hooks/useAutoSave";
+import { useRefreshOnReturn } from "../hooks/useRefreshOnReturn";
 import { useLayoutActions } from "../hooks/useLayoutActions";
 import { useAddElement } from "../hooks/useAddElement";
 import { DiagramStoreProvider, useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
@@ -145,6 +146,7 @@ function FlowInner({
     saveAsync: handleSaveAsync,
     saveRecovered: handleSaveRecovered,
     isSaving,
+    saveFailed,
     isDirty,
     currentSignature,
   } = useDiagramSaving();
@@ -170,7 +172,8 @@ function FlowInner({
   const [fitViewOnMount, setFitViewOnMount] = useState(false);
   const preferences = useDiagramCanvasPreferences();
   const { snapNodesEnabled, showBackgroundDots, alwaysShowAccent, showNodeDescriptions } = preferences;
-  useAutoSave({ enabled: preferences.autoSave, isDirty, isSaving, save: handleSaveAsync });
+  useAutoSave({ isDirty, isSaving, save: handleSaveAsync });
+  useRefreshOnReturn();
   useTutorialModelReporter(isTutorialProject, isDirty);
   const helpDialogOpen = useDiagramStore((state) => state.helpDialogOpen);
   const setHelpDialogOpen = useDiagramStore((state) => state.setHelpDialogOpen);
@@ -210,7 +213,7 @@ function FlowInner({
   } = useCanvasInsertion();
   const patternInsert = usePatternInsertFlow(insertPatternIntoView);
   const patternUpdate = usePatternUpdateFlow();
-  useCompanionFlow({ insertPatternIntoView, saveAsync: handleSaveAsync, isDirty });
+  useCompanionFlow({ insertPatternIntoView, saveAsync: handleSaveAsync });
 
   const {
     toggleModelRules,
@@ -329,6 +332,7 @@ function FlowInner({
     unsavedRules: rulesUnsaved,
     saveRules: saveModelRules,
     isSaving,
+    saveFailed,
     setSuspendFlowLoad,
     handleSaveAsync,
   });

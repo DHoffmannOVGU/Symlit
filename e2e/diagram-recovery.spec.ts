@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { mockLocalSession } from "./support/local-session";
-import { openRelationship } from "./support/tutorial";
+import { openRelationship, saveDiagram } from "./support/tutorial";
 
 const project = {
   id: 1,
@@ -598,8 +598,7 @@ test("renders configured relationship semantics and preserves them after reload"
     }
   }
 
-  await expect(page.getByTestId("button-save-diagram-header")).toBeEnabled();
-  await page.getByTestId("button-save-diagram-header").click();
+  await saveDiagram(page);
   await expect.poll(() => api.getSavedPayload()).not.toBeNull();
 
   const savedEdges = api
@@ -701,7 +700,7 @@ test("inherits configured relationship semantics in a referenced instance model"
     }
   }
 
-  await page.getByTestId("button-save-diagram-header").click();
+  await saveDiagram(page);
   await expect.poll(() => api.getSavedPayload()).not.toBeNull();
   expect(
     api

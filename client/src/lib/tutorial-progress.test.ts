@@ -169,7 +169,7 @@ for (const tutorial of TUTORIALS) {
     assert.ok(ids.includes(tutorial.answerStep), "the step that answers the question exists");
     assert.ok(tutorial.question.endsWith("?") && tutorial.answer.length > 20 && tutorial.summary.length > 60);
     for (const lesson of tutorial.lessons) {
-      assert.ok(lesson.steps.length >= 3, `${lesson.id} is more than a click`);
+      assert.ok(lesson.steps.length >= 2, `${lesson.id} is more than a click`);
       assert.ok(lesson.goal.length > 20 && lesson.why.length > 40, `${lesson.id} says what it is for`);
       if (lesson.question) {
         assert.equal(
@@ -258,23 +258,6 @@ test("a signal only completes its step when the model agrees", () => {
   assert.equal(stepState(progress, step("answer-question")), "open");
   progress = applySignal(progress, "validation-passed", "instance", model("instance", fixed, { rules: [seeded, learners] }));
   assert.equal(stepState(progress, step("answer-question")), "done");
-});
-
-test("a save step counts once the work before it is done and the diagram is saved", () => {
-  let progress = atLesson("define-type");
-  const withCamera = [...startingTypes, element("new", "Camera", "Object")];
-  // Saved early, before the attribute and the relationship exist: that save did not store them.
-  progress = applyModelState(progress, model("metamodel", withCamera, { dirty: false }));
-  assert.equal(stepState(progress, step("save-metamodel")), "open");
-  for (const id of ["add-type", "name-type", "add-attribute", "relate-types"]) progress = skipStep(progress, id);
-  // Unsaved changes, or the untouched metamodel, are not it.
-  progress = applyModelState(progress, model("metamodel", withCamera, { dirty: true }));
-  assert.equal(stepState(progress, step("save-metamodel")), "current");
-  progress = applyModelState(progress, model("metamodel", startingTypes, { dirty: false }));
-  assert.equal(stepState(progress, step("save-metamodel")), "current");
-  // Saved, however the save was started (the button, Ctrl+S, automatic saving): done.
-  progress = applyModelState(progress, model("metamodel", withCamera, { dirty: false }));
-  assert.equal(stepState(progress, step("save-metamodel")), "done");
 });
 
 test("steps only complete in the project they belong to", () => {
@@ -494,7 +477,7 @@ test("PPR: requirement, product, process and resource have to be connected the P
 
   // Requirements: a new one needs a criterion, and a product that has to satisfy it.
   let progress = at("requirements");
-  progress = progressOf.skipStep(P, progressOf.skipStep(P, progress, "relate-satisfies"), "save-metamodel");
+  progress = progressOf.skipStep(P, progress, "relate-satisfies");
   const vague = element("r3", "Mounting angle", "Requirement", { criterion: "", source: "" });
   progress = progressOf.applyModelState(P, progress, model("instance", [...start, vague], { relationships: chain }));
   assert.equal(stateOf(progress, "add-requirement"), "open", "a requirement without a criterion is not captured yet");
@@ -574,14 +557,10 @@ test("PPR: requirement, product, process and resource have to be connected the P
   progress = progressOf.applyModelState(P, progress, complete);
   assert.equal(stateOf(progress, "own-resource"), "done");
   assert.equal(stateOf(progress, "own-trace"), "done");
-  // Only a clean validation answers the question, and the answer is kept by saving.
+  // Only a clean validation answers the question.
   assert.ok(!progressOf.isTutorialFinished(P, progress));
-  progress = progressOf.applySignal(P, progress, "validation-passed", "instance", { ...complete, dirty: true });
+  progress = progressOf.applySignal(P, progress, "validation-passed", "instance", complete);
   assert.equal(stateOf(progress, "own-validate"), "done");
-  progress = progressOf.applyModelState(P, progress, { ...complete, dirty: true });
-  assert.ok(!progressOf.isTutorialFinished(P, progress), "not saved yet");
-  // Saved, before or after validating: the answer is kept.
-  progress = progressOf.applyModelState(P, progress, complete);
   assert.ok(progressOf.isTutorialFinished(P, progress));
 
   // The typical wrong ways do not count.
@@ -888,5 +867,5 @@ test("calc: a lesson-2 step skipped before the rate was renamed can still be don
       }),
     ]),
   ]);
-  for (const id of ["add-rate", "add-machine-cost", "save-first"]) assert.equal(checkOf(id)(renamed), true, id);
+  for (const id of ["add-rate", "add-machine-cost"]) assert.equal(checkOf(id)(renamed), true, id);
 });

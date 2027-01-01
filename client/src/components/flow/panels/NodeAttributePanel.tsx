@@ -931,7 +931,7 @@ export function NodeAttributePanel({
         </SheetFooter>
         {/* Applying changes the diagram on screen; only "Save" in the header writes it. */}
         <p className="pt-2 text-right text-xs text-muted-foreground" data-testid="text-apply-hint">
-          Apply updates the diagram. Use Save in the header to keep it.
+          Apply updates the diagram, which saves itself.
         </p>
       </SheetContent>
       </Sheet>

@@ -182,7 +182,7 @@ test("in a model, the panel chooses among the metamodel's relationships, and the
   await expect.poll(async () => (await drawn(page)).stroke).toBe(RED);
   expect((await drawn(page)).strokeWidth).toBe("4");
   // Drawn only: opening the model changes nothing in it.
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 
   await openRelationship(page);
   const panel = page.getByTestId("edge-attribute-panel");

@@ -67,17 +67,15 @@ Read it aloud: the sum of the mass of everything this trailer "carries".
 
 A trailer is overloaded when its load is above its max load. Symlit can watch for that.
 
-1. Click **Save** at the top right.
+1. On the left click **Model rules**, then **Add rule**.
 
-2. On the left click **Model rules**, then **Add rule**.
+2. Replace **New rule** with `Overloaded`.
 
-3. Replace **New rule** with `Overloaded`.
+3. In the line below the name, type `for Trailer where [load] > [max load]`.
 
-4. In the line below the name, type `for Trailer where [load] > [max load]`.
+4. Next to **Then** choose **report an issue**, and type the message `Too much on this trailer`.
 
-5. Next to **Then** choose **report an issue**, and type the message `Too much on this trailer`.
-
-6. Click **Save** in the panel.
+5. Click **Save** in the panel.
 
 ![The rule Overloaded: for Trailer where load is above max load, report an issue](images/tutorial-load-a-trailer-rule.png)
 
@@ -98,8 +96,6 @@ The vocabulary is done. The trailer you rented and the things you own go into a 
 5. Drag from the right circle of *Rented trailer* to *Piano*. Symlit suggests **carries**, because that is what your metamodel allows between the two. Click the tick to accept.
 
 6. Do the same for the other things: `Washing machine` with `75`, `Wardrobe` with `140` and `Books` with `180`.
-
-7. Click **Save** at the top right.
 
 ![Rented trailer with four arrows to Piano, Washing machine, Wardrobe and Books](images/tutorial-load-a-trailer-model.png)
 
@@ -125,7 +121,7 @@ The piano has to come along. Books are easy to split: a third of them can go by 
 
 ![The table of elements: Rented trailer has a max load of 600 and a load of 565](images/tutorial-load-a-trailer-table.png)
 
-2. Click **Save**, go back to **Diagram** and click **Validate** again.
+2. Go back to **Diagram** and click **Validate** again.
 
 **You should see:** No issues in this diagram. The trailer can take everything but a third of the books.
 

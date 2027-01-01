@@ -1,6 +1,6 @@
 import { useToast } from "@/hooks/use-toast";
 import { emitTutorialSignal } from "@/lib/tutorial-signals";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useRef, useState, useEffect } from "react";
 import { useRoute, Redirect, Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -17,7 +17,7 @@ import { lazyNamed, MountWhenOpened } from "@/lib/lazy";
 
 // Loads when first opened (it brings the form library).
 const EditViewDialog = lazyNamed(() => import("@/components/layout/EditViewDialog"), "EditViewDialog");
-import { Layers, Loader2, Plus, ArrowRight, Settings2, Save, Check } from "lucide-react";
+import { Layers, Loader2, Plus, ArrowRight, Settings2, Check, CircleAlert } from "lucide-react";
 import {
   SidebarProvider,
   SidebarTrigger,
@@ -101,6 +101,7 @@ export default function ProjectView() {
   const [activeDiagramDirtyState, setActiveDiagramDirtyState] = useState(false);
   const [hasUnsavedRules, setHasUnsavedRules] = useState(false);
   const [activeDiagramSaveState, setActiveDiagramSaveState] = useState(false);
+  const [diagramSaveFailed, setDiagramSaveFailed] = useState(false);
   // The modeling timeline's marker: null in the present, a step (or 0, the start) while looking back.
   const [timelineMarker, setTimelineMarker] = useState<TimelineMarker>(null);
   const { data: timeline } = useTimeline(projectId);
@@ -135,6 +136,7 @@ export default function ProjectView() {
       setActiveDiagramDirtyState(false);
       setHasUnsavedRules(false);
       setActiveDiagramSaveState(false);
+      setDiagramSaveFailed(false);
       return;
     }
 
@@ -151,6 +153,7 @@ export default function ProjectView() {
       (detail) => {
         if (detail.viewId !== viewId) return;
         setActiveDiagramSaveState(detail.isSaving);
+        setDiagramSaveFailed(detail.saveFailed);
       },
     );
     return () => {
@@ -182,20 +185,45 @@ export default function ProjectView() {
     setTimelineMarker(null);
   }, [projectId]);
 
+  /** Where the timeline's marker goes once the diagram is saved; undefined while nothing waits. */
+  const [waitingMarker, setWaitingMarker] = useState<TimelineMarker | undefined>(undefined);
+  const savingForMarker = useRef(false);
+  useEffect(() => {
+    if (waitingMarker === undefined) return;
+    if (activeDiagramSaveState) {
+      savingForMarker.current = true;
+      return;
+    }
+    if (!activeDiagramDirtyState) {
+      setTimelineMarker(waitingMarker);
+      setWaitingMarker(undefined);
+    } else if (savingForMarker.current && diagramSaveFailed) {
+      // Said where the save failed; the changes stay in view.
+      setWaitingMarker(undefined);
+    }
+  }, [activeDiagramDirtyState, activeDiagramSaveState, diagramSaveFailed, waitingMarker]);
+
   /**
    * Moves the timeline's marker. Looking back replaces the editor with a
-   * read-only view of the diagram, so unsaved changes have to be saved first:
-   * they would otherwise be gone when coming back to now.
+   * read-only view of the diagram, so its changes are saved first: they would
+   * otherwise be gone when coming back to now.
    */
   const handleTimelineMarkerChange = useCallback(
     (marker: TimelineMarker) => {
-      if (marker !== null && viewId && (activeDiagramDirtyState || hasUnsavedRules || activeDiagramSaveState)) {
+      if (marker !== null && viewId && hasUnsavedRules) {
         toast({
-          title: "Save your changes first",
-          description: `The timeline shows saved states. Save the ${hasUnsavedRules ? "model rules" : "diagram"}, then look back.`,
+          title: "Save the model rules first",
+          description: "The timeline shows saved states. Save the model rules, then look back.",
         });
         return;
       }
+      if (marker !== null && viewId && (activeDiagramDirtyState || activeDiagramSaveState)) {
+        savingForMarker.current = false;
+        setWaitingMarker(marker);
+        dispatchDiagramEvent("diagram-save-request", { viewId });
+        return;
+      }
+      setWaitingMarker(undefined);
       setTimelineMarker(marker);
     },
     [activeDiagramDirtyState, activeDiagramSaveState, hasUnsavedRules, toast, viewId],
@@ -205,8 +233,6 @@ export default function ProjectView() {
     if (!viewId) return;
     dispatchDiagramEvent("diagram-save-request", { viewId });
   };
-
-  const saveShortcut = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "\u2318S" : "Ctrl+S";
 
   // Auth check
   if (authLoading) return null;
@@ -346,7 +372,7 @@ export default function ProjectView() {
         <SidebarInset className="flex flex-col flex-1 overflow-hidden">
           <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 bg-card sticky top-0 z-10">
             <SidebarTrigger className="-ml-1" />
-            {/* When space runs out the names on the left shrink; Save on the right always stays in view. */}
+            {/* When space runs out the names on the left shrink; the save state on the right always stays in view. */}
             <div className="flex min-w-0 flex-1 items-center justify-between gap-4">
               <div className="flex min-w-0 items-center gap-2 overflow-hidden">
                 <span className="min-w-0 shrink text-sm font-semibold truncate max-w-[150px] md:max-w-[300px]">
@@ -378,7 +404,7 @@ export default function ProjectView() {
                       onSelectionChange={handleMetamodelChange}
                       unavailableMetamodelIds={unavailableMetamodelIds}
                       onNewMetamodel={() => {
-                        // Unsaved changes are asked about first; it can be chosen here once it is there.
+                        // Unsaved model rules are asked about first; it can be chosen here once it is there.
                         if (activeDiagramDirtyState || hasUnsavedRules) dispatchDiagramEvent("diagram-leave-request", { href: NEW_METAMODEL_HREF });
                         else setLocation(NEW_METAMODEL_HREF);
                       }}
@@ -388,22 +414,22 @@ export default function ProjectView() {
                 )}
 
                 {viewId && (
+                  // The diagram saves itself (#90): how it stands, and a way on when it did not work.
                   <div className="order-last flex items-center gap-3">
                     <span
                       className="flex items-center gap-1.5 text-xs text-muted-foreground"
-                      aria-live="polite"
                       data-testid="diagram-save-status"
                     >
                       {/* Narrow windows keep the mark and drop the words (still read to screen readers). */}
-                      {activeDiagramSaveState ? (
+                      {diagramSaveFailed && !activeDiagramSaveState ? (
+                        <span className="flex items-center gap-1.5 font-medium text-destructive" role="alert">
+                          <CircleAlert className="h-3.5 w-3.5" />
+                          Not saved
+                        </span>
+                      ) : activeDiagramSaveState || activeDiagramDirtyState ? (
                         <>
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           <span className="sr-only xl:not-sr-only">Saving…</span>
-                        </>
-                      ) : activeDiagramDirtyState ? (
-                        <>
-                          <span className="h-2 w-2 rounded-full bg-amber-500" />
-                          <span className="sr-only xl:not-sr-only">Unsaved changes</span>
                         </>
                       ) : (
                         <>
@@ -412,17 +438,11 @@ export default function ProjectView() {
                         </>
                       )}
                     </span>
-                    <Button
-                      onClick={handleSaveDiagram}
-                      disabled={activeDiagramSaveState || !activeDiagramDirtyState}
-                      variant={activeDiagramDirtyState || activeDiagramSaveState ? "default" : "outline"}
-                      className="gap-2"
-                      data-testid="button-save-diagram-header"
-                      title={activeDiagramDirtyState ? `Save the diagram (${saveShortcut})` : "Nothing to save"}
-                    >
-                      <Save className="h-4 w-4" />
-                      Save
-                    </Button>
+                    {diagramSaveFailed && !activeDiagramSaveState && (
+                      <Button size="sm" onClick={handleSaveDiagram} data-testid="button-save-again">
+                        Try again
+                      </Button>
+                    )}
                   </div>
                 )}
 

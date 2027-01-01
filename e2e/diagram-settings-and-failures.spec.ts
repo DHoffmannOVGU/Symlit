@@ -102,7 +102,7 @@ test("deleting a diagram asks first, removes only that diagram and leaves it", a
   await expect(page.getByTestId(`button-toggle-view-elements-${spareId}`)).toBeVisible();
 });
 
-test("deleting another diagram leaves the open one as it is, with its unsaved changes", async ({ page, request }) => {
+test("deleting another diagram leaves the open one as it is, with its latest changes", async ({ page, request }) => {
   const { project, mainId, spareId } = await twoDiagrams(request, "Delete another diagram");
   await page.goto(`/project/${project.id}/view/${mainId}`);
   const cards = page.locator(".react-flow__node");
@@ -110,7 +110,6 @@ test("deleting another diagram leaves the open one as it is, with its unsaved ch
   await page.keyboard.press("ControlOrMeta+c");
   await page.keyboard.press("ControlOrMeta+v");
   await expect(cards).toHaveCount(2);
-  await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
 
   await openDiagramSettings(page, spareId);
   await page.getByTestId("button-delete-view-trigger").click();
@@ -120,10 +119,6 @@ test("deleting another diagram leaves the open one as it is, with its unsaved ch
 
   await expect(page).toHaveURL(new RegExp(`/project/${project.id}/view/${mainId}$`));
   await expect(cards).toHaveCount(2);
-  await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
-
-  // They can still be saved.
-  await page.getByTestId("button-save-diagram-header").click();
   await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
   const flow = await (await request.get(`/api/views/${mainId}/flow`)).json();
   expect(flow.nodes).toHaveLength(2);

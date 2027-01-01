@@ -479,6 +479,10 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **The diagram saves itself** (#90, #75): the **Save** button, the setting *Save automatically* and the question on leaving are gone.
+  Saving runs in the background a moment after each change, and at once on leaving, with `Ctrl/Cmd + S`, and before a sheet, a balance or an
+  export reads the model. The top right shows how it stands; **Not saved** comes with **Try again**. Going back to a tab shows
+  what another one saved, so two tabs taking turns no longer ask which version to keep. The tutorials have no Save steps any more.
 - **Rules in large models**: when a model has more rules and comparisons than can be calculated, Validate says that
   the rules were not checked for every element. Before, those rules were left out without a word. Validate also
   answers sooner for such models, and the unit hints for rules take less work.

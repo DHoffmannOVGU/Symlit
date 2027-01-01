@@ -52,7 +52,7 @@ documentation: `docs/wiki/Timeline.md`.
   was. A closed session left without steps is removed in the same transaction.
 - **Looking back replaces the editor.** While the marker is moved back, `ProjectView` renders
   `TimelinePreviewCanvas` (its own diagram store, nothing editable) instead of `DiagramCanvas`,
-  and asks for unsaved changes to be saved first. The editor remounts from the stored diagram on
+  once the latest changes are saved. The editor remounts from the stored diagram on
   return, so there is no hidden editor that keyboard shortcuts could still reach.
 
 **Not done (yet):** exporting a timeline with a project file; pruning old steps; steps for

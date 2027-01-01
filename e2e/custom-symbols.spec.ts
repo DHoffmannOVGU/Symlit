@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { createProjectWithViews } from "./support/create-project";
 
 // Full-stack: a type gets an icon from the full icon search and then a symbol
@@ -15,11 +16,6 @@ async function openStyling(page: Page, label: string) {
   await page.locator(".react-flow__node", { hasText: label }).dblclick();
   await expect(page.getByTestId("node-attribute-panel")).toBeVisible();
   await page.getByRole("tab", { name: "Styling" }).click();
-}
-
-async function saveDiagram(page: Page) {
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
 }
 
 test("a type takes any icon by search or an uploaded symbol, and its elements show it", async ({ page, request }) => {

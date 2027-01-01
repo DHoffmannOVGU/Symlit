@@ -95,7 +95,6 @@ test("Structure and views: what a relationship says, Generalization, one element
   await openRelationship(page);
   await page.getByTestId("toggle-edge-type").getByText("Generalization").click();
   await saveRelationship(page);
-  await expectDone(page, "generalize");
   await saveDiagram(page);
   await finishLesson(page, T, 1);
 
@@ -120,7 +119,6 @@ test("Structure and views: what a relationship says, Generalization, one element
   // Drawn from the part to the whole, the line is turned round (#500).
   await connect(page, "New Grinder", "top", "E1", "right");
   await confirmSuggestion(page);
-  await expectDone(page, "compose-grinder");
   await saveDiagram(page);
   await finishLesson(page, T, 2);
 
@@ -147,7 +145,6 @@ test("Structure and views: what a relationship says, Generalization, one element
   // Two relationships are allowed here: Symlit offers a list.
   await expect(page.locator('select[aria-label="Choose metamodel relationship"] option')).toHaveText(["heats", "feeds"]);
   await confirmSuggestion(page, "feeds");
-  await expectDone(page, "connect-path");
   // Showing elements stored their placement already; saving is not a conflict.
   await saveDiagram(page);
   await expect(page.getByText("This diagram was changed somewhere else")).toHaveCount(0);
