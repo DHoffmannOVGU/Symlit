@@ -20,10 +20,26 @@ export function useTimeline(projectId: number) {
  */
 export function useTimelineFlow(projectId: number, viewId: number | undefined, marker: TimelineMarker, latestStepId: number) {
   return useQuery({
-    queryKey: [api.timeline.flow.path, projectId, viewId, marker, latestStepId],
-    queryFn: async () => apiCall(api.timeline.flow, { params: { projectId, viewId: viewId!, step: marker! } }),
+    ...timelineFlowQuery(projectId, viewId, marker, latestStepId),
     enabled: !!projectId && !!viewId && marker !== null,
+    // While the next step loads, the step before stays on screen: the canvas
+    // is not taken down and built again, only what changed appears or goes.
+    // Not across diagrams: another diagram's earlier state would be wrong.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === projectId && previousQuery?.queryKey[2] === viewId ? previous : undefined,
   });
+}
+
+function timelineFlowQuery(projectId: number, viewId: number | undefined, marker: TimelineMarker, latestStepId: number) {
+  return {
+    queryKey: [api.timeline.flow.path, projectId, viewId, marker, latestStepId] as const,
+    queryFn: async () => apiCall(api.timeline.flow, { params: { projectId, viewId: viewId!, step: marker! } }),
+  };
+}
+
+/** Loads a step ahead of time, so that stepping onto it shows it at once. */
+export function prefetchTimelineFlow(queryClient: QueryClient, projectId: number, viewId: number, marker: number, latestStepId: number) {
+  return queryClient.prefetchQuery(timelineFlowQuery(projectId, viewId, marker, latestStepId));
 }
 
 /** The steps changed (a save, a new or deleted diagram, a placed element). */
