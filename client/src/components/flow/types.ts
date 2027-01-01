@@ -38,6 +38,8 @@ export interface NodeAttribute {
     nodeId: string;
     attrId: string;
   };
+  /** On an attribute read from another tool's Ecore file: its data type there, such as EInt (shared/ecore-types.ts). */
+  ecoreType?: string;
   /** On a type: no two elements of the type may share a value; Validate checks it (#190). */
   unique?: boolean;
 }

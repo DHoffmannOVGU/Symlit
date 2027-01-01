@@ -13,11 +13,12 @@ import {
   type Diagram,
   type DrawnRelationship,
 } from "./ecore-details";
-import { ROOT_CLASS, SYMLIT_SOURCE } from "./ecore-export";
+import { OTHER_ROOT_CLASS, ROOT_CLASS, SYMLIT_SOURCE } from "./ecore-export";
+import { isFreePrefix, keptDataType, SYMLIT_NAMESPACE } from "./ecore-types";
 import { ELEMENT_STYLE_KEYS } from "./element-style";
 import { readProjectSymbols } from "./symbols";
 import { ImportWork } from "./import-limits";
-import { isMagicRelationType, metamodelSetupSchema } from "./metamodel-setup";
+import { isMagicRelationType, metamodelSetupSchema, openMetamodelSetup } from "./metamodel-setup";
 import { getModelRuleNodeTarget } from "./model-rules";
 import { projectFileSchema, type ProjectFileInput } from "./project-file";
 import { parseRuleCondition } from "./rule-text";
@@ -245,7 +246,7 @@ function readModel(ecore: string, work: ImportWork): Model {
       operations += childrenNamed(classifier, "eOperations").length;
       const details = annotationOf(classifier, SYMLIT_SOURCE.type);
       const isLink = annotationOf(classifier, SYMLIT_SOURCE.link) !== null;
-      const isRoot = pkg.path === "" && name === ROOT_CLASS && details === null && !isLink && hasOnlyNameAndDescription(classifier);
+      const isRoot = pkg.path === "" && (name === ROOT_CLASS || name === OTHER_ROOT_CLASS) && details === null && !isLink && hasOnlyNameAndDescription(classifier);
       classes.set(path, {
         element: classifier,
         pkg,
@@ -339,6 +340,8 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo, work
   if (isCheckKind(type)) raw.value = "";
   if (details.checkRelationship) raw.checks = { relationship: details.checkRelationship, direction: details.checkDirection === "incoming" ? "incoming" : "outgoing" };
   if (enumInfo) raw.options = enumInfo.literals.map((literal) => literal.original);
+  const kept = keptDataType(dataType, type);
+  if (kept) raw.ecoreType = kept;
   if (details.unique === "true") raw.unique = true;
   const range = canHaveRange(type) ? cleanRange(parseJson(details.range)) : undefined;
   if (range) raw.range = range;
@@ -390,6 +393,10 @@ function build(ecore: string, work: ImportWork): Built {
   for (const pkg of model.packages) {
     const kept = (source: string) => annotationsOf(pkg.element, source).map((entry) => parseJson(detailsOf(entry).json)).filter((entry) => entry !== undefined);
     const setup = metamodelSetupSchema.safeParse(parseJson(annotationOf(pkg.element, SYMLIT_SOURCE.metamodel)?.setup));
+    const { nsURI } = pkg;
+    const nsPrefix = pkg.element.attributes.nsPrefix ?? "";
+    // The namespace of another tool's file, for exports (#655).
+    const origin = nsURI && nsURI.length <= 2000 && !nsURI.startsWith(SYMLIT_NAMESPACE) ? { nsURI, nsPrefix: isFreePrefix(nsPrefix) && nsPrefix.length <= 200 ? nsPrefix : "" } : undefined;
     const patterns = patternsSchema.safeParse(kept(SYMLIT_SOURCE.pattern));
     if (!patterns.success) model.notes.push(`The patterns of "${pkg.original}" cannot be read and were left out.`);
     projects.set(pkg.key, {
@@ -400,7 +407,7 @@ function build(ecore: string, work: ImportWork): Built {
         description: pkg.description ?? null,
         projectType: "metamodel",
         referencedMetamodels: [],
-        ...(setup.success ? { metamodelSetup: setup.data } : {}),
+        ...(origin ? { metamodelSetup: { ...(setup.success ? setup.data : openMetamodelSetup()), ecore: origin } } : setup.success ? { metamodelSetup: setup.data } : {}),
         sheets: kept(SYMLIT_SOURCE.sheet),
         valueLists: kept(SYMLIT_SOURCE.valueList),
         symbols: readProjectSymbols(
@@ -463,6 +470,7 @@ function build(ecore: string, work: ImportWork): Built {
     }
     if (info.element.attributes.abstract === "true" || info.element.attributes.interface === "true") data.abstract = true;
     const isOther = Object.keys(details).length === 0;
+    if (isOther) data.ecore = { features: featuresOf(info.element, "EAttribute").filter(isNameOfElement).map((feature) => feature.attributes.name) };
     const read = featuresOf(info.element, "EAttribute").filter((feature) => !isOther || !isNameOfElement(feature)).map((feature) => readAttribute(model, feature, info, work));
     attributes.set(path, read);
     const own = read.map((attribute) => attribute.raw);
@@ -1024,7 +1032,7 @@ export function xmiToProjectFile(
 
   /** The values an object holds for the attributes its class (at `classPath`) defines. */
   const valuesOf = (element: XmlElement, classPath: string) =>
-    (built.attributes.get(classPath) ?? []).map((attribute): { raw: Rec; value: string; isId?: boolean } => {
+    (built.attributes.get(classPath) ?? []).map((attribute): { raw: Rec; value: string; isId?: boolean; unsaid?: boolean } => {
       // Its children are looked through for each attribute, and each value is a copy to keep.
       work.spend(5 + element.children.length);
       const raw = attribute.raw;
@@ -1053,7 +1061,7 @@ export function xmiToProjectFile(
         else if (raw.type === "date") value = written.replace(/T00:00:00(\.0+)?(Z|[+-]\d\d:?\d\d)?$/, "");
         else value = written;
       }
-      return { raw, value, isId: attribute.isId };
+      return { raw, value, isId: attribute.isId, unsaid: written === undefined };
     });
   /** Relationship values: objects of a link class, put on their relationship once it is read (#64). */
   const linkObjects: Array<{ id: string; relationship: string; source: string; target: string; values: Rec[] }> = [];
@@ -1095,7 +1103,7 @@ export function xmiToProjectFile(
     const written = (name: string) => element.attributes[name] ?? childrenNamed(element, name)[0]?.text;
     const note = recordOf(parseJson(Object.hasOwn(ownElements, id) ? ownElements[id] : undefined));
     const own = readOwnAttributes(recordOf(note.own));
-    const data: Rec = { inheritStyle: true, ...recordOf(note.data), label: written("name") ?? "" };
+    const data: Rec = { inheritStyle: true, ...recordOf(note.data), label: written("name") ?? recordOf(note.data).label ?? "" };
     if (written("description")) data.description = written("description");
     if (info && path) {
       data.type = info.label;
@@ -1111,7 +1119,9 @@ export function xmiToProjectFile(
         const ofClass = valuesOf(element, classPath);
         for (const { value, isId } of ofClass) if (isId && value && !idByKey.has(value)) idByKey.set(value, id);
         if (!data.label && Object.keys(info.details).length === 0) data.label = labelFor(ofClass, info.label);
-        for (const { raw, value } of ofClass) {
+        for (const { raw, value: read, unsaid } of ofClass) {
+          // A value the attribute cannot hold in Ecore is in the annotation, and is no default (#655).
+          const value = unsaid && typeof own.changed?.[String(raw.id)]?.value === "string" ? "" : read;
           if ((raw.id !== undefined && ids.has(raw.id)) || names.has(nameKey(raw))) continue;
           ids.add(raw.id);
           names.add(nameKey(raw));

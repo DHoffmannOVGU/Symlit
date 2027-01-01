@@ -324,6 +324,8 @@ export const metamodelSetupSchema = z.object({
   relationTypes: z
     .array(z.enum(magicRelationTypeEnum))
     .max(magicRelationTypeEnum.length),
+  /** The Ecore package it was imported from: exports keep its namespace, so that the program it came from reads them (#655). */
+  ecore: z.object({ nsURI: z.string().min(1).max(2000), nsPrefix: z.string().max(200).default("") }).optional().catch(undefined),
 });
 
 export type MetamodelSetup = z.infer<typeof metamodelSetupSchema>;
@@ -357,6 +359,15 @@ export function normalizeMetamodelSetup(
     relationTypes,
   };
 }
+
+/** The setup that offers what a metamodel without one does. */
+export const openMetamodelSetup = (): MetamodelSetup => ({
+  version: 1,
+  purpose: "custom",
+  description: "",
+  nodeTypes: getConfiguredMagicNodeTypes(null),
+  relationTypes: getConfiguredMagicRelationTypes(null),
+});
 
 export function getConfiguredMagicNodeTypes(
   setup: MetamodelSetup | null | undefined,

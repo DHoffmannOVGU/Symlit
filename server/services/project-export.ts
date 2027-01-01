@@ -6,7 +6,7 @@ import type { ProjectExportOptions } from "@shared/routes";
 import { readBalanceSpaces } from "@shared/balance-spaces";
 import { displayEntryNames, withCalculatedValues, type GraphAttribute } from "@shared/related-formula";
 import { storage } from "../storage";
-import { metamodelNsURI, metamodelToEcore, modelToXmi, type EcoreSourceProject } from "@shared/ecore-export";
+import { namespacesOf, metamodelToEcore, modelToXmi, SYMLIT_SOURCE, type EcoreSourceProject } from "@shared/ecore-export";
 import { ImportWork } from "@shared/import-limits";
 import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile, type ImportedFile } from "@shared/ecore-import";
 import type { ProjectFileInput } from "@shared/project-file";
@@ -405,7 +405,13 @@ export async function readEcoreImport(
   if (!input.xmi) return withLayout(ecoreToProjectFile(input.ecore!));
   const namespaces = new Set(xmiNamespaces(input.xmi));
   const candidates = (await storage.getProjectsByUser(userId)).filter(
-    (project) => project.projectType === "metamodel" && namespaces.has(metamodelNsURI(project.name)),
+    (project) => {
+      if (project.projectType !== "metamodel") return false;
+      const { own, byName } = namespacesOf(project);
+      // Another tool's Ecore file given with the model is read: it can be newer than the metamodel here.
+      if (own && namespaces.has(own)) return !input.ecore || input.ecore.includes(SYMLIT_SOURCE.metamodel);
+      return namespaces.has(byName);
+    },
   );
   const work = new ImportWork((message) => new EcoreImportError(message));
   for (const candidate of candidates) {

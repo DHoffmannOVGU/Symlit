@@ -12,7 +12,7 @@ import { isCalculatedKind } from "./attribute-kinds";
 import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
 import { findDivisor, NoDivisorError } from "./divisor";
-import { leadsToPart, metaRelationIdOf, quantityLabel } from "./relationships";
+import { leadsToPart, metaRelationIdOf, quantityLabel, relationshipQuantity } from "./relationships";
 import { partRelationships, type InterfaceSource } from "./interface-relationships";
 import { INTERFACE_KIND, interfaceTypeIds } from "./interfaces";
 import { relationshipKey } from "./relationship-copies";
@@ -574,9 +574,15 @@ export interface AggregateExplanation {
   leftOut: number;
   /** Related elements without the attribute it adds up. */
   without: number;
+  /** A quantity that `instances` leaves out, in words (#656). */
+  uncounted?: string;
   /** For `share` (#209): the routes it followed, those that count most first. */
   routes?: RouteExplanation;
 }
+
+/** What `instances` leaves out, and what to do about it. */
+export const uncountedText = ({ quantity, whole, part, kind }: { quantity: number; whole: string; part: string; kind: string }) =>
+  `${quantityLabel(quantity)} from ${whole} to ${part} is not counted, because the relationship is ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}. If ${part} is a part of ${whole}, make it a composition`;
 
 /** One route `share` followed: the elements on it, its total, and how much it counts (0 to 1). */
 export interface ExplainedRoute {
@@ -1188,6 +1194,50 @@ export class RelatedCalculator {
       return result;
     };
     return count(elementId).count;
+  }
+
+  private readonly uncountedAbove = new Map<string, GraphRelationship[]>();
+
+  /**
+   * A quantity on the way up from an element that `instancesOf` leaves out,
+   * because its relationship does not lead from a whole to a part (#656):
+   * "House to Room ×12" drawn as an association. Where a composition or
+   * aggregation already gives an element its whole, another relationship's
+   * quantity is about something else ("cools" ×116). `reader` is the element
+   * whose formula it is: the quantities on its own relationships are there for it to read.
+   */
+  uncountedQuantity(elementId: string, reader?: string): { quantity: number; whole: string; part: string; kind: string } | undefined {
+    let found = this.uncountedAbove.get(elementId);
+    if (!found) {
+      found = [];
+      const seen = new Set([elementId]);
+      const queue = [elementId];
+      for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+        const into = (this.incoming.get(id) ?? []).filter((relationship) => this.elements.has(relationship.source));
+        this.work.spend(1 + into.length / 10);
+        const wholes = into.filter(leadsToPart);
+        const uncounted = wholes.length > 0 ? [] : into.filter(
+          // What a part is connected to by its interfaces (#217) is no whole of it.
+          (relationship) => !this.drawnAs.has(relationship) && (relationshipQuantity(relationship) ?? 1) > 1,
+        );
+        found.push(...uncounted);
+        for (const { source } of [...wholes, ...uncounted]) {
+          if (seen.has(source)) continue;
+          seen.add(source);
+          queue.push(source);
+        }
+      }
+      this.uncountedAbove.set(elementId, found);
+    }
+    const relationship = found.find((one) => one.source !== reader);
+    if (!relationship) return undefined;
+    const nameOf = (id: string) => this.elements.get(id)?.name || "an element";
+    return {
+      quantity: relationshipQuantity(relationship)!,
+      whole: nameOf(relationship.source),
+      part: nameOf(relationship.target),
+      kind: relationship.kind || "association",
+    };
   }
 
   /** The value of an attribute of an element: entered, or calculated. Throws when there is none. */
@@ -2034,6 +2084,8 @@ export class RelatedCalculator {
     const values: FormulaValue[] = [];
     // Where it counts, the editor shows how many each stands for.
     const shows = this.countsInstances(node);
+    const uncounted = shows ? matching.map((candidate) => this.uncountedQuantity(candidate.id, frame.own.id)).find(Boolean) : undefined;
+    if (uncounted) explanation.uncounted = uncountedText(uncounted);
     // The first related element without a value, which list and only left out.
     let gap: unknown = null;
     for (const candidate of matching) {

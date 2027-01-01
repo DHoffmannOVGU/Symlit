@@ -47,6 +47,9 @@
   `[flow] for "NH3"` reads one, `sum([flow])` all of them. Rules and ranges are checked for each entry.
   The table, sheets, balance spaces, curves, the timeline and CSV, Ecore and XMI exports show one for
   each entry. Stored in `projects.valueLists` (migration 0015), and carried by project files.
+- **A quantity that is not counted is named** (#656): `instances` counts the quantities on compositions and aggregations.
+  A ×12 on an association, as a line drawn in a model without a metamodel is, was left out without a word. The note under
+  the value and Validate now say which one is left out and that a composition would count it. No value changes.
 - **On and off with two levels** (#474): a Stock can switch,
   `starts off turns on when [level] < 20 turns off when [level] > 80`. It is 1 while on and 0 while
   off, keeps its state in between, and turns at exactly the moment its condition begins to hold.
@@ -630,6 +633,10 @@
   copies of one relationship are read sooner. Files with very long names repeated very often, patterns whose copies
   hold more than 12 million characters, and reviews of very many copies of a pattern are refused with a message.
 - Updating a diagram takes its own fields only, and an update without any is answered with the diagram as it is.
+- **A model from another tool's Ecore and XMI files goes back to that tool** (#655): exports keep the package's namespace and
+  prefix, its names, the data types of its numbers (`EInt`), its options as written, and give no name to elements whose
+  class has none. Before, the XMI file named a metamodel that only Symlit knew. This holds for files imported from now on.
+  Also, EMF could not read a model with a relationship that has several elements at both of its ends.
 - **How much a model may calculate** has a limit, far above the largest models built so far. Beyond it Validate
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time
