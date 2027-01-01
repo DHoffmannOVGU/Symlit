@@ -298,7 +298,7 @@ export async function projectRuleGraph(
   const graph = { ...graphFromFlows(data.views), spaces: readBalanceSpaces(data.project.balanceSpaces) };
   if (project.projectType === "instance") {
     const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? [], data.project.valueLists);
-    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
+    return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists, knowledge.interfaceTypes);
   }
   const own = metamodelRelationsOf(graph);
   return linkRelationships(graph, own.relations, own.parentMap, own.typeNames, own.sameAs, await valueListsOf(project));
@@ -445,6 +445,7 @@ async function viewIssues(viewId: number, options: { wholeModelChecks?: boolean;
             knowledge.typeNames,
             knowledge.sameAs,
             knowledge.lists,
+            knowledge.interfaceTypes,
           );
         })();
   const rules = project.projectType === "instance" ? [...modelRules, ...ownRules] : modelRules;

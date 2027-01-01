@@ -8,6 +8,8 @@
   unfolded there, so a diagram stays as small as before. A part with an interface that must be connected and is not says
   "1 open"; selected, it lists its interfaces and what fits them, and connects them. New parts come with theirs, by the
   multiplicity in the metamodel. No migration: whether a part is unfolded is kept with its place in the diagram.
+  Formulas, rules, checks, sheets and balance spaces of a part read through to what its interfaces are connected to, each
+  once: a charger's `sum([battery] of "charges")` adds up the buses, though *charges* runs from cable to socket.
 - **Sums count quantities over any relationship** (#316): `instances` in a formula or rule is how many an element
   stands for, from the quantities on the relationships to its wholes: `sum([power] * instances of "cools")` adds up
   116 racks where the rack is drawn once. `own instances` is the formula's own element's number. Validate suggests it

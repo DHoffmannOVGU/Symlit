@@ -62,7 +62,7 @@ export async function fillSheet(projectId: number, sheet: Sheet): Promise<SheetT
   const knowledge = await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? [], data.project.valueLists);
   const spaces = readBalanceSpaces(data.project.balanceSpaces);
   const views = data.project.projectType === "instance" ? withCalculatedValues(data.views, knowledge, spaces) : data.views;
-  const graph = linkRelationships({ ...graphFromFlows(views), spaces }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
+  const graph = linkRelationships({ ...graphFromFlows(views), spaces }, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists, knowledge.interfaceTypes);
   const table = buildSheetTable(sheet, graph, {
     relationNames: knowledge.relations.map((relation) => relation.label),
     attributeNames: knowledge.attributeNames,

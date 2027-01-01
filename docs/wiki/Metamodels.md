@@ -175,6 +175,12 @@ needs nothing but types and relationships:
   port* with `1 : 0..24` means that every port needs one switch, and a switch takes up to 24 ports.
 - A relationship straight between two parts, such as *feeds*, stays possible where the interfaces do not matter.
 
+Formulas, rules, checks and sheets of the part read through to what its interfaces are connected to. On *Charger*,
+`sum([battery] of "charges")` adds up the buses, though *charges* runs from cable to socket, and `[current] of
+"charges"` reads the relationship's own values. Each bus counts once, also when two cables lead to it. On the cable, the
+same formula reaches the socket: put a formula there when it is about the socket's values. A
+[balance space](Models#balance-spaces) with the charger inside counts what flows through its interfaces.
+
 In a model, interfaces are [folded into their part](Models#interfaces) until they are needed.
 
 ## Lookup tables
