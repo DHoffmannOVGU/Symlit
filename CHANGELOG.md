@@ -21,7 +21,10 @@
   fault tree analysis (IEC 61025). A basic event's probability is given or follows from a failure rate with a mission
   time, proof tests or repair. Calculated are every probability, what each event contributes to the top event and
   which single failures are enough to cause it; a sheet ranks what to improve first. Validate names a gate that a
-  basic event reaches by two ways, where the calculation would not be right.
+  basic event reaches by two ways, where the calculation would not be right. It is drawn in the usual notation, with
+  the gates' symbols, circles and diamonds.
+- **Elements drawn as symbols**: two more shapes on the Styling tab, **Symbol** (the icon large, without a card, the
+  name under it) and **Name over symbol**, so that a metamodel can bring the notation of its method.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it

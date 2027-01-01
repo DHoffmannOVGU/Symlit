@@ -28,6 +28,11 @@ description: Verified metamodels shipped with Symlit that every user can copy an
   metamodels with other contents, are gone; their sheets and the action
   priority are in the entries.
 - An entry's **sheets sit in the metamodel**, like its rules.
+- An entry brings its **method's own notation** where there is one (David,
+  2027-01-01: think of the entries as graphical domain-specific languages):
+  symbols of its own (`notationSymbol` in `script/library/common.ts`), the
+  shapes *Symbol* and *Name over symbol*, line colours, and an example laid
+  out as the method draws it. What is drawn differently is a type of its own.
 - **Verified** means: `server/metamodel-library.test.ts` copies each entry
   with its example, validates both (only the issues the example shows on
   purpose) and checks calculated values worked out by hand.

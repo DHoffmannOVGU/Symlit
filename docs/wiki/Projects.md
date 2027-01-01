@@ -27,7 +27,7 @@ is the one place for metamodels that come with Symlit, ready to use:
 | PPR (product, process, resource) | product, process, resource, requirement | cost per part of each step, time per part of each resource |
 | Requirements | stakeholder, need, system requirement, system element, verification | whether the elements keep a requirement's check, where each requirement stands, how far each need is fulfilled |
 | Process FMEA | process step, failure mode, effect, cause, control, recommended action | severity, detection, RPN, action priority |
-| Fault tree | fault with an AND, OR or 2 of 3 gate, basic event, component | each probability, what an event contributes to the top event, which single failures are enough to cause it |
+| Fault tree | AND, OR and 2 of 3 gate, basic event, undeveloped event, component | each probability, what an event contributes to the top event, which single failures are enough to cause it |
 
 Each shows its types, its relationships, and the rules and [sheets](Import-and-Export#sheets) it
 brings: Process FMEA the FMEA form, Requirements three tables of where the requirements stand, Fault tree the

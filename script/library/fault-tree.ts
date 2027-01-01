@@ -1,4 +1,4 @@
-import { attribute, ExampleDiagram, libraryFile, type LibraryDef, type SheetDef, type TypeDef } from "./common";
+import { attribute, ExampleDiagram, libraryFile, notationSymbol, symbolIconName, type LibraryDef, type SheetDef, type TypeDef } from "./common";
 
 /*
  * Library metamodel "Fault tree": an unwanted event is traced through gates
@@ -7,9 +7,26 @@ import { attribute, ExampleDiagram, libraryFile, type LibraryDef, type SheetDef,
  * top event, and which single failures cause it. The
  * gates are calculated one by one, which is exact as long as no basic event
  * reaches a gate by two ways; a rule says where that is not so.
+ * Drawn in the usual notation: the gate's symbol, a circle for a basic event
+ * and a diamond for an undeveloped one, each under a box with its name.
  * Examples: a safety instrumented function with a published result, and a
  * pump stop with 2-of-3 voting.
  */
+
+/* The distinctive shapes of fault tree gates and events. */
+const OR_SHAPE = '<path d="M32 4v7M12 56c1-21 7-36 20-45 13 9 19 24 20 45-11-8-29-8-40 0z"/>';
+const SYMBOLS = [
+  notationSymbol("ftandgate", "AND gate", '<path d="M32 4v8M12 56V32a20 20 0 0 1 40 0v24zM32 56v6"/>'),
+  notationSymbol("ftorgate", "OR gate", `${OR_SHAPE}<path d="M32 50v12"/>`),
+  notationSymbol(
+    "ftvotinggate",
+    "2 of 3 gate",
+    `${OR_SHAPE}<path d="M32 50v12"/><path stroke-width="2" d="M21 31c0-5 7-5 7-1 0 3-7 6-7 10h7M34 27l-3 15M37 29h6l-4 5c6 0 5 7 0 7-2 0-3-1-3-2"/>`,
+  ),
+  notationSymbol("ftbasicevent", "Basic event", '<path d="M32 4v6"/><circle cx="32" cy="35" r="25"/>'),
+  notationSymbol("ftundeveloped", "Undeveloped event", '<path d="M32 4v6M32 10l27 25-27 25L5 35z"/>'),
+];
+const NOTATION = { shape: "symbol-under-name", showTypeLabel: false } as const;
 
 const INPUTS = '"has input"';
 const PARENTS = 'incoming "has input"';
@@ -29,40 +46,37 @@ const TWO_OF_THREE =
  * strongly the gate follows this input, times this probability over the gate's.
  */
 const CONTRIBUTION_OF_INPUT =
-  `max([contribution] * if([gate] = "AND", 1, if([gate] = "OR", ` +
-  "(1 - [probability]) / (1 - own [probability]), " +
-  "([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))" +
-  `) * own [probability] / [probability]) of ${PARENTS})`;
+  `max([contribution] * if(type = "AND gate", 1, if(type = "2 of 3 gate", ` +
+  "([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), " +
+  `(1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of ${PARENTS})`;
 
-const SINGLE = `count(of ${PARENTS} where [gate] = "OR" and [single failure] = "yes") > 0`;
+const SINGLE = `count(of ${PARENTS} where type = "OR gate" and [single failure] = "yes") > 0`;
 
 const TYPES: TypeDef[] = [
   {
     name: "Fault tree event",
+    abstract: true,
     nodeType: "eventdef",
     kind: "Event",
     icon: "Radio",
     color: "#64748b",
     description: "Anything that can go wrong in the tree. Use one of its two kinds: a fault, or a basic event.",
-    position: { x: 400, y: 0 },
+    position: { x: 450, y: 0 },
     attributes: [],
   },
   {
     name: "Fault",
+    abstract: true,
     nodeType: "eventdef",
     kind: "Event",
     icon: "TriangleAlert",
     color: "#dc2626",
-    description: "The top event, or a fault on the way to it. Its gate says how its inputs cause it: all of them (AND), any of them (OR), or 2 of 3.",
-    position: { x: 0, y: 300 },
+    description: "The top event, or a fault on the way to it. Use one of its three gates, which say how its inputs cause it.",
+    position: { x: 100, y: 300 },
     attributes: [
-      attribute("gate", "list", "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three", {
-        value: "OR",
-        options: ["AND", "OR", "2 of 3"],
-      }),
       attribute("allowed probability", "number", "The most it may be, for example from a risk assessment; it can stay empty"),
       attribute("probability", "related", "From the probabilities of its inputs, which must be independent of each other", {
-        formula: `if([gate] = "AND", ${AND}, if([gate] = "OR", ${OR}, ${TWO_OF_THREE}))`,
+        formula: `if(type = "AND gate", ${AND}, if(type = "2 of 3 gate", ${TWO_OF_THREE}, ${OR}))`,
       }),
       attribute("contribution", "related", "Share of the top event's probability that goes away if this never happens", {
         unit: "%",
@@ -86,11 +100,29 @@ const TYPES: TypeDef[] = [
       attribute("input squares", "related", "Their squares added up, for the same", { formula: `sum([probability] ^ 2 of ${INPUTS})` }),
     ],
   },
+  ...[
+    { name: "AND gate", symbol: "ftandgate", description: "A fault that happens when all of its inputs do.", x: -220 },
+    { name: "OR gate", symbol: "ftorgate", description: "A fault that happens when any of its inputs does.", x: 100 },
+    { name: "2 of 3 gate", symbol: "ftvotinggate", description: "A fault that happens when at least two of its three inputs do, as with three sensors that vote.", x: 420 },
+  ].map(
+    (gate): TypeDef => ({
+      name: gate.name,
+      nodeType: "eventdef",
+      kind: "Event",
+      icon: symbolIconName(gate.symbol),
+      color: "#dc2626",
+      description: gate.description,
+      position: { x: gate.x, y: 560 },
+      attributes: [],
+      style: NOTATION,
+    }),
+  ),
   {
     name: "Basic event",
     nodeType: "concerndef",
     kind: "Concern",
-    icon: "CircleDot",
+    icon: symbolIconName("ftbasicevent"),
+    style: NOTATION,
     color: "#d97706",
     description: "A failure that is not taken apart further. Its probability is given, or worked out from a failure rate.",
     position: { x: 800, y: 300 },
@@ -121,13 +153,24 @@ const TYPES: TypeDef[] = [
     ],
   },
   {
+    name: "Undeveloped event",
+    nodeType: "concerndef",
+    kind: "Concern",
+    icon: symbolIconName("ftundeveloped"),
+    style: NOTATION,
+    color: "#d97706",
+    description: "A failure that could be taken apart further but is not, because it matters little or too little is known. Calculated like a basic event.",
+    position: { x: 800, y: 560 },
+    attributes: [],
+  },
+  {
     name: "Component",
     nodeType: "partdef",
     kind: "Object",
     icon: "Boxes",
     color: "#0891b2",
     description: "The part of the system whose failure a basic event is.",
-    position: { x: 800, y: 620 },
+    position: { x: 1160, y: 300 },
     attributes: [
       attribute("largest contribution", "related", "The contribution of its most important failure", {
         unit: "%",
@@ -173,7 +216,7 @@ const SHEETS: SheetDef[] = [
         columns: [
           { header: "Fault", value: "name" },
           { header: "Top event", value: "[top event]" },
-          { header: "Gate", value: "[gate]" },
+          { header: "Gate", value: "type" },
           { header: "Inputs", value: 'list([name] of "has input")' },
           { header: "Probability", value: "[probability]" },
           { header: "Allowed", value: "[allowed probability]" },
@@ -198,19 +241,21 @@ export const FAULT_TREE: LibraryDef = {
     relations: [
       { label: "Fault is a Fault tree event", source: "Fault", target: "Fault tree event", edgeType: "generalization", sourceHandle: "top", targetHandle: "left" },
       { label: "Basic event is a Fault tree event", source: "Basic event", target: "Fault tree event", edgeType: "generalization", sourceHandle: "top", targetHandle: "right" },
+      ...["AND gate", "OR gate", "2 of 3 gate"].map((gate) => ({
+        label: `${gate} is a Fault`,
+        source: gate,
+        target: "Fault",
+        edgeType: "generalization" as const,
+        sourceHandle: "top",
+        targetHandle: "bottom",
+      })),
+      { label: "Undeveloped event is a Basic event", source: "Undeveloped event", target: "Basic event", edgeType: "generalization", sourceHandle: "top", targetHandle: "bottom" },
       { label: "has input", source: "Fault", target: "Fault tree event", sourceHandle: "right", targetHandle: "bottom" },
-      { label: "can fail by", source: "Component", target: "Basic event", sourceHandle: "top", targetHandle: "bottom" },
+      { label: "can fail by", source: "Component", target: "Basic event", sourceHandle: "left", targetHandle: "right" },
     ],
+    symbols: SYMBOLS,
     sheets: SHEETS,
     rules: [
-      // A card shows no attribute values, and a fault tree cannot be read without its gates.
-      ...["AND", "OR", "2 of 3"].map((gate) => ({
-        id: `rule_ft_gate_${gate.toLowerCase().replaceAll(" ", "_")}`,
-        name: `${gate} gate`,
-        type: "Fault",
-        expression: `[gate] = "${gate}"`,
-        outcome: { kind: "tag", label: gate, color: "#475569" },
-      })),
       {
         id: "rule_ft_repeated",
         name: "A basic event reaches a gate by one way only",
@@ -225,8 +270,8 @@ export const FAULT_TREE: LibraryDef = {
       {
         id: "rule_ft_voting",
         name: "A 2 of 3 gate has three inputs",
-        type: "Fault",
-        expression: '[gate] = "2 of 3" and count(of "has input") != 3',
+        type: "2 of 3 gate",
+        expression: 'count(of "has input") != 3',
         outcome: { kind: "issue", severity: "error", message: "A 2 of 3 gate needs exactly three inputs; its probability is not right." },
       },
       {
@@ -278,6 +323,7 @@ export const FAULT_TREE: LibraryDef = {
 interface EventDef {
   name: string;
   component: string;
+  undeveloped?: true;
   values: Record<string, string>;
 }
 interface FaultDef {
@@ -360,12 +406,12 @@ const PUMP_STOP: FaultDef = {
       component: "Cable",
       values: { "probability from": "mission time", "failure rate": "0.00000001", time: "87600" },
     },
-    { name: "Contactor welded", component: "Contactor", values: { "probability from": "given", "given probability": "0.0001" } },
+    { name: "Contactor welded", component: "Contactor", undeveloped: true, values: { "probability from": "given", "given probability": "0.0001" } },
   ],
 };
 
-const COLUMN = 300;
-const ROW = 230;
+const COLUMN = 310;
+const ROW = 210;
 
 /** Drawn from the top event down; the components stand below their basic events. */
 function treeDiagram(top: FaultDef) {
@@ -377,14 +423,14 @@ function treeDiagram(top: FaultDef) {
     if (!isFault(input)) {
       const x = column * COLUMN;
       column += 1;
-      const event = diagram.element("Basic event", input.name, input.values, { x, y: depth * ROW });
+      const event = diagram.element(input.undeveloped ? "Undeveloped event" : "Basic event", input.name, input.values, { x, y: depth * ROW });
       const component = diagram.element("Component", input.component, {}, { x, y: componentRow * ROW });
       diagram.link("can fail by", component, event, {}, ["top", "bottom"]);
       return event;
     }
     const children = input.inputs.map((child) => draw(child, depth + 1));
     const x = (children[0].position.x + children[children.length - 1].position.x) / 2;
-    const fault = diagram.element("Fault", input.name, { gate: input.gate, "allowed probability": input.allowed ?? "" }, { x, y: depth * ROW });
+    const fault = diagram.element(`${input.gate} gate`, input.name, { "allowed probability": input.allowed ?? "" }, { x, y: depth * ROW });
     for (const child of children) diagram.link("has input", fault, child, {}, ["bottom", "top"]);
     return fault;
   };

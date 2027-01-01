@@ -169,6 +169,11 @@
   @apply shadow-lg border-2 border-transparent rounded-lg transition-colors duration-200;
 }
 
+/* An element drawn as its symbol stands free, without a card's shadow. */
+.react-flow__node:has(> [data-drawn-as="symbol"]) {
+  box-shadow: none;
+}
+
 /* A large diagram zoomed far out (overview): plain boxes without shadows, cheap to draw by the thousand. */
 .flow-overview .react-flow__node {
   box-shadow: none;

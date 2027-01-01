@@ -7,12 +7,15 @@ export function elementCardAppearance(style: ElementStyle, accentColor: string) 
   const borderStyle = style.borderStyle ?? DEFAULT_ELEMENT_STYLE.borderStyle;
   const shape = style.shape ?? DEFAULT_ELEMENT_STYLE.shape;
   const fill = style.fill ?? DEFAULT_ELEMENT_STYLE.fill;
-  const solid = fill === "solid";
+  /** The element is drawn as its icon, without a card: where its name goes. */
+  const symbol = shape === "symbol" ? ("name-below" as const) : shape === "symbol-under-name" ? ("name-above" as const) : undefined;
+  const solid = fill === "solid" && !symbol;
   return {
+    symbol,
     borderWidth,
     borderStyle,
     borderRadius: shape === "square" ? 4 : shape === "pill" ? 9999 : 12,
-    backgroundColor: solid ? accentColor : fill === "tint" ? elementTint(accentColor) : undefined,
+    backgroundColor: solid ? accentColor : fill === "tint" && !symbol ? elementTint(accentColor) : undefined,
     /** Text on a solid fill is near-black or white (onSolidText); everything else uses the theme colours. */
     onSolid: solid,
     showTypeLabel: style.showTypeLabel ?? DEFAULT_ELEMENT_STYLE.showTypeLabel,

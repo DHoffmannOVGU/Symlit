@@ -35,11 +35,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Sensor S1 does not respond",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -104,7 +106,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -113,7 +115,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -137,7 +139,7 @@
           },
           "position": {
             "x": 0,
-            "y": 690
+            "y": 630
           },
           "parentId": null
         },
@@ -166,7 +168,7 @@
           },
           "position": {
             "x": 0,
-            "y": 920
+            "y": 840
           },
           "parentId": null
         },
@@ -175,11 +177,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Sensor S2 does not respond",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -244,7 +248,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -253,7 +257,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -276,8 +280,8 @@
             ]
           },
           "position": {
-            "x": 300,
-            "y": 690
+            "x": 310,
+            "y": 630
           },
           "parentId": null
         },
@@ -305,8 +309,8 @@
             ]
           },
           "position": {
-            "x": 300,
-            "y": 920
+            "x": 310,
+            "y": 840
           },
           "parentId": null
         },
@@ -315,11 +319,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Logic solver L1 fails",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -384,7 +390,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -393,7 +399,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -416,8 +422,8 @@
             ]
           },
           "position": {
-            "x": 600,
-            "y": 690
+            "x": 620,
+            "y": 630
           },
           "parentId": null
         },
@@ -445,36 +451,25 @@
             ]
           },
           "position": {
-            "x": 600,
-            "y": 920
+            "x": 620,
+            "y": 840
           },
           "parentId": null
         },
         {
-          "id": "node_4cd144bf-8dbb-7cbd-de0c-1100edb8c39e",
+          "id": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "TriangleAlert",
-            "type": "Fault",
+            "icon": "custom:ftorgate",
+            "type": "OR gate",
             "color": "#dc2626",
             "label": "Path through the logic solver fails",
-            "typeId": "mm:1:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+            "typeId": "mm:1:node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
-              {
-                "id": "attr-gate",
-                "name": "gate",
-                "type": "list",
-                "unit": "",
-                "value": "OR",
-                "description": "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three",
-                "options": [
-                  "AND",
-                  "OR",
-                  "2 of 3"
-                ]
-              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -490,7 +485,7 @@
                 "unit": "",
                 "value": "",
                 "description": "From the probabilities of its inputs, which must be independent of each other",
-                "formula": "if([gate] = \"AND\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if([gate] = \"OR\", if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\")))), (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3))"
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
               },
               {
                 "id": "attr-contribution",
@@ -499,7 +494,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "ifempty(max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
               },
               {
                 "id": "attr-single-failure",
@@ -508,7 +503,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone; yes for the top event itself",
-                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -558,8 +553,8 @@
             ]
           },
           "position": {
-            "x": 300,
-            "y": 460
+            "x": 310,
+            "y": 420
           },
           "parentId": null
         },
@@ -568,11 +563,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Sensor S3 does not respond",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -637,7 +634,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -646,7 +643,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -669,8 +666,8 @@
             ]
           },
           "position": {
-            "x": 900,
-            "y": 690
+            "x": 930,
+            "y": 630
           },
           "parentId": null
         },
@@ -698,8 +695,8 @@
             ]
           },
           "position": {
-            "x": 900,
-            "y": 920
+            "x": 930,
+            "y": 840
           },
           "parentId": null
         },
@@ -708,11 +705,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Relay R1 fails",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -777,7 +776,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -786,7 +785,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -809,8 +808,8 @@
             ]
           },
           "position": {
-            "x": 1200,
-            "y": 690
+            "x": 1240,
+            "y": 630
           },
           "parentId": null
         },
@@ -838,36 +837,25 @@
             ]
           },
           "position": {
-            "x": 1200,
-            "y": 920
+            "x": 1240,
+            "y": 840
           },
           "parentId": null
         },
         {
-          "id": "node_803ae33e-d919-a085-4f7c-d95a8fea3c52",
+          "id": "node_ebe60828-9bbb-84dd-0b0c-aa218027632a",
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "TriangleAlert",
-            "type": "Fault",
+            "icon": "custom:ftorgate",
+            "type": "OR gate",
             "color": "#dc2626",
             "label": "Path through the relay fails",
-            "typeId": "mm:1:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+            "typeId": "mm:1:node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
-              {
-                "id": "attr-gate",
-                "name": "gate",
-                "type": "list",
-                "unit": "",
-                "value": "OR",
-                "description": "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three",
-                "options": [
-                  "AND",
-                  "OR",
-                  "2 of 3"
-                ]
-              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -883,7 +871,7 @@
                 "unit": "",
                 "value": "",
                 "description": "From the probabilities of its inputs, which must be independent of each other",
-                "formula": "if([gate] = \"AND\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if([gate] = \"OR\", if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\")))), (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3))"
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
               },
               {
                 "id": "attr-contribution",
@@ -892,7 +880,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "ifempty(max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
               },
               {
                 "id": "attr-single-failure",
@@ -901,7 +889,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone; yes for the top event itself",
-                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -951,36 +939,25 @@
             ]
           },
           "position": {
-            "x": 1050,
-            "y": 460
+            "x": 1085,
+            "y": 420
           },
           "parentId": null
         },
         {
-          "id": "node_7113e0d4-960c-2aa5-0b90-471f814fc816",
+          "id": "node_9498fb60-f428-4942-3210-457db037514d",
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "TriangleAlert",
-            "type": "Fault",
+            "icon": "custom:ftandgate",
+            "type": "AND gate",
             "color": "#dc2626",
             "label": "Hazard not detected",
-            "typeId": "mm:1:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+            "typeId": "mm:1:node_6dcb459e-7952-06d3-2191-54b230ab3f7b",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
-              {
-                "id": "attr-gate",
-                "name": "gate",
-                "type": "list",
-                "unit": "",
-                "value": "AND",
-                "description": "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three",
-                "options": [
-                  "AND",
-                  "OR",
-                  "2 of 3"
-                ]
-              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -996,7 +973,7 @@
                 "unit": "",
                 "value": "",
                 "description": "From the probabilities of its inputs, which must be independent of each other",
-                "formula": "if([gate] = \"AND\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if([gate] = \"OR\", if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\")))), (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3))"
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
               },
               {
                 "id": "attr-contribution",
@@ -1005,7 +982,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "ifempty(max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
               },
               {
                 "id": "attr-single-failure",
@@ -1014,7 +991,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone; yes for the top event itself",
-                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -1064,8 +1041,8 @@
             ]
           },
           "position": {
-            "x": 675,
-            "y": 230
+            "x": 697.5,
+            "y": 210
           },
           "parentId": null
         },
@@ -1074,11 +1051,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Valve V1 does not close",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -1143,7 +1122,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -1152,7 +1131,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -1175,8 +1154,8 @@
             ]
           },
           "position": {
-            "x": 1500,
-            "y": 460
+            "x": 1550,
+            "y": 420
           },
           "parentId": null
         },
@@ -1204,8 +1183,8 @@
             ]
           },
           "position": {
-            "x": 1500,
-            "y": 920
+            "x": 1550,
+            "y": 840
           },
           "parentId": null
         },
@@ -1214,11 +1193,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Valve V2 does not close",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -1283,7 +1264,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -1292,7 +1273,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -1315,8 +1296,8 @@
             ]
           },
           "position": {
-            "x": 1800,
-            "y": 460
+            "x": 1860,
+            "y": 420
           },
           "parentId": null
         },
@@ -1344,36 +1325,25 @@
             ]
           },
           "position": {
-            "x": 1800,
-            "y": 920
+            "x": 1860,
+            "y": 840
           },
           "parentId": null
         },
         {
-          "id": "node_0266c5f0-07d8-a167-f03b-96ac5d328180",
+          "id": "node_d838e0b0-74c6-e9c9-d5a4-a059de295e4f",
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "TriangleAlert",
-            "type": "Fault",
+            "icon": "custom:ftandgate",
+            "type": "AND gate",
             "color": "#dc2626",
             "label": "Both valves stay open",
-            "typeId": "mm:1:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+            "typeId": "mm:1:node_6dcb459e-7952-06d3-2191-54b230ab3f7b",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
-              {
-                "id": "attr-gate",
-                "name": "gate",
-                "type": "list",
-                "unit": "",
-                "value": "AND",
-                "description": "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three",
-                "options": [
-                  "AND",
-                  "OR",
-                  "2 of 3"
-                ]
-              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -1389,7 +1359,7 @@
                 "unit": "",
                 "value": "",
                 "description": "From the probabilities of its inputs, which must be independent of each other",
-                "formula": "if([gate] = \"AND\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if([gate] = \"OR\", if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\")))), (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3))"
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
               },
               {
                 "id": "attr-contribution",
@@ -1398,7 +1368,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "ifempty(max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
               },
               {
                 "id": "attr-single-failure",
@@ -1407,7 +1377,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone; yes for the top event itself",
-                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -1457,36 +1427,25 @@
             ]
           },
           "position": {
-            "x": 1650,
-            "y": 230
+            "x": 1705,
+            "y": 210
           },
           "parentId": null
         },
         {
-          "id": "node_5dec7a22-e7e5-cdec-66ae-8bd11b38e41e",
+          "id": "node_8ac1eee6-5f26-57e3-fec5-27149e93f3f4",
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "TriangleAlert",
-            "type": "Fault",
+            "icon": "custom:ftorgate",
+            "type": "OR gate",
             "color": "#dc2626",
             "label": "Safety function does not act",
-            "typeId": "mm:1:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+            "typeId": "mm:1:node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
-              {
-                "id": "attr-gate",
-                "name": "gate",
-                "type": "list",
-                "unit": "",
-                "value": "OR",
-                "description": "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three",
-                "options": [
-                  "AND",
-                  "OR",
-                  "2 of 3"
-                ]
-              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -1502,7 +1461,7 @@
                 "unit": "",
                 "value": "",
                 "description": "From the probabilities of its inputs, which must be independent of each other",
-                "formula": "if([gate] = \"AND\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if([gate] = \"OR\", if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\")))), (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3))"
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
               },
               {
                 "id": "attr-contribution",
@@ -1511,7 +1470,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "ifempty(max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
               },
               {
                 "id": "attr-single-failure",
@@ -1520,7 +1479,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone; yes for the top event itself",
-                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -1570,7 +1529,7 @@
             ]
           },
           "position": {
-            "x": 1162.5,
+            "x": 1201.25,
             "y": 0
           },
           "parentId": null
@@ -1617,8 +1576,8 @@
           }
         },
         {
-          "id": "edge_661acb44-c491-b1e3-6f03-e6af99d55fed",
-          "source": "node_4cd144bf-8dbb-7cbd-de0c-1100edb8c39e",
+          "id": "edge_833ee71e-d807-7cab-485f-171de6b76c1f",
+          "source": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
           "target": "node_0a23405c-8af8-b440-ca1e-425768adc4c1",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -1630,8 +1589,8 @@
           }
         },
         {
-          "id": "edge_a46766d8-f9d5-4cac-3d4c-b0ec80631694",
-          "source": "node_4cd144bf-8dbb-7cbd-de0c-1100edb8c39e",
+          "id": "edge_f735abd2-9290-69bf-4ea2-5f89b810e43d",
+          "source": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
           "target": "node_5f5ea96b-fb72-52a8-a703-285f63dede7b",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -1643,8 +1602,8 @@
           }
         },
         {
-          "id": "edge_89281639-2d89-721b-e8eb-efdeb748e8ab",
-          "source": "node_4cd144bf-8dbb-7cbd-de0c-1100edb8c39e",
+          "id": "edge_2d56dcce-4e37-872e-5c35-ea38de0d74a6",
+          "source": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
           "target": "node_32565741-977b-7c99-dc7f-7092de393650",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -1682,8 +1641,8 @@
           }
         },
         {
-          "id": "edge_09f4e489-da68-8de1-eda5-9ba67eb56705",
-          "source": "node_803ae33e-d919-a085-4f7c-d95a8fea3c52",
+          "id": "edge_64c51a3d-c9d9-6db8-7338-43021e4ef34a",
+          "source": "node_ebe60828-9bbb-84dd-0b0c-aa218027632a",
           "target": "node_613570e1-465d-4db7-23c3-7a5635bffd9b",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -1695,8 +1654,8 @@
           }
         },
         {
-          "id": "edge_b8140766-80da-dfae-5116-3c6d55a6d01a",
-          "source": "node_803ae33e-d919-a085-4f7c-d95a8fea3c52",
+          "id": "edge_1f32ff51-7060-3ae1-0f22-0e5a72e256a0",
+          "source": "node_ebe60828-9bbb-84dd-0b0c-aa218027632a",
           "target": "node_af9cb1db-920a-6522-d1c7-55ffbeed6527",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -1708,9 +1667,9 @@
           }
         },
         {
-          "id": "edge_65da4157-22dd-22dd-bc73-deba851b5167",
-          "source": "node_7113e0d4-960c-2aa5-0b90-471f814fc816",
-          "target": "node_4cd144bf-8dbb-7cbd-de0c-1100edb8c39e",
+          "id": "edge_4f26cbbd-8e41-e6b5-4cf3-bd671fa0de80",
+          "source": "node_9498fb60-f428-4942-3210-457db037514d",
+          "target": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
           "edgeType": "association",
           "sourceHandle": "bottom",
           "targetHandle": "top",
@@ -1721,9 +1680,9 @@
           }
         },
         {
-          "id": "edge_3e229e50-d16b-7910-0af4-fdc0f9d5970a",
-          "source": "node_7113e0d4-960c-2aa5-0b90-471f814fc816",
-          "target": "node_803ae33e-d919-a085-4f7c-d95a8fea3c52",
+          "id": "edge_086fb42d-7ab2-efcb-eb99-35dfc2e20386",
+          "source": "node_9498fb60-f428-4942-3210-457db037514d",
+          "target": "node_ebe60828-9bbb-84dd-0b0c-aa218027632a",
           "edgeType": "association",
           "sourceHandle": "bottom",
           "targetHandle": "top",
@@ -1760,8 +1719,8 @@
           }
         },
         {
-          "id": "edge_012f9ace-d050-3dd4-43e5-b73e78cb8ce3",
-          "source": "node_0266c5f0-07d8-a167-f03b-96ac5d328180",
+          "id": "edge_587f3527-3ac9-7444-6377-4cb8e919cc70",
+          "source": "node_d838e0b0-74c6-e9c9-d5a4-a059de295e4f",
           "target": "node_8cfc61c8-71ec-a4e4-abbf-aeb7f95b6516",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -1773,8 +1732,8 @@
           }
         },
         {
-          "id": "edge_fb7d0fdc-2307-32e2-14a0-e66d394dd111",
-          "source": "node_0266c5f0-07d8-a167-f03b-96ac5d328180",
+          "id": "edge_dd8a05bb-0ca4-405b-2adc-34d7c7d4b6f7",
+          "source": "node_d838e0b0-74c6-e9c9-d5a4-a059de295e4f",
           "target": "node_8d1cd170-8fa8-083b-c565-b94f959f5533",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -1786,9 +1745,9 @@
           }
         },
         {
-          "id": "edge_a8e86fc6-44ba-d90a-0888-9e02750b2dd7",
-          "source": "node_5dec7a22-e7e5-cdec-66ae-8bd11b38e41e",
-          "target": "node_7113e0d4-960c-2aa5-0b90-471f814fc816",
+          "id": "edge_36135560-cc2f-646c-c66f-17b8250c1b18",
+          "source": "node_8ac1eee6-5f26-57e3-fec5-27149e93f3f4",
+          "target": "node_9498fb60-f428-4942-3210-457db037514d",
           "edgeType": "association",
           "sourceHandle": "bottom",
           "targetHandle": "top",
@@ -1799,9 +1758,9 @@
           }
         },
         {
-          "id": "edge_f34e6cf5-ce11-5d60-db97-0db49d50e8fd",
-          "source": "node_5dec7a22-e7e5-cdec-66ae-8bd11b38e41e",
-          "target": "node_0266c5f0-07d8-a167-f03b-96ac5d328180",
+          "id": "edge_1982ab91-deb9-41b6-9c4d-f0ea4e62ffc6",
+          "source": "node_8ac1eee6-5f26-57e3-fec5-27149e93f3f4",
+          "target": "node_d838e0b0-74c6-e9c9-d5a4-a059de295e4f",
           "edgeType": "association",
           "sourceHandle": "bottom",
           "targetHandle": "top",
@@ -1826,11 +1785,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Level switch A stuck",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -1895,7 +1856,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -1904,7 +1865,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -1928,7 +1889,7 @@
           },
           "position": {
             "x": 0,
-            "y": 460
+            "y": 420
           },
           "parentId": null
         },
@@ -1957,7 +1918,7 @@
           },
           "position": {
             "x": 0,
-            "y": 690
+            "y": 630
           },
           "parentId": null
         },
@@ -1966,11 +1927,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Level switch B stuck",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -2035,7 +1998,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -2044,7 +2007,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -2067,8 +2030,8 @@
             ]
           },
           "position": {
-            "x": 300,
-            "y": 460
+            "x": 310,
+            "y": 420
           },
           "parentId": null
         },
@@ -2096,8 +2059,8 @@
             ]
           },
           "position": {
-            "x": 300,
-            "y": 690
+            "x": 310,
+            "y": 630
           },
           "parentId": null
         },
@@ -2106,11 +2069,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Level switch C stuck",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -2175,7 +2140,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -2184,7 +2149,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -2207,8 +2172,8 @@
             ]
           },
           "position": {
-            "x": 600,
-            "y": 460
+            "x": 620,
+            "y": 420
           },
           "parentId": null
         },
@@ -2236,36 +2201,25 @@
             ]
           },
           "position": {
-            "x": 600,
-            "y": 690
+            "x": 620,
+            "y": 630
           },
           "parentId": null
         },
         {
-          "id": "node_1af0f107-2b93-b431-7424-5a5a0577bdc5",
+          "id": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "TriangleAlert",
-            "type": "Fault",
+            "icon": "custom:ftvotinggate",
+            "type": "2 of 3 gate",
             "color": "#dc2626",
             "label": "High level not detected",
-            "typeId": "mm:1:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+            "typeId": "mm:1:node_bcd9b081-bfd2-7ac7-390d-449d29379889",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
-              {
-                "id": "attr-gate",
-                "name": "gate",
-                "type": "list",
-                "unit": "",
-                "value": "2 of 3",
-                "description": "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three",
-                "options": [
-                  "AND",
-                  "OR",
-                  "2 of 3"
-                ]
-              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -2281,7 +2235,7 @@
                 "unit": "",
                 "value": "",
                 "description": "From the probabilities of its inputs, which must be independent of each other",
-                "formula": "if([gate] = \"AND\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if([gate] = \"OR\", if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\")))), (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3))"
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
               },
               {
                 "id": "attr-contribution",
@@ -2290,7 +2244,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "ifempty(max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
               },
               {
                 "id": "attr-single-failure",
@@ -2299,7 +2253,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone; yes for the top event itself",
-                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -2349,8 +2303,8 @@
             ]
           },
           "position": {
-            "x": 300,
-            "y": 230
+            "x": 310,
+            "y": 210
           },
           "parentId": null
         },
@@ -2359,11 +2313,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Controller fails",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -2428,7 +2384,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -2437,7 +2393,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -2460,8 +2416,8 @@
             ]
           },
           "position": {
-            "x": 900,
-            "y": 230
+            "x": 930,
+            "y": 210
           },
           "parentId": null
         },
@@ -2489,8 +2445,8 @@
             ]
           },
           "position": {
-            "x": 900,
-            "y": 690
+            "x": 930,
+            "y": 630
           },
           "parentId": null
         },
@@ -2499,11 +2455,13 @@
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
+            "icon": "custom:ftbasicevent",
             "type": "Basic event",
             "color": "#d97706",
             "label": "Cable to the contactor breaks",
             "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -2568,7 +2526,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -2577,7 +2535,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -2600,8 +2558,8 @@
             ]
           },
           "position": {
-            "x": 1200,
-            "y": 230
+            "x": 1240,
+            "y": 210
           },
           "parentId": null
         },
@@ -2629,21 +2587,23 @@
             ]
           },
           "position": {
-            "x": 1200,
-            "y": 690
+            "x": 1240,
+            "y": 630
           },
           "parentId": null
         },
         {
-          "id": "node_291b5d4c-b9ff-1aa2-0791-dce5b1407b5f",
+          "id": "node_3bc285d7-0320-abab-703f-d84d05c30922",
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "CircleDot",
-            "type": "Basic event",
+            "icon": "custom:ftundeveloped",
+            "type": "Undeveloped event",
             "color": "#d97706",
             "label": "Contactor welded",
-            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "typeId": "mm:1:node_aecc51e7-5131-7167-9e87-e9a3b0c6d068",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
               {
@@ -2708,7 +2668,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
               },
               {
                 "id": "attr-single-failure",
@@ -2717,7 +2677,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone",
-                "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -2740,8 +2700,8 @@
             ]
           },
           "position": {
-            "x": 1500,
-            "y": 230
+            "x": 1550,
+            "y": 210
           },
           "parentId": null
         },
@@ -2769,36 +2729,25 @@
             ]
           },
           "position": {
-            "x": 1500,
-            "y": 690
+            "x": 1550,
+            "y": 630
           },
           "parentId": null
         },
         {
-          "id": "node_1f148f46-54ba-a3f0-8e57-10bd0e416e37",
+          "id": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
           "projectId": 2,
           "type": "part",
           "data": {
-            "icon": "TriangleAlert",
-            "type": "Fault",
+            "icon": "custom:ftorgate",
+            "type": "OR gate",
             "color": "#dc2626",
             "label": "Pump does not stop at high level",
-            "typeId": "mm:1:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+            "typeId": "mm:1:node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
             "inheritStyle": true,
             "attributes": [
-              {
-                "id": "attr-gate",
-                "name": "gate",
-                "type": "list",
-                "unit": "",
-                "value": "OR",
-                "description": "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three",
-                "options": [
-                  "AND",
-                  "OR",
-                  "2 of 3"
-                ]
-              },
               {
                 "id": "attr-allowed-probability",
                 "name": "allowed probability",
@@ -2814,7 +2763,7 @@
                 "unit": "",
                 "value": "",
                 "description": "From the probabilities of its inputs, which must be independent of each other",
-                "formula": "if([gate] = \"AND\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if([gate] = \"OR\", if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\")))), (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3))"
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
               },
               {
                 "id": "attr-contribution",
@@ -2823,7 +2772,7 @@
                 "unit": "%",
                 "value": "",
                 "description": "Share of the top event's probability that goes away if this never happens",
-                "formula": "ifempty(max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
               },
               {
                 "id": "attr-single-failure",
@@ -2832,7 +2781,7 @@
                 "unit": "",
                 "value": "",
                 "description": "Whether it causes the top event alone; yes for the top event itself",
-                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
               },
               {
                 "id": "attr-top-event",
@@ -2882,7 +2831,7 @@
             ]
           },
           "position": {
-            "x": 900,
+            "x": 930,
             "y": 0
           },
           "parentId": null
@@ -2929,8 +2878,8 @@
           }
         },
         {
-          "id": "edge_322495c1-7777-9466-e874-c2d2bb3942ec",
-          "source": "node_1af0f107-2b93-b431-7424-5a5a0577bdc5",
+          "id": "edge_b20ce6bf-31f7-6ebc-929e-10028a75d5dc",
+          "source": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
           "target": "node_09a5dc3c-60a0-a980-6a2f-7a9882cdb431",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -2942,8 +2891,8 @@
           }
         },
         {
-          "id": "edge_f09e5cbb-2081-3b36-60ac-0c70aa08686a",
-          "source": "node_1af0f107-2b93-b431-7424-5a5a0577bdc5",
+          "id": "edge_8d67ed3a-cad8-3d86-fd75-3de103d222c9",
+          "source": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
           "target": "node_7298617b-ccf8-f357-d955-fc7eb8ca5e54",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -2955,8 +2904,8 @@
           }
         },
         {
-          "id": "edge_22396187-7204-b931-b7fd-09ef8ced7750",
-          "source": "node_1af0f107-2b93-b431-7424-5a5a0577bdc5",
+          "id": "edge_059ab6d3-7eef-2a1e-20fc-2610b4bc209c",
+          "source": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
           "target": "node_794c7ba3-c644-83c3-cdef-2c44b22357c4",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -2994,9 +2943,9 @@
           }
         },
         {
-          "id": "edge_1b4ae628-bf8b-6276-152e-b0a9ca45b521",
+          "id": "edge_213f9387-7c27-01b9-f719-2df8d1483831",
           "source": "node_c0c2ce5d-0dce-a93f-3afc-07a78f804d6a",
-          "target": "node_291b5d4c-b9ff-1aa2-0791-dce5b1407b5f",
+          "target": "node_3bc285d7-0320-abab-703f-d84d05c30922",
           "edgeType": "association",
           "sourceHandle": "top",
           "targetHandle": "bottom",
@@ -3007,9 +2956,9 @@
           }
         },
         {
-          "id": "edge_f317ec87-85b1-c305-f2a7-4b14f6e252e5",
-          "source": "node_1f148f46-54ba-a3f0-8e57-10bd0e416e37",
-          "target": "node_1af0f107-2b93-b431-7424-5a5a0577bdc5",
+          "id": "edge_ba903659-177e-b648-f423-9dc85ba12bed",
+          "source": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
+          "target": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
           "edgeType": "association",
           "sourceHandle": "bottom",
           "targetHandle": "top",
@@ -3020,8 +2969,8 @@
           }
         },
         {
-          "id": "edge_47159f83-77de-8dd6-f23e-4107e5e431f6",
-          "source": "node_1f148f46-54ba-a3f0-8e57-10bd0e416e37",
+          "id": "edge_b7fbedce-38c9-acf8-4ac2-06e2f20b7cba",
+          "source": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
           "target": "node_5566e6fa-1fb6-9606-a5b8-b8f3f66aef1d",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -3033,8 +2982,8 @@
           }
         },
         {
-          "id": "edge_baaebb5f-d1f6-4618-f046-5ad73e1fe7d7",
-          "source": "node_1f148f46-54ba-a3f0-8e57-10bd0e416e37",
+          "id": "edge_19ac7138-b872-e12e-6be2-8d09d4782180",
+          "source": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
           "target": "node_5e568f1f-f9bc-65ef-8850-c3ab443a0a91",
           "edgeType": "association",
           "sourceHandle": "bottom",
@@ -3046,9 +2995,9 @@
           }
         },
         {
-          "id": "edge_068860b9-b4a2-9ae6-dc76-248f52582e1c",
-          "source": "node_1f148f46-54ba-a3f0-8e57-10bd0e416e37",
-          "target": "node_291b5d4c-b9ff-1aa2-0791-dce5b1407b5f",
+          "id": "edge_f65dad18-d879-e4e7-1f84-f16ede8b086e",
+          "source": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
+          "target": "node_3bc285d7-0320-abab-703f-d84d05c30922",
           "edgeType": "association",
           "sourceHandle": "bottom",
           "targetHandle": "top",
@@ -3071,6 +3020,43 @@
         "projectType": "metamodel",
         "referencedMetamodels": [],
         "metamodelSetup": null,
+        "symbols": [
+          {
+            "id": "ftandgate",
+            "name": "AND gate",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v8M12 56V32a20 20 0 0 1 40 0v24zM32 56v6\"/></svg>",
+            "followColour": true
+          },
+          {
+            "id": "ftorgate",
+            "name": "OR gate",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v7M12 56c1-21 7-36 20-45 13 9 19 24 20 45-11-8-29-8-40 0z\"/><path d=\"M32 50v12\"/></svg>",
+            "followColour": true
+          },
+          {
+            "id": "ftvotinggate",
+            "name": "2 of 3 gate",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v7M12 56c1-21 7-36 20-45 13 9 19 24 20 45-11-8-29-8-40 0z\"/><path d=\"M32 50v12\"/><path stroke-width=\"2\" d=\"M21 31c0-5 7-5 7-1 0 3-7 6-7 10h7M34 27l-3 15M37 29h6l-4 5c6 0 5 7 0 7-2 0-3-1-3-2\"/></svg>",
+            "followColour": true
+          },
+          {
+            "id": "ftbasicevent",
+            "name": "Basic event",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v6\"/><circle cx=\"32\" cy=\"35\" r=\"25\"/></svg>",
+            "followColour": true
+          },
+          {
+            "id": "ftundeveloped",
+            "name": "Undeveloped event",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v6M32 10l27 25-27 25L5 35z\"/></svg>",
+            "followColour": true
+          }
+        ],
         "sheets": [
           {
             "id": "basicevents",
@@ -3143,7 +3129,7 @@
                   },
                   {
                     "header": "Gate",
-                    "value": "[gate]"
+                    "value": "type"
                   },
                   {
                     "header": "Inputs",
@@ -3176,42 +3162,6 @@
           "viewType": "view",
           "modelRules": [
             {
-              "id": "rule_ft_gate_and",
-              "name": "AND gate",
-              "enabled": true,
-              "targetType": "node:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
-              "expression": "[gate] = \"AND\"",
-              "outcome": {
-                "kind": "tag",
-                "label": "AND",
-                "color": "#475569"
-              }
-            },
-            {
-              "id": "rule_ft_gate_or",
-              "name": "OR gate",
-              "enabled": true,
-              "targetType": "node:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
-              "expression": "[gate] = \"OR\"",
-              "outcome": {
-                "kind": "tag",
-                "label": "OR",
-                "color": "#475569"
-              }
-            },
-            {
-              "id": "rule_ft_gate_2_of_3",
-              "name": "2 of 3 gate",
-              "enabled": true,
-              "targetType": "node:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
-              "expression": "[gate] = \"2 of 3\"",
-              "outcome": {
-                "kind": "tag",
-                "label": "2 of 3",
-                "color": "#475569"
-              }
-            },
-            {
               "id": "rule_ft_repeated",
               "name": "A basic event reaches a gate by one way only",
               "enabled": true,
@@ -3227,8 +3177,8 @@
               "id": "rule_ft_voting",
               "name": "A 2 of 3 gate has three inputs",
               "enabled": true,
-              "targetType": "node:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
-              "expression": "[gate] = \"2 of 3\" and count(of \"has input\") != 3",
+              "targetType": "node:node_bcd9b081-bfd2-7ac7-390d-449d29379889",
+              "expression": "count(of \"has input\") != 3",
               "outcome": {
                 "kind": "issue",
                 "severity": "error",
@@ -3305,11 +3255,12 @@
                 "icon": "Radio",
                 "type": "Event",
                 "color": "#64748b",
+                "abstract": true,
                 "label": "Fault tree event",
                 "description": "Anything that can go wrong in the tree. Use one of its two kinds: a fault, or a basic event."
               },
               "position": {
-                "x": 400,
+                "x": 450,
                 "y": 0
               },
               "parentId": null
@@ -3322,22 +3273,10 @@
                 "icon": "TriangleAlert",
                 "type": "Event",
                 "color": "#dc2626",
+                "abstract": true,
                 "label": "Fault",
-                "description": "The top event, or a fault on the way to it. Its gate says how its inputs cause it: all of them (AND), any of them (OR), or 2 of 3.",
+                "description": "The top event, or a fault on the way to it. Use one of its three gates, which say how its inputs cause it.",
                 "attributes": [
-                  {
-                    "id": "attr-gate",
-                    "name": "gate",
-                    "type": "list",
-                    "unit": "",
-                    "value": "OR",
-                    "description": "How the inputs cause it: AND all of them, OR any of them, 2 of 3 at least two of its three",
-                    "options": [
-                      "AND",
-                      "OR",
-                      "2 of 3"
-                    ]
-                  },
                   {
                     "id": "attr-allowed-probability",
                     "name": "allowed probability",
@@ -3353,7 +3292,7 @@
                     "unit": "",
                     "value": "",
                     "description": "From the probabilities of its inputs, which must be independent of each other",
-                    "formula": "if([gate] = \"AND\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if([gate] = \"OR\", if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\")))), (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3))"
+                    "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
                   },
                   {
                     "id": "attr-contribution",
@@ -3362,7 +3301,7 @@
                     "unit": "%",
                     "value": "",
                     "description": "Share of the top event's probability that goes away if this never happens",
-                    "formula": "ifempty(max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                    "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
                   },
                   {
                     "id": "attr-single-failure",
@@ -3371,7 +3310,7 @@
                     "unit": "",
                     "value": "",
                     "description": "Whether it causes the top event alone; yes for the top event itself",
-                    "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                    "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
                   },
                   {
                     "id": "attr-top-event",
@@ -3421,8 +3360,65 @@
                 ]
               },
               "position": {
-                "x": 0,
+                "x": 100,
                 "y": 300
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_6dcb459e-7952-06d3-2191-54b230ab3f7b",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "custom:ftandgate",
+                "type": "Event",
+                "color": "#dc2626",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "AND gate",
+                "description": "A fault that happens when all of its inputs do."
+              },
+              "position": {
+                "x": -220,
+                "y": 560
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "custom:ftorgate",
+                "type": "Event",
+                "color": "#dc2626",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "OR gate",
+                "description": "A fault that happens when any of its inputs does."
+              },
+              "position": {
+                "x": 100,
+                "y": 560
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_bcd9b081-bfd2-7ac7-390d-449d29379889",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "custom:ftvotinggate",
+                "type": "Event",
+                "color": "#dc2626",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "2 of 3 gate",
+                "description": "A fault that happens when at least two of its three inputs do, as with three sensors that vote."
+              },
+              "position": {
+                "x": 420,
+                "y": 560
               },
               "parentId": null
             },
@@ -3431,9 +3427,11 @@
               "projectId": 1,
               "type": "concerndef",
               "data": {
-                "icon": "CircleDot",
+                "icon": "custom:ftbasicevent",
                 "type": "Concern",
                 "color": "#d97706",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
                 "label": "Basic event",
                 "description": "A failure that is not taken apart further. Its probability is given, or worked out from a failure rate.",
                 "attributes": [
@@ -3499,7 +3497,7 @@
                     "unit": "%",
                     "value": "",
                     "description": "Share of the top event's probability that goes away if this never happens",
-                    "formula": "max([contribution] * if([gate] = \"AND\", 1, if([gate] = \"OR\", (1 - [probability]) / (1 - own [probability]), ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2))) * own [probability] / [probability]) of incoming \"has input\")"
+                    "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
                   },
                   {
                     "id": "attr-single-failure",
@@ -3508,7 +3506,7 @@
                     "unit": "",
                     "value": "",
                     "description": "Whether it causes the top event alone",
-                    "formula": "if(count(of incoming \"has input\" where [gate] = \"OR\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                    "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
                   },
                   {
                     "id": "attr-top-event",
@@ -3537,6 +3535,25 @@
               "parentId": null
             },
             {
+              "id": "node_aecc51e7-5131-7167-9e87-e9a3b0c6d068",
+              "projectId": 1,
+              "type": "concerndef",
+              "data": {
+                "icon": "custom:ftundeveloped",
+                "type": "Concern",
+                "color": "#d97706",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "Undeveloped event",
+                "description": "A failure that could be taken apart further but is not, because it matters little or too little is known. Calculated like a basic event."
+              },
+              "position": {
+                "x": 800,
+                "y": 560
+              },
+              "parentId": null
+            },
+            {
               "id": "node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
               "projectId": 1,
               "type": "partdef",
@@ -3559,8 +3576,8 @@
                 ]
               },
               "position": {
-                "x": 800,
-                "y": 620
+                "x": 1160,
+                "y": 300
               },
               "parentId": null
             }
@@ -3589,6 +3606,50 @@
               }
             },
             {
+              "id": "edge_529e3dc4-8415-0f73-7240-69835bedc7de",
+              "source": "node_6dcb459e-7952-06d3-2191-54b230ab3f7b",
+              "target": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_b2191230-34aa-83b8-621c-c82b4952f651",
+              "source": "node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+              "target": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_535b6e56-f2c9-6b95-251a-9eaa017af0fb",
+              "source": "node_bcd9b081-bfd2-7ac7-390d-449d29379889",
+              "target": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_7e265f34-d2c4-e647-c32b-77e15b64c92f",
+              "source": "node_aecc51e7-5131-7167-9e87-e9a3b0c6d068",
+              "target": "node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
               "id": "edge_89270ce2-3c14-f781-5f24-86c873f758c2",
               "source": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
               "target": "node_3f413b8d-e74a-58a2-c58f-19e3cf7d721f",
@@ -3605,8 +3666,8 @@
               "source": "node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
               "target": "node_e75e9fb1-c6cc-14be-617d-ceec94311715",
               "edgeType": "association",
-              "sourceHandle": "top",
-              "targetHandle": "bottom",
+              "sourceHandle": "left",
+              "targetHandle": "right",
               "data": {
                 "edgeType": "association",
                 "label": "can fail by"

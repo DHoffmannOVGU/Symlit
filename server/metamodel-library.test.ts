@@ -238,10 +238,12 @@ describe("library metamodels are verified on their examples", () => {
 
   test("V7 Fault tree: gates, contributions and single failures agree with a published example and with counting every case", async () => {
     const copy = await copyWithExample("library-fault-tree");
-    // Validate checks the rules of a metamodel against its own types too, where no numbers are entered.
-    assert.deepEqual(await issuesOf(copy.project.id), [
-      "Every basic event has the numbers for its probability: Basic event: A number that its probability is worked out from is missing.",
-      "Every basic event is in the tree: Basic event: No fault has this basic event as an input.",
+    // Validate checks the rules of a metamodel against its own types too, which have no numbers and inputs (#678): nothing else may show.
+    assert.deepEqual([...new Set((await issuesOf(copy.project.id)).map((message) => message.split(":")[0]))], [
+      "A 2 of 3 gate has three inputs",
+      "Every basic event has the numbers for its probability",
+      "Every basic event is in the tree",
+      "Every fault has inputs",
     ]);
     assert.deepEqual(await issuesOf(copy.example.id), [
       "Metamodel rule · No fault is more probable than allowed: Pump does not stop at high level: It is more probable than allowed.",
@@ -296,6 +298,12 @@ describe("library metamodels are verified on their examples", () => {
     near(value("Cable to the contactor breaks", "probability"), 1 - Math.exp(-8.76e-4), "cable");
     const p = Number(value("Level switch A stuck", "probability"));
     near(value("High level not detected", "probability"), 3 * p ** 2 - 2 * p ** 3, "2 of 3");
+    // Drawn in the notation of fault trees, with symbols the metamodel brings along.
+    const symbols = new Set(((await storage.getProject(copy.project.id))!.symbols as Json[]).map((symbol) => `custom:${symbol.id}`));
+    const [view] = (await ok("GET", `/api/projects/${copy.example.id}/views`)) as Json[];
+    for (const node of (await ok("GET", `/api/views/${view.id}/flow`)).nodes) {
+      if (node.data.type !== "Component") assert.ok(node.data.shape === "symbol-under-name" && symbols.has(node.data.icon), node.data.label);
+    }
     assert.equal(value("Cable", "largest contribution"), value("Cable to the contactor breaks", "contribution"));
   });
 

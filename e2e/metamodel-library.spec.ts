@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { copyFromLibrary } from "./support/library";
 
 // The metamodel library (docs/decisions/metamodel-library.md): verified
 // metamodels every user can copy into their own projects.
@@ -56,4 +57,25 @@ test("the New project dialog leads to the library; a copy without the example op
   await expect(page).toHaveURL(/\/project\/\d+\/view\/\d+$/);
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
   await expect(page.getByText(name).first()).toBeVisible();
+});
+
+test("the fault tree is drawn in its own notation, and a type can be drawn as its symbol on the Styling tab", async ({ page, request }) => {
+  const { project, example, firstViewId } = await copyFromLibrary(request, "library-fault-tree");
+  await page.goto(`/project/${example.id}/view/${firstViewId}`);
+  const element = (name: string) => page.locator(".react-flow__node", { hasText: name });
+  await expect(element("Hazard not detected").getByRole("img", { name: "AND gate" })).toBeVisible();
+  await expect(element("Relay R1 fails").getByRole("img", { name: "Basic event" })).toBeVisible();
+  // The name stands over the symbol; a component keeps its card.
+  const name = (await element("Relay R1 fails").getByTestId("element-label").boundingBox())!;
+  const symbol = (await element("Relay R1 fails").getByTestId("element-symbol").boundingBox())!;
+  expect(name.y + name.height).toBeLessThanOrEqual(symbol.y + 1);
+  await expect(element("Valve V1").filter({ hasNotText: "close" }).getByTestId("element-symbol")).toHaveCount(0);
+
+  const [types] = (await (await request.get(`/api/projects/${project.id}/views`)).json()) as Array<{ id: number }>;
+  await page.goto(`/project/${project.id}/view/${types.id}`);
+  await element("Component").dblclick();
+  await page.getByRole("tab", { name: "Styling" }).click();
+  await page.getByTestId("choice-shape-symbol").click();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(element("Component").getByTestId("element-symbol")).toBeVisible();
 });
