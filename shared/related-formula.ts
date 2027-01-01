@@ -390,7 +390,7 @@ export const LINK_OUTSIDE = 'link [x] reads the relationship to a related elemen
  * level above that has it, itself or on the relationship that leads to it, as
  * a column of that level reads it. An empty value there stays empty.
  */
-function resolveAbove(name: string, above: readonly RelatedElement[] | undefined, wanted?: WantedEntry): { owner: GraphElement; attribute: GraphAttribute } {
+export function resolveAbove(name: string, above: readonly RelatedElement[] | undefined, wanted?: WantedEntry): { owner: GraphElement; attribute: GraphAttribute } {
   if (!above) throw new Error(ABOVE_OUTSIDE);
   if (above.length === 0) throw new Error(`above [${name}] stands in the first level's column: there is no level above it.`);
   const level = above.find((element) => namesAnAttribute(name, element.attributes) || (element.via && namesAnAttribute(name, element.via.attributes)));

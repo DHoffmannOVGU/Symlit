@@ -152,9 +152,12 @@ export function useCanvasTableRows({
     attributeColumns,
     offeredCounts,
     filteredNodeTableRows: elements.rows,
+    matchingNodeTableRows: elements.matching,
+    unmatchedNodes: elements.unmatched,
     onTypeInNode: elements.keep,
     edgeTableRows,
     filteredEdgeTableRows: relationships.rows,
+    unmatchedEdges: relationships.unmatched,
     onTypeInEdge: relationships.keep,
   };
 }

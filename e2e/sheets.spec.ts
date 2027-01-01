@@ -222,3 +222,49 @@ test("a column's chart stands above the table, over the rows in their order, and
   await page.keyboard.press("ArrowRight");
   await expect(page.getByTestId("sheet-chart-reading")).toHaveText(/19:00\s*856 kW\s*Power\s*1,200 kW\s*Share/);
 });
+
+test("a limit of the level above is drawn across the chart, and a chart that stands apart says why (#671)", async ({ page, request }) => {
+  const number = (id: string, name: string, value: number, unit = "mg/L") => ({ id, name, type: "number", value: String(value), unit });
+  const node = (id: string, label: string, type: string, attributes: unknown[], x: number, y: number) => ({ id, type: "part", position: { x, y }, data: { label, type, attributes } });
+  const points = [8.1, 6.4, 7.7].map((oxygen, index) => node(`p${index}`, `Point ${index + 1}`, "Measuring point", [number(`o${index}`, "oxygen", oxygen)], index * 300, 300));
+  const created = await createProjectWithViews(request, {
+    name: "Brook",
+    projectType: "instance",
+    views: [
+      {
+        name: "Brook",
+        nodes: [node("b", "Mill brook", "Brook", [number("n", "trout need", 7)], 300, 0), ...points],
+        edges: points.map(({ id }, index) => ({ id: `e${index}`, source: "b", target: id, edgeType: "association", sourceHandle: "bottom", targetHandle: "top", data: { edgeType: "association", label: "is measured at" } })),
+      },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  const charted = (header: string, value: string) => ({ header, value, chart: "line" });
+  const sheet = (above: object[], below: object[]) => [
+    {
+      id: "oxygen",
+      name: "Oxygen",
+      levels: [
+        { type: "Brook", columns: [{ header: "Brook", value: "name" }, ...above] },
+        { type: "Measuring point", relationship: "is measured at", columns: [{ header: "Point", value: "name" }, charted("Oxygen", "[oxygen]"), ...below] },
+      ],
+    },
+  ];
+  const chart = page.getByTestId("sheet-chart");
+  const note = page.getByTestId("sheet-chart-note");
+  const open = async (sheets: object[]) => {
+    expect((await request.patch(`/api/projects/${project.id}`, { data: { sheets } })).ok()).toBe(true);
+    await page.goto(`/project/${project.id}/view/${firstViewId}`);
+    await page.getByTestId("button-sheets").click();
+    await expect(chart.first()).toBeVisible();
+  };
+  await open(sheet([], [charted("Need", "above [trout need]")]));
+  await expect(chart).toHaveCount(1);
+  await expect(chart.locator("figcaption")).toHaveText(/mg\/L\s*Oxygen\s*Need/);
+  await expect(chart.getByTestId("sheet-chart-line-Need")).toHaveCount(1);
+  await expect(note).toHaveCount(0);
+
+  await open(sheet([charted("Need", "[trout need]")], [charted("Seven", "7")]));
+  await expect(chart).toHaveCount(3);
+  await expect(note).toHaveText([/^Need belongs to Brook\. To draw it across the chart of Oxygen, give Measuring point a column/, /these values have none/]);
+});

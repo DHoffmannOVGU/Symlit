@@ -23,6 +23,8 @@ export interface SheetChart {
   /** The first place under each new row of the levels above, with their names; empty when there is none above. */
   parts: Array<{ from: number; name: string }>;
   series: SheetSeries[];
+  /** Why it stands apart from the other charts, where that is not plain from their units (#671). */
+  note?: string;
 }
 
 export function chartsOfSheet(table: SheetTable): SheetChart[] {
@@ -40,7 +42,20 @@ export function chartsOfSheet(table: SheetTable): SheetChart[] {
     if (!chart) charts.push((chart = { level: column.level, unit, places: axis.places, parts: axis.parts, series: [] }));
     chart.series.push({ header: column.header, kind: column.chart, values });
   });
-  return charts.map(({ level: _level, ...chart }) => chart);
+  return charts.map(({ level, ...chart }) => {
+    const note = whyApart(table, level, chart, charts);
+    return { ...chart, ...(note ? { note } : {}) };
+  });
+}
+
+/** What keeps a chart's columns out of another one, and how they get into it. */
+function whyApart(table: SheetTable, level: number, { unit, series }: SheetChart, charts: Array<SheetChart & { level: number }>): string | undefined {
+  if (charts.length < 2) return undefined;
+  if (!unit) return "In a chart of its own: only columns with the same unit share one, and these values have none.";
+  const below = charts.find((other) => other.level > level && other.unit === unit);
+  if (!below) return undefined;
+  const [it, belongs] = series.length === 1 ? ["it", "belongs"] : ["them", "belong"];
+  return `${series.map(({ header }) => header).join(", ")} ${belongs} to ${table.levels[level]}. To draw ${it} across the chart of ${below.series[0].header}, give ${table.levels[below.level]} a column with above and the attribute, such as above [limit].`;
 }
 
 /** The ticked columns without a single number to draw. */

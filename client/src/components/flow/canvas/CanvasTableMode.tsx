@@ -118,12 +118,16 @@ export interface CanvasTableModeProps {
   /** Gives the attribute of this column to every element it is offered to. */
   onAddColumnToAll: (name: string) => void;
   filteredNodeTableRows: NodeTableRow[];
+  /** Those of them the filter finds: the others only stay because something was typed in them. */
+  matchingNodeTableRows: NodeTableRow[];
+  unmatchedNodes: ReadonlySet<string>;
   /** Called with the row's id when something is typed in one of its fields (not chosen from a list). */
   onTypeInNode: (id: string) => void;
   nodeTableFilter: string;
   onNodeTableFilterChange: (value: string) => void;
   edgeTableRows: EdgeTableRow[];
   filteredEdgeTableRows: EdgeTableRow[];
+  unmatchedEdges: ReadonlySet<string>;
   onTypeInEdge: (id: string) => void;
   edgeTableFilter: string;
   onEdgeTableFilterChange: (value: string) => void;
@@ -159,6 +163,14 @@ export interface CanvasTableModeProps {
 const onRowTyping = (typed: () => void) => (event: React.FormEvent) => {
   if (event.target instanceof HTMLInputElement) typed();
 };
+
+/** A row that only stays because something was typed in it: pale, but not while the cursor is in it. */
+const UNMATCHED_ROW = "opacity-60 focus-within:opacity-100";
+const UnmatchedNote = () => (
+  <p className="pl-[52px] text-xs font-normal text-muted-foreground" data-testid="table-row-unmatched">
+    Does not match the filter
+  </p>
+);
 
 /** The row's attribute in the column of that name. */
 const attributeInColumn = (row: NodeTableRow, name: string) => named(row.attributes, name);
@@ -444,6 +456,8 @@ type ElementRowProps = Pick<
 > & {
   row: NodeTableRow;
   isSelected: boolean;
+  /** The filter does not find the row: it stays only because something was typed in it. */
+  unmatched: boolean;
   showTags: boolean;
   nodeTypeOptions: Array<{ value: string; label: string }>;
 };
@@ -456,6 +470,7 @@ type ElementRowProps = Pick<
 const ElementRow = memo(function ElementRow({
   row,
   isSelected,
+  unmatched,
   showTags,
   projectType,
   nodeTypeOptions,
@@ -481,6 +496,7 @@ const ElementRow = memo(function ElementRow({
       className={cn(
         "cursor-pointer",
         isSelected && "bg-sky-50 hover:bg-sky-50",
+        unmatched && UNMATCHED_ROW,
       )}
       onClick={() => onSelectNode(row.id)}
       onKeyDown={onRowKey(() => onSelectNode(row.id))}
@@ -515,6 +531,7 @@ const ElementRow = memo(function ElementRow({
             className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
           />
         </div>
+        {unmatched ? <UnmatchedNote /> : null}
       </TableCell>
       <TableCell>
         <Select
@@ -619,12 +636,15 @@ type RelationshipRowProps = Pick<
 > & {
   row: EdgeTableRow;
   isSelected: boolean;
+  /** The filter does not find the row: it stays only because something was typed in it. */
+  unmatched: boolean;
 };
 
 /** One relationship's row, memoised like {@link ElementRow}. */
 const RelationshipRow = memo(function RelationshipRow({
   row,
   isSelected,
+  unmatched,
   onBeginEdit,
   onTypeInEdge,
   onSelectEdge,
@@ -650,6 +670,7 @@ const RelationshipRow = memo(function RelationshipRow({
       className={cn(
         "cursor-pointer",
         isSelected && "bg-sky-50 hover:bg-sky-50",
+        unmatched && UNMATCHED_ROW,
       )}
       onClick={() => onSelectEdge(row.id)}
       onKeyDown={onRowKey(() => onSelectEdge(row.id))}
@@ -678,6 +699,7 @@ const RelationshipRow = memo(function RelationshipRow({
             className="h-8 border-transparent bg-transparent px-2 shadow-none focus-visible:border-slate-300 focus-visible:ring-1 focus-visible:ring-slate-300"
           />
         </div>
+        {unmatched ? <UnmatchedNote /> : null}
       </TableCell>
       <TableCell className="whitespace-nowrap text-sm">{row.sourceName}</TableCell>
       <TableCell>
@@ -784,14 +806,14 @@ function SortableHead({
 }
 
 /** Under the elements: the sum of each number column over the rows shown, so that the filter gives partial sums (#642). */
-function TotalsRow({ rows, columns, before }: { rows: NodeTableRow[]; columns: string[]; /** How many columns stand before the attributes, the name's included. */ before: number }) {
+function TotalsRow({ rows, leavesOut, columns, before }: { rows: NodeTableRow[]; /** Whether rows are shown that are not among these. */ leavesOut: boolean; columns: string[]; /** How many columns stand before the attributes, the name's included. */ before: number }) {
   const totals = useMemo(() => columns.map((name) => ({ name, total: columnTotal(rows, name) })), [columns, rows]);
   if (totals.every(({ total }) => !total)) return null;
   return (
     <TableFooter>
       <TableRow className="hover:bg-transparent" data-testid="table-totals">
         <TableCell colSpan={before} className="text-muted-foreground" title="Each row counts once. A rule reads a total from an element for the whole: a Related Formula such as sum([cost] of “consists of”).">
-          Sum of the {rows.length} rows shown
+          Sum of the {rows.length} rows {leavesOut ? "that match the filter" : "shown"}
         </TableCell>
         {totals.map(({ name, total }) => (
           <TableCell key={name} className="px-6 align-top" data-testid={`table-total-${name}`}>
@@ -849,11 +871,14 @@ export function CanvasTableMode({
   onAttributeValueChange,
   onAddColumnToAll,
   filteredNodeTableRows,
+  matchingNodeTableRows,
+  unmatchedNodes,
   onTypeInNode,
   nodeTableFilter,
   onNodeTableFilterChange,
   edgeTableRows,
   filteredEdgeTableRows,
+  unmatchedEdges,
   onTypeInEdge,
   edgeTableFilter,
   onEdgeTableFilterChange,
@@ -951,7 +976,7 @@ export function CanvasTableMode({
               </p>
             ) : null}
             <CardDescription>
-              {filteredNodeTableRows.length} of {nodeTableRows.length} {noun}
+              {matchingNodeTableRows.length} of {nodeTableRows.length} {noun}
               {nodeTableRows.length === 1 ? "" : "s"}
               {elsewhere ? ` in this diagram, ${elsewhere}` : ""}
               {attributeColumns.length > 0
@@ -1037,6 +1062,7 @@ export function CanvasTableMode({
                         key={row.id}
                         row={row}
                         isSelected={selectedNodeId === row.id}
+                        unmatched={unmatchedNodes.has(row.id)}
                         showTags={showTags}
                         projectType={projectType}
                         nodeTypeOptions={projectType === "instance" ? instanceNodeTypeOptions : metamodelNodeTypeOptions}
@@ -1051,7 +1077,7 @@ export function CanvasTableMode({
                     ))
                   )}
                 </TableBody>
-                {isMetamodel ? null : <TotalsRow rows={filteredNodeTableRows} columns={attributeColumns} before={showTags ? 4 : 3} />}
+                {isMetamodel ? null : <TotalsRow rows={matchingNodeTableRows} leavesOut={unmatchedNodes.size > 0} columns={attributeColumns} before={showTags ? 4 : 3} />}
               </Table>
               <AddRow noun={noun} rows={elements.rows} types={newRowTypes} onAdd={addRow} onPaste={onPasteRows} />
             </div>
@@ -1062,7 +1088,7 @@ export function CanvasTableMode({
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Relationships</CardTitle>
             <CardDescription>
-              {filteredEdgeTableRows.length} of {edgeTableRows.length} relationship
+              {filteredEdgeTableRows.length - unmatchedEdges.size} of {edgeTableRows.length} relationship
               {edgeTableRows.length === 1 ? "" : "s"}
             </CardDescription>
           </CardHeader>
@@ -1107,6 +1133,7 @@ export function CanvasTableMode({
                         key={row.id}
                         row={row}
                         isSelected={selectedEdgeId === row.id}
+                        unmatched={unmatchedEdges.has(row.id)}
                         onBeginEdit={onBeginEdit}
                         onTypeInEdge={onTypeInEdge}
                         onSelectEdge={onSelectEdge}

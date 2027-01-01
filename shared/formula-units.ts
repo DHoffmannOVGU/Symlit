@@ -21,6 +21,7 @@ import { unlessTooMuch, weightOf, Work } from "./calculation-work";
 import { literalValue, readFormula, readOptionsOf, scopedComparisons, type AggregateExpr, type Expr, type QuantifiedExpr, type ReferenceExpr, type ReferenceScope, type ShareExpr } from "./expression";
 import {
   isCalculatedAttribute,
+  resolveAbove,
   resolveAttributeReference,
   resolveRelatedAttribute,
   type GraphAttribute,
@@ -67,8 +68,8 @@ const plain = (factor = 1): InferredUnit => ({ kind: "plain", factor });
  * them tells it.
  */
 export interface UnitSources {
-  /** The unit of `[name]`: an attribute of the element the formula looks at; of `source [name]`, `link [name]`: of that. */
-  reference(name: string, scope?: ReferenceScope): InferredUnit;
+  /** The unit of `[name]`: an attribute of the element the formula looks at; of `source [name]`, `link [name]`: of that; of `above [name]`: of the levels above in a sheet's row. */
+  reference(name: string, scope?: ReferenceScope, above?: readonly RelatedElement[]): InferredUnit;
   /** The unit of a value over related elements: an aggregate, or a share of routes. Of a phrase (any of …), only its conditions are checked. */
   related(node: AggregateExpr | ShareExpr | QuantifiedExpr, warn: (message: string) => void): InferredUnit;
   /** The unit of `own [name]`: an attribute of the element the formula belongs to. */
@@ -167,7 +168,7 @@ const PLAIN_FUNCTIONS = new Set(["exp", "ln", "log", "sin", "cos", "tan", "asin"
 export function inferUnit(node: Expr, sources: UnitSources, warn: (message: string) => void): InferredUnit {
   const infer = (child: Expr) => inferUnit(child, sources, warn);
   const unitOf = (reference: ReferenceExpr) =>
-    reference.scope === "own" ? sources.own(reference.name) : sources.reference(reference.name, reference.scope);
+    reference.scope === "own" ? sources.own(reference.name) : sources.reference(reference.name, reference.scope, reference.above);
   switch (node.kind) {
     case "number": {
       const unit = parseUnit(node.unit);
@@ -441,6 +442,20 @@ export class FormulaUnits {
     return inferredUnitText(inferUnit(node, this.sourcesOf(owner), () => undefined));
   }
 
+  /** The unit of an attribute, entered or worked out by its formula, as a message shows it; "" when there is none to show. */
+  attributeUnitText(owner: GraphElement, attribute: GraphAttribute): string {
+    return attribute.unit?.trim() || inferredUnitText(unlessTooMuch(() => this.attributeUnit(owner, attribute), UNKNOWN));
+  }
+
+  /** The unit of a sheet's cell with a formula, which `above [x]` in it has the levels of its row for (see forRow). */
+  cellUnitText(element: GraphElement, node: Expr): string {
+    if (this.usedUp) return "";
+    return unlessTooMuch(() => {
+      this.spendOn(node, element);
+      return this.unitTextOf(element, node);
+    }, "");
+  }
+
   /** What does not fit in a rule's condition, for an element it looks at (#410). */
   conditionProblems(owner: GraphElement, condition: Expr): string[] {
     if (this.usedUp) return [];
@@ -547,7 +562,15 @@ export class FormulaUnits {
         return UNKNOWN;
       }
     };
-    const reference = (name: string, scope?: ReferenceScope): InferredUnit => {
+    const reference = (name: string, scope?: ReferenceScope, above?: readonly RelatedElement[]): InferredUnit => {
+      if (scope === "above") {
+        try {
+          const { owner: level, attribute } = resolveAbove(name, above, "any");
+          return this.attributeUnit(level, attribute);
+        } catch {
+          return UNKNOWN;
+        }
+      }
       if (scope !== "source" && scope !== "target") return scope === "link" ? UNKNOWN : own(name);
       try {
         const { owner: end, attribute } = this.calculator.resolveEnd(name, scope, owner, "any");

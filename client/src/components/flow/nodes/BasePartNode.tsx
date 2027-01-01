@@ -177,6 +177,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
     renameInputRef.current?.select();
   }, [isRenaming]);
   const cardRef = useRef<HTMLDivElement>(null);
+  const [hovered, setHovered] = useState(false);
   // The edit/duplicate/delete bar sits above the element, unless that would put
   // it under the canvas toolbar at the top: then it goes below.
   const [actionBarBelow, setActionBarBelow] = useState(false);
@@ -247,27 +248,12 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           backgroundColor: appearance.backgroundColor,
           ...(onSolid ? { "--on-solid": onSolidText(ownColor) } : {}),
           ...(appearance.borderRadius > 100 ? { paddingLeft: 28, paddingRight: 28 } : {}),
-          borderColor: selected
-            ? accentColor
-            : alwaysShowAccent
-              ? idleAccentBorderColor
-              : undefined,
-          boxShadow: selected
-            ? selectedAccentShadow
-            : alwaysShowAccent
-              ? idleAccentShadow
-              : undefined,
+          // All through React: a colour written to the element from a pointer event stayed when the rule was kept again (#669).
+          borderColor: selected ? accentColor : hovered ? hoverAccentBorderColor : idleAccentBorderColor,
+          boxShadow: selected ? selectedAccentShadow : hovered ? hoverAccentShadow : idleAccentShadow,
         } as React.CSSProperties}
-        onMouseEnter={(e) => {
-          if (selected) return;
-          e.currentTarget.style.borderColor = hoverAccentBorderColor;
-          e.currentTarget.style.boxShadow = hoverAccentShadow;
-        }}
-        onMouseLeave={(e) => {
-          if (selected) return;
-          e.currentTarget.style.borderColor = idleAccentBorderColor ?? "";
-          e.currentTarget.style.boxShadow = idleAccentShadow ?? "";
-        }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
       >
         {/* Header */}
         <div className={`flex items-center justify-between gap-3 mb-2 pb-2 border-b ${onSolid ? "border-on-solid/25" : "border-border/50"}`}>

@@ -21,6 +21,8 @@ test("columns of one level and unit share a chart, over the rows in their order 
   assert.deepEqual(charts[0].places, ["22:00", "23:00"]);
   assert.deepEqual(charts[0].series[0].values, [400, null]);
   assert.deepEqual(charts[0].parts, []);
+  // A chart without a unit says why it stands alone (#671).
+  assert.deepEqual(charts.map(({ note }) => note?.startsWith("In a chart of its own") ?? false), [false, true, true]);
 });
 
 test("merged cells are one place, a level above parts the axis, and a level that ends early has no place", () => {
@@ -34,7 +36,10 @@ test("merged cells are one place, a level above parts the axis, and a level that
     ],
   );
   const [share, power, ...others] = chartsOfSheet(sheet);
-  assert.deepEqual(share, { unit: "kW", places: ["North", "East", "South"], parts: [], series: [{ header: "Share", kind: "bars", values: [900, 100, 700] }] });
+  assert.deepEqual(share, { unit: "kW", places: ["North", "East", "South"], parts: [], series: [{ header: "Share", kind: "bars", values: [900, 100, 700] }],
+    note: "Share belongs to Section. To draw it across the chart of Power, give Hour a column with above and the attribute, such as above [limit].",
+  });
+  assert.equal(power.note, undefined);
   assert.deepEqual(power.places, ["22:00", "23:00", "22:00"]);
   assert.deepEqual(power.parts, [{ from: 0, name: "North" }, { from: 2, name: "South" }]);
   assert.deepEqual(power.series[0].values, [400, 500, 300]);
