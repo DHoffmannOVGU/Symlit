@@ -136,7 +136,8 @@ An element without the attribute only meets *is not set*.
 
 A rule in a **metamodel** applies to every model built from it; in the model it is listed under
 *Rules from metamodels* (as its text) and cannot be changed there. In the metamodel itself it is listed with
-the diagram it was written in.
+the diagram it was written in, and is not checked on the types, which have no values of their own: Validate there only
+names a rule that looks at a type, an attribute or a relationship that does not exist.
 
 A rule in a **model** applies to all diagrams of that model, whichever diagram it was written in; the rules
 panel lists the same *Rules of this model* in each. A rule that was written into several diagrams counts once.

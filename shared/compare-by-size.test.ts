@@ -47,7 +47,7 @@ const lines = (expression: string, id = "L") =>
     nodes.filter((node) => node.id === id),
     [],
     graph,
-    { projectType: "metamodel" },
+    { projectType: "instance" },
   ).map((issue) => issue.message);
 
 test("a formula that compares a text with a number by size has no value, and Validate says why", () => {
@@ -64,7 +64,7 @@ test("a formula that compares a text with a number by size has no value, and Val
 });
 
 test("a rule that compares a text with a number by size could not be checked, also with not in front", () => {
-  const unchecked = (condition: string, why: string) => [`Rule: could not be checked for Lens: it reads \`${condition}\` of Lens (${why}), which cannot be calculated.`];
+  const unchecked = (condition: string, why: string) => [`Model rule · Rule: could not be checked for Lens: it reads \`${condition}\` of Lens (${why}), which cannot be calculated.`];
   for (const not of ["", "not "]) {
     assert.equal(holds(`${not}[far] > 100`), false);
     assert.deepEqual(lines(`${not}[far] > 100`), unchecked("[far] > 100", '"infinity" is a text and cannot be compared by size with 100'));

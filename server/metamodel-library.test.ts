@@ -85,11 +85,11 @@ async function issuesOf(projectId: number) {
 }
 
 describe("metamodel library", () => {
-  test("L1: the library offers PPR, requirements and Process FMEA, with what each brings", async () => {
+  test("L1: the library offers PPR, requirements, Process FMEA and the fault tree, with what each brings", async () => {
     const library = (await ok("GET", "/api/metamodel-library")) as Json[];
     assert.deepEqual(
       library.map((entry) => entry.id),
-      ["library-ppr", "library-requirements", "library-process-fmea"],
+      ["library-ppr", "library-requirements", "library-process-fmea", "library-fault-tree"],
     );
     const fmea = library.find((entry) => entry.id === "library-process-fmea");
     assert.equal(fmea.metamodelName, "Process FMEA");
@@ -106,6 +106,7 @@ describe("metamodel library", () => {
       [],
       ["Requirements fulfilment", "Allocation by element", "Requirements"],
       ["Process FMEA"],
+      ["What to improve first", "Gates"],
     ]);
   });
 
@@ -203,11 +204,7 @@ describe("library metamodels are verified on their examples", () => {
 
   test("V3 Process FMEA: the example flags its high RPNs and calculates severity, detection and the RPN", async () => {
     const copy = await copyWithExample("library-process-fmea");
-    // Validate in a metamodel checks its rules against its own types too, where the
-    // RPN has no inputs: one note, not a mistake in the metamodel.
-    assert.deepEqual(await issuesOf(copy.project.id), [
-      'High RPN: could not be checked for Cause: it reads "RPN" of Cause ("severity" of Effect has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
-    ]);
+    assert.deepEqual(await issuesOf(copy.project.id), []);
     // Two causes reach an RPN of 100 without an action yet: the rule points them out.
     assert.deepEqual(await issuesOf(copy.example.id), [
       "Metamodel rule · A high RPN needs an action: Test pressure drifts low: The RPN is 100 or more and no action is planned.",
@@ -221,6 +218,156 @@ describe("library metamodels are verified on their examples", () => {
     // Nothing detects it: detection 10.
     assert.deepEqual(values.get("Screw starts cross-threaded"), { severity: "6", controls: "0", detection: "10", RPN: "240", AP: "M" });
     assert.deepEqual(values.get("Gasket twisted"), { severity: "8" });
+  });
+
+  /** Probability that `fails` holds, over every combination of the basic events: no gate formulas. */
+  function enumerated(probabilities: number[], fails: (down: boolean[]) => boolean) {
+    let total = 0;
+    for (let state = 0; state < 2 ** probabilities.length; state += 1) {
+      const down = probabilities.map((_, index) => Boolean(state & (1 << index)));
+      if (fails(down)) total += probabilities.reduce((share, p, index) => share * (down[index] ? p : 1 - p), 1);
+    }
+    return total;
+  }
+  const near = (actual: string | undefined, expected: number, what: string) =>
+    assert.ok(Math.abs(Number(actual) - expected) <= Math.abs(expected) * 1e-5, `${what}: ${actual} instead of ${expected}`);
+
+  test("V7 Fault tree: gates, contributions and single failures agree with a published example and with counting every case", async () => {
+    const copy = await copyWithExample("library-fault-tree");
+    assert.deepEqual(await issuesOf(copy.project.id), []);
+    assert.deepEqual(await issuesOf(copy.example.id), [
+      "Metamodel rule · No fault is more probable than allowed: Pump does not stop at high level: It is more probable than allowed.",
+    ]);
+    const values = await calculatedValues(copy.example.id);
+    const value = (name: string, attribute: string) => values.get(name)?.[attribute];
+
+    // Jahanian, arXiv:2507.05509, sections 3.1 and 5.1: q of each basic event and of the top event, in four digits.
+    const published: Array<[string, string]> = [
+      ["Sensor S1 does not respond", "8.759e-4"],
+      ["Logic solver L1 fails", "5.600e-4"],
+      ["Relay R1 fails", "4.800e-7"],
+      ["Valve V1 does not close", "6.553e-3"],
+      ["Safety function does not act", "4.497e-5"],
+    ];
+    for (const [name, q] of published) assert.equal(Number(value(name, "probability")).toExponential(3), q, name);
+
+    // Both trees again, by adding up every combination of failures.
+    const trees = [
+      {
+        top: "Safety function does not act",
+        events: [
+          "Sensor S1 does not respond", "Sensor S2 does not respond", "Logic solver L1 fails", "Sensor S3 does not respond",
+          "Relay R1 fails", "Valve V1 does not close", "Valve V2 does not close",
+        ],
+        fails: ([s1, s2, l1, s3, r1, v1, v2]: boolean[]) => ((s1 || s2 || l1) && (s3 || r1)) || (v1 && v2),
+      },
+      {
+        top: "Pump does not stop at high level",
+        events: [
+          "Level switch A stuck", "Level switch B stuck", "Level switch C stuck",
+          "Controller fails", "Cable to the contactor breaks", "Contactor welded",
+        ],
+        fails: ([a, b, c, controller, cable, contactor]: boolean[]) =>
+          Number(a) + Number(b) + Number(c) >= 2 || controller || cable || contactor,
+      },
+    ];
+    for (const { top, events, fails } of trees) {
+      const probabilities = events.map((event) => Number(value(event, "probability")));
+      const all = enumerated(probabilities, fails);
+      near(value(top, "probability"), all, top);
+      assert.equal(value(top, "contribution"), "100");
+      events.forEach((event, index) => {
+        // What is left when this event never happens.
+        const without = enumerated(probabilities.map((p, other) => (other === index ? 0 : p)), fails);
+        // The values read here are rounded to six digits, which a difference of two of them feels.
+        assert.ok(Math.abs(Number(value(event, "contribution")) - (100 * (all - without)) / all) < 1e-3, `${event}: ${value(event, "contribution")}`);
+        assert.equal(value(event, "single failure"), fails(events.map((_, other) => other === index)) ? "yes" : "no", event);
+      });
+    }
+    // 1e-8 per hour over 87600 hours, and three switches of which two must be stuck: 3p² - 2p³.
+    near(value("Cable to the contactor breaks", "probability"), 1 - Math.exp(-8.76e-4), "cable");
+    const p = Number(value("Level switch A stuck", "probability"));
+    near(value("High level not detected", "probability"), 3 * p ** 2 - 2 * p ** 3, "2 of 3");
+    // Two of the three level switches are marked as occurred: the vote and the top event follow, the other tree does not.
+    assert.equal(value("High level not detected", "occurred"), "yes");
+    assert.equal(value("Pump does not stop at high level", "occurred"), "yes");
+    assert.equal(value("Safety function does not act", "occurred"), "no");
+    // Drawn in the notation of fault trees, with symbols the metamodel brings along.
+    const symbols = new Set(((await storage.getProject(copy.project.id))!.symbols as Json[]).map((symbol) => `custom:${symbol.id}`));
+    const [view] = (await ok("GET", `/api/projects/${copy.example.id}/views`)) as Json[];
+    for (const node of (await ok("GET", `/api/views/${view.id}/flow`)).nodes) {
+      if (node.data.type !== "Component") assert.ok(node.data.shape === "symbol-under-name" && symbols.has(node.data.icon), node.data.label);
+    }
+    assert.equal(value("Cable", "largest contribution"), value("Cable to the contactor breaks", "contribution"));
+  });
+
+  test("V8 Fault tree: it says where its probabilities would not be right", async () => {
+    const { example } = await copyWithExample("library-fault-tree");
+    const views = (await ok("GET", `/api/projects/${example.id}/views`)) as Json[];
+    const change = async (viewName: string, edit: (flow: Json, idOf: (name: string) => string) => void) => {
+      const view = views.find(({ name }) => name === viewName);
+      const flow = await ok("GET", `/api/views/${view.id}/flow`);
+      edit(flow, (name) => flow.nodes.find((node: Json) => node.data.label === name).id);
+      await ok("POST", `/api/views/${view.id}/sync`, { nodes: flow.nodes, edges: flow.edges });
+    };
+    // Sensor S1 in the other path as well: it then reaches "Hazard not detected" by two ways.
+    await change("Safety shutdown", (flow, idOf) => {
+      const edge = flow.edges.find((candidate: Json) => candidate.target === idOf("Sensor S3 does not respond") && candidate.data.label === "has input");
+      flow.edges.push({ ...edge, id: crypto.randomUUID(), target: idOf("Sensor S1 does not respond") });
+    });
+    // One of the three voting switches is taken out of the vote.
+    await change("Pump stop", (flow, idOf) => {
+      flow.edges = flow.edges.filter((edge: Json) => !(edge.target === idOf("Level switch C stuck") && edge.data.label === "has input"));
+    });
+    assert.deepEqual(await issuesOf(example.id), [
+      "Metamodel rule · A 2 of 3 gate has three inputs: High level not detected: A 2 of 3 gate needs exactly three inputs; its probability is not right.",
+      "Metamodel rule · A basic event reaches a gate by one way only: Hazard not detected: A basic event reaches this gate by more than one way, so the probabilities from here up are not right. Rearrange the tree so that the event is in it once.",
+      "Metamodel rule · Every basic event is in the tree: Level switch C stuck: No fault has this basic event as an input.",
+      "Metamodel rule · No fault is more probable than allowed: Pump does not stop at high level: It is more probable than allowed.",
+    ]);
+  });
+
+  test("V9 Fault tree: events marked as occurred trigger the gates up to the top event, for every combination", async () => {
+    const { example } = await copyWithExample("library-fault-tree");
+    const graph = await projectRuleGraph((await storage.getProject(example.id))!);
+    const trees: Array<[string[], Record<string, (down: boolean[]) => boolean>]> = [
+      [
+        ["Sensor S1 does not respond", "Sensor S2 does not respond", "Logic solver L1 fails", "Sensor S3 does not respond", "Relay R1 fails", "Valve V1 does not close", "Valve V2 does not close"],
+        {
+          "Path through the logic solver fails": ([s1, s2, l1]) => s1 || s2 || l1,
+          "Hazard not detected": ([s1, s2, l1, s3, r1]) => (s1 || s2 || l1) && (s3 || r1),
+          "Both valves stay open": ([, , , , , v1, v2]) => v1 && v2,
+          "Safety function does not act": ([s1, s2, l1, s3, r1, v1, v2]) => ((s1 || s2 || l1) && (s3 || r1)) || (v1 && v2),
+        },
+      ],
+      [
+        ["Level switch A stuck", "Level switch B stuck", "Level switch C stuck", "Controller fails", "Cable to the contactor breaks", "Contactor welded"],
+        {
+          "High level not detected": ([a, b, c]) => Number(a) + Number(b) + Number(c) >= 2,
+          "Pump does not stop at high level": ([a, b, c, ...others]) => Number(a) + Number(b) + Number(c) >= 2 || others.some(Boolean),
+        },
+      ],
+    ];
+    for (const [events, faults] of trees) {
+      for (let state = 0; state < 2 ** events.length; state += 1) {
+        const down = events.map((_, index) => Boolean(state & (1 << index)));
+        const marked = {
+          ...graph,
+          elements: graph.elements.map((element) => {
+            const index = events.indexOf(element.name);
+            return index < 0
+              ? element
+              : { ...element, attributes: element.attributes.map((attribute) => (attribute.name === "occurred" ? { ...attribute, value: down[index] ? "yes" : "no" } : attribute)) };
+          }),
+        };
+        const calculator = calculatorFor(marked);
+        for (const [fault, occurs] of Object.entries(faults)) {
+          const element = marked.elements.find(({ name }) => name === fault)!;
+          const attribute = element.attributes.find(({ name }) => name === "occurred")!;
+          assert.equal(calculator.calculatedValues(element.id).get(attribute.id), occurs(down) ? "yes" : "no", `${fault}: ${events.filter((_, index) => down[index]).join(", ")}`);
+        }
+      }
+    }
   });
 
   test("V4 a model shows the sheets of its metamodel, filled in over all its diagrams, also as Excel", async () => {

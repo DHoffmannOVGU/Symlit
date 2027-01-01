@@ -1,6 +1,7 @@
 import { projectFileSchema, type LibraryMetamodelSummary, type ProjectFile } from "@shared/project-file";
 import { isCalculatedAttribute } from "@shared/related-formula";
 import { readProjectSheets } from "@shared/sheets";
+import faultTree from "../templates/library/fault-tree.json";
 import ppr from "../templates/library/ppr.json";
 import processFmea from "../templates/library/process-fmea.json";
 import requirements from "../templates/library/requirements.json";
@@ -23,7 +24,7 @@ import { importProjectFile } from "./project-import";
 
 type LibraryFile = ProjectFile & { template: NonNullable<ProjectFile["template"]> & { library: { version: number } } };
 
-const ENTRIES: LibraryFile[] = [ppr, requirements, processFmea].map((raw) => {
+const ENTRIES: LibraryFile[] = [ppr, requirements, processFmea, faultTree].map((raw) => {
   const file = projectFileSchema.parse(raw);
   if (!file.template?.library) throw new Error(`Library entry ${file.project.name} has no library info`);
   if (file.referencedMetamodels?.length !== 1 || file.referencedMetamodels[0].project.projectType !== "metamodel") {
