@@ -13,6 +13,8 @@ import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
 import { findDivisor, NoDivisorError } from "./divisor";
 import { leadsToPart, metaRelationIdOf, quantityLabel } from "./relationships";
+import { partRelationships, type InterfaceSource } from "./interface-relationships";
+import { INTERFACE_KIND, interfaceTypeIds } from "./interfaces";
 import { relationshipKey } from "./relationship-copies";
 import { assertOrdered, compareValue, formulaNumberOf, NotComparableError, type ComparisonOperator } from "./value-comparison";
 import {
@@ -296,9 +298,11 @@ export function linkRelationships<G extends RelatedGraph>(
   typeNames?: TypeNames,
   sameAs?: SameAs[],
   lists?: ValueList[],
+  interfaceTypes?: ReadonlySet<string>,
 ): G {
   const graph = unfoldGraph(folded, lists);
-  const named = typeNames && typeNames.size > 0 && !graph.typeNames ? { ...graph, typeNames } : graph;
+  const interfaced = interfaceTypes && !graph.interfaceTypes ? { ...graph, interfaceTypes } : graph;
+  const named = typeNames && typeNames.size > 0 && !interfaced.typeNames ? { ...interfaced, typeNames } : interfaced;
   const fitting = withSameAs(parentMap, sameAs);
   const withParents: G =
     fitting.size > 0 && !named.typeParents
@@ -336,8 +340,36 @@ export interface RelatedGraph {
   generalizations?: TypeParents;
   /** The types' names, so that a rule naming a type by name takes in its subtypes too. */
   typeNames?: TypeNames;
+  /** The metamodels' types whose elements are interfaces (#217): what one is related to, the part that has it is too. */
+  interfaceTypes?: ReadonlySet<string>;
   /** The model's balance spaces: which stocks are followed, and over what time (shared/balance-spaces.ts). */
   spaces?: GraphSpace[];
+}
+
+const BUILT_IN_INTERFACES = interfaceTypeIds([]);
+
+/** Which of a graph's elements are interfaces; in a metamodel, which of its types. */
+export function interfacesIn({ elements, interfaceTypes = BUILT_IN_INTERFACES, generalizations, typeParents }: Omit<RelatedGraph, "relationships">): InterfaceSource {
+  const types = new Set(elements.filter(({ kind }) => kind === INTERFACE_KIND).map(({ id }) => id));
+  const ids = new Set(elements.filter(({ typeId }) => typeId !== undefined && interfaceTypes.has(typeId)).map(({ id }) => id));
+  return { isInterface: (id) => types.has(id) || ids.has(id), ...(types.size > 0 ? { types: (generalizations ?? typeParents ?? new Map()) as Map<string, Set<string>> } : {}) };
+}
+
+/** A graph's relationships, and those its parts have by their interfaces, each once. */
+export function withPartRelationships(graph: RelatedGraph): GraphRelationship[] {
+  const added = new Map<string, GraphRelationship>();
+  partRelationships(graph.relationships, interfacesIn(graph)).forEach(({ relationship }, index) => {
+    added.set([relationship.key ?? relationship.id ?? index, relationship.source, relationship.target].join("\u0000"), relationship);
+  });
+  return added.size === 0 ? graph.relationships : [...graph.relationships, ...Array.from(added.values())];
+}
+
+/** The metamodel's relationships, and those its types have by their interfaces: what an element of a type can be related by. */
+export function withPartRelations(relations: MetaRelation[], interfaceTypes: ReadonlySet<string> | undefined, types: Map<string, Set<string>>): MetaRelation[] {
+  if (!interfaceTypes) return relations;
+  const ends = relations.map((relation) => ({ relation, source: relation.sourceTypeId, target: relation.targetTypeId, kind: relation.edgeType }));
+  const added = partRelationships(ends, { isInterface: (id) => interfaceTypes.has(id), types });
+  return [...relations, ...added.map(({ relationship: { relation, source, target } }) => ({ ...relation, sourceTypeId: source, targetTypeId: target }))];
 }
 
 /** A balance space as the calculation sees it. Without `time`, its stocks are at rest. */
@@ -977,6 +1009,7 @@ export class RelatedCalculator {
     // coupler, a step that repeats itself, #270).
     const seenKeys = new Set<string>();
     const drawings = new Map<string, Map<string, number>>();
+    const counted: GraphRelationship[] = [];
     for (const relationship of graph.relationships) {
       const key = relationship.key ?? relationship.id;
       if (key !== undefined) {
@@ -984,6 +1017,7 @@ export class RelatedCalculator {
         seenKeys.add(key);
       }
       if (!countsAsOwnRecord(relationship, drawings)) continue;
+      counted.push(relationship);
       const out = this.outgoing.get(relationship.source) ?? [];
       out.push(relationship);
       this.outgoing.set(relationship.source, out);
@@ -991,7 +1025,18 @@ export class RelatedCalculator {
       into.push(relationship);
       this.incoming.set(relationship.target, into);
     }
+    // What an interface is connected to, its part is too (#217): at the part only, so the other end does not see it twice.
+    for (const { part, end, relationship, drawn } of partRelationships(counted, interfacesIn(graph))) {
+      const at = end === "source" ? this.outgoing : this.incoming;
+      const known = at.get(part);
+      if (known) known.push(relationship);
+      else at.set(part, [relationship]);
+      this.drawnAs.set(relationship, drawn);
+    }
   }
+
+  /** The relationship drawn at an interface, for each one its part has by it: both are the same one, with the same values. */
+  private readonly drawnAs = new Map<GraphRelationship, GraphRelationship>();
 
   /**
    * The elements a selector reaches from an element, each once, with the
@@ -1070,7 +1115,8 @@ export class RelatedCalculator {
   /** The relationship each of `links` stands for, by its id. */
   private readonly relationshipOfLink = new Map<string, GraphRelationship>();
   /** A relationship as an element, one per relationship, so its calculated attributes are remembered apart. */
-  private linkElement(relationship: GraphRelationship): GraphElement {
+  private linkElement(seen: GraphRelationship): GraphElement {
+    const relationship = this.drawnAs.get(seen) ?? seen;
     let link = this.links.get(relationship);
     if (!link) {
       link = linkElementOf(relationship);
@@ -2563,6 +2609,7 @@ export class RelatedCalculator {
       this.graph.relationships.map(({ attributes, ...relationship }) => [relationship, attributes?.map(contentOf)]),
       Array.from(this.typeParents ?? [], ([id, parents]) => [id, Array.from(parents)]),
       Array.from(this.typeNames ?? []),
+      Array.from(this.graph.interfaceTypes ?? []),
       this.graph.spaces?.map(({ id, members, time }) => [id, members, time]),
     ]);
     return `${JSON.stringify(clock.spaces.map((space) => space.id))}\u0000${this.modelText}`;
@@ -3810,14 +3857,14 @@ const isCalculatedOrPerEntry = (attribute: { type?: string; formula?: unknown; p
  */
 export function withCalculatedValues<F extends FlowLike>(
   flows: F[],
-  knowledge?: Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists">,
+  knowledge?: Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists" | "interfaceTypes">,
   spaces?: GraphSpace[],
 ): F[] {
   const graph: RelatedGraph = { ...graphFromFlows(flows), spaces };
   const linked = graph.relationships.some((relationship) => relationship.attributes?.some(isCalculatedOrPerEntry));
   if (!linked && !graph.elements.some((element) => element.attributes.some(isCalculatedOrPerEntry))) return flows;
   const calculator = new RelatedCalculator(
-    knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists) : graph,
+    knowledge ? linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists, knowledge.interfaceTypes) : graph,
   );
   const valuesOf = new Map<string, Map<string, string>>();
   const calculated = (id: string) => {
@@ -4092,6 +4139,8 @@ export interface RelationKnowledge {
   lists?: ValueList[];
   /** Types that are Same as each other (#68), for rules. */
   sameAs?: SameAs[];
+  /** The types whose elements are interfaces. */
+  interfaceTypes?: ReadonlySet<string>;
 }
 
 /**
@@ -4110,7 +4159,10 @@ export function relatedFormulaContext(
 ): RelatedFormulaContext {
   const relations = knowledge?.relations ?? [];
   const parentMap = knowledge?.parentMap ?? new Map<string, Set<string>>();
-  const linked = graph ? linkRelationships(graph, relations, parentMap, knowledge?.typeNames, knowledge?.sameAs) : null;
+  const linked = graph ? linkRelationships(graph, relations, parentMap, knowledge?.typeNames, knowledge?.sameAs, undefined, knowledge?.interfaceTypes) : null;
+  // What an interface is connected to, the part that has it is too (#217).
+  const relationships = linked ? withPartRelationships(linked) : [];
+  const relationsOfTypes = withPartRelations(relations, knowledge?.interfaceTypes, parentMap);
   // Which elements an aggregate reaches. Unlike in a calculation, an element
   // related to itself counts: in a metamodel, "Part consists of Part" is how a
   // roll-up is defined.
@@ -4120,7 +4172,7 @@ export function relatedFormulaContext(
   const reachedAttributes = (selector: RelatedSelector) => {
     const ids = new Set<string>();
     const linkAttributes: GraphAttribute[] = [];
-    for (const relationship of linked?.relationships ?? []) {
+    for (const relationship of relationships) {
       if (!selectorMatches(relationship, selector.relationship)) continue;
       const outgoing = selector.direction !== "incoming" && relationship.source === elementId;
       const incoming = selector.direction !== "outgoing" && relationship.target === elementId;
@@ -4148,14 +4200,14 @@ export function relatedFormulaContext(
     relationCandidates: (name, direction) => {
       const ids = new Set<string>();
       // The element's relationships of that name that stand for a metamodel relationship...
-      for (const relationship of linked?.relationships ?? []) {
+      for (const relationship of relationships) {
         if (!relationship.relationId || !sameName(relationship.name, name)) continue;
         const outgoing = relationship.source === elementId;
         const incoming = relationship.target === elementId;
         if ((direction !== "incoming" && outgoing) || (direction !== "outgoing" && incoming)) ids.add(relationship.relationId);
       }
       // ...and those the metamodel defines for its type, in that direction.
-      for (const relation of relations) {
+      for (const relation of relationsOfTypes) {
         if (isTypeLevelRelationType(relation.edgeType) || !sameName(relation.label ?? "", name)) continue;
         const from = typeAncestors.has(relation.sourceTypeId);
         const to = typeAncestors.has(relation.targetTypeId);
@@ -4179,7 +4231,7 @@ export function relatedFormulaContext(
  */
 export function metamodelRelationsOf(
   graph: RelatedGraph,
-): Pick<RelationKnowledge, "relations" | "parentMap"> & { typeNames: Map<string, string>; sameAs: SameAs[] } {
+): Pick<RelationKnowledge, "relations" | "parentMap"> & { interfaceTypes: Set<string>; typeNames: Map<string, string>; sameAs: SameAs[] } {
   const relations: MetaRelation[] = graph.relationships
     .filter((relationship) => relationship.id)
     .map((relationship) => ({
@@ -4195,6 +4247,7 @@ export function metamodelRelationsOf(
   return {
     relations: relations.filter((relation) => !isTypeLevelRelationType(relation.edgeType)),
     parentMap,
+    interfaceTypes: interfaceTypeIds(graph.elements.map(({ id, kind }) => ({ id, type: kind }))),
     sameAs: sameAsOf(relations, (id) => typeById.get(id)?.attributes, parentMap),
     // In a metamodel its elements are the types.
     typeNames: new Map(graph.elements.map((element) => [element.id, element.name])),

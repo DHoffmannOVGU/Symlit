@@ -147,6 +147,13 @@ Generalization, Dependency, Realization, Same as) live in `shared/metamodel-setu
 setup metadata expose the full palette. Adding a type means updating that catalog, the recommendation
 presets, the renderers/editors, and this document together.
 
+Interfaces (`shared/interfaces.ts`): a model's diagrams fold an element of the kind Interface into the part that has it
+(composition or aggregation). The folding is worked out from the elements, the relationships and the `unfolded` flag of the
+part's placement; what fits and what is open comes from the metamodel's relationships and multiplicities.
+`shared/interface-relationships.ts` gives a part the relationships of its interfaces, for `RelatedCalculator`, balance
+spaces and the formula editor; the other end of the relationship is the part there. It needs to know which types are
+interfaces: `RelatedGraph.interfaceTypes`, set by `linkRelationships`.
+
 ## Modeling timeline
 
 Every stored change to a project's diagrams is a step (`timeline_steps`), in order of `id`. A step

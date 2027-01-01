@@ -217,3 +217,25 @@ test("Auto layout arranges what is drawn and keeps interfaces folded", async ({ 
   await expect(cards(page)).toHaveCount(5);
   await expect(card(page, "LAN switch")).toHaveCount(0);
 });
+
+test("a part's formula adds up what its interfaces are connected to, as the line is drawn", async ({ page, request }) => {
+  const { projectId } = await openModel(page, request, (typeId) => {
+    const { nodes, edges } = bay(typeId);
+    const attributes: Record<string, unknown[]> = {
+      C2: [{ id: "load", name: "load", type: "related", unit: "kWh", formula: 'sum([battery] of "charges")', value: "" }],
+      B2: [{ id: "battery", name: "battery", type: "number", unit: "kWh", value: "350" }],
+    };
+    return { nodes: nodes.map((node) => ({ ...node, data: { ...node.data, attributes: attributes[node.id] ?? [] } })), edges };
+  });
+  await drag(page, "Charger 2", "Bus 1902");
+  await expect(lines(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await expect(page.getByRole("row", { name: /Charger 2/ })).toContainText("350");
+  await expect(page.getByText("All changes saved")).toBeVisible();
+
+  // The server calculates the same for what leaves the editor.
+  const graph = await (await request.get(`/api/projects/${projectId}/graph`)).json();
+  const charger = graph.elements.find((element: { name: string }) => element.name === "Charger 2");
+  expect(charger.attributes.find((attribute: { name: string }) => attribute.name === "load").value).toBe("350");
+});

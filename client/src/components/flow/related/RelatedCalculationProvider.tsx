@@ -14,6 +14,7 @@ import {
   linkRelationships,
   metamodelRelationsOf,
   relatedFormulaContext,
+  withPartRelationships,
   type CalculationResult,
   type RelatedFormulaContext,
   type GraphAttribute,
@@ -140,7 +141,7 @@ export const useRelatedCalculation = () => useContext(RelatedCalculationContext)
  * values are left out of the unsaved-changes signature).
  */
 export function RelatedCalculationProvider({ children }: { children: ReactNode }) {
-  const { projectId, viewId, projectType, availablePartDefNodes, availablePartDefEdges, relationEdges, parentMap, activeModelRules, metamodelStatus } = useDiagramModel();
+  const { projectId, viewId, projectType, availablePartDefNodes, availablePartDefEdges, relationEdges, parentMap, interfaceTypes, activeModelRules, metamodelStatus } = useDiagramModel();
   // Types that are Same as each other: rules for one look at elements of the other (#68).
   const sameAs = useMemo(() => {
     const types = new Map(availablePartDefNodes.map((type) => [type.id, type.data?.attributes]));
@@ -228,8 +229,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       ...own,
     ];
     // Which metamodel relationship each one is, where it does not say: worked out as validation does.
-    return linkRelationships({ elements: Array.from(elements.values()), relationships, spaces }, relationEdges, parentMap, typeNames, sameAs, lists);
-  }, [edges, graphQuery.data, lists, metamodelStatus, nodes, parentMap, relationEdges, sameAs, spaces, typeNames, viewId]);
+    return linkRelationships({ elements: Array.from(elements.values()), relationships, spaces }, relationEdges, parentMap, typeNames, sameAs, lists, interfaceTypes);
+  }, [edges, graphQuery.data, interfaceTypes, lists, metamodelStatus, nodes, parentMap, relationEdges, sameAs, spaces, typeNames, viewId]);
 
   // The graphs calculated last, of the diagram and of what is typed in a panel. Writing the results into
   // the diagram, opening a panel and applying it give a graph that calculates the same as one of them (#593).
@@ -247,11 +248,11 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       elements: nodes.map(graphElementOf),
       relationships: edges.map((edge) => graphRelationshipOf({ ...edge, edgeType: edge.type })),
     };
-    if (calculates) return graph ?? linkRelationships(base, relationEdges, parentMap, typeNames, sameAs, lists);
+    if (calculates) return graph ?? linkRelationships(base, relationEdges, parentMap, typeNames, sameAs, lists, interfaceTypes);
     // In a metamodel, a relationship between types is itself the metamodel relationship.
     const own = metamodelRelationsOf(base);
     return linkRelationships(base, own.relations, own.parentMap, own.typeNames, own.sameAs);
-  }, [calculates, edges, graph, lists, nodes, parentMap, relationEdges, sameAs, typeNames]);
+  }, [calculates, edges, graph, interfaceTypes, lists, nodes, parentMap, relationEdges, sameAs, typeNames]);
 
   // Write the calculated values into the open diagram's elements that have Related Formulas.
   useEffect(() => {
@@ -339,7 +340,7 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       if (!graph) return [];
       const counts = new Map<string, RelationshipSummary>();
       const seen = new Set<string>();
-      for (const relationship of graph.relationships) {
+      for (const relationship of withPartRelationships(graph)) {
         if (!relationship.name) continue;
         const direction = relationship.source === nodeId ? "outgoing" : relationship.target === nodeId ? "incoming" : null;
         if (!direction) continue;
@@ -383,11 +384,12 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
       return relatedFormulaContext(graph, nodeId, attributes as GraphAttribute[], attributeId, knownAttributes, {
         relations: own?.relations ?? relationEdges,
         parentMap: own?.parentMap ?? parentMap,
+        interfaceTypes: own?.interfaceTypes ?? interfaceTypes,
         typeId: typeof typeId === "string" ? typeId : undefined,
         lists,
       });
     },
-    [calculates, graph, knownAttributes, lists, nodes, parentMap, relationEdges, wanted],
+    [calculates, graph, interfaceTypes, knownAttributes, lists, nodes, parentMap, relationEdges, wanted],
   );
 
   const requestGraph = useCallback(() => setWanted(true), []);
