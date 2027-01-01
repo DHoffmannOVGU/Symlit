@@ -33,6 +33,7 @@ test("the Type list shows and sets an untyped element's built-in kind", async ({
     "Event (Default)",
     "Capability (Default)",
     "Measure (Default)",
+    "Interface (Default)",
   ]);
   await page.getByRole("option", { name: "Behavior (Default)" }).click();
   await expect(typeSelect).toContainText("Behavior (Default)");
