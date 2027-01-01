@@ -1,5 +1,6 @@
 import { theRelationship } from "./relationship-name";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
+import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useEffect } from "react";
 
 interface UseCanvasKeyboardShortcutsArgs {
@@ -49,6 +50,7 @@ export function useCanvasKeyboardShortcuts({
 
   // Ctrl+A selects the elements, not the page's text (#502).
   const setNodes = useDiagramStore((state) => state.setNodes);
+  const { folding } = useDiagramModel();
   useEffect(() => {
     const handleSelectAll = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "a") return;
@@ -56,11 +58,11 @@ export function useCanvasKeyboardShortcuts({
       // The table is text, to be marked as such.
       if (!document.querySelector(".react-flow")) return;
       event.preventDefault();
-      setNodes((current) => current.map((node) => (node.selected || node.hidden ? node : { ...node, selected: true })));
+      setNodes((current) => current.map((node) => (node.selected || node.hidden || folding.shownAt.has(node.id) ? node : { ...node, selected: true })));
     };
     window.addEventListener("keydown", handleSelectAll);
     return () => window.removeEventListener("keydown", handleSelectAll);
-  }, [setNodes]);
+  }, [folding, setNodes]);
 
   const undo = useDiagramStore((state) => state.undo);
   const redo = useDiagramStore((state) => state.redo);

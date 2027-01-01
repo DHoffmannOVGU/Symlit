@@ -42,6 +42,23 @@ once. Deleting it in one diagram only hides it there. Two relationships drawn se
 its own diagram, stay two relationships.
 Moved to another element, it is moved in every diagram that shows both elements; a diagram without one of them no longer shows it.
 
+## Interfaces
+
+Where the metamodel has [interfaces](Metamodels#interfaces), such as the cable and the network port of a charger, a
+new part comes with them. They are elements like any other, but a diagram shows them **folded into their part**: the
+relationship from one interface to another is drawn from part to part, and two parts connected in two places have two lines.
+
+- **1 open** under a part says that one of its interfaces must be connected and is not. An interface that can stay
+  unconnected is not marked. One connected in another diagram counts as connected.
+- Select the part to see its interfaces: what each is connected to, and for an open one what in the model fits it.
+  **Connect** draws the relationship, also to a part that is so far only in another diagram.
+- **Unfold** draws the interfaces beside the part, as elements with values and relationships. **− Fold** under the
+  part puts them back. Each diagram keeps its own choice for each part.
+- Draw a line from part to part as usual: while you do, the parts with a free interface that fits are outlined. Where several
+  would fit, Symlit asks which. When all are taken, it says so.
+- To give a part one more interface, drag from it onto empty canvas and choose the interface's type.
+- Copying, deleting or placing a part in another diagram takes the folded interfaces along.
+
 ## Several metamodels
 
 The metamodel selector in the header (*1 Metamodel selected*) chooses which metamodels a model

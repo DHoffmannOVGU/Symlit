@@ -530,3 +530,17 @@ test("a Derived Formula with an outdated or missing stored value is calculated o
     assert.equal(diagramSignature(canvas.nodes, [], "instance"), diagramSignature(flow.nodes, [], "instance"));
   }
 });
+
+test("unfolding a part is an unsaved change, saved with its place in the diagram (#217)", () => {
+  const stored = { nodes: [{ id: "a", type: "part", projectId: 1, position: { x: 0, y: 0 }, data: { label: "A" }, createdAt: null }], edges: [] };
+  const canvas = toCanvasGraph(stored);
+  const loaded = diagramSignature(canvas.nodes, canvas.edges, "instance");
+  const unfolded = canvas.nodes.map((each) => ({ ...each, unfolded: true }));
+  assert.notEqual(diagramSignature(unfolded, canvas.edges, "instance"), loaded);
+
+  const payload = flowSyncInputSchema.parse(toSavePayload(unfolded, canvas.edges, "instance"));
+  assert.deepEqual(payload.nodes[0].position, { x: 0, y: 0, unfolded: true });
+  const reloaded = toCanvasGraph({ nodes: payload.nodes.map((each) => ({ ...each, projectId: 1, createdAt: null })), edges: [] } as never);
+  assert.equal(reloaded.nodes[0].unfolded, true);
+  assert.deepEqual(reloaded.nodes[0].position, { x: 0, y: 0 });
+});

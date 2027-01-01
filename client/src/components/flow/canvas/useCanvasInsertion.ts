@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { toCanvasGraph } from "../hooks/diagram-serialization";
 import type { DiagramNode } from "../types";
 import { originOf } from "@shared/pattern-updates";
+import { shownElements } from "@shared/interfaces";
 import { useOfferRelationships } from "./HiddenRelationships";
 import { boundsOf, findFreeSpot, movedToFreeSpot, occupiedBy } from "../utils/free-spot";
 import { NODE_HEIGHT, NODE_WIDTH } from "../utils/node-size";
@@ -40,7 +41,7 @@ export function useCanvasInsertion() {
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   const setSelectedEdgeId = useDiagramStore((state) => state.setSelectedEdgeId);
   const setSelectedNodeId = useDiagramStore((state) => state.setSelectedNodeId);
-  const { viewId } = useDiagramModel();
+  const { viewId, folding } = useDiagramModel();
   const { screenToFlowPosition, getZoom, setCenter, fitBounds } = useReactFlow();
   const { toast } = useToast();
 
@@ -70,7 +71,7 @@ export function useCanvasInsertion() {
               y: window.innerHeight / 2,
             }),
             { width: NODE_WIDTH, height: NODE_HEIGHT },
-            occupiedBy(diagramStore.getState().nodes),
+            occupiedBy(shownElements(diagramStore.getState().nodes, folding)),
           );
         const url = buildUrl(api.flow.insertNode.path, { viewId, nodeId });
         const insertRes = await apiRequest(api.flow.insertNode.method, url, {
@@ -114,11 +115,21 @@ export function useCanvasInsertion() {
             },
           ];
         });
+        // Its interfaces came with it, folded.
+        const along = toCanvasGraph({
+          nodes: inserted.success ? (inserted.data.interfaces ?? []) : [],
+          edges: inserted.success ? (inserted.data.relationships ?? []) : [],
+        } as never);
+        if (along.nodes.length > 0) {
+          const have = new Set(diagramStore.getState().nodes.map((node) => node.id));
+          setNodes((current) => [...current, ...along.nodes.filter((node) => !have.has(node.id))]);
+          setEdges((current) => [...current, ...along.edges.filter((edge) => !current.some((other) => other.id === edge.id))]);
+        }
         setSelectedEdgeId(null);
         setSelectedNodeId(insertedNode.id);
         // Its relationships in other diagrams to elements shown here are offered (#130).
         const label = (insertedNode.data as { label?: unknown } | null)?.label;
-        void offerRelationships(insertedNode.id, typeof label === "string" && label ? label : "The element");
+        void offerRelationships([insertedNode.id, ...along.nodes.map((node) => node.id)], typeof label === "string" && label ? label : "The element");
       } catch (error) {
         console.error("Failed to insert node into view:", error);
         toast({
@@ -128,7 +139,7 @@ export function useCanvasInsertion() {
         });
       }
     },
-    [diagramStore, offerRelationships, screenToFlowPosition, viewId, setNodes, setSelectedEdgeId, setSelectedNodeId, toast],
+    [diagramStore, folding, offerRelationships, screenToFlowPosition, setEdges, viewId, setNodes, setSelectedEdgeId, setSelectedNodeId, toast],
   );
 
   /**
@@ -185,7 +196,7 @@ export function useCanvasInsertion() {
         const copy = {
           // Dropped, or around an element: where that is. Placed by click: beside what is there, as it is
           // now, so that a second copy does not land on the first (#516).
-          nodes: options.position ? added : movedToFreeSpot(added, occupiedBy(diagramStore.getState().nodes)),
+          nodes: options.position ? added : movedToFreeSpot(added, occupiedBy(shownElements(diagramStore.getState().nodes, folding))),
           edges: graph.edges.map((edge) => ({
             ...edge,
             source: redirect.get(edge.source) ?? edge.source,
@@ -220,7 +231,7 @@ export function useCanvasInsertion() {
         return false;
       }
     },
-    [bringIntoView, diagramStore, screenToFlowPosition, setEdges, setNodes, setSelectedEdgeId, setSelectedNodeId, takeSnapshot, toast, viewId],
+    [bringIntoView, diagramStore, folding, screenToFlowPosition, setEdges, setNodes, setSelectedEdgeId, setSelectedNodeId, takeSnapshot, toast, viewId],
   );
 
   return {

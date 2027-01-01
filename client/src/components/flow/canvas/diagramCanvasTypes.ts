@@ -89,4 +89,5 @@ export type CopiedNodeSnapshot = {
   width?: Node["width"];
   height?: Node["height"];
   parentId?: Node["parentId"];
+  unfolded?: boolean;
 };

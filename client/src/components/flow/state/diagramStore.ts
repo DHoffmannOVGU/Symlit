@@ -1,5 +1,6 @@
 import { applyEdgeChanges, applyNodeChanges, type EdgeChange, type NodeChange } from "@xyflow/react";
 import { createStore } from "zustand/vanilla";
+import { NO_FOLDING, type Folding } from "@shared/interfaces";
 import type { DiagramEdge, DiagramNode } from "../types";
 
 /**
@@ -30,6 +31,9 @@ export interface DiagramState {
   setEdges: (updater: Updater<DiagramEdge[]>) => void;
   onNodesChange: (changes: NodeChange<DiagramNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<DiagramEdge>[]) => void;
+
+  /** Which interfaces are folded into their part: worked out by DiagramModelProvider, here for what is no component. */
+  folding: Folding;
 
   past: Snapshot[];
   future: Snapshot[];
@@ -65,8 +69,8 @@ export interface DiagramState {
   pendingDelete: PendingDelete | null;
   requestDelete: (payload: PendingDelete) => void;
   cancelDelete: () => void;
-  /** Deletes the pending elements (and relationships attached to deleted elements), undoably. */
-  confirmDelete: () => void;
+  /** Deletes the pending elements (and relationships attached to deleted elements), undoably; `nodeIds`: these instead, with what goes along. */
+  confirmDelete: (nodeIds?: string[]) => void;
 
   helpDialogOpen: boolean;
   setHelpDialogOpen: (updater: Updater<boolean>) => void;
@@ -143,6 +147,8 @@ export function createDiagramStore() {
       set((state) => ({ nodes: applyNodeChanges(changes, state.nodes) }));
     },
     onEdgesChange: (changes) => set((state) => ({ edges: applyEdgeChanges(changes, state.edges) })),
+
+    folding: NO_FOLDING,
 
     past: [],
     future: [],
@@ -222,10 +228,10 @@ export function createDiagramStore() {
       set({ pendingDelete: payload });
     },
     cancelDelete: () => set({ pendingDelete: null }),
-    confirmDelete: () => {
+    confirmDelete: (wanted) => {
       const { pendingDelete, takeSnapshot } = get();
       if (!pendingDelete) return;
-      const nodeIds = new Set(pendingDelete.nodeIds);
+      const nodeIds = new Set(wanted ?? pendingDelete.nodeIds);
       const edgeIds = new Set(pendingDelete.edgeIds);
       if (nodeIds.size === 0 && edgeIds.size === 0) {
         set({ pendingDelete: null });

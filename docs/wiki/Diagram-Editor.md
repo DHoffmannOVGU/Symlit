@@ -45,6 +45,9 @@ gives it a free place in the diagram (in a metamodel, whose rows are types, it s
 from this metamodel** leads to where the things themselves are listed). `Enter` in the last row leads to the button, so a list of names goes in
 by keyboard alone: name, `Enter`, `Enter`, next name.
 
+[Interfaces](Models#interfaces) folded into their part have no row; the line above the table says how many there are and shows them
+on a click.
+
 **Paste rows from a spreadsheet** beside it takes a list out of Excel: copy the rows there, with their headings, and
 paste them. Each row becomes a new element of the type chosen; what is in the diagram already is not changed.
 - A column goes to the attribute its heading names (`mass`, `Mass [g]`), and the choice above each column changes

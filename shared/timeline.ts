@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { placementSchema } from "./placement";
 
 /*
  * The modeling timeline: every recorded change to a project's diagrams as a
@@ -21,7 +22,6 @@ import { z } from "zod";
 // Operations
 // ---------------------------------------------------------------------------
 
-const positionSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
 
 export const timelineNodeSchema = z.object({
   id: z.string().min(1),
@@ -31,7 +31,7 @@ export const timelineNodeSchema = z.object({
 export type TimelineNode = z.infer<typeof timelineNodeSchema>;
 
 export const timelinePlacementSchema = z.object({
-  position: positionSchema,
+  position: placementSchema,
   parentId: z.string().min(1).nullable(),
 });
 export type TimelinePlacement = z.infer<typeof timelinePlacementSchema>;

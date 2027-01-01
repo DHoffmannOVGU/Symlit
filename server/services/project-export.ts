@@ -11,6 +11,8 @@ import { ImportWork } from "@shared/import-limits";
 import { EcoreImportError, ecoreToProjectFile, xmiNamespaces, xmiToProjectFile, type ImportedFile } from "@shared/ecore-import";
 import type { ProjectFileInput } from "@shared/project-file";
 import { applyEdgeLayout } from "@shared/edge-route";
+import { interfaceTypeIds } from "@shared/interfaces";
+import { movedTo } from "@shared/placement";
 import { normalizeHandleId } from "@shared/relationships";
 import { LayoutTooLongError } from "./elk-worker";
 import { layoutDiagram } from "./view-layout";
@@ -359,6 +361,11 @@ const LAYOUT_TIME_MS = 15_000;
 /** Lays out the diagrams of projects whose file says nothing about them, as Auto layout does. */
 async function withLayout({ file, notes, notDrawn }: ImportedFile): Promise<{ file: ProjectFileInput; notes: string[] }> {
   const end = Date.now() + LAYOUT_TIME_MS;
+  const interfaceTypes = interfaceTypeIds(
+    (file.referencedMetamodels ?? []).flatMap((metamodel) =>
+      (metamodel.views ?? []).flatMap((view) => (view.nodes ?? []).map((node) => ({ id: `mm:${metamodel.project.id}:${node.id}`, type: node.type }))),
+    ),
+  );
   for (const entry of [file, ...(file.referencedMetamodels ?? [])]) {
     if (!notDrawn.includes(entry.project.id)) continue;
     for (const view of entry.views ?? []) {
@@ -367,14 +374,14 @@ async function withLayout({ file, notes, notDrawn }: ImportedFile): Promise<{ fi
       if (Date.now() > end) return { file, notes };
       let layout: Awaited<ReturnType<typeof layoutDiagram>>;
       try {
-        layout = await layoutDiagram(nodes, edges.map((edge) => ({ ...edge, id: edge.id! })));
+        layout = await layoutDiagram(nodes, edges.map((edge) => ({ ...edge, id: edge.id! })), { interfaceTypes });
       } catch (error) {
         if (error instanceof LayoutTooLongError) continue;
         throw error;
       }
       const positions = new Map(layout.nodes.map(({ id, position }) => [id, position]));
       const routed = new Map(layout.edges.map((edge) => [edge.id, edge]));
-      view.nodes = nodes.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position }));
+      view.nodes = nodes.map((node) => ({ ...node, position: movedTo(node.position, positions.get(node.id) ?? node.position) }));
       view.edges = edges.map((edge) => {
         const next = applyEdgeLayout(edge, routed.get(edge.id!));
         return { ...next, sourceHandle: normalizeHandleId("source", next.sourceHandle), targetHandle: normalizeHandleId("target", next.targetHandle) };

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { insertProjectSchema, insertViewSchema, modelRuleSchema, type ModelRule } from './contracts';
 import { magicRelationTypeEnum } from './metamodel-setup';
 import { copyLibraryMetamodelInputSchema, libraryMetamodelSummarySchema } from './project-file';
+import { placementSchema } from './placement';
 import { HANDLE_SIDES, handleInputSchema, relationshipDataSchema } from './relationships';
 import { edgeRouteSchema } from './edge-route';
 import { availableSheetSchema, sheetSchema, sheetTableSchema } from './sheets';
@@ -25,10 +26,7 @@ const nonBlankString = z.string().refine((value) => value.trim().length > 0, {
   message: "Value must not be blank",
 });
 
-export const flowPositionSchema = z.object({
-  x: z.number().finite(),
-  y: z.number().finite(),
-});
+export const flowPositionSchema = placementSchema;
 
 /**
  * Element payloads are open-ended (styling, attributes, flow settings, ...),
@@ -1262,6 +1260,9 @@ export const api = {
           success: z.boolean(),
           revisionBefore: z.string().nullable().optional(),
           revision: z.string().nullable().optional(),
+          /** The interfaces that came along with their part, folded, and its relationships to them (linked copies). */
+          interfaces: z.array(flowNodeInputSchema).optional(),
+          relationships: z.array(flowEdgeSchema).optional(),
         }),
         400: errorSchemas.validation,
         404: errorSchemas.notFound,

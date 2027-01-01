@@ -13,6 +13,7 @@ import {
   type EdgeAnchor,
   type NodeRect,
 } from "../utils/edge-utils";
+import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import type { DiagramEdge } from "../types";
 import { elementForEnd } from "../utils/moved-relationship";
@@ -39,6 +40,7 @@ const SelectedAnchorHandles = ({ edgeId, sourceRect, targetRect, sourceAnchor, t
   const flowStore = useStoreApi();
   const diagramStore = useDiagramStoreApi();
   const settleMovedEnd = useMovedEnd();
+  const { folding } = useDiagramModel();
   /** The relationship as it was when the drag began. */
   const before = useRef<DiagramEdge | null>(null);
   const [end, setEnd] = useState<"source" | "target">("source");
@@ -52,9 +54,11 @@ const SelectedAnchorHandles = ({ edgeId, sourceRect, targetRect, sourceAnchor, t
       if (!original) return null;
       const { nodeLookup, transform } = flowStore.getState();
       const zoom = transform[2] || 1;
-      const from = original[end];
+      // An interface folded into its part is not on the canvas: its end is at the part.
+      const shown = (id: string) => folding.shownAt.get(id) ?? id;
+      const from = shown(original[end]);
       const rects = Array.from(nodeLookup, ([id, node]) => [id, getNodeRect(node)] as const);
-      const element = elementForEnd(point, rects, from, original[end === "source" ? "target" : "source"], 8 / zoom) ?? from;
+      const element = elementForEnd(point, rects, from, shown(original[end === "source" ? "target" : "source"]), 8 / zoom) ?? from;
       const rect = getNodeRect(nodeLookup.get(element));
       if (!rect) return null;
       const snapSide = getSnapSide(rect, point, 16 / zoom);
@@ -62,9 +66,10 @@ const SelectedAnchorHandles = ({ edgeId, sourceRect, targetRect, sourceAnchor, t
       const anchor: EdgeAnchor = snapSide ? { side: snapSide, offset: 0.5 } : getClosestAnchor(rect, point);
       // Away from a side's centre the end belongs to no handle.
       const handle = snapSide ? getHandleIdForSide(end, snapSide) : undefined;
+      const to = element === from ? original[end] : element;
       return end === "source"
-        ? { source: element, data: { sourceAnchor: anchor }, sourceHandle: handle }
-        : { target: element, data: { targetAnchor: anchor }, targetHandle: handle };
+        ? { source: to, data: { sourceAnchor: anchor }, sourceHandle: handle }
+        : { target: to, data: { targetAnchor: anchor }, targetHandle: handle };
     },
     onDraggingChange,
     () => before.current && settleMovedEnd(before.current),

@@ -17,6 +17,7 @@ test("the built-in kinds keep their ids, names, icons and colours", () => {
       ["eventdef", "__default_event__", "Event", "Radio", "#ec4899"],
       ["capabilitydef", "__default_capability__", "Capability", "Gem", "#6366f1"],
       ["measuredef", "__default_measure__", "Measure", "Gauge", "#ea580c"],
+      ["interfacedef", "__default_interface__", "Interface", "Plug", "#64748b"],
     ],
   );
   assert.equal(BASE_INSTANCE_TYPE_ITEMS[0].description, "Generic structural type.");
