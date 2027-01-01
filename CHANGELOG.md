@@ -18,6 +18,10 @@
   already, Symlit asks whether to use yours or add a copy, so that models imported one by one share types,
   patterns and rules. If yours differs, the message says in what. API: `POST /api/projects/import/check`,
   `?useOwnMetamodels=true` on the import.
+- **A total with one click** (part of #496): in a model, the form of an element whose related elements have the same number
+  offers **Sum of** it, above the attributes others have. The formula is written for the lines as they are drawn, with a
+  name or without one and in either direction, also for each entry of a list. Under a calculated value the form now says
+  which related elements it was made of. Not offered where a plain sum would be wrong: different units, or a quantity on a line.
 - **Sums in the table** (#642): under the elements stands the sum of each number column over the rows shown, so
   the filter gives partial sums. Values in another unit are converted and counted; totals over other elements
   are left out, so nothing is added twice.

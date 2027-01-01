@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Sigma } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -11,6 +11,7 @@ import { attributeTypes } from "./style-presets";
 import type { AttributeRange } from "@shared/attribute-range";
 import type { NodeAttribute } from "../../types";
 import type { AttributeList } from "./useAttributeList";
+import type { SumOffer } from "../../utils/sum-offers";
 
 interface AttributeListSectionProps {
   list: AttributeList;
@@ -32,6 +33,8 @@ interface AttributeListSectionProps {
   emptyText: string;
   /** Attributes others have, each to add with one click, its value then to be entered. */
   suggestions?: NodeAttribute[];
+  /** Totals over the related elements, each there with one click (#496). */
+  sums?: SumOffer[];
   /** A type's attributes can be marked unique within the type (#190). */
   allowUnique?: boolean;
   /** Keeps what is edited and opens a new balance space with the element inside (#552); its reason when it cannot. */
@@ -55,6 +58,7 @@ export function AttributeListSection({
   notice,
   emptyText,
   suggestions = [],
+  sums = [],
   allowUnique = false,
   onNewBalanceSpace,
   onEnter,
@@ -78,6 +82,8 @@ export function AttributeListSection({
         ? `Another attribute of this ${ownerNoun} already has this name.`
         : null;
 
+  const nameWithUnit = (attr: NodeAttribute) => `${attr.name.trim()}${attr.unit?.trim() ? `, ${attr.unit.trim()}` : ""}`;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -91,11 +97,32 @@ export function AttributeListSection({
         </div>
       </div>
 
+      {sums.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid="sum-offers">
+          <span>Add up its related elements:</span>
+          {sums.map((sum) => (
+            <Button
+              key={sum.attribute.id}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-xs"
+              title={`Adds up the ${sum.attribute.name.trim()} of ${sum.count} related elements, and follows them`}
+              onClick={() => list.handleAddSum(sum)}
+              data-testid={`button-add-sum-${sum.attribute.name.trim()}`}
+            >
+              <Sigma className="mr-1 h-3 w-3" />
+              Sum of {nameWithUnit(sum.attribute)}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
       {suggestions.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid="attribute-suggestions">
           <span>On other {ownerNoun}s:</span>
           {suggestions.map((attr) => {
-            const text = `${attr.name.trim()}${attr.unit?.trim() ? `, ${attr.unit.trim()}` : ""}`;
+            const text = nameWithUnit(attr);
             return (
               <Button
                 key={attr.id}
@@ -182,6 +209,7 @@ export function AttributeListSection({
             <AttributeRowEditor
               nodeId={ownerId}
               definedByType={!!definer}
+              sums={sums}
               onRangeChange={(range) => setRange(editedAttribute.id, range)}
               attr={editedAttribute}
               index={attributes.indexOf(editedAttribute)}

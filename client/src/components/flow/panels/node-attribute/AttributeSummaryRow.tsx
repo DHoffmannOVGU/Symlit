@@ -2,6 +2,7 @@ import type { KeyboardEvent } from "react";
 import { DateInput } from "./DateInput";
 import { Copy, Pencil, Trash2 } from "lucide-react";
 import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
+import type { AggregateExplanation } from "@shared/related-formula";
 import type { CheckResult } from "@shared/requirement-check";
 import { describeCheck } from "@shared/requirement-check-issues";
 import { displayAttributeValue } from "@shared/attribute-values";
@@ -19,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { entriesText, isPerEntry, type ValueList } from "@shared/value-lists";
 import { EntryValues, type EntryResult } from "./EntryValues";
+import { describeExplanation } from "./RelatedFormulaEditor";
 import { NewBalanceSpaceButton } from "./NewBalanceSpaceButton";
 import type { NodeAttribute } from "../../types";
 import { attributeTypes, sanitizeAttributeOptions } from "./style-presets";
@@ -29,7 +31,7 @@ interface AttributeSummaryRowProps {
   /** Instance elements set values right in the list. */
   valueEditable: boolean;
   /** Calculated value of a derived attribute, or its error. */
-  derived?: { value?: string; error?: string; pending?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult>; check?: CheckResult };
+  derived?: { value?: string; error?: string; pending?: string; calculatedUnit?: string; unitProblems?: string[]; entries?: Record<string, EntryResult>; check?: CheckResult; explanations?: AggregateExplanation[] };
   /** Label for the value: "Value" on instances, "Default" on types. */
   valueLabel: string;
   /** The lists attributes can have values for, and a change of those values. */
@@ -112,6 +114,8 @@ export function AttributeSummaryRow({
   const ranged = canHaveRange(attr.type);
   const range = ranged ? rangeText(attr.range, unit) : "";
   const outOfRange = !ranged ? null : perEntry ? entriesRangeProblem(derived?.entries ? { ...attr, unit, values: Object.fromEntries(Object.entries(derived.entries).map(([id, { value }]) => [id, value ?? ""])) } : { ...attr, unit }, lists) : rangeProblem(calculated ? { ...attr, unit, value: derived?.value } : attr);
+
+  const looked = attr.type === "related" && !derived?.error && derived?.explanations?.length === 1 ? describeExplanation(derived.explanations[0]) : "";
 
   // Of a field that is typed in: Enter on a list or a switch chooses there.
   const enter = (event: KeyboardEvent) => {
@@ -225,6 +229,12 @@ export function AttributeSummaryRow({
             <span className="text-xs text-muted-foreground">{valueLabel}: </span>
             {shown}
             {unit && shown !== "–" ? ` ${unit}` : ""}
+          </p>
+        ) : null}
+        {/* What a total is made of; a formula over several is explained in its window. */}
+        {looked ? (
+          <p className="mt-1 truncate text-xs text-muted-foreground" title={looked} data-testid={`attribute-related-${index}`}>
+            {looked}
           </p>
         ) : null}
         {/* Why it failed, where the red tag leads to (#585). */}

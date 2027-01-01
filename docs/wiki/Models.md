@@ -59,6 +59,13 @@ relationship from one interface to another is drawn from part to part, and two p
 - To give a part one more interface, drag from it onto empty canvas and choose the interface's type.
 - Copying, deleting or placing a part in another diagram takes the folded interfaces along.
 
+## Totals
+
+Once an element is connected to others that have the same number, its form offers **Sum of** it. One click adds the total,
+with the formula written for the lines as they are drawn, and the form says which elements it was made of. It follows them from
+then on. The offer stays away where a plain sum would be wrong: when the units differ, or a line carries a quantity. Other
+calculations are written as a Related Formula, under **Add attribute**, **Kind**.
+
 ## Several metamodels
 
 The metamodel selector in the header (*1 Metamodel selected*) chooses which metamodels a model
