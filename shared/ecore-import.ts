@@ -135,7 +135,7 @@ const REFERRING = ["eType", "eSuperTypes", "eOpposite", "eClassifier"];
  * with several packages at its top, `#/1/Name` as a path from the first,
  * which the others become sub-packages of.
  */
-function asOnePackage(file: XmlElement): XmlElement {
+function asOnePackage(file: XmlElement, work: ImportWork): XmlElement {
   const roots = localName(file.name) === "XMI" ? childrenNamed(file, "EPackage") : [file];
   const [root, ...others] = roots;
   if (!root || localName(root.name) !== "EPackage") throw new EcoreImportError("Not an Ecore model: the file does not start with an EPackage.");
@@ -154,7 +154,7 @@ function asOnePackage(file: XmlElement): XmlElement {
     }
     if (others.length > 0) {
       for (const key of REFERRING) {
-        if (attributes[key]) attributes[key] = attributes[key].replace(/#\/(\d+)\//g, (_ref, index: string) => (index === "0" ? "#//" : `#//${roots[Number(index)]?.attributes.name}/`));
+        if (attributes[key]) attributes[key] = attributes[key].replace(/#\/(\d+)\//g, (_ref, index: string) => (index === "0" ? "#//" : work.text(`#//${roots[Number(index)]?.attributes.name}/`)));
       }
     }
     pending.push(...element.children);
@@ -180,7 +180,7 @@ function readModel(ecore: string, work: ImportWork): Model {
   } catch (error) {
     throw new EcoreImportError(`The Ecore file cannot be read: ${(error as Error).message}`);
   }
-  rootElement = asOnePackage(rootElement);
+  rootElement = asOnePackage(rootElement, work);
   const notes: string[] = [];
   const packages: PackageInfo[] = [];
   const usedKeys = new Set<number>();
@@ -223,7 +223,7 @@ function readModel(ecore: string, work: ImportWork): Model {
     for (const classifier of childrenNamed(pkg.element, "eClassifiers")) {
       const kind = localName(typeOf(classifier));
       const name = classifier.attributes.name ?? "";
-      const path = `${pkg.path}${name}`;
+      const path = work.text(`${pkg.path}${name}`);
       if (kind === "EEnum") {
         enums.set(path, {
           literals: childrenNamed(classifier, "eLiterals").map((literal) => {
@@ -250,7 +250,7 @@ function readModel(ecore: string, work: ImportWork): Model {
         element: classifier,
         pkg,
         name,
-        nodeId: details?.id || `ecore_${pkg.key}_${name}`,
+        nodeId: details?.id || work.text(`ecore_${pkg.key}_${name}`),
         label: details?.name || name,
         role: isRoot ? "root" : isLink ? "link" : "type",
         details: details ?? {},
@@ -328,7 +328,7 @@ function readAttribute(model: Model, feature: XmlElement, owner: ClassInfo, work
   let value = feature.attributes.defaultValueLiteral ?? details.start ?? "";
   if (enumInfo && value) value = enumInfo.literals.find((literal) => literal.name === value || literal.original === value)?.original ?? value;
   const raw: Rec = {
-    id: details.id || `attr_${owner.pkg.key}_${owner.name}_${ecoreName}`,
+    id: details.id || work.text(`attr_${owner.pkg.key}_${owner.name}_${ecoreName}`),
     name: details.name || ecoreName,
     type,
     unit: details.unit ?? "",
@@ -470,7 +470,10 @@ function build(ecore: string, work: ImportWork): Built {
     if (details.redefinedAttributes) {
       try {
         const redefined = JSON.parse(details.redefinedAttributes) as Array<{ index: number; attribute: Rec }>;
-        for (const { index, attribute } of redefined) own.splice(Math.min(index, own.length), 0, attribute);
+        for (const { index, attribute } of redefined) {
+          work.spend(own.length / 10);
+          own.splice(Math.min(index, own.length), 0, attribute);
+        }
       } catch {
         model.notes.push(`The inherited attributes of "${info.label}" cannot be read; it uses the general type's.`);
       }
@@ -550,12 +553,12 @@ function build(ecore: string, work: ImportWork): Built {
       if (parent.role !== "type") continue;
       parents.push(refPath(ref)!);
       if (info.details.typeId === parent.nodeId) {
-        nodeData.get(info.nodeId)!.typeId = `mm:${parent.pkg.key}:${parent.nodeId}`;
+        nodeData.get(info.nodeId)!.typeId = work.text(`mm:${parent.pkg.key}:${parent.nodeId}`);
         refer(info.pkg.key, parent.pkg.key);
         continue;
       }
       addEdge(info.pkg.key, info.diagram, {
-        id: `gen_${info.nodeId}_${parent.nodeId}`,
+        id: work.text(`gen_${info.nodeId}_${parent.nodeId}`),
         source: info.nodeId,
         target: parent.nodeId,
         edgeType: "generalization",
@@ -619,13 +622,13 @@ function build(ecore: string, work: ImportWork): Built {
       const oppositeName = oppositeRef ? oppositeRef.slice(oppositeRef.lastIndexOf("/") + 1) : undefined;
       const opposite = oppositeName ? referenceNamed(target.element, oppositeName) : undefined;
       const oppositeDetails = opposite ? annotationOf(opposite, SYMLIT_SOURCE.relationship) : null;
-      const pairKey = [`${path}/${name}`, `${refPath(feature.attributes.eType)}/${oppositeName}`].sort().join("|");
+      const pairKey = [work.text(`${path}/${name}`), work.text(`${refPath(feature.attributes.eType)}/${oppositeName}`)].sort().join("|");
       // One relationship per pair of opposite references: the end Symlit wrote, else the
       // containment, else the first one read. The other end only names the relationship's source.
       const isSecondary =
         !details && opposite !== undefined &&
         (oppositeDetails !== null || (opposite.attributes.containment === "true" && feature.attributes.containment !== "true") || handledPairs.has(pairKey));
-      const edgeId = details?.id || (isSecondary ? "" : `ecore_${info.pkg.key}_${info.name}_${name}`);
+      const edgeId = details?.id || (isSecondary ? "" : work.text(`ecore_${info.pkg.key}_${info.name}_${name}`));
       if (isSecondary) {
         byName.set(name, { edgeId: "", kind: "", label: "", target: target.nodeId, containment: false, opposite: true });
         continue;
@@ -727,7 +730,7 @@ function build(ecore: string, work: ImportWork): Built {
       Object.assign(data, { ...recordOf(parseJson(details.more)), ...data });
       const definedIn = Number(details.definedIn);
       addEdge(projects.has(definedIn) ? definedIn : info.pkg.key, details.diagram || info.diagram, {
-        id: details.id || `same_${info.nodeId}_${target.nodeId}`,
+        id: details.id || work.text(`same_${info.nodeId}_${target.nodeId}`),
         source: info.nodeId,
         target: target.nodeId,
         edgeType: "equivalence" as FileEdge["edgeType"],
@@ -760,7 +763,7 @@ function build(ecore: string, work: ImportWork): Built {
       const name = details.name || "Imported rule";
       const condition = details.condition ?? "";
       const rule: Rec = {
-        id: details.id || `rule_${key}_${name}`,
+        id: details.id || work.text(`rule_${key}_${name}`),
         name,
         enabled: details.enabled !== "false",
         targetType: targetOf(name, details.target, about),
@@ -796,7 +799,7 @@ function build(ecore: string, work: ImportWork): Built {
 
   // Which diagram shows what, as the diagrams' annotations have it.
   const placed = new PlacedRelationships();
-  const endsOf = ({ source, target }: { source: string; target: string }) => `${source}|${target}`;
+  const endsOf = ({ source, target }: { source: string; target: string }) => work.text(`${source}|${target}`);
   const allNodes = new Map<string, FileNode>();
   const byId = new Map<string, FileEdge>();
   const generalizations = new Map<string, FileEdge>();
@@ -822,7 +825,7 @@ function build(ecore: string, work: ImportWork): Built {
         const id = relationship.is ?? relationship.id;
         if (relationship.kind !== "generalization") return byId.get(id);
         // Ecore only has its two ends.
-        const edge = generalizations.get(`${relationship.from}|${relationship.to}`);
+        const edge = generalizations.get(endsOf({ source: relationship.from, target: relationship.to }));
         if (edge && !placed.originals.has(edge) && !byId.has(id)) edge.id = id;
         return edge;
       },
@@ -929,7 +932,7 @@ export function xmiToProjectFile(
     const prefix = colon === -1 ? "" : qualified.slice(0, colon);
     const pkg = packageByUri.get(prefixes.get(prefix) ?? "");
     if (!pkg) return undefined;
-    return `${pkg.path}${qualified.slice(colon + 1)}`;
+    return work.text(`${pkg.path}${qualified.slice(colon + 1)}`);
   };
   /** The class, then the classes it specializes: the order a new element gets their attributes in. */
   const ancestry = (path: string) => {
@@ -959,11 +962,11 @@ export function xmiToProjectFile(
     json
       .replace(/\btype:(#\/\/[\w/]+)/g, (written, reference: string) => {
         const info = model.classes.get(refPath(reference) ?? "");
-        return info ? `mm:${info.pkg.key}:${info.nodeId}` : written;
+        return info ? work.text(`mm:${info.pkg.key}:${info.nodeId}`) : written;
       })
       .replace(/\brel:(#\/\/[\w/]+)/g, (written, reference: string) => {
         const relation = relationNamed(reference);
-        return relation ? `rel:${relation.edgeId}` : written;
+        return relation ? work.text(`rel:${relation.edgeId}`) : written;
       });
   const ownDetails = (source: string) =>
     contents.filter((element) => isSymlits(element) && element.attributes.source === source).map((element) => Object.fromEntries(Object.entries(detailsOf(element)).map(([key, value]) => [key, withIds(value)])));
@@ -1096,7 +1099,7 @@ export function xmiToProjectFile(
     if (written("description")) data.description = written("description");
     if (info && path) {
       data.type = info.label;
-      data.typeId = `mm:${info.pkg.key}:${info.nodeId}`;
+      data.typeId = work.text(`mm:${info.pkg.key}:${info.nodeId}`);
       const values: Rec[] = [];
       const known = new Set(["name", "description", "id", "href"]);
       // As sameAttribute has it: the nearest of each id and name.
@@ -1121,7 +1124,7 @@ export function xmiToProjectFile(
       for (const classPath of ancestry(path)) for (const [name, entry] of built.references.get(classPath) ?? []) refs.set(name, entry);
       work.spend(refs.size * (1 + element.children.length));
       for (const name of [...Object.keys(element.attributes).filter((key) => !/^(xmi|xsi|xmlns)(:|$)/.test(key)), ...element.children.map((child) => child.name)]) {
-        if (!known.has(name) && !refs.has(name)) unknownFeatures.add(`${info.label}.${name}`);
+        if (!known.has(name) && !refs.has(name)) unknownFeatures.add(work.text(`${info.label}.${name}`));
       }
       for (const [name, entry] of refs) {
         const written = element.attributes[name];
@@ -1142,10 +1145,10 @@ export function xmiToProjectFile(
             continue;
           }
           const childPath = pathOfNode.get(entry.target);
-          const childId = read(child, `${position}/@${name}.${index}`, childPath);
+          const childId = read(child, work.text(`${position}/@${name}.${index}`), childPath);
           if (entry.containment) {
             edges.push(newEdge(entry, id, childId));
-            seenEdges.add(`${entry.edgeId}|${id}|${childId}`);
+            seenEdges.add(work.text(`${entry.edgeId}|${id}|${childId}`));
           }
         }
       }
@@ -1167,7 +1170,7 @@ export function xmiToProjectFile(
         continue;
       }
       const [source, to] = ref.reverse ? [target, ref.source] : [ref.source, target];
-      const key = `${ref.edgeId}|${source}|${to}`;
+      const key = work.text(`${ref.edgeId}|${source}|${to}`);
       if (seenEdges.has(key)) continue;
       seenEdges.add(key);
       edges.push(newEdge(ref, source, to));
@@ -1177,7 +1180,7 @@ export function xmiToProjectFile(
   // Which relationship is which: a reference only says that there is one from here to there.
   const relations = new Map<string, { edgeId: string; kind: string; label: string }>();
   for (const byName of built.references.values()) for (const entry of byName.values()) if (!entry.opposite) relations.set(entry.edgeId, entry);
-  const endsKey = (relationship: unknown, source: string, target: string) => JSON.stringify([relationship, source, target]);
+  const endsKey = (relationship: unknown, source: string, target: string) => work.text(JSON.stringify([relationship, source, target]));
   const unnamed = new Map<string, FileEdge[]>();
   for (const edge of edges) {
     const key = endsKey(recordOf(edge.data).relationId, edge.source, edge.target);

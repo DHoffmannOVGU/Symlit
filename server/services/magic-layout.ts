@@ -21,9 +21,9 @@
  * Pure: takes sizes and connections, returns positions and routes. The view
  * endpoint (routes/flow.ts) applies the result to a stored diagram.
  */
-import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { simplifyRoute, type EdgeRoute, type RoutePoint, type RouteSide } from "@shared/edge-route";
+import { elkLayout } from "./elk-worker";
 import { OrthogonalRouter, type RouterRect, type RouterSegment } from "./orthogonal-router";
 
 export type LayoutDirection = "DOWN" | "RIGHT";
@@ -716,8 +716,6 @@ function loopRoutes(rect: Rect, loops: LayoutEdgeInput[], direction: LayoutDirec
   });
 }
 
-const elk = new ELK();
-
 /**
  * ELK's answers within one Magic layout, by the graph asked about. ELK is
  * deterministic, and some tries hand it the same graph again (the fans drawn
@@ -729,7 +727,7 @@ function layoutWithElk(graph: ElkNode, answers: ElkAnswers): Promise<ElkNode> {
   const key = JSON.stringify(graph);
   let answer = answers.get(key);
   if (!answer) {
-    answer = elk.layout(graph);
+    answer = elkLayout(graph);
     answers.set(key, answer);
   }
   return answer;

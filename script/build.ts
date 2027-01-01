@@ -40,6 +40,8 @@ async function buildAll() {
     // Dev-only Vite middleware is never loaded in production.
     external: [...externals, "./vite"],
     logLevel: "info",
+    // server/services/elk-worker.ts asks for it only where it is a module.
+    logOverride: { "empty-import-meta": "silent" },
   });
 }
 

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { qualifiedTypeId, typeParentMap } from "@shared/metamodel-inheritance";
 import { deriveRelationId, graphElementOf, graphRelationshipOf, type GraphAttribute, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
@@ -103,10 +103,11 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
  * that can be found, `isQualifiedRelationId`), which
  * metamodel relationship it stands for, where that can be worked out. Runs at
  * start; does nothing for relationships that say already, so it is cheap
- * after the first time. Returns how many it recorded.
+ * after the first time. With `userId`, only this user's models are looked
+ * through. Returns how many it recorded.
  */
-export async function recordRelationshipLinks(): Promise<number> {
-  const models = await db.select().from(projects).where(eq(projects.projectType, "instance"));
+export async function recordRelationshipLinks(userId?: number): Promise<number> {
+  const models = await db.select().from(projects).where(and(eq(projects.projectType, "instance"), userId === undefined ? undefined : eq(projects.userId, userId)));
   const knowledgeOf = new Map<string, Awaited<ReturnType<typeof metamodelKnowledge>>>();
   let recorded = 0;
   for (const model of models) {
