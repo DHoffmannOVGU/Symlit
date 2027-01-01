@@ -3,6 +3,7 @@ import { isCheckKind } from "./attribute-kinds";
 import { balanceIssues, balanceOf, type BalanceSpace } from "./balance-spaces";
 import { invalidAttributeValue } from "./attribute-values";
 import { getTypeAncestors } from "./metamodel-inheritance";
+import { interfaceTypeIds } from "./interfaces";
 import { metaRelationIdOf } from "./relationships";
 import { magicNodeTypeCatalog } from "./metamodel-setup";
 import { formulaReferenceNames, frameReferences, pathExpressions, readFormula, readOptionsOf, scopedReferences, type Expr } from "./expression";
@@ -367,6 +368,9 @@ function missingTypeAttributeNames(
   return missing;
 }
 
+/** Relationships by which a whole has its parts and interfaces. */
+const HAS_KINDS = new Set(["composition", "aggregation"]);
+
 const countPhrase = (count: number, range: MultiplicityRange) => {
   if (range.max !== null && range.min === range.max) return `needs exactly ${range.min}`;
   if (count < range.min) return `needs at least ${range.min}`;
@@ -406,6 +410,16 @@ function checkMultiplicities(
       fits: getTypeAncestors(node.data!.typeId!, metamodel.fitMap ?? metamodel.parentMap),
     }));
 
+  const interfaceTypes = interfaceTypeIds(metamodel.typeNodes.map(({ id, nodeType }) => ({ id, type: nodeType })));
+  const nameById = new Map(model.nodes.map((node) => [node.id, node.data?.label]));
+  /** "Network port" of Charger 2, for an interface of an element; null for everything else. */
+  const interfaceName = (node: ValidationModelNode) => {
+    if (!interfaceTypes.has(node.data?.typeId ?? "")) return null;
+    const owner = counted.find((edge) => edge.target === node.id && (edge.edgeType === "composition" || edge.edgeType === "aggregation"));
+    const ownerName = owner ? nameById.get(owner.source) : undefined;
+    return `"${node.data?.label || node.id}"${ownerName ? ` of ${ownerName}` : ""}`;
+  };
+
   for (const { meta, source, target } of constrained) {
     // A relationship drawn in several diagrams (the same ends) is one relationship.
     const seen = new Set<string>();
@@ -435,10 +449,13 @@ function checkMultiplicities(
         // What a type that is only Same as its own defines is open to it, not asked of it.
         if (count === 0 && !ancestors.has(ownTypeId)) continue;
         if (count >= range.min && (range.max === null || count <= range.max)) continue;
+        const open = count < range.min && !HAS_KINDS.has(meta.edgeType ?? "") ? interfaceName(node) : null;
         issues.push({
           type: "node",
           id: node.id,
-          message: `Element "${node.data?.label || node.id}" has ${count} "${name}" ${direction} ${typeLabel(otherTypeId)}, ${countPhrase(count, range)} (multiplicity ${formatMultiplicityRange(range)}).`,
+          message: open
+            ? `Interface ${open} is open: it ${countPhrase(count, range)} "${name}" ${direction} ${typeLabel(otherTypeId)} and has ${count} (multiplicity ${formatMultiplicityRange(range)}).`
+            : `Element "${node.data?.label || node.id}" has ${count} "${name}" ${direction} ${typeLabel(otherTypeId)}, ${countPhrase(count, range)} (multiplicity ${formatMultiplicityRange(range)}).`,
           relatedNodeIds: own.map((edge) => (direction === "to" ? edge.target : edge.source)),
         });
       }

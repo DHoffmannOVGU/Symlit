@@ -183,4 +183,20 @@ describe("route authorization", () => {
     assert.equal(await status("GET", "/api/projects/%E0%A4%A"), 400, "a path that cannot be decoded");
     assert.equal(await status("GET", `/api/projects/${encoded(own.id)}`), 200, "the own project, written the same way");
   });
+
+  test("a diagram stays in its project, whatever an update says", async () => {
+    const other = await storage.getOrCreateUser("route-authorization-other");
+    const theirs = await storage.createProject({ userId: other.id, name: "Theirs", projectType: "instance" });
+    const request = (method: string, path: string, body: unknown) =>
+      fetch(`${baseUrl}${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const mine = await (await request("POST", "/api/projects", { name: "Mine", projectType: "instance" })).json();
+    const view = await (await request("POST", `/api/projects/${mine.id}/views`, { name: "Diagram" })).json();
+    for (const body of [{ projectId: theirs.id }, { projectId: theirs.id, name: "Renamed" }]) {
+      const answer = await request("PATCH", `/api/views/${view.id}`, body);
+      assert.equal(answer.status, 200);
+      assert.equal((await answer.json()).projectId, mine.id);
+    }
+    assert.deepEqual(await storage.getViews(theirs.id), []);
+    assert.equal((await storage.getView(view.id))?.name, "Renamed");
+  });
 });

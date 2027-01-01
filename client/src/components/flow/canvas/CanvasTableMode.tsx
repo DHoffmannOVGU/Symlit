@@ -101,6 +101,10 @@ export interface CanvasTableModeProps {
   /** What the model has beside this diagram, in words; empty when that is nothing (#539). */
   elsewhere: string;
   nodeTableRows: NodeTableRow[];
+  /** How many interfaces are folded into their element. */
+  foldedInterfaces: number;
+  withFolded: boolean;
+  onWithFoldedChange: (shown: boolean) => void;
   /** Attribute names that get a column each. */
   attributeColumns: string[];
   /** How many elements lack a column's attribute that is offered to them, by its name in lower case. */
@@ -855,6 +859,9 @@ export function CanvasTableMode({
   onOpenHelp,
   elsewhere,
   nodeTableRows,
+  foldedInterfaces,
+  withFolded,
+  onWithFoldedChange,
   attributeColumns,
   offeredCounts,
   onBeginEdit,
@@ -973,6 +980,15 @@ export function CanvasTableMode({
                   : ". Attribute values can be edited in place."
                 : ""}
               {nodeTableRows.length > 0 ? `${attributeColumns.length > 0 ? "" : "."} Enter goes to the next row.` : ""}
+              {foldedInterfaces > 0 ? (
+                <>
+                  {" "}
+                  {withFolded ? "" : `${foldedInterfaces} ${foldedInterfaces === 1 ? "interface is" : "interfaces are"} folded into ${foldedInterfaces === 1 ? "its element" : "their elements"}. `}
+                  <button type="button" className="text-primary hover:underline" onClick={() => onWithFoldedChange(!withFolded)} data-testid="button-table-interfaces">
+                    {withFolded ? "Leave out folded interfaces" : foldedInterfaces === 1 ? "Show it" : "Show them"}
+                  </button>
+                </>
+              ) : null}
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-0">
@@ -1164,7 +1180,8 @@ export function ConnectedCanvasTableMode(
   const selectedNodeId = useDiagramStore((state) => state.selectedNodeId);
   const selectedEdgeId = useDiagramStore((state) => state.selectedEdgeId);
   const { selectNode, selectEdge, openNodePanel, openEdgePanel } = useElementSelection();
-  const rows = useCanvasTableRows({ nodeTableFilter, edgeTableFilter });
+  const [withFolded, setWithFolded] = useState(false);
+  const rows = useCanvasTableRows({ nodeTableFilter, edgeTableFilter, withFolded });
   const setNodes = useDiagramStore((state) => state.setNodes);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   // Rows re-render only when their props change, so the handlers they get must keep their
@@ -1231,7 +1248,7 @@ export function ConnectedCanvasTableMode(
   const otherDiagrams = (views ?? []).filter((view) => view.id !== viewId).length;
   const kinds = projectType === "metamodel" ? "metamodel" : "model";
   const elsewhere =
-    inModel > rows.nodeTableRows.length
+    inModel > rows.nodeTableRows.length + (withFolded ? 0 : rows.foldedInterfaces)
       ? `${inModel} in the ${kinds}`
       : otherDiagrams > 0 && !isPatternView
         ? `one of ${otherDiagrams + 1} in the ${kinds}`
@@ -1265,6 +1282,8 @@ export function ConnectedCanvasTableMode(
     <CanvasTableMode
       {...props}
       {...rows}
+      withFolded={withFolded}
+      onWithFoldedChange={setWithFolded}
       projectType={projectType}
       newRowTypes={newRowTypes}
       onAddRow={addRow}

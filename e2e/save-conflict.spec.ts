@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { autoLayout } from "./support/auto-layout";
 
 // A diagram that changed elsewhere after it was opened (another tab, or an
@@ -22,9 +23,9 @@ async function openDiagram(page: Page, request: APIRequestContext, name: string)
 
   // A local edit, then save.
   await autoLayout(page);
-  await expect(page.getByTestId("diagram-save-status").getByText("Unsaved changes")).toBeVisible();
-  await page.getByTestId("button-save-diagram-header").click();
+  // The save by itself is refused like any other.
   await expect(page.getByTestId("dialog-save-conflict")).toBeVisible();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("Not saved");
   return { view };
 }
 
@@ -53,8 +54,39 @@ test("saving my version overwrites, and later saves go through", async ({ page, 
 
   // Undo still works after a save (the canvas is not reloaded), and the next save is no conflict.
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.getByTestId("diagram-save-status").getByText("Unsaved changes")).toBeVisible();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status").getByText("All changes saved")).toBeVisible();
+  await saveDiagram(page);
   await expect(page.getByTestId("dialog-save-conflict")).toBeHidden();
+});
+
+test("coming back to a tab shows what another one saved, so taking turns asks nothing", async ({ page, request, context }) => {
+  const project = await (await request.post("/api/projects", { data: { name: "Conflict: two tabs", projectType: "metamodel" } })).json();
+  const view = await (await request.post(`/api/projects/${project.id}/views`, { data: { name: "Types" } })).json();
+  const nodes = ["Alpha", "Beta"].map((label, index) => ({
+    id: `${label}-${project.id}`, type: "partdef", position: { x: index * 400, y: 100 }, data: { label, attributes: [] },
+  }));
+  await request.post(`/api/views/${view.id}/sync`, { data: { nodes, edges: [] } });
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto(`/project/${project.id}/view/${view.id}`);
+    await expect(tab.locator(".react-flow__node")).toHaveCount(2);
+  }
+  const turn = async (tab: Page, from: string, to: string) => {
+    // A test browser keeps every tab visible and focused; this is what a person's tells the page.
+    await tab.bringToFront();
+    await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const card = tab.locator(".react-flow__node", { hasText: from });
+    await expect(card).toBeVisible();
+    await card.click();
+    await tab.keyboard.press("F2");
+    await tab.getByTestId("input-rename-element").fill(to);
+    await tab.keyboard.press("Enter");
+    await expect(tab.getByTestId("diagram-save-status")).toHaveText("Saving…");
+    await expect(tab.getByTestId("diagram-save-status")).toHaveText("All changes saved");
+  };
+  await turn(page, "Alpha", "Alpha 1");
+  await turn(other, "Alpha 1", "Alpha 2");
+  await turn(page, "Alpha 2", "Alpha 3");
+  await turn(other, "Alpha 3", "Alpha 4");
+  for (const tab of [page, other]) await expect(tab.getByTestId("dialog-save-conflict")).toHaveCount(0);
+  expect(await storedLabels(request, view.id)).toEqual(["Alpha 4", "Beta"]);
 });

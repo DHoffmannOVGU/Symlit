@@ -6,6 +6,7 @@ import type { InsertFlowEdge, InsertFlowNode } from "@/hooks/use-flow";
 import type { ProjectType } from "@shared/schema";
 import { isMagicRelationType } from "@shared/metamodel-setup";
 import { normalizeHandleId, normalizeRelationship } from "@shared/relationships";
+import { movedTo, type Placement } from "@shared/placement";
 import type { DiagramEdge, DiagramNode, NodeAttribute } from "../types";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
@@ -19,7 +20,9 @@ import { getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
 type SerializableNode = {
   id: string;
   type?: string | null;
-  position: { x: number; y: number };
+  position: Placement;
+  /** Its interfaces are unfolded: on the canvas beside the position, stored in it. */
+  unfolded?: boolean;
   data?: unknown;
   parentId?: string | null;
   /** Set by React Flow when the element is resized by hand. */
@@ -139,7 +142,7 @@ export const normalizeFlow = (
     const type = node.type || defaultType;
     const size = elementSize(node);
     // Keys in sorted order: data, id, parentId, position, size (only when set), type.
-    return `{"data":${comparedNodeDataJson(node, type)},"id":${JSON.stringify(node.id)},"parentId":${JSON.stringify(node.parentId ?? null)},"position":${JSON.stringify({ x: node.position.x, y: node.position.y })}${size ? `,"size":${JSON.stringify(size)}` : ""},"type":${JSON.stringify(type)}}`;
+    return `{"data":${comparedNodeDataJson(node, type)},"id":${JSON.stringify(node.id)},"parentId":${JSON.stringify(node.parentId ?? null)},"position":${JSON.stringify(movedTo({ unfolded: node.unfolded || node.position.unfolded }, node.position))}${size ? `,"size":${JSON.stringify(size)}` : ""},"type":${JSON.stringify(type)}}`;
   });
   const edgeParts = [...edges].sort(byId).map(comparedEdgeJson);
   return `{"edges":[${edgeParts.join(",")}],"nodes":[${nodeParts.join(",")}]}`;
@@ -160,12 +163,14 @@ const withDerivedValues = (data: Record<string, unknown>): Record<string, unknow
 /** Stored diagram -> canvas: calculates Derived Formulas, restores sizes, canonical type labels, relationship styles and side handles. */
 export function toCanvasGraph(flow: FlowData): { nodes: DiagramNode[]; edges: DiagramEdge[] } {
   const nodes: DiagramNode[] = flow.nodes.map((n) => {
+    const { unfolded, ...position } = n.position as Placement;
     const nodeData = withDerivedValues(isRecord(n.data) ? n.data : {});
     const savedStyle = readSavedNodeStyle(nodeData._nodeStyle);
     return {
       id: n.id,
       type: n.type,
-      position: n.position as { x: number; y: number },
+      position,
+      ...(unfolded ? { unfolded } : {}),
       data: {
         ...nodeData,
         ...(currentKindLabel(nodeData.type, { nodeType: n.type, typeId: nodeData.typeId }) !== undefined
@@ -209,7 +214,7 @@ export function toSavePayload(
       return {
         id: n.id,
         type: n.type || (projectType === "metamodel" ? "partdef" : "part"),
-        position: n.position,
+        position: movedTo(n, n.position),
         data: {
           ...n.data,
           ...(size ? { _nodeStyle: size } : {}),

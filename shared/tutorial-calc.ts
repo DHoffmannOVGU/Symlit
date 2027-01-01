@@ -23,7 +23,6 @@ import {
   numberOf,
   ofType,
   same,
-  SAVE_DIAGRAM,
   VALIDATE,
   type TutorialDefinition,
   type TutorialElement,
@@ -103,8 +102,8 @@ const LESSONS: TutorialLesson[] = [
         id: "fill-job",
         title: "Fill in the new job",
         instruction:
-          "First guess: could you type petg into material? Then double-click Cable clip and fill it in: material PETG, mass 20, print time 1, price 6, and the customer needs it tomorrow: rush order Yes. Press Apply, then Save at the top right.",
-        hint: "material is chosen from its list, the numbers are typed, and rush order is a switch. The units (g, h, €) come from the type and are shown next to the values. Apply puts the values into the diagram; Save stores the diagram.",
+          "First guess: could you type petg into material? Then double-click Cable clip and fill it in: material PETG, mass 20, print time 1, price 6, and the customer needs it tomorrow: rush order Yes. Press Apply.",
+        hint: "material is chosen from its list, the numbers are typed, and rush order is a switch. The units (g, h, €) come from the type and are shown next to the values. Apply puts the values into the diagram, which saves itself.",
         done: "Each type of attribute has its own way of being entered. Because material is a Choice, nobody can write PET-G or petg by mistake, and a rule can rely on the three spellings that exist.",
         scope: "instance",
         // Later lessons calculate with these numbers: they have to be the ones given.
@@ -159,16 +158,6 @@ const LESSONS: TutorialLesson[] = [
         scope: "metamodel",
         check: machineCostIsRight,
         highlight: [ADD_ATTRIBUTE, JOB_TYPE],
-      },
-      {
-        id: "save-first",
-        title: "Save the metamodel",
-        instruction: "Press Save at the top right, or Ctrl+S.",
-        done: "Saved. The formula is part of what a print job is.",
-        signal: "saved",
-        scope: "metamodel",
-        check: machineCostIsRight,
-        highlight: [SAVE_DIAGRAM],
       },
     ],
     question: {
@@ -241,20 +230,10 @@ const LESSONS: TutorialLesson[] = [
         instruction:
           "Add a Derived Formula attribute margin with the formula [price] - [total cost]. Apply.",
         hint: "Price first: [price] - [total cost]. The other way round, a job that loses money would show a positive margin. Below zero, the job loses money.",
-        done: "The whole calculation is four short formulas, each with a name that says what it means.",
+        done: "The whole calculation is four short formulas, each with a name that says what it means. A print job now knows how to work out its cost and its margin.",
         scope: "metamodel",
         check: marginIsRight,
         highlight: [ADD_ATTRIBUTE, JOB_TYPE],
-      },
-      {
-        id: "save-chain",
-        title: "Save the metamodel",
-        instruction: "Save Quote types, so that the orders can use the new attributes.",
-        done: "Saved. A print job now knows how to work out its cost and its margin.",
-        signal: "saved",
-        scope: "metamodel",
-        check: marginIsRight,
-        highlight: [SAVE_DIAGRAM],
       },
     ],
     question: {
@@ -351,7 +330,7 @@ const LESSONS: TutorialLesson[] = [
         title: "Write the rule",
         instruction:
           "Switch back to Diagram and open Model rules. Add a rule named No job below cost. In the list next to its name, which says All elements, choose Print job (under Types). Condition: margin · is less than · 0. Then: report an issue, with a message such as Costs more than it brings in. Save the rules.",
-        hint: "In the condition row, the second list picks the attribute and the third the comparison. In the Then row, switch from add a tag to report an issue. The rules panel has its own Save.",
+        hint: "In the condition row, the second list picks the attribute and the third the comparison. In the Then row, switch from add a tag to report an issue. Rules are stored with the panel's Save.",
         done: "The text above the lists shows the same rule: for Print job where [margin] < 0. It does not calculate anything; it reads the result of your formulas.",
         scope: "instance",
         check: marginRule,
@@ -373,9 +352,9 @@ const LESSONS: TutorialLesson[] = [
         id: "fix-price",
         title: "Correct the quote",
         instruction:
-          "Raise the price of Gear housing until its margin is no longer negative, for example to 70. Edit it in the table or in its editor, then save the diagram.",
+          "Raise the price of Gear housing until its margin is no longer negative, for example to 70. Edit it in the table or in its editor.",
         hint: "The cost is 63.20 €, so any price from there on works. The margin follows the price at once.",
-        done: "No job is below cost any more, and the corrected quote is saved. You changed one number; the model worked out the rest.",
+        done: "No job is below cost any more, and the quote is corrected. You changed one number; the model worked out the rest.",
         scope: "instance",
         afterPrevious: true,
         check: (state) =>
@@ -417,7 +396,7 @@ const LESSONS: TutorialLesson[] = [
         id: "own-formula",
         title: "Add the energy cost to the calculation",
         instruction:
-          "In Quote types: give Print job a calculated energy cost that depends on the print time, make the total cost include it, and save.",
+          "In Quote types: give Print job a calculated energy cost that depends on the print time, and make the total cost include it.",
         hint: "For example: a Number attribute energy price with the default 0.05 (the printer uses about 0.05 € of electricity per hour), energy cost = [print time] * [energy price], and total cost = [machine cost] + [material cost] + [energy cost]. To change a formula, click the attribute in the list. See lessons 2 and 3.",
         done: "The calculation has one more step, and the total cost knows about it.",
         scope: "metamodel",
@@ -445,9 +424,9 @@ const LESSONS: TutorialLesson[] = [
       {
         id: "own-validate",
         title: "Check all jobs",
-        instruction: "Save the diagram and validate. If something is reported, fix it, save and validate again.",
+        instruction: "Validate. If something is reported, fix it and validate again.",
         hint: "Your rule from lesson 5 reports every job with a negative margin. A job without a margin is not reported: its margin counts as nothing, not as below zero.",
-        done: "Every job of the month, old and new, has a margin and covers its cost, and it is saved.",
+        done: "Every job of the month, old and new, has a margin and covers its cost.",
         signal: "validation-passed",
         scope: "instance",
         check: (state) =>

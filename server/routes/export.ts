@@ -26,7 +26,7 @@ export function registerExportRoutes(app: Express) {
         data.project.projectType === "instance"
           ? withCalculatedValues(
               data.views,
-              await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? []),
+              await metamodelKnowledge((data.project.referencedMetamodels as number[] | null) ?? [], data.project.valueLists),
               readBalanceSpaces(data.project.balanceSpaces),
             )
           : data.views;

@@ -204,6 +204,14 @@ export function Sidebar({
 
   const [isDiagramDirty, setIsDiagramDirty] = useState(false);
   const [leavingLoses, setLeavingLoses] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  useEffect(() => subscribeDiagramEvent("diagram-save-state", (detail) => setSaveFailed(detail.saveFailed)), []);
+
+  // Sheets, balances and exports read the model as stored: a change made just now is stored at once.
+  const readsStoredModel = sheetsDialogOpen || balanceDialogOpen || exportDialogOpen;
+  useEffect(() => {
+    if (readsStoredModel && currentViewId) dispatchDiagramEvent("diagram-save-request", { viewId: currentViewId });
+  }, [currentViewId, readsStoredModel]);
 
   useEffect(
     () =>
@@ -495,7 +503,8 @@ export function Sidebar({
           onOpenChange={setBalanceDialogOpen}
           projectId={projectId}
           canEdit={visibleRole !== "viewer"}
-          onSaveDiagram={isDiagramDirty && currentViewId ? () => dispatchDiagramEvent("diagram-save-request", { viewId: currentViewId }) : undefined}
+          unsaved={isDiagramDirty && !!currentViewId}
+          saveFailed={saveFailed && !!currentViewId}
           initialSpaceId={balanceSpaceId}
           start={balanceSpaceStart}
         />

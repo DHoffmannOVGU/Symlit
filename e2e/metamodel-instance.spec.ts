@@ -289,9 +289,6 @@ test("selects a metamodel, creates typed instances, relates them, saves, and rel
   await page.mouse.up();
 
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
-  const saveButton = page.getByTestId("button-save-diagram-header");
-  await expect(saveButton).toBeEnabled();
-  await saveButton.click();
   await expect.poll(() => api.flowUpdates.length).toBeGreaterThan(0);
   const latestFlow = api.getSavedFlow();
   expect(latestFlow.nodes).toEqual(

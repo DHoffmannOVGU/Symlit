@@ -297,7 +297,7 @@ export async function projectRuleGraph(
   const data = await storage.getProjectExportData(project.id);
   const graph = { ...graphFromFlows(data.views), spaces: readBalanceSpaces(data.project.balanceSpaces) };
   if (project.projectType === "instance") {
-    const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? []);
+    const knowledge = await metamodelKnowledge((project.referencedMetamodels as number[] | null) ?? [], data.project.valueLists);
     return linkRelationships(graph, knowledge.relations, knowledge.parentMap, knowledge.typeNames, knowledge.sameAs, knowledge.lists);
   }
   const own = metamodelRelationsOf(graph);

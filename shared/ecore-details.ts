@@ -54,8 +54,8 @@ export interface DrawnRelationship {
   line?: Rec;
 }
 
-/** The element's id, its position, and the element it is drawn inside of. */
-export type DrawnElement = [id: string, x: number, y: number, inside?: string];
+/** The element's id, its position, the element it is drawn inside of, and whether its interfaces are unfolded. */
+export type DrawnElement = [id: string, x: number, y: number, inside?: string | null, unfolded?: true];
 
 export interface DiagramRecord {
   name: string;
@@ -67,10 +67,11 @@ export interface DiagramRecord {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-export const drawnElement = (node: { id: string; position?: { x: number; y: number } | null; parentId?: string | null }): DrawnElement => {
+export const drawnElement = (node: { id: string; position?: { x: number; y: number; unfolded?: true } | null; parentId?: string | null }): DrawnElement => {
   const { x = 0, y = 0 } = node.position ?? {};
   const placed: DrawnElement = [node.id, Number.isFinite(x) ? round(x) : 0, Number.isFinite(y) ? round(y) : 0];
-  if (node.parentId) placed.push(node.parentId);
+  if (node.parentId || node.position?.unfolded) placed.push(node.parentId ?? null);
+  if (node.position?.unfolded) placed.push(true);
   return placed;
 };
 
@@ -114,7 +115,7 @@ export function readDiagram(details: Record<string, string>): DiagramRecord {
     name: details.name || "Diagram",
     description: details.description,
     elements: listOf(details.elements).filter(
-      (entry): entry is DrawnElement => Array.isArray(entry) && isText(entry[0]) && Number.isFinite(entry[1]) && Number.isFinite(entry[2]) && (entry[3] === undefined || isText(entry[3])),
+      (entry): entry is DrawnElement => Array.isArray(entry) && isText(entry[0]) && Number.isFinite(entry[1]) && Number.isFinite(entry[2]) && (entry[3] === undefined || entry[3] === null || isText(entry[3])),
     ),
     relationships: listOf(details.relationships).flatMap((entry): DrawnRelationship[] => {
       if (!isRecord(entry) || ![entry.id, entry.from, entry.to, entry.kind].every(isText)) return [];
@@ -145,13 +146,18 @@ export function readDiagram(details: Record<string, string>): DiagramRecord {
 export class PlacedRelationships {
   readonly originals = new Set<DiagramEdge>();
   private readonly ids = new Set<string>();
+  /** How many copies an id has had, so that the next one is not looked for from the start. */
+  private readonly copies = new Map<string, number>();
 
   /** `edge` as the next diagram draws it: itself the first time, a copy of it after that. */
   next(edge: DiagramEdge, drawn?: DrawnRelationship): DiagramEdge {
     const first = !this.originals.has(edge);
     this.originals.add(edge);
-    let id = first || !drawn ? edge.id! : drawn.id;
-    while (this.ids.has(id)) id = `${id}_copy`;
+    const wanted = first || !drawn ? edge.id! : drawn.id;
+    let id = wanted;
+    let copy = this.copies.get(wanted) ?? 0;
+    for (; this.ids.has(id); copy += 1) id = `${wanted}_copy${copy === 0 ? "" : copy + 1}`;
+    this.copies.set(wanted, copy);
     this.ids.add(id);
     return {
       ...edge,
@@ -190,7 +196,7 @@ export function arrangeDiagrams(
     const ids = new Set<string>();
     const nodes: DiagramNode[] = [];
     const known = new Set(record.elements.filter(([id]) => options.nodeOf(id)).map(([id]) => id));
-    for (const [id, x, y, inside] of record.elements) {
+    for (const [id, x, y, inside, unfolded] of record.elements) {
       const node = options.nodeOf(id);
       if (!node || ids.has(id)) continue;
       ids.add(id);
@@ -198,7 +204,7 @@ export function arrangeDiagrams(
       // An import takes an element's data from the first diagram of its project that shows it.
       const data = options.isOwn(node) && !shownIds.has(id) ? node.data : { label: node.data?.label };
       shownIds.add(id);
-      nodes.push({ ...node, data, position: { x, y }, parentId: inside && inside !== id && known.has(inside) ? inside : null });
+      nodes.push({ ...node, data, position: { x, y, ...(unfolded === true ? { unfolded: true as const } : {}) }, parentId: inside && inside !== id && known.has(inside) ? inside : null });
     }
     const edges = record.relationships.flatMap((drawn) => {
       const edge = options.edgeOf(drawn);
@@ -212,9 +218,11 @@ export function arrangeDiagrams(
     return diagram;
   });
   for (const view of read) {
+    options.spend(1 + diagrams.length / 10);
     const home = diagrams.find((diagram) => diagram.name === view.name) ?? diagrams[0];
     home.modelRules.push(...view.modelRules);
     const ids = idsIn.get(home)!;
+    options.spend(home.nodes.length / 10);
     const bottom = home.nodes.reduce((lowest, node) => Math.max(lowest, node.position.y + 240), 0);
     let added = 0;
     const add = (node: DiagramNode | undefined) => {

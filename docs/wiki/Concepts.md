@@ -7,7 +7,7 @@ Symlit uses one vocabulary throughout: **element, type, relationship, diagram**.
 | **Metamodel** | A project that defines the *types* and the *relationships allowed between them*. |
 | **Model** | A project built from elements typed by one or more metamodels it references. (In the code and API this is an `instance` project.) |
 | **Type** | An element of a metamodel, for example "Sensor" or "Requirement". Each type has a *kind*. |
-| **Kind** | The built-in category of a type: Object, Behavior, Concern, Performer, Need, Event, Capability or Measure. Attributes and relationships have a kind too: Number or Choice, Association or Composition. *Type* always means a type of a metamodel. |
+| **Kind** | The built-in category of a type: Object, Behavior, Concern, Performer, Need, Event, Capability, Measure or Interface. Attributes and relationships have a kind too: Number or Choice, Association or Composition. *Type* always means a type of a metamodel. |
 | **Element** | A thing in a model, typed by a type from a referenced metamodel. |
 | **Relationship** | A typed connection between two elements: Association, Aggregation, Composition, Generalization, Dependency or Realization. |
 | **Attribute** | A named value on a type (with an optional unit, or calculated by a formula); elements fill in the values. |

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { createProjectWithViews } from "./support/create-project";
 
 // The check on a requirement (#299, #343): one condition, read on each element that
@@ -72,8 +73,7 @@ test("a requirement's check is read on each tube that satisfies it, and its stat
   await expect(panel.getByTestId("attribute-summary-2")).toContainText("failed");
   await expect(panel.getByTestId("attribute-summary-1")).toContainText("not met");
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   await page.getByTestId("button-toolbar-validate").click();
   const message = '"Short way out" is not met: its check [spacing] <= own [limit] is broken by West tube ([spacing] = 565 m, own [limit] = 500 m).';
@@ -117,8 +117,7 @@ test("a type says which relationship leads to the elements its check is read on"
   await page.getByRole("option", { name: '"applies to"', exact: true }).click();
   await page.getByTestId("button-attribute-done").click();
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   const stored = await (await request.get(`/api/views/${metamodel.firstViewId}/flow`)).json();
   const [rule] = stored.nodes as Array<{ data: { attributes: unknown[] } }>;

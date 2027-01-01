@@ -308,3 +308,18 @@ test("elements and relationships deleted or added in another tool are so in the 
   assert.equal(a.value, "2020");
   assert.deepEqual(a.metadata, [{ key: "Source", value: "Metro" }]);
 });
+
+test("a part comes back unfolded where it was, and only there (#217)", () => {
+  const types = {
+    project: { id: 1, name: "Charging", projectType: "metamodel" },
+    views: [{ name: "Types", nodes: [{ id: "charger", type: "partdef", position: { x: 0, y: 0 }, data: { label: "Charger", type: "Object" } }, { id: "cable", type: "interfacedef", position: { x: 300, y: 0 }, data: { label: "Cable", type: "Interface" } }], edges: [] }],
+  } as unknown as EcoreSourceProject;
+  const element = (id: string, unfolded?: true) => ({ id, type: "part", position: { x: 1, y: 2, ...(unfolded ? { unfolded } : {}) }, data: { label: id, type: "Charger", typeId: "mm:1:charger" } });
+  const bay = { project: { id: 2, name: "Bay", projectType: "instance", referencedMetamodels: [1] }, views: [{ name: "All", nodes: [element("A", true), element("B")], edges: [] }] } as unknown as EcoreSourceProject;
+  const ecore = metamodelToEcore(types);
+  assert.deepEqual(sources(ecoreToProjectFile(ecore).file).main.views[0].nodes.map((node) => node.type), ["partdef", "interfacedef"]);
+  assert.deepEqual(
+    sources(xmiToProjectFile(modelToXmi(bay, [types]), ecore, "Bay").file).main.views[0].nodes.map((node) => node.position),
+    [{ x: 1, y: 2, unfolded: true }, { x: 1, y: 2 }],
+  );
+});

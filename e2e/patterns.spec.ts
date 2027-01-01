@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // Inserting patterns from the sidebar (docs/decisions/patterns.md): inserting
 // keeps unsaved edits and is one undo step (I3); patterns of a referenced
@@ -114,8 +115,7 @@ test("write a pattern in a metamodel, then insert it in a model with a name", as
   await page.keyboard.press("F2");
   await page.getByTestId("input-rename-element").fill("Screwdriver {name}");
   await page.keyboard.press("Enter");
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
 
   const project = await (await request.post("/api/projects", { data: { name: "Joining line", projectType: "instance" } })).json();
   await request.patch(`/api/projects/${project.id}`, { data: { referencedMetamodels: [metamodel.id] } });

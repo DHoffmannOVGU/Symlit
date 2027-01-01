@@ -48,6 +48,7 @@ export function ValidationResultsDialog({
   const selectEdge = useDiagramStore((state) => state.selectEdge);
   const edges = useDiagramStore((state) => state.edges);
   const nodes = useDiagramStore((state) => state.nodes);
+  const folding = useDiagramStore((state) => state.folding);
 
   const clean = validationIssues.length === 0;
   if (!validationOpen || (clean && undecidedRules.length === 0)) return null;
@@ -58,17 +59,19 @@ export function ValidationResultsDialog({
     applyIssueHighlights(false);
   };
 
+  /** A folded interface is shown by the part it is folded into, which lists it. */
+  const shownAt = (id: string) => folding.shownAt.get(id) ?? id;
   const show = (issue: ValidationIssue) => {
     let nodeIds = [issue.id];
     if (issue.type === "edge") {
       selectEdge(issue.id);
       const edge = edges.find((candidate) => candidate.id === issue.id);
-      nodeIds = edge ? [edge.source, edge.target] : [];
+      nodeIds = edge ? [edge.source, edge.target].map(shownAt) : [];
     } else {
-      selectNode(issue.id);
+      selectNode(shownAt(issue.id));
       // An issue about several elements brings those of this diagram into view.
       const shown = new Set(nodes.map((node) => node.id));
-      nodeIds = Array.from(new Set([issue.id, ...(issue.relatedNodeIds ?? [])])).filter((id) => shown.has(id));
+      nodeIds = Array.from(new Set([issue.id, ...(issue.relatedNodeIds ?? [])].map(shownAt))).filter((id) => shown.has(id));
     }
     if (nodeIds.length > 0) {
       void fitView({ ...canvasFitOptions(300), nodes: nodeIds.map((id) => ({ id })) });

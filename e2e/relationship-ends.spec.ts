@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openRelationship } from "./support/tutorial";
+import { openRelationship, saveDiagram } from "./support/tutorial";
 
 // A relationship's formula reads its two ends (#98): `source [x]` and `target [x]`.
 
@@ -60,8 +60,7 @@ test("a relationship's formula reads the element it leaves, in its panel and in 
 
   await page.getByTestId("button-toolbar-validate").click();
   await expect(page.getByTestId("validation-results")).not.toContainText("invalid formula");
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   const graph = await (await request.get(`/api/projects/${project.id}/graph`)).json();
   expect(graph.elements.find((element: { name: string }) => element.name === "Purge").attributes[0].value).toBe("20");
 });

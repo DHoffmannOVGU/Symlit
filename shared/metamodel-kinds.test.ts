@@ -19,6 +19,7 @@ test("every kind has its built-in type, under the id project files store", () =>
       ["eventdef", "__default_event__"],
       ["capabilitydef", "__default_capability__"],
       ["measuredef", "__default_measure__"],
+      ["interfacedef", "__default_interface__"],
     ],
   );
 });

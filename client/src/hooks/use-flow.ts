@@ -40,11 +40,15 @@ export function useFlow(viewId: number) {
 /** The save was refused because the stored diagram changed since it was loaded. */
 export const isSaveConflict = (error: unknown) => error instanceof ApiError && error.status === 409;
 
+/** Names the saves of a diagram, to ask whether one is under way. */
+export const SAVE_DIAGRAM_KEY = ["save-diagram"];
+
 export function useSyncFlow() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: SAVE_DIAGRAM_KEY,
     mutationFn: async ({
       viewId,
       nodes,
@@ -56,14 +60,12 @@ export function useSyncFlow() {
       edges: InsertFlowEdge[];
       /** Leave out to overwrite whatever is stored. */
       baseRevision?: string;
-      /** Automatic saves do not announce themselves; the header shows the state. */
-      quiet?: boolean;
     }) =>
       apiCall(api.flow.sync, {
         params: { viewId },
         body: { nodes, edges, ...(baseRevision ? { baseRevision } : {}) },
       }),
-    onSuccess: (result, variables) => {
+    onSuccess: (result) => {
       // Elements are shared between diagrams, and cached diagrams never go
       // stale on their own: without this, switching away and back showed the
       // diagram as it was before the save.
@@ -81,15 +83,9 @@ export function useSyncFlow() {
       void queryClient.invalidateQueries({ queryKey: [api.nodes.relationships.path] });
       // What the save changed is on the modeling timeline.
       void queryClient.invalidateQueries({ queryKey: [api.timeline.get.path] });
-      const relabeled = result?.relabeled ?? 0;
-      const followed = result?.followedTypeChanges ?? 0;
-      if (variables.quiet && relabeled === 0 && followed === 0) return;
-      const notes = modelChangeNotes({ relabeled, followedTypeChanges: followed });
-      toast({
-        title: "Saved",
-        description: notes ? `Your diagram has been saved. ${notes}` : "Your diagram has been saved successfully.",
-        duration: notes ? 4000 : 2000,
-      });
+      // The header shows that it is saved; only what changed in other models is said.
+      const notes = modelChangeNotes({ relabeled: result?.relabeled ?? 0, followedTypeChanges: result?.followedTypeChanges ?? 0 });
+      if (notes) toast({ title: "Saved", description: notes, duration: 4000 });
     },
     onError: (error) => {
       // A conflict is settled in its own dialog (SaveConflictDialog).

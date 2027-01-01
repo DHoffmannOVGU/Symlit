@@ -9,7 +9,7 @@ import { type PendingEdgeRelationConfirmation } from "../edges/EdgeRelationConfi
 
 export function useEdgeRelationConfirmation() {
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { viewId } = useDiagramModel();
+  const { viewId, folding } = useDiagramModel();
   const [pendingEdgeRelation, setPendingEdgeRelation] =
     useState<PendingEdgeRelationConfirmation | null>(null);
   useEffect(() => {
@@ -44,12 +44,17 @@ export function useEdgeRelationConfirmation() {
             edgeType: relation.edgeType,
             label: relation.label,
             // Which metamodel relationship it is: a Related Formula follows it by this, even after a rename.
-            relationId: metaRelationIdOf(relation.id),
+            relationId: metaRelationIdOf(relation.way?.relationId ?? relation.id),
             // Its attributes are the chosen relationship's (values entered for the same attribute stay).
             attributes: attributesForRelationChange(existingData.attributes, relation),
           });
+          // The choice was between which interfaces it is; one may lead the other way round.
+          const shown = (id: string) => folding.shownAt.get(id) ?? id;
+          const turned = !!relation.way && shown(relation.way.source) !== shown(edge.source);
           return {
             ...edge,
+            ...(relation.way ? { source: relation.way.source, target: relation.way.target } : {}),
+            ...(turned ? { sourceHandle: edge.targetHandle, targetHandle: edge.sourceHandle } : {}),
             type: data.edgeType,
             data,
             markerStart,
@@ -59,7 +64,7 @@ export function useEdgeRelationConfirmation() {
       );
       setPendingEdgeRelation(null);
     },
-    [pendingEdgeRelation, setEdges],
+    [folding, pendingEdgeRelation, setEdges],
   );
 
   const handleRejectEdgeRelation = useCallback(

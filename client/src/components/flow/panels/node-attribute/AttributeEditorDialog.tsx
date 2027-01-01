@@ -17,6 +17,8 @@ interface AttributeEditorDialogProps {
   elementLabel: string;
   /** Why the attribute cannot be kept yet, or null when it can. */
   problem: string | null;
+  /** What is still to be done before it can be kept, where nothing is wrong. */
+  next?: string | null;
   onDone: () => void;
   onCancel: () => void;
   /** Left out for an attribute the type defines (#640). */
@@ -33,6 +35,7 @@ export function AttributeEditorDialog({
   isNew,
   elementLabel,
   problem,
+  next = null,
   onDone,
   onCancel,
   onDelete,
@@ -52,7 +55,8 @@ export function AttributeEditorDialog({
             event.key === "Enter" &&
             !event.defaultPrevented &&
             event.target instanceof HTMLInputElement &&
-            !problem
+            !problem &&
+            !next
           ) {
             event.preventDefault();
             onDone();
@@ -66,7 +70,7 @@ export function AttributeEditorDialog({
           </DialogDescription>
         </DialogHeader>
         {children}
-        {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
+        {problem ? <p className="text-xs text-destructive">{problem}</p> : next ? <p className="text-xs text-muted-foreground">{next}</p> : null}
         <DialogFooter className="flex-row items-center gap-2 sm:justify-between">
           {isNew || !onDelete ? (
             <span />
@@ -86,7 +90,7 @@ export function AttributeEditorDialog({
             <Button type="button" variant="outline" onClick={onCancel} data-testid="button-attribute-cancel">
               Cancel
             </Button>
-            <Button type="button" onClick={onDone} disabled={!!problem} data-testid="button-attribute-done">
+            <Button type="button" onClick={onDone} disabled={!!problem || !!next} data-testid="button-attribute-done">
               {isNew ? "Add attribute" : "Done"}
             </Button>
           </div>

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CALCULATION_LIMIT, TooMuchWorkError, Work } from "./calculation-work";
 import { FormulaUnits } from "./formula-units";
-import { calculatorFor, evaluateModelRuleResults } from "./model-rules";
+import { calculatorFor, evaluateModelRuleResults, modelRuleIssues } from "./model-rules";
 import { formulaLoopIssues, readAttributeKeys } from "./model-validation";
 import { RelatedCalculator, type GraphAttribute, type GraphElement, type RelatedGraph } from "./related-formula";
 import { asRuleSeesIt } from "./rule-evaluation";
@@ -112,4 +112,34 @@ test("Same as from type to type: a long row is followed to its end", { timeout: 
   const graph = { elements: [], relationships: [], sameAs, typeParents: new Map() } as unknown as RelatedGraph;
   const seen = asRuleSeesIt({ ...element("e", [{ id: "a0", name: "n0", type: "number", value: "7" }]), typeId: "Part" }, "type:last", parseRuleCondition("[attr:a1000] > 0"), graph);
   assert.equal(seen.attributes.find(({ id }) => id === "a1000")?.value, "7");
+});
+
+/** 3,000 elements and 50 rules of 100 comparisons each: 15 million comparisons. */
+function manyComparisons(comparison: string) {
+  const elements = Array.from({ length: 3000 }, (_, index) => element(`e${index}`, [{ id: `a${index}`, name: "mass", type: "number", value: "3", unit: "kg" }]));
+  const expression = Array.from({ length: 100 }, () => comparison).join(" or ");
+  const rules = Array.from({ length: 50 }, (_, index) => ({ id: `r${index}`, name: `r${index}`, enabled: true, targetType: "all", expression, outcome: { kind: "issue", severity: "warning" } }));
+  return { graph: { elements, relationships: [] } as unknown as RelatedGraph, rules: rules as never[], nodes: elements.map(({ id }) => ({ id, type: "part", data: { label: id } })) as never[] };
+}
+
+test("many rules with many comparisons: given up, and Validate says so", { timeout: SOON }, () => {
+  const { graph, rules, nodes } = manyComparisons("[mass] > 5");
+  const messages = modelRuleIssues(rules, nodes, [], graph, { projectType: "instance" }).map(({ message }) => message);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /The rules were not checked for every element/);
+  const few = { elements: graph.elements.slice(0, 20), relationships: [] } as unknown as RelatedGraph;
+  assert.deepEqual(modelRuleIssues(rules, nodes.slice(0, 20), [], few, { projectType: "instance" }), []);
+});
+
+test("many rules with many comparisons: their units are looked at only so long", { timeout: SOON }, () => {
+  for (const comparison of ["[mass] > 5", "[mass] > 5 kg"]) {
+    const { graph, rules } = manyComparisons(comparison);
+    const units = new FormulaUnits(calculatorFor(graph));
+    const condition = parseRuleCondition((rules[0] as { expression: string }).expression)!;
+    for (let rule = 0; rule < rules.length; rule += 1) {
+      units.mixedUnitProblems(graph.elements, condition);
+      for (const target of graph.elements) units.conditionProblems(target, condition);
+    }
+    assert.ok(units.usedUp);
+  }
 });

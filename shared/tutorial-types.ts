@@ -14,7 +14,6 @@ import { evaluateFormula } from "./formula";
 /** Things the app reports while someone works; some steps wait for them. */
 export const tutorialSignals = [
   "view-opened",
-  "saved",
   "validation-run",
   "validation-passed",
   "rules-opened",
@@ -370,5 +369,4 @@ export interface TutorialDefinition {
 
 /** Selectors of controls that several tutorials point at. */
 export const ELEMENT_CARD = ".react-flow__node";
-export const SAVE_DIAGRAM = '[data-testid="button-save-diagram-header"]';
 export const VALIDATE = '[data-testid="button-toolbar-validate"]';

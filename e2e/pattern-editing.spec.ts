@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // Pattern editing in the interface: marking an element as shared or as an
 // option in the element panel, detaching a copy from its pattern, and finding
@@ -39,8 +40,7 @@ async function openElement(page: Page, label: string) {
 }
 
 async function save(page: Page) {
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
+  await saveDiagram(page);
 }
 
 async function insertPattern(page: Page, patternId: number) {

@@ -2,6 +2,8 @@ import { useCallback, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { NODE_HEIGHT, NODE_WIDTH, nodeSize } from "../utils/node-size";
+import { shownLines } from "@shared/interfaces";
+import { movedTo } from "@shared/placement";
 import { applyEdgeLayout } from "@shared/edge-route";
 import { api } from "@shared/routes";
 import { apiCall } from "@/lib/api-client";
@@ -40,7 +42,7 @@ export function useLayoutActions(viewId: number) {
             nodes: before.nodes.map((node) => ({
               id: node.id,
               type: node.type,
-              position: node.position,
+              position: movedTo(node, node.position),
               parentId: node.parentId ?? null,
               ...nodeSize(node),
               data: {
@@ -86,9 +88,9 @@ export function useLayoutActions(viewId: number) {
     async (direction: "TB" | "LR", selectedNodeIds: string[]) => {
       if (selectedNodeIds.length === 0) return;
       const { layoutSelectedNodesWithDagre } = await import("../utils/dagre-layout");
-      const { nodes, edges } = diagramStore.getState();
+      const { nodes, edges, folding } = diagramStore.getState();
       takeSnapshot();
-      setNodes(layoutSelectedNodesWithDagre(nodes, edges, selectedNodeIds, direction));
+      setNodes(layoutSelectedNodesWithDagre(nodes, shownLines(edges, folding), selectedNodeIds, direction));
     },
     [diagramStore, setNodes, takeSnapshot],
   );

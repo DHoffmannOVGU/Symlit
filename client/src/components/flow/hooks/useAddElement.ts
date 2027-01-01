@@ -8,6 +8,8 @@ import { attributesForElementOfType } from "@/lib/type-attributes";
 import type { DiagramNode, NodeData } from "../types";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { useDiagramModel } from "../state/DiagramModelProvider";
+import { shownElements } from "@shared/interfaces";
+import { useNewInterfaces } from "./useNewInterfaces";
 import { estimatedWidth, NODE_HEIGHT, NODE_WIDTH, nodeSize } from "../utils/node-size";
 import { clearCanvasArea } from "../utils/fit-options";
 import { findFreeSpot, freeSpot, NEW_ELEMENT_GAP, type Rect } from "../utils/free-spot";
@@ -53,11 +55,13 @@ export function startOfType(
   return { ...applyTypeStyle(data, pickElementStyle(style)), attributes: attributesForElementOfType(typeId, availablePartDefNodes, parentMap) };
 }
 
-/** Adds a new element to the open diagram (undoable) and gives its id. */
+/** Adds a new element to the open diagram, with the interfaces its type must have (undoable), and gives its id. */
 export function useAddElement() {
-  const { viewId, projectType, partDefStyleById, availablePartDefNodes, parentMap } = useDiagramModel();
+  const { viewId, projectType, partDefStyleById, availablePartDefNodes, parentMap, folding } = useDiagramModel();
+  const newInterfaces = useNewInterfaces();
   const diagramStore = useDiagramStoreApi();
   const setNodes = useDiagramStore((state) => state.setNodes);
+  const setEdges = useDiagramStore((state) => state.setEdges);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
   const { screenToFlowPosition, setCenter, getZoom } = useReactFlow();
 
@@ -81,7 +85,12 @@ export function useAddElement() {
         return { ...node, data: { ...data, attributes: attributesForElementOfType(typeId, availablePartDefNodes, parentMap) } };
       }),
     );
-  }, [availablePartDefNodes, parentMap, partDefStyleById, setNodes]);
+    const interfaces = newInterfaces(diagramStore.getState().nodes.filter((node) => typeOf.get(node.id) === node.data.typeId && typeOf.has(node.id)));
+    if (interfaces.nodes.length > 0) {
+      setNodes((current) => [...current, ...interfaces.nodes]);
+      setEdges((current) => [...current, ...interfaces.edges]);
+    }
+  }, [availablePartDefNodes, diagramStore, newInterfaces, parentMap, partDefStyleById, setEdges, setNodes]);
 
   return useCallback(
     (options?: AddElementOptions) => {
@@ -92,7 +101,8 @@ export function useAddElement() {
       const typeLabel = options?.typeLabel || kind.label;
       const center =
         options?.position ?? screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
-      const count = diagramStore.getState().nodes.length;
+      const shown = shownElements(diagramStore.getState().nodes, folding);
+      const count = shown.length;
       const label = `New ${typeLabel} ${count + 1}`;
 
       // Dropped: where the user let go. Placed by click: the nearest free spot
@@ -100,7 +110,7 @@ export function useAddElement() {
       const size = { width: estimatedWidth(label), height: NODE_HEIGHT };
       const occupied = options?.position
         ? []
-        : [...diagramStore.getState().nodes.map((other) => ({ ...other.position, ...nodeSize(other) })), ...balanceSpaceRects(screenToFlowPosition)];
+        : [...shown.map((other) => ({ ...other.position, ...nodeSize(other) })), ...balanceSpaceRects(screenToFlowPosition)];
       const inView = options?.position
         ? { x: center.x - NODE_WIDTH / 2, y: center.y - NODE_HEIGHT / 2 }
         : freeSpotInView(center, size, occupied, screenToFlowPosition);
@@ -128,7 +138,9 @@ export function useAddElement() {
         if (!availablePartDefNodes.some((type) => type.id === options.typeId)) awaitingType.current.set(id, options.typeId);
       }
 
-      setNodes((current) => [...current, node]);
+      const interfaces = newInterfaces([node]);
+      setNodes((current) => [...current, node, ...interfaces.nodes]);
+      if (interfaces.edges.length > 0) setEdges((current) => [...current, ...interfaces.edges]);
       dispatchDiagramEvent("diagram-model-node-created", {
         viewId,
         nodeId: id,
@@ -136,6 +148,6 @@ export function useAddElement() {
       });
       return id;
     },
-    [availablePartDefNodes, diagramStore, parentMap, partDefStyleById, projectType, getZoom, screenToFlowPosition, setCenter, setNodes, takeSnapshot, viewId],
+    [availablePartDefNodes, diagramStore, folding, newInterfaces, parentMap, partDefStyleById, projectType, getZoom, screenToFlowPosition, setCenter, setEdges, setNodes, takeSnapshot, viewId],
   );
 }
