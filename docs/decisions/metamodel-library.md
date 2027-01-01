@@ -5,7 +5,8 @@ description: Verified metamodels shipped with Symlit that every user can copy an
 
 **Decisions (2026-12-17):**
 - The library is a set of **verified metamodels** shipped with Symlit:
-  PPR (product, process, resource), Requirements and Process FMEA. It is
+  PPR (product, process, resource), Requirements, Process FMEA and, since
+  2027-01-01, Fault tree. It is
   the "template library" left open in `project-templates.md`, for
   metamodels.
 - An entry is a **project file** in `server/templates/library/` (the export
@@ -42,6 +43,9 @@ description: Verified metamodels shipped with Symlit that every user can copy an
 - **L6** With the example, the example model references the copy and opens.
 - **V1-V3** Each metamodel validates; its example validates with only its
   deliberate issues; its calculations give the expected values.
+- **V7-V8** The fault tree agrees with a published example (arXiv:2507.05509)
+  and with adding up every combination of failures; it says where a tree
+  cannot be calculated gate by gate.
 - **V4-V6** An example shows its metamodel's sheets, also as Excel; its
   issues are counted per diagram; no rule sits in the example's diagrams.
 

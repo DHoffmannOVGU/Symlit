@@ -17,6 +17,11 @@
 - **Units in rules** (#641): a rule's number can have its unit, `[suction] > 125 mmHg`, in the text and in the
   lists, and is converted to the unit of each value. A number without one, compared with values in several units,
   is named in the rules panel and by Validate instead of passing with a green tick.
+- **Fault tree in the metamodel library**: faults joined by AND, OR and 2 of 3 gates down to basic events, as in a
+  fault tree analysis (IEC 61025). A basic event's probability is given or follows from a failure rate with a mission
+  time, proof tests or repair. Calculated are every probability, what each event contributes to the top event and
+  which single failures are enough to cause it; a sheet ranks what to improve first. Validate names a gate that a
+  basic event reaches by two ways, where the calculation would not be right.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it
