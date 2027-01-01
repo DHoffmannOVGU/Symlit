@@ -1,5 +1,6 @@
 import { findUnit } from "@shared/units";
 import { formatMultiselectValue } from "@shared/attribute-values";
+import type { GraphAttribute } from "@shared/related-formula";
 import type { NodeAttribute } from "@/components/flow/types";
 import { convertedQuantity, NOT_A_NUMBER, readNumber, readQuantity } from "./number-text";
 
@@ -68,12 +69,27 @@ export function readHeading(heading: string): { name: string; unit: string } {
   return name && unit ? { name, unit } : { name: heading.trim(), unit: "" };
 }
 
-/** Attributes a cell can give a value: not the calculated ones, tables, or those with a value for each entry of a list. */
+/**
+ * Attributes a cell can give a value: not the calculated ones or tables. One with a value for each entry of a list
+ * comes unfolded, as one for each entry ("content for Protein", #665); still folded, its list is gone.
+ */
 export const fillable = (attributes: NodeAttribute[]) =>
   attributes.filter((attribute) => !attribute.per && ["string", "number", "boolean", "date", "list", "multiselect"].includes(attribute.type));
 
-const attributeNamed = (attributes: NodeAttribute[], heading: string) =>
-  fillable(attributes).find(({ name }) => key(name) === key(heading)) ?? fillable(attributes).find(({ name }) => key(name) === key(readHeading(heading).name));
+/** The attribute a heading names, with or without a unit; an entry of a list also by itself, when only one attribute has it. */
+function attributeNamed(attributes: NodeAttribute[], heading: string): NodeAttribute | undefined {
+  const candidates = fillable(attributes);
+  const names = [key(heading), key(readHeading(heading).name)];
+  for (const wanted of names) {
+    const named = candidates.find(({ name }) => key(name) === wanted);
+    if (named) return named;
+  }
+  for (const wanted of names) {
+    const entries = candidates.filter((attribute) => key((attribute as GraphAttribute).of?.entry.name ?? "") === wanted);
+    if (wanted !== "" && entries.length === 1) return entries[0];
+  }
+  return undefined;
+}
 
 /** Whether the first row says what the columns are: it names the name, or an attribute, and holds no number. */
 export function hasHeadings(cells: string[][], attributes: NodeAttribute[]): boolean {
@@ -178,7 +194,7 @@ export function readCell(attribute: Pick<NodeAttribute, "type" | "options" | "un
 export interface PastedElement {
   name: string;
   description: string;
-  /** Values for the type's attributes, by their id. */
+  /** Values for the type's attributes, by their id; for an entry of a list, by that of the unfolded attribute. */
   values: Record<string, string>;
   /** Attributes the element gets of its own, in the columns' order. */
   own: Array<{ name: string; unit: string; type: "number" | "string"; value: string }>;

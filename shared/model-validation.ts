@@ -21,6 +21,9 @@ import {
 /** The kinds of element a model without a metamodel is made of. */
 export const BUILT_IN_TYPE_IDS: ReadonlySet<string> = new Set(magicNodeTypeCatalog.map((kind) => kind.builtInTypeId));
 
+/** Whether an element has no type of a metamodel: none at all, or a built-in kind such as Object, as a new element in a model without one. */
+export const isWithoutType = (data: { typeId?: string } | null | undefined) => !data?.typeId || BUILT_IN_TYPE_IDS.has(data.typeId);
+
 export interface ValidationIssue {
   type: "node" | "edge";
   id: string;

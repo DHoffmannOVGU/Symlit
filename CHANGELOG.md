@@ -72,6 +72,12 @@
 - **A pattern asks for a value on each insert** (#379): a word in braces, such as `{level}`, is asked for when the
   pattern is inserted and goes into names, values (`[level] = {level}`) and counts (`{apartments}` under **Repeat**).
   **Update from pattern** remembers the answers. API: `values` on instantiate, `blanks` in the pattern list.
+- **Make a type of elements made by hand** (#657): **Make a type of this…** in an element's panel, or **Make a type of
+  these…** under the table, makes a type with the element's attributes, in a new metamodel or one the model uses, and
+  gives it to the element and the others like it. Values, looks and relationships stay, and undo takes it back.
+  Columns to fill for elements without a type now also show for those added with **Add element**, which they did not.
+- **Pasted rows fill the values for each entry of a list** (#665): a heading such as `content for Protein`, or `Protein`
+  alone when one attribute has it, goes to that entry. Before, these columns were left out without a word.
 - **Charts in a sheet** (#281): a column of a sheet can be drawn above the table, as a line or as bars, over the rows in
   their order. Columns of one unit share a chart. Saved with the sheet as an optional field (`chart`).
 - **A relationship can be moved to another element** (#658): drag the end of a selected line onto it. Label, values and look
