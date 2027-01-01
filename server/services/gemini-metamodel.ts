@@ -1,17 +1,19 @@
 import { z } from "zod";
 import {
   aiMetamodelAttributeSchema,
-  aiMetamodelNodeKindEnum,
   aiMetamodelProposalSchema,
+  aiProposalLimits,
   type AiMetamodelRequest,
   type AiMetamodelProposal,
 } from "@shared/ai-metamodel";
-import { magicRelationTypeEnum } from "@shared/metamodel-setup";
 
 /** The part of Gemini's generateContent response the assistant reads. */
 const geminiResponseSchema = z.object({
   candidates: z
-    .array(z.object({ content: z.object({ parts: z.array(z.object({ text: z.string().optional() })).optional() }).optional() }))
+    .array(z.object({
+      content: z.object({ parts: z.array(z.object({ text: z.string().optional() })).optional() }).optional(),
+      finishReason: z.string().optional(),
+    }))
     .optional(),
 });
 
@@ -21,18 +23,23 @@ export class GeminiMetamodelError extends Error {
   }
 }
 
-/** Gemini's structured-output schema; its enums come from the shared request schema. */
-const responseSchema = {
+/**
+ * Gemini's structured-output schema. It offers only the kinds and relationships
+ * the metamodel has switched on, so Gemini cannot propose another one; without
+ * any kind of relationship, it has no relationships to fill in.
+ */
+const responseSchemaFor = ({ allowedNodeKinds, allowedRelationTypes }: AiMetamodelRequest) => ({
   type: "OBJECT",
   properties: {
     summary: { type: "STRING", description: "A concise explanation of the proposed additions." },
     nodes: {
       type: "ARRAY",
+      maxItems: aiProposalLimits.nodes,
       items: {
         type: "OBJECT",
         properties: {
           id: { type: "STRING", description: "Unique temporary id using letters, numbers, underscore or dash." },
-          kind: { type: "STRING", enum: [...aiMetamodelNodeKindEnum] },
+          kind: { type: "STRING", enum: allowedNodeKinds },
           name: { type: "STRING" },
           description: { type: "STRING" },
           attributes: {
@@ -51,25 +58,28 @@ const responseSchema = {
         required: ["id", "kind", "name", "description", "attributes"],
       },
     },
-    edges: {
-      type: "ARRAY",
-      items: {
-        type: "OBJECT",
-        properties: {
-          source: { type: "STRING" }, target: { type: "STRING" },
-          relation: { type: "STRING", enum: [...magicRelationTypeEnum] },
-          label: { type: "STRING" }, description: { type: "STRING" },
+    ...(allowedRelationTypes.length ? {
+      edges: {
+        type: "ARRAY",
+        maxItems: aiProposalLimits.edges,
+        items: {
+          type: "OBJECT",
+          properties: {
+            source: { type: "STRING" }, target: { type: "STRING" },
+            relation: { type: "STRING", enum: allowedRelationTypes },
+            label: { type: "STRING" }, description: { type: "STRING" },
+          },
+          required: ["source", "target", "relation", "label", "description"],
         },
-        required: ["source", "target", "relation", "label", "description"],
       },
-    },
+    } : {}),
     warnings: {
       type: "ARRAY",
       items: { type: "STRING" },
     },
   },
-  required: ["summary", "nodes", "edges"],
-};
+  required: ["summary", "nodes", ...(allowedRelationTypes.length ? ["edges"] : [])],
+});
 
 export const DEFAULT_GEMINI_MODELS = [
   "gemini-3.6-flash",
@@ -93,12 +103,6 @@ export function geminiModels(value = process.env.GEMINI_MODEL): string[] {
 export async function proposeMetamodel(input: AiMetamodelRequest): Promise<AiMetamodelProposal> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new GeminiMetamodelError("AI modeling is not configured. Set GEMINI_API_KEY on the server.", 503);
-  const allowedNodeKinds = input.allowedNodeKinds?.length
-    ? input.allowedNodeKinds
-    : [...aiMetamodelNodeKindEnum];
-  const allowedRelationTypes = input.allowedRelationTypes?.length
-    ? input.allowedRelationTypes
-    : [...magicRelationTypeEnum];
   const models = geminiModels();
   const history = input.messages.map((message) => `${message.role.toUpperCase()}: ${message.content}`).join("\n");
   const prompt = [
@@ -106,8 +110,8 @@ export async function proposeMetamodel(input: AiMetamodelRequest): Promise<AiMet
     "Use existing node ids in edge endpoints when connecting to the current model. Use proposed temporary ids for new nodes.",
     "For generalization edges, source is the specialized child and target is the general parent. Prefer a small, coherent model over unnecessary detail.",
     "Choose relation semantics deliberately: association is a general link; aggregation and composition are hollow and filled whole-part links; generalization and realization use hollow target triangles; dependency is a dashed usage link.",
-    `Allowed node kinds: ${allowedNodeKinds.join(", ")}`,
-    `Allowed relationship types: ${allowedRelationTypes.join(", ")}`,
+    `Allowed node kinds: ${input.allowedNodeKinds.join(", ")}`,
+    `Allowed relationship types: ${input.allowedRelationTypes.join(", ") || "none"}`,
     "Do not emit a node kind or relationship type outside the allowed vocabulary. If the request needs an unsupported concept, explain the limitation in warnings and propose the closest allowed alternative.",
     `Current metamodel JSON:\n${JSON.stringify(input.currentModel)}`,
     history ? `Recent conversation:\n${history}` : "",
@@ -125,7 +129,7 @@ export async function proposeMetamodel(input: AiMetamodelRequest): Promise<AiMet
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: "Create precise, user-friendly systems metamodel proposals as valid structured JSON." }] },
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema },
+          generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: responseSchemaFor(input) },
         }),
         signal: controller.signal,
       });
@@ -141,16 +145,18 @@ export async function proposeMetamodel(input: AiMetamodelRequest): Promise<AiMet
   if (!response?.ok) {
     if (!response) throw new GeminiMetamodelError("Gemini returned no response.");
     if (response.status === 429) throw new GeminiMetamodelError("Gemini quota is currently exhausted. Try again shortly.", 429);
-    if (response.status === 401 || response.status === 403) throw new GeminiMetamodelError("Gemini rejected the configured API key.", 503);
+    // A wrong key answers 400 with this reason, a key without access 401 or 403.
+    const keyRefused = response.status === 400 && (await response.text().catch(() => "")).includes("API_KEY_INVALID");
+    if (keyRefused || response.status === 401 || response.status === 403) throw new GeminiMetamodelError("Gemini rejected the configured API key.", 503);
     if (response.status === 404) throw new GeminiMetamodelError(`None of the Gemini models (${models.join(", ")}) is available for this API key. Set GEMINI_MODEL to a model your key can use.`);
     throw new GeminiMetamodelError(`Gemini could not create a proposal (${response.status}).`);
   }
   let body: unknown;
   try { body = await response.json(); } catch { throw new GeminiMetamodelError("Gemini returned an unreadable response."); }
   const envelope = geminiResponseSchema.safeParse(body);
-  const text = envelope.success
-    ? envelope.data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("")
-    : undefined;
+  const candidate = envelope.success ? envelope.data.candidates?.[0] : undefined;
+  if (candidate?.finishReason === "MAX_TOKENS") throw new GeminiMetamodelError("Gemini's proposal was too long and was cut off. Ask for fewer elements at once.");
+  const text = candidate?.content?.parts?.map((part) => part.text ?? "").join("");
   if (!text) throw new GeminiMetamodelError("Gemini returned no proposal.");
   let json: unknown;
   try { json = JSON.parse(text); } catch { throw new GeminiMetamodelError("Gemini returned malformed JSON."); }
@@ -162,34 +168,7 @@ export async function proposeMetamodel(input: AiMetamodelRequest): Promise<AiMet
       `Gemini returned an invalid proposal at ${path}: ${issue?.message ?? "check the structured output."}`,
     );
   }
-  const allowedNodeKindSet = new Set(allowedNodeKinds);
-  const unsupportedNode = parsed.data.nodes.find(
-    (node) => !allowedNodeKindSet.has(node.kind),
-  );
-  if (unsupportedNode) {
-    throw new GeminiMetamodelError(
-      `Gemini suggested "${unsupportedNode.kind}", which is not enabled for this metamodel.`,
-      422,
-    );
-  }
-  const allowedRelationTypeSet = new Set(allowedRelationTypes);
-  const unsupportedRelation = parsed.data.edges.find(
-    (edge) => !allowedRelationTypeSet.has(edge.relation),
-  );
-  if (unsupportedRelation) {
-    throw new GeminiMetamodelError(
-      `Gemini suggested "${unsupportedRelation.relation}", which is not enabled for this metamodel.`,
-      422,
-    );
-  }
-  const knownIds = new Set([...input.currentModel.nodes.map((node) => node.id), ...parsed.data.nodes.map((node) => node.id)]);
-  const invalidEndpoint = parsed.data.edges.find(
-    (edge) => !knownIds.has(edge.source) || !knownIds.has(edge.target),
-  );
-  if (invalidEndpoint) {
-    throw new GeminiMetamodelError(
-      `Gemini referenced an unknown element in the proposed relationship "${invalidEndpoint.source}" → "${invalidEndpoint.target}".`,
-    );
-  }
+  // Items the metamodel cannot take (a kind that is switched off, an unknown end)
+  // are not refused here: the panel reviews each item and names what is wrong.
   return parsed.data;
 }

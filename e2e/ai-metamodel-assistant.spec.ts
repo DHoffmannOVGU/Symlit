@@ -144,3 +144,55 @@ test("reviews a proposal item by item and preserves context for refinement", asy
   );
   expect(currentModel.nodes.some((node) => node.name === "Sensor")).toBe(true);
 });
+
+test("a relationship is only counted while both its elements are selected, and the prompt is sent once", async ({
+  page,
+}) => {
+  const requests = await installAiApi(page);
+  await mockLocalSession(page, { displayName: "ai-assistant-test" });
+  await page.goto("/project/10/view/10");
+  await page.getByTestId("button-ai-model-assistant").click();
+  const assistant = page.getByTestId("metamodel-ai-assistant");
+  await assistant
+    .getByPlaceholder("Describe additions or refine the last proposal…")
+    .fill("Add a sensor and a room");
+  await assistant.getByRole("button", { name: "Send prompt" }).click();
+
+  // The sensor, the room, and the relationship between them.
+  await expect(assistant.getByRole("button", { name: "Apply 3 selected" })).toBeVisible();
+  expect(requests[0].messages).toEqual([]);
+
+  const [room, relationship] = [assistant.getByRole("checkbox").nth(1), assistant.getByRole("checkbox").nth(2)];
+  await room.uncheck();
+  await expect(assistant.getByRole("button", { name: "Apply 1 selected" })).toBeVisible();
+  await expect(relationship).not.toBeChecked();
+  await expect(relationship).toBeDisabled();
+  await expect(assistant).toContainText("Select Room to add this relationship.");
+
+  await room.check();
+  await expect(relationship).toBeChecked();
+  await assistant.getByRole("button", { name: "Apply 3 selected" }).click();
+  await expect(page.getByText("Added 2 elements and 1 relationship", { exact: false }).first()).toBeVisible();
+});
+
+test("what is drawn while a proposal is being added stays", async ({ page }) => {
+  await installAiApi(page);
+  await mockLocalSession(page, { displayName: "ai-assistant-test" });
+  // The layout engine is loaded on the first Apply: hold it back.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/dagre/, async (route) => { await held; await route.continue(); });
+  await page.goto("/project/10/view/10");
+  await page.getByTestId("button-ai-model-assistant").click();
+  const assistant = page.getByTestId("metamodel-ai-assistant");
+  await assistant
+    .getByPlaceholder("Describe additions or refine the last proposal…")
+    .fill("Add a sensor and a room");
+  await assistant.getByRole("button", { name: "Send prompt" }).click();
+  await assistant.getByRole("button", { name: "Apply 3 selected" }).click();
+  await page.getByTestId("button-create-sidebar-partdef").click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(1);
+  release();
+  await expect(assistant).toContainText("Applied");
+  await expect(page.locator(".react-flow__node")).toHaveCount(3);
+});

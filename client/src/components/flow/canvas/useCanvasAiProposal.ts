@@ -1,6 +1,6 @@
 import { useReactFlow } from "@xyflow/react";
 import { useDiagramModel } from "../state/DiagramModelProvider";
-import { useDiagramStore } from "../state/DiagramStoreProvider";
+import { useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { randomId } from "@/lib/ids";
 import { useCallback, useEffect } from "react";
 import { AI_ASSISTANT_ENABLED } from "@/lib/feature-flags";
@@ -20,11 +20,7 @@ export interface UseCanvasAiProposalParams {
 export function useCanvasAiProposal({
   toggleAiAssistant,
 }: UseCanvasAiProposalParams) {
-  const nodes = useDiagramStore((state) => state.nodes);
-  const edges = useDiagramStore((state) => state.edges);
-  const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
-  const setNodes = useDiagramStore((state) => state.setNodes);
-  const setEdges = useDiagramStore((state) => state.setEdges);
+  const diagramStore = useDiagramStoreApi();
   const { viewId, projectType } = useDiagramModel();
   const { fitView } = useReactFlow();
   const { toast } = useToast();
@@ -36,6 +32,10 @@ export function useCanvasAiProposal({
   );
 
   const handleApplyAiProposal = useCallback(async (proposal: AiMetamodelProposal) => {
+    // Read the diagram only once the layout engine is there: what the user
+    // changes while it loads must stay.
+    const { layoutSelectedNodesWithDagre } = await import("../utils/dagre-layout");
+    const { nodes, edges, takeSnapshot, setNodes, setEdges } = diagramStore.getState();
     const additions = buildMetamodelProposalElements(
       proposal,
       nodes,
@@ -53,7 +53,6 @@ export function useCanvasAiProposal({
     }
     const layoutDirection = chooseMetamodelProposalLayoutDirection(proposal);
     const nextEdges = [...edges, ...additions.edges];
-    const { layoutSelectedNodesWithDagre } = await import("../utils/dagre-layout");
     const nextNodes = layoutSelectedNodesWithDagre(
       [...nodes, ...additions.nodes],
       nextEdges,
@@ -73,7 +72,7 @@ export function useCanvasAiProposal({
       ].filter(Boolean).join(" "),
     });
     window.requestAnimationFrame(() => { void fitView(canvasFitOptions(600)); });
-  }, [edges, fitView, nodes, setEdges, setNodes, takeSnapshot, toast]);
+  }, [diagramStore, fitView, toast]);
 
   return {
     handleApplyAiProposal,

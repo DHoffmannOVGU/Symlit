@@ -146,6 +146,11 @@ export function reviewAiMetamodelProposal(
   };
 }
 
+/**
+ * What applying the checked items adds: a relationship only when both its ends
+ * are on the canvas or checked too. The panel shows its checkboxes and its
+ * count from this, so they say what Apply does.
+ */
 export function filterAiMetamodelProposal(
   proposal: AiMetamodelProposal,
   currentModel: AiCurrentMetamodel,
