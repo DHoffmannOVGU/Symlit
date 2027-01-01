@@ -46,6 +46,9 @@ export const aiCurrentMetamodelLimits = {
   label: 100,
 } as const;
 
+/** How many elements and relationships one proposal may hold; Gemini is told so. */
+export const aiProposalLimits = { nodes: 30, edges: 60 } as const;
+
 export const aiMetamodelAttributeSchema = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(300).default(""),
@@ -72,8 +75,8 @@ export const aiMetamodelEdgeSchema = z.object({
 
 export const aiMetamodelProposalSchema = z.object({
   summary: z.string().trim().min(1).max(1000),
-  nodes: z.array(aiMetamodelNodeSchema).max(30),
-  edges: z.array(aiMetamodelEdgeSchema).max(60),
+  nodes: z.array(aiMetamodelNodeSchema).max(aiProposalLimits.nodes),
+  edges: z.array(aiMetamodelEdgeSchema).max(aiProposalLimits.edges).default([]),
   warnings: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
 }).superRefine((proposal, context) => {
   const ids = new Set<string>();
@@ -118,9 +121,9 @@ export const aiMetamodelRequestSchema = z.object({
     .min(1)
     .max(aiMetamodelNodeKindEnum.length)
     .default([...aiMetamodelNodeKindEnum]),
+  /** Empty when the metamodel offers no kind of relationship; Gemini then proposes elements only. */
   allowedRelationTypes: z
     .array(z.enum(magicRelationTypeEnum))
-    .min(1)
     .max(magicRelationTypeEnum.length)
     .default([...magicRelationTypeEnum]),
 });

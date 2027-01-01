@@ -588,6 +588,9 @@
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time
   can reach the limit: 50 tanks in a row over 24 steps are calculated, 100 are not.
+- **The AI assistant no longer drops a whole proposal for one bad item** (#386): it is offered only what the metamodel
+  has switched on, and an item that does not fit is marked in the review. It also works in a metamodel that offers no
+  kind of relationship, and says when its key is wrong or a proposal was cut off.
 - **Lists of elements as CSV or Excel** have at most a million cells; a larger one says to export fewer diagrams or JSON.
   Validate also answers sooner in large models where many names are not found.
 - Typing a label for a relationship no longer makes its line paler (#519). Lines that got the paler grey that way are
