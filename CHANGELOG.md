@@ -21,7 +21,8 @@
   fault tree analysis (IEC 61025). A basic event's probability is given or follows from a failure rate with a mission
   time, proof tests or repair. Calculated are every probability, what each event contributes to the top event and
   which single failures are enough to cause it; a sheet ranks what to improve first. Validate names a gate that a
-  basic event reaches by two ways, where the calculation would not be right. It is drawn in the usual notation, with
+  basic event reaches by two ways, where the calculation would not be right. Events can be marked as occurred: what
+  they trigger through the gates is tagged, up to the top event. It is drawn in the usual notation, with
   the gates' symbols, circles and diamonds.
 - **Elements drawn as symbols**: two more shapes on the Styling tab, **Symbol** (the icon large, without a card, the
   name under it) and **Name over symbol**, so that a metamodel can bring the notation of its method.
@@ -603,6 +604,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- **A metamodel's rules are not checked on its own types** (#678): Validate in a metamodel reported rules that its
+  types "broke", though a type has no values and no relationships of its own. The rules are checked in the models that
+  use the metamodel; in the metamodel, Validate names only a rule that looks at a type, an attribute (inherited ones
+  count) or a relationship that does not exist. Types no longer carry the rules' tags and warnings either.
 - **Large diagrams and files**: Symlit goes on answering while it lays out a diagram. A layout that takes longer than
   10 seconds is given up with a message, and an import leaves such a diagram in rows. Ecore and XMI files with many
   copies of one relationship are read sooner. Files with very long names repeated very often, patterns whose copies

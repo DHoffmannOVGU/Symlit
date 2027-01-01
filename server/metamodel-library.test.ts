@@ -205,11 +205,7 @@ describe("library metamodels are verified on their examples", () => {
 
   test("V3 Process FMEA: the example flags its high RPNs and calculates severity, detection and the RPN", async () => {
     const copy = await copyWithExample("library-process-fmea");
-    // Validate in a metamodel checks its rules against its own types too, where the
-    // RPN has no inputs: one note, not a mistake in the metamodel.
-    assert.deepEqual(await issuesOf(copy.project.id), [
-      'High RPN: could not be checked for Cause: it reads "RPN" of Cause ("severity" of Effect has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
-    ]);
+    assert.deepEqual(await issuesOf(copy.project.id), []);
     // Two causes reach an RPN of 100 without an action yet: the rule points them out.
     assert.deepEqual(await issuesOf(copy.example.id), [
       "Metamodel rule · A high RPN needs an action: Test pressure drifts low: The RPN is 100 or more and no action is planned.",
@@ -237,7 +233,7 @@ describe("library metamodels are verified on their examples", () => {
   const near = (actual: string | undefined, expected: number, what: string) =>
     assert.ok(Math.abs(Number(actual) - expected) <= Math.abs(expected) * 1e-5, `${what}: ${actual} instead of ${expected}`);
 
-  test("V9 Fault tree: its lines have no arrow heads and models leave has input off them, also when laid out", async () => {
+  test("V10 Fault tree: its lines have no arrow heads and models leave has input off them, also when laid out", async () => {
     const copy = await copyWithExample("library-fault-tree");
     const [types] = await storage.getViews(copy.project.id);
     const relation = (await storage.getFlow(types.id)).edges.find((edge) => (edge.data as { label?: string }).label === "has input")!;
@@ -252,13 +248,7 @@ describe("library metamodels are verified on their examples", () => {
 
   test("V7 Fault tree: gates, contributions and single failures agree with a published example and with counting every case", async () => {
     const copy = await copyWithExample("library-fault-tree");
-    // Validate checks the rules of a metamodel against its own types too, which have no numbers and inputs (#678): nothing else may show.
-    assert.deepEqual([...new Set((await issuesOf(copy.project.id)).map((message) => message.split(":")[0]))], [
-      "A 2 of 3 gate has three inputs",
-      "Every basic event has the numbers for its probability",
-      "Every basic event is in the tree",
-      "Every fault has inputs",
-    ]);
+    assert.deepEqual(await issuesOf(copy.project.id), []);
     assert.deepEqual(await issuesOf(copy.example.id), [
       "Metamodel rule · No fault is more probable than allowed: Pump does not stop at high level: It is more probable than allowed.",
     ]);
@@ -312,6 +302,10 @@ describe("library metamodels are verified on their examples", () => {
     near(value("Cable to the contactor breaks", "probability"), 1 - Math.exp(-8.76e-4), "cable");
     const p = Number(value("Level switch A stuck", "probability"));
     near(value("High level not detected", "probability"), 3 * p ** 2 - 2 * p ** 3, "2 of 3");
+    // Two of the three level switches are marked as occurred: the vote and the top event follow, the other tree does not.
+    assert.equal(value("High level not detected", "occurred"), "yes");
+    assert.equal(value("Pump does not stop at high level", "occurred"), "yes");
+    assert.equal(value("Safety function does not act", "occurred"), "no");
     // Drawn in the notation of fault trees, with symbols the metamodel brings along.
     const symbols = new Set(((await storage.getProject(copy.project.id))!.symbols as Json[]).map((symbol) => `custom:${symbol.id}`));
     const [view] = (await ok("GET", `/api/projects/${copy.example.id}/views`)) as Json[];
@@ -345,6 +339,49 @@ describe("library metamodels are verified on their examples", () => {
       "Metamodel rule · Every basic event is in the tree: Level switch C stuck: No fault has this basic event as an input.",
       "Metamodel rule · No fault is more probable than allowed: Pump does not stop at high level: It is more probable than allowed.",
     ]);
+  });
+
+  test("V9 Fault tree: events marked as occurred trigger the gates up to the top event, for every combination", async () => {
+    const { example } = await copyWithExample("library-fault-tree");
+    const graph = await projectRuleGraph((await storage.getProject(example.id))!);
+    const trees: Array<[string[], Record<string, (down: boolean[]) => boolean>]> = [
+      [
+        ["Sensor S1 does not respond", "Sensor S2 does not respond", "Logic solver L1 fails", "Sensor S3 does not respond", "Relay R1 fails", "Valve V1 does not close", "Valve V2 does not close"],
+        {
+          "Path through the logic solver fails": ([s1, s2, l1]) => s1 || s2 || l1,
+          "Hazard not detected": ([s1, s2, l1, s3, r1]) => (s1 || s2 || l1) && (s3 || r1),
+          "Both valves stay open": ([, , , , , v1, v2]) => v1 && v2,
+          "Safety function does not act": ([s1, s2, l1, s3, r1, v1, v2]) => ((s1 || s2 || l1) && (s3 || r1)) || (v1 && v2),
+        },
+      ],
+      [
+        ["Level switch A stuck", "Level switch B stuck", "Level switch C stuck", "Controller fails", "Cable to the contactor breaks", "Contactor welded"],
+        {
+          "High level not detected": ([a, b, c]) => Number(a) + Number(b) + Number(c) >= 2,
+          "Pump does not stop at high level": ([a, b, c, ...others]) => Number(a) + Number(b) + Number(c) >= 2 || others.some(Boolean),
+        },
+      ],
+    ];
+    for (const [events, faults] of trees) {
+      for (let state = 0; state < 2 ** events.length; state += 1) {
+        const down = events.map((_, index) => Boolean(state & (1 << index)));
+        const marked = {
+          ...graph,
+          elements: graph.elements.map((element) => {
+            const index = events.indexOf(element.name);
+            return index < 0
+              ? element
+              : { ...element, attributes: element.attributes.map((attribute) => (attribute.name === "occurred" ? { ...attribute, value: down[index] ? "yes" : "no" } : attribute)) };
+          }),
+        };
+        const calculator = calculatorFor(marked);
+        for (const [fault, occurs] of Object.entries(faults)) {
+          const element = marked.elements.find(({ name }) => name === fault)!;
+          const attribute = element.attributes.find(({ name }) => name === "occurred")!;
+          assert.equal(calculator.calculatedValues(element.id).get(attribute.id), occurs(down) ? "yes" : "no", `${fault}: ${events.filter((_, index) => down[index]).join(", ")}`);
+        }
+      }
+    }
   });
 
   test("V4 a model shows the sheets of its metamodel, filled in over all its diagrams, also as Excel", async () => {

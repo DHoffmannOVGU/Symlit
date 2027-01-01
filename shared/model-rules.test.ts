@@ -93,10 +93,10 @@ const spareRule = (expression: string): ModelRule =>
 test("a guard that already fails leaves nothing that could not be checked (#180)", () => {
   const graph = moduleGraph({ Camera: "150", Speaker: "", Frame: "" });
   const issues = (expression: string) =>
-    modelRuleIssues([spareRule(expression)], moduleNodes(graph), [], graph, { projectType: "metamodel" }).map((issue) => [issue.id, issue.message]);
+    modelRuleIssues([spareRule(expression)], moduleNodes(graph), [], graph, { projectType: "instance" }).map((issue) => [issue.id, issue.message]);
   const guarded = issues('[spare price] is set and any of incoming "consists of" has [price] < own [spare price x5]');
   assert.deepEqual(guarded, [
-    ["Camera", "Spare part over 20 % of a phone's price: Camera matches this condition. Because of Phone (price = 600, spare price x5 of Camera = 750)."],
+    ["Camera", "Model rule · Spare part over 20 % of a phone's price: Camera matches this condition. Because of Phone (price = 600, spare price x5 of Camera = 750)."],
   ]);
   // The guard on the right, and an `or` whose other side holds, decide as well.
   assert.deepEqual(issues('any of incoming "consists of" has [price] < own [spare price x5] and [spare price] is set'), guarded);
@@ -106,7 +106,7 @@ test("a guard that already fails leaves nothing that could not be checked (#180)
   assert.equal(unguarded.length, 2);
   assert.equal(
     unguarded[1][1],
-    'Spare part over 20 % of a phone\'s price: could not be checked for 2 elements (Speaker, Frame): they read "spare price x5" ("spare price" has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
+    'Model rule · Spare part over 20 % of a phone\'s price: could not be checked for 2 elements (Speaker, Frame): they read "spare price x5" ("spare price" has no value yet), which cannot be calculated. Give the missing value, or let the formula leave out related elements without one (`where [attribute] is set`).',
   );
 });
 
@@ -156,8 +156,8 @@ test("a rule's issue names the related elements that made it hold, with the valu
 
   // none of: no related element makes it hold, so none is named.
   const none = { ...rule, expression: 'none of "must meet" has [minimum usable satellites] > 40' } as ModelRule;
-  const [plain] = modelRuleIssues([none], nodes, [], graph, { projectType: "metamodel" });
-  assert.equal(plain.message, "Constellation misses a service requirement: Galileo matches this condition.");
+  const [plain] = modelRuleIssues([none], nodes, [], graph, { projectType: "instance" });
+  assert.equal(plain.message, "Model rule · Constellation misses a service requirement: Galileo matches this condition.");
   assert.equal(plain.relatedNodeIds, undefined);
 });
 
@@ -284,7 +284,7 @@ test("a rule for a type looks at elements of a type that is Same as it (#68)", a
   const rule = (targetType: string, expression = "[hours] > 40") =>
     ({ id: targetType, name: "Over 40 hours", enabled: true, targetType, expression, outcome: { kind: "issue", severity: "warning" } }) as ModelRule;
   const flagged = (target: string, expression?: string) =>
-    modelRuleIssues([rule(target, expression)], nodes, [], linked, { projectType: "metamodel" }).map((issue) => issue.id);
+    modelRuleIssues([rule(target, expression)], nodes, [], linked, { projectType: "instance" }).map((issue) => issue.id);
   assert.deepEqual(flagged("node:staff"), ["ann", "team"]);
   // Both ways, and through the Same as type's supertypes, as for a subtype.
   assert.deepEqual(flagged("node:team"), ["ann", "team"]);
@@ -293,7 +293,7 @@ test("a rule for a type looks at elements of a type that is Same as it (#68)", a
   // Without the Same as, only the staff member.
   const plain = linkRelationships(graph, [], new Map([["staff", new Set(["person"])]]));
   assert.deepEqual(
-    modelRuleIssues([rule("node:staff")], nodes, [], plain, { projectType: "metamodel" }).map((issue) => issue.id),
+    modelRuleIssues([rule("node:staff")], nodes, [], plain, { projectType: "instance" }).map((issue) => issue.id),
     ["ann"],
   );
 });
@@ -327,28 +327,56 @@ test("a rule that reads an attribute no element of its type has says so, with th
       outcome: { kind: "issue", severity: "error" },
     }) as ModelRule;
   const messages = (expression: string, targetType?: string) =>
-    modelRuleIssues([rule(expression, targetType)], nodes, [], graph, { projectType: "metamodel" }).map((issue) => [issue.id, issue.message]);
+    modelRuleIssues([rule(expression, targetType)], nodes, [], graph, { projectType: "instance" }).map((issue) => [issue.id, issue.message]);
 
   // Spelt right: the requirement that misses its threshold, nothing else.
   assert.deepEqual(messages("[reliability] < [threshold]"), [
-    ["crewSafety", "Reliability below the threshold: crewSafety matches this condition."],
+    ["crewSafety", "Model rule · Reliability below the threshold: crewSafety matches this condition."],
   ]);
   // Misspelt: no requirement matches, and Validate says why, once.
   assert.deepEqual(messages("[reliabilty] < [threshold]"), [
     [
       "crewSafety",
-      "Reliability below the threshold: reads [reliabilty], which no Reliability requirement has (did you mean [reliability]?): it compares nothing there. Check the name in the rule.",
+      "Model rule · Reliability below the threshold: reads [reliabilty], which no Reliability requirement has (did you mean [reliability]?): it compares nothing there. Check the name in the rule.",
     ],
   ]);
   // Inside a calculation and in own [...] too; a name far from any has no suggestion.
   assert.match(messages("[reliability] * 2 < [treshold]")[0][1], /reads \[treshold\], which no Reliability requirement has \(did you mean \[threshold\]\?\)/);
   assert.match(messages("[colour] = \"red\"")[0][1], /reads \[colour\], which no Reliability requirement has: it compares/);
   // What has reads of related elements: known on any element or relationship of the model.
-  assert.deepEqual(messages('any of "must meet" has [weight] > 0', "Vehicle"), [["Lander", "Reliability below the threshold: Lander matches this condition. Because of crewSafety (weight = 1)."]]);
+  assert.deepEqual(messages('any of "must meet" has [weight] > 0', "Vehicle"), [["Lander", "Model rule · Reliability below the threshold: Lander matches this condition. Because of crewSafety (weight = 1)."]]);
   assert.match(
     messages('any of "must meet" has [reliabilityy] < own [mass]', "Vehicle")[0][1],
     /reads \[reliabilityy\], which no element or relationship of the model has \(did you mean \[reliability\]\?\)/,
   );
   // A type with no element in the diagram gives nothing.
   assert.deepEqual(messages("[reliabilty] < 1", "Satellite"), []);
+});
+
+test("a metamodel's rules are not applied to its types, which have no values, only read (#678)", () => {
+  const number = (name: string, value = "") => ({ id: name, name, type: "number", value });
+  const graph: RelatedGraph = {
+    elements: [
+      { id: "event", name: "Event", type: "Object", attributes: [number("probability")] },
+      { id: "basic", name: "Basic event", type: "Object", attributes: [number("rate", "0")] },
+    ],
+    relationships: [],
+    typeParents: new Map([["basic", new Set(["event"])]]),
+  };
+  const nodes = graph.elements.map((element) => ({ id: element.id, type: "partdef", data: { label: element.name, type: element.type } }));
+  const messages = (expression: string) =>
+    modelRuleIssues(
+      [{ id: "r", name: "Has its numbers", enabled: true, targetType: "node:basic", expression, outcome: { kind: "issue", severity: "warning" } } as ModelRule],
+      nodes,
+      [],
+      graph,
+      { projectType: "metamodel" },
+    ).map((issue) => issue.message);
+  // It would hold for the type: the rate is 0 and nothing is an input.
+  assert.deepEqual(messages('[rate] = 0 and none of incoming "has input"'), []);
+  // An attribute the type inherits is there for its elements.
+  assert.deepEqual(messages("[probability] is not set"), []);
+  // One that no element will have is a mistake in the rule.
+  const [misspelt] = messages("[probabilty] > 1");
+  assert.match(misspelt, /^Has its numbers: .*probabilty.*no Basic event has.*probability/);
 });

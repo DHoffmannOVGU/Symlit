@@ -5,7 +5,7 @@ import type { DiagramEdge as Edge, DiagramNode as Node } from "../types";
 import { relationshipName } from "./relationship-name";
 import { getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
 import { withDrawnLook, type RelationLook } from "../utils/line-look";
-import { evaluateModelRuleResults, supportsModelRules } from "../rules/model-rules";
+import { appliesRules, evaluateModelRuleResults } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useNodeContent } from "../state/node-content";
 
@@ -97,7 +97,7 @@ export function useCanvasDisplayGraph({
 
   const modelRuleResults = useMemo(
     () =>
-      supportsModelRules(projectType)
+      appliesRules(projectType)
         ? evaluateModelRuleResults(activeModelRules, ruleNodes, edges, ruleGraph)
         : [],
     [activeModelRules, edges, ruleNodes, projectType, ruleGraph],

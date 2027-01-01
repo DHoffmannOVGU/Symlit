@@ -33,6 +33,8 @@ Each shows its types, its relationships, and the rules and [sheets](Import-and-E
 brings: Process FMEA the FMEA form, Requirements three tables of where the requirements stand, Fault tree the
 basic events ranked by what to improve first. A fault tree is calculated gate by gate, so a basic event belongs
 in one place of the tree; Validate names the gate where one comes in by two ways.
+Set **occurred** to *yes* on a basic event to see what follows: every fault it triggers through the gates is
+tagged *Occurred*, up to the top event.
 **Copy to my projects** makes it one of your metamodels, named as you like, with its rules and
 sheets; tick *Also create the example model* to get a small model built on your copy as well.
 For a model of your own, untick it and choose **New model from this metamodel** on the copy's card. The copy is yours: change it as you need.

@@ -21,7 +21,7 @@ import { matchesTypeStyle } from "@shared/element-style";
 import { useView, useViews } from "@/hooks/use-views";
 import { useDiagramModel } from "@/components/flow/state/DiagramModelProvider";
 import { useDiagramStore } from "@/components/flow/state/DiagramStoreProvider";
-import { evaluateModelRuleResults } from "@/components/flow/rules/model-rules";
+import { appliesRules, evaluateModelRuleResults } from "@/components/flow/rules/model-rules";
 import { useRuleTextContext } from "@/components/flow/rules/useRuleTextContext";
 import type { NodeAttribute, NodeData } from "@/components/flow/types";
 import {
@@ -216,7 +216,7 @@ export function useTutorialModelReporter(enabled: boolean, isDirty: boolean) {
     };
     // The tags rules give right now, as the cards show them.
     const tagsByElement = new Map<string, string[]>();
-    for (const result of evaluateModelRuleResults(activeModelRules, nodes, edges, ruleGraph)) {
+    for (const result of appliesRules(projectType) ? evaluateModelRuleResults(activeModelRules, nodes, edges, ruleGraph) : []) {
       if (result.outcome.kind !== "tag") continue;
       const tags = tagsByElement.get(result.nodeId) ?? [];
       if (!tags.includes(result.outcome.label)) tags.push(result.outcome.label);

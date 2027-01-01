@@ -257,7 +257,7 @@ test("a model rule can compare a share of routes", () => {
     expression: 'share(sum([duration]) <= 240 along "followed by" by [share]) < 82',
     outcome: { kind: "issue", severity: "warning" },
   } as ModelRule;
-  const issues = modelRuleIssues([rule], nodes, [], graph, { projectType: "metamodel" });
+  const issues = modelRuleIssues([rule], nodes, [], graph, { projectType: "instance" });
   // Handover 79 %, Diagnostics 72 %, Review 20 %, Bed wait 0 %; Booking and Triage are at 82.15 %.
   assert.deepEqual(issues.map((issue) => issue.id).sort(), ["Bed wait", "Diagnostics", "Handover", "Review"]);
 });
