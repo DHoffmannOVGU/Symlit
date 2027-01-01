@@ -6,7 +6,7 @@ import type { CustomEdgeData } from "../edges/CustomEdges";
 import {
   DEFAULT_EDGE_STROKE_COLOR,
   getAnchorPoint,
-  getLineStyle,
+  drawnLineStyle,
   getPathFunctionForAnchors,
   normalizeHandleId,
   sideToPosition,
@@ -84,7 +84,7 @@ export function overviewLineGroups(
         })[0];
     const stroke = data?.strokeColor || DEFAULT_EDGE_STROKE_COLOR;
     const strokeWidth = data?.strokeWidth ?? 2;
-    const dash = getLineStyle(data?.lineStyle);
+    const dash = drawnLineStyle(data);
     const key = `${stroke}|${strokeWidth}|${dash ?? ""}`;
     let group = groups.get(key);
     if (!group) {

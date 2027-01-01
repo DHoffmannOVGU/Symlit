@@ -6,7 +6,7 @@ import { shownElements, shownEnds } from "@shared/interfaces";
 import { useFittingParts } from "../hooks/useConnections";
 import { relationshipName } from "./relationship-name";
 import { getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
-import { withDrawnLook, type LineLook } from "../utils/line-look";
+import { withDrawnLook, type RelationLook } from "../utils/line-look";
 import { appliesRules, evaluateModelRuleResults } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useNodeContent } from "../state/node-content";
@@ -201,9 +201,9 @@ export function useCanvasDisplayGraph({
     const names = new Map(ruleNodes.map((node) => [node.id, (node.data as { label?: string } | undefined)?.label?.trim()]));
     return new Map(edges.map((edge) => [edge.id, relationshipName(edge, names)]));
   }, [edges, ruleNodes]);
-  const namedCache = useRef(new WeakMap<Edge, { name: string; look: LineLook | undefined; kindFixed: boolean; ends: string; edge: Edge }>());
+  const namedCache = useRef(new WeakMap<Edge, { name: string; look: RelationLook | undefined; kindFixed: boolean; ends: string; edge: Edge }>());
 
-  // The metamodel's colour and thickness, and whether it settles the kind, are added for display only.
+  // The metamodel's colour, thickness and notation, and whether it settles the kind, are added for display only.
   const displayEdges = useMemo(
     () => {
       const elements = new Map(ruleNodes.map((node) => [node.id, node]));

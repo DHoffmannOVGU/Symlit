@@ -33,6 +33,11 @@
   the gates' symbols, circles and diamonds.
 - **Elements drawn as symbols**: two more shapes on the Styling tab, **Symbol** (the icon large, without a card, the
   name under it) and **Name over symbol**, so that a metamodel can bring the notation of its method.
+- **A metamodel draws its relationships in its method's notation** (#680): on the Styling tab of a metamodel's
+  relationship, the line is solid, dashed or dotted, each end has an arrow, triangle, diamond, circle, slash or
+  nothing, and its name can be left off the lines of models, which show it when a line is pointed at or selected.
+  Every model follows it, and Auto layout keeps no room for names that are not shown. The fault tree in the library
+  has plain lines now. Existing relationships look as before.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it

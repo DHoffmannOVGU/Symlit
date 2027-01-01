@@ -1,15 +1,21 @@
+import { nameIsHidden, readLineNotation, type LineNotation } from "@shared/line-notation";
 import { getEdgeSemanticDefaults } from "./edge-utils";
 import type { CustomEdgeData } from "../types";
 
 /*
  * How a relationship's line looks (#565). Its colour and thickness can be
- * chosen; dashes and arrow heads follow from the kind of relationship, and its
- * course from the layout. A model's line without a look of its own follows the
- * metamodel relationship it is made from. That is worked out for display and
- * never stored in the model.
+ * chosen; its course follows from the layout. Dashes, what stands at its ends
+ * and whether it carries its name follow from the kind of relationship, or from
+ * the notation its metamodel gives it (#680). A model's line without a colour
+ * or thickness of its own follows the metamodel relationship it is made from,
+ * and always follows its notation. That is worked out for display and never
+ * stored in the model.
  */
 
 export type LineLook = Pick<CustomEdgeData, "strokeColor" | "strokeWidth">;
+
+/** What a metamodel relationship hands down to the lines models draw from it. */
+export type RelationLook = LineLook & { notation?: LineNotation; /** Its name, where models leave it off the line. */ name?: string };
 
 export const DEFAULT_LINE_WIDTH = 2;
 
@@ -30,13 +36,31 @@ export function ownLineLook(data: Record<string, unknown> | null | undefined): L
   };
 }
 
+/** The look a metamodel relationship hands down; undefined when it has none of its own. */
+export function relationLook(data: Record<string, unknown> | null | undefined): RelationLook | undefined {
+  const notation = readLineNotation(data);
+  const look: RelationLook = {
+    ...ownLineLook(data),
+    ...(notation ? { notation } : {}),
+    ...(notation?.hideName && typeof data?.label === "string" ? { name: data.label } : {}),
+  };
+  return Object.keys(look).length > 0 ? look : undefined;
+}
+
 /** A line's data as it is drawn: its own look, else the one of its metamodel relationship. The same object when that changes nothing. */
-export function withDrawnLook(data: CustomEdgeData, inherited?: LineLook): CustomEdgeData {
+export function withDrawnLook(data: CustomEdgeData, inherited?: RelationLook): CustomEdgeData {
   const own = ownLineLook(data);
   const strokeColor = own.strokeColor ?? inherited?.strokeColor;
   const strokeWidth = own.strokeWidth ?? inherited?.strokeWidth;
-  if (strokeColor === data.strokeColor && strokeWidth === data.strokeWidth) return data;
-  return { ...data, strokeColor, strokeWidth };
+  const notation = inherited?.notation;
+  if (!notation && strokeColor === data.strokeColor && strokeWidth === data.strokeWidth) return data;
+  return {
+    ...data,
+    strokeColor,
+    strokeWidth,
+    ...(notation ? { notation } : {}),
+    ...(nameIsHidden(notation, inherited?.name, data.label) ? { nameHidden: true } : {}),
+  };
 }
 
 /** What a line holds that its panel no longer offers: in words, and the change that takes it away. */

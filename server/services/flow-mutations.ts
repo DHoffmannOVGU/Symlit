@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { withoutCalculatedValues } from "@shared/related-formula";
 import { isQualifiedRelationId, normalizeRelationship } from "@shared/relationships";
 import { copyOfRelationship, hiddenRelationships, relationshipKey, sameRelationshipData, withSharedData } from "@shared/relationship-copies";
-import { interfaceTypeIds } from "@shared/interfaces";
 import { db } from "../db";
 import { NotFoundError } from "../errors";
 import {
@@ -30,7 +29,7 @@ import { canonical } from "./timeline-engine";
 import { chunks } from "./chunks";
 import { jsonBytes, readInSteps } from "./read-steps";
 import { followTypeChanges, relabelModelRelationships, renamedRelationships, type FollowedTypeChanges } from "./metamodel-changes";
-import { metamodelTypesOf } from "./view-layout";
+import { metamodelFacts } from "./view-layout";
 import { isTimelineView, readViewSnapshot, recordPlacement, recordViewChanges } from "./timeline";
 
 /**
@@ -642,7 +641,7 @@ export async function insertNodeIntoView(
     throw new ForeignElementError("Element does not belong to this project or a referenced metamodel");
   }
 
-  const interfaceTypes = interfaceTypeIds(await metamodelTypesOf(view.projectId));
+  const { interfaceTypes } = await metamodelFacts(view.projectId);
   return db.transaction(async (tx) => {
     const placed = await tx
       .insert(nodeViews)

@@ -458,7 +458,16 @@ names**), for example *whole* and *parts*: what each end is called, seen from th
 [Ecore export](Import-and-Export) names its references after them.
 
 On its **Styling** tab it gets a colour and a thickness, and the lines that models draw from it look the
-same, unless a line is given its own. Dashes and arrow heads follow from the kind of relationship.
+same, unless a line is given its own. There it also gets its notation, which the models always follow:
+
+- **Line:** solid, dashed or dotted.
+- **Source end** and **Target end:** nothing, an open or filled arrow, a hollow triangle, a hollow or filled
+  diamond, a hollow or filled circle, or a slash.
+- **Name on the lines of models:** turn it off where the line alone says what it is, as in a fault tree. Models then
+  show the name when a line is pointed at or selected. A line that was given another name keeps showing it, and
+  a multiplicity or quantity stays. The metamodel itself always shows the names.
+
+Without a choice, dashes and ends follow from the kind of relationship.
 
 Validate checks the multiplicity for the elements of the open diagram, counting their
 relationships in all of the model's diagrams (a relationship drawn in two diagrams counts once).

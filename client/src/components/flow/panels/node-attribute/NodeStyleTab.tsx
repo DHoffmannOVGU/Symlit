@@ -100,7 +100,7 @@ function StylePreview({ style, color, typeLabel }: { style: ElementStyle; color:
   );
 }
 
-function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
+export function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[110px_1fr] items-center gap-3">
       <Label className="text-sm text-muted-foreground">{label}</Label>
@@ -109,7 +109,7 @@ function SettingRow({ label, children }: { label: string; children: React.ReactN
   );
 }
 
-function Choice<T extends string | number>({
+export function Choice<T extends string | number>({
   value,
   options,
   label,

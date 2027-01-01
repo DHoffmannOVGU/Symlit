@@ -71,6 +71,11 @@ test("the fault tree is drawn in its own notation, and a type can be drawn as it
   expect(name.y + name.height).toBeLessThanOrEqual(symbol.y + 1);
   await expect(element("Valve V1").filter({ hasNotText: "close" }).getByTestId("element-symbol")).toHaveCount(0);
 
+  // Plain lines without "has input" on each of them.
+  await expect(page.locator(".react-flow__edge").first()).toBeAttached();
+  await expect(page.locator(".react-flow__edge-path[marker-end]")).toHaveCount(0);
+  await expect(page.locator(".react-flow__edgelabel-renderer").getByText("has input")).toHaveCount(0);
+
   const [types] = (await (await request.get(`/api/projects/${project.id}/views`)).json()) as Array<{ id: number }>;
   await page.goto(`/project/${project.id}/view/${types.id}`);
   await element("Component").dblclick();

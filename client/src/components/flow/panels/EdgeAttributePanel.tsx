@@ -57,6 +57,8 @@ import { DEFAULT_LINE_WIDTH, ownLineLook, retiredSettings } from "../utils/line-
 import { chosenRelation, type RelationChoice } from "../utils/relationship-defaults";
 import { metaRelationIdOf } from "@shared/relationships";
 import { DEFAULT_EDGE_STROKE_COLOR } from "../utils/edge-utils";
+import { notationToStore, readLineNotation, type LineNotation } from "@shared/line-notation";
+import { LineNotationSettings } from "./LineNotationSettings";
 import type { PartDefEdge } from "../hooks/useMetamodelParts";
 import { RelationPicker } from "./RelationPicker";
 import { attributeTypes } from "./node-attribute/style-presets";
@@ -141,6 +143,8 @@ export function EdgeAttributePanel({
   /** The look chosen for this line; undefined follows the metamodel, or the default. */
   const [strokeWidth, setStrokeWidth] = useState<number | undefined>();
   const [strokeColor, setStrokeColor] = useState<string | undefined>();
+  /** In a metamodel: what it draws otherwise than its kind, for itself and for models. */
+  const [notation, setNotation] = useState<LineNotation | undefined>();
   /** Settings it holds from before that are no longer offered are taken away. */
   const [dropRetired, setDropRetired] = useState(false);
   const [correspondences, setCorrespondences] = useState<AttributeCorrespondence[]>([]);
@@ -170,6 +174,7 @@ export function EdgeAttributePanel({
       const look = ownLineLook(data);
       setStrokeWidth(look.strokeWidth);
       setStrokeColor(look.strokeColor);
+      setNotation(readLineNotation(data));
       setCorrespondences(readCorrespondences(data));
       setRelationCorrespondences(readRelationCorrespondences(data));
       setPresence(typeof data?.presence === "string" ? data.presence : "");
@@ -224,6 +229,7 @@ export function EdgeAttributePanel({
       description: description.trim() || undefined,
       strokeWidth,
       strokeColor,
+      notation: isModel ? undefined : notationToStore(notation, edgeType),
       relationId: relation
         ? metaRelationIdOf(relation.id)
         : label.trim() === (openedData?.label ?? "").trim() && edgeType === (openedData?.edgeType ?? opened?.type)
@@ -261,7 +267,7 @@ export function EdgeAttributePanel({
 
   const { requestClose, watch, applyOnEnter, question } = useUnappliedChanges({
     edited: [
-      edgeType, label, multiplicity, sourceRole, targetRole, variability, description, strokeWidth, strokeColor,
+      edgeType, label, multiplicity, sourceRole, targetRole, variability, description, strokeWidth, strokeColor, notation,
       relationId, dropRetired, correspondences, relationCorrespondences, presence, attributes,
     ],
     noun: "relationship",
@@ -645,12 +651,14 @@ export function EdgeAttributePanel({
               />
             </div>
 
+            {!isModel && <LineNotationSettings edgeType={edgeType} notation={notation} color={strokeColor} width={shownWidth} onChange={setNotation} />}
+
             <p className="text-xs text-muted-foreground">
               {isModel
                 ? relation
-                  ? "Without a choice here, the line looks as its relationship in the metamodel does."
+                  ? "Without a choice here, the line looks as its relationship in the metamodel does. Its dashes and ends always do."
                   : "Dashes and arrow heads follow from the kind of relationship."
-                : "Models draw the relationships made from this one the same way. Dashes and arrow heads follow from its kind."}
+                : "Models draw the relationships made from this one the same way."}
             </p>
           </TabsContent>
         </Tabs>

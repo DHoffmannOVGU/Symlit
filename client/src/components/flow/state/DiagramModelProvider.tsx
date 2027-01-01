@@ -16,7 +16,7 @@ import { useFlow } from "@/hooks/use-flow";
 import { useModelRules, useView } from "@/hooks/use-views";
 import type { DiagramNode, NodeAttribute, NodeData } from "../types";
 import { metaRelationIdOf } from "@shared/relationships";
-import type { LineLook } from "../utils/line-look";
+import type { RelationLook } from "../utils/line-look";
 import { relationChoice, typeIdOf, type RelationChoice } from "../utils/relationship-defaults";
 import { useMetamodelParts } from "../hooks/useMetamodelParts";
 import { interfaceTypeIds } from "@shared/interfaces";
@@ -155,7 +155,7 @@ function useDiagramModelValue({
 
   /** In a model: the look its metamodels give a relationship, by the id a line records (`relationId`). */
   const relationLooks = useMemo(() => {
-    const looks = new Map<string, LineLook>();
+    const looks = new Map<string, RelationLook>();
     if (projectType !== "instance") return looks;
     for (const relation of relationEdges) if (relation.look) looks.set(metaRelationIdOf(relation.id), relation.look);
     return looks;

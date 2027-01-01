@@ -6,6 +6,7 @@ import { createApp } from "./app";
 import type { AppConfig } from "./config";
 import type { DatabaseHandle } from "./db";
 import { projectRuleGraph } from "./services/model-validation";
+import { layoutDiagram, metamodelFacts } from "./services/view-layout";
 import { storage } from "./storage";
 import { readXlsx } from "./testing/read-xlsx";
 import { createTestDatabase } from "./testing/test-db";
@@ -231,6 +232,19 @@ describe("library metamodels are verified on their examples", () => {
   }
   const near = (actual: string | undefined, expected: number, what: string) =>
     assert.ok(Math.abs(Number(actual) - expected) <= Math.abs(expected) * 1e-5, `${what}: ${actual} instead of ${expected}`);
+
+  test("V10 Fault tree: its lines have no arrow heads and models leave has input off them, also when laid out", async () => {
+    const copy = await copyWithExample("library-fault-tree");
+    const [types] = await storage.getViews(copy.project.id);
+    const relation = (await storage.getFlow(types.id)).edges.find((edge) => (edge.data as { label?: string }).label === "has input")!;
+    assert.deepEqual((relation.data as { notation?: unknown }).notation, { target: "none", hideName: true });
+    const facts = await metamodelFacts(copy.example.id);
+    assert.deepEqual([...facts.hiddenNames.keys()], [relation.id]);
+    const [tree] = await storage.getViews(copy.example.id);
+    const flow = await storage.getFlow(tree.id);
+    const labels = async (hiddenNames?: typeof facts.hiddenNames) => (await layoutDiagram(flow.nodes, flow.edges, { hiddenNames })).edges.filter((edge) => edge.route?.label).length;
+    assert.ok((await labels(facts.hiddenNames)) < (await labels()), "no room is kept for a name that is not shown");
+  });
 
   test("V7 Fault tree: gates, contributions and single failures agree with a published example and with counting every case", async () => {
     const copy = await copyWithExample("library-fault-tree");

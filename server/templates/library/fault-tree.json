@@ -3914,7 +3914,11 @@
               "targetHandle": "bottom",
               "data": {
                 "edgeType": "association",
-                "label": "has input"
+                "label": "has input",
+                "notation": {
+                  "target": "none",
+                  "hideName": true
+                }
               }
             },
             {
@@ -3926,7 +3930,11 @@
               "targetHandle": "right",
               "data": {
                 "edgeType": "association",
-                "label": "can fail by"
+                "label": "can fail by",
+                "notation": {
+                  "line": "dashed",
+                  "target": "none"
+                }
               }
             }
           ]

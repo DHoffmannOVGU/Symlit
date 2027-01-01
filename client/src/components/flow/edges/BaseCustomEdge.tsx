@@ -13,7 +13,7 @@ import { AnchorHandles } from "./EdgeHandles";
 import { StraightEdgeDragHandle } from "./StraightEdgeDragHandle";
 import {
   getAnchorPoint,
-  getLineStyle,
+  drawnLineStyle,
   getNodeRect,
   getPathFunctionForAnchors,
   getEdgeMarkerOverrides,
@@ -35,8 +35,6 @@ export type EdgeAction =
 export interface CustomEdgeConfig {
   /** Lucide icon name used for the "switch edge type" toolbar button. */
   toolbarIconName: string;
-  /** Optional override for `markerStart` (e.g. aggregation diamond). */
-  markerStartOverride?: string;
   /** When set, applied as inline `zIndex` on the label/toolbar containers. */
   labelZIndex?: number;
   /** Shown, muted, where the relationship has no label of its own. */
@@ -70,6 +68,7 @@ export const BaseCustomEdge = ({
   config,
 }: BaseCustomEdgeProps) => {
   const [isManipulating, setIsManipulating] = useState(false);
+  const [pointedAt, setPointedAt] = useState(false);
   // React Flow's EdgeTypes registry erases each custom edge's data generic.
   // Diagram state is typed as DiagramEdge, so this is the renderer boundary.
   const edgeData = data as CustomEdgeData | undefined;
@@ -135,10 +134,12 @@ export const BaseCustomEdge = ({
   // A branch of a bus: the bus's trunk shows the label all its lines share.
   const labelShown = !(routed && edgeData?.route?.labelShared && !selected);
 
+  // A name its metamodel leaves off the line shows while the line is pointed at or selected.
+  const shownName = edgeData?.nameHidden && !selected && !pointedAt ? undefined : edgeData?.label;
+
   const finalStrokeWidth = edgeData?.strokeWidth ?? (selected ? 3 : 2);
   const finalStrokeColor =
     linePaint(edgeData?.strokeColor) || (selected ? "hsl(var(--primary))" : DEFAULT_EDGE_STROKE_COLOR);
-  const finalLineStyle = edgeData?.lineStyle;
   const finalAnimated = edgeData?.animated;
   const showToolbar = selected && !isManipulating;
   const isMostlyHorizontal =
@@ -164,25 +165,29 @@ export const BaseCustomEdge = ({
     : undefined;
 
   const ToolbarIcon = getNodeIcon(config.toolbarIconName);
-  const relationMarkers = getEdgeMarkerOverrides(edgeData?.edgeType ?? type);
-  const resolvedMarkerStart =
-    config.markerStartOverride ?? relationMarkers.markerStart ?? markerStart;
+  const relationMarkers = getEdgeMarkerOverrides(edgeData?.edgeType ?? type, edgeData?.notation);
+  const resolvedMarkerStart = relationMarkers.markerStart ?? markerStart;
   const resolvedMarkerEnd = relationMarkers.markerEnd ?? markerEnd;
 
   return (
     <>
-      <BaseEdge
-        path={edgePath}
-        markerEnd={resolvedMarkerEnd}
-        markerStart={resolvedMarkerStart}
-        style={{
-          ...style,
-          strokeWidth: finalStrokeWidth,
-          stroke: finalStrokeColor,
-          strokeDasharray: getLineStyle(finalLineStyle),
-        }}
-        interactionWidth={20}
-      />
+      <g
+        onMouseEnter={edgeData?.nameHidden ? () => setPointedAt(true) : undefined}
+        onMouseLeave={edgeData?.nameHidden ? () => setPointedAt(false) : undefined}
+      >
+        <BaseEdge
+          path={edgePath}
+          markerEnd={resolvedMarkerEnd}
+          markerStart={resolvedMarkerStart}
+          style={{
+            ...style,
+            strokeWidth: finalStrokeWidth,
+            stroke: finalStrokeColor,
+            strokeDasharray: drawnLineStyle(edgeData),
+          }}
+          interactionWidth={20}
+        />
+      </g>
       {finalAnimated && (
         <path
           d={edgePath}
@@ -193,7 +198,7 @@ export const BaseCustomEdge = ({
           className="animate-edge-flow"
         />
       )}
-      {labelShown && (edgeData?.label || edgeData?.multiplicity || quantity !== undefined || config.fallbackLabel) && (
+      {labelShown && (shownName || edgeData?.multiplicity || quantity !== undefined || config.fallbackLabel) && (
         <EdgeLabelRenderer>
           {(() => {
             const labelOffsetY =
@@ -203,13 +208,14 @@ export const BaseCustomEdge = ({
                 style={{
                   position: "absolute",
                   transform: `translate(-50%, -50%) translate(${labelX}px,${labelY + labelOffsetY}px)`,
-                  pointerEvents: "all",
+                  // Under the pointer, a name shown for pointing at the line must not take the pointer off it.
+                  pointerEvents: edgeData?.nameHidden && !selected ? "none" : "all",
                   ...labelOverlayStyle,
                 }}
                 className="nodrag nopan px-2 py-1 bg-edge-label border border-border rounded text-xs shadow-sm"
               >
-                {edgeData?.label && (
-                  <span className="font-medium">{edgeData.label}</span>
+                {shownName && (
+                  <span className="font-medium">{shownName}</span>
                 )}
                 {!edgeData?.label && config.fallbackLabel && (
                   <span className="italic text-muted-foreground">{config.fallbackLabel}</span>
@@ -224,7 +230,7 @@ export const BaseCustomEdge = ({
                     · {relationCorrespondenceCount} {relationCorrespondenceCount === 1 ? "relationship" : "relationships"}
                   </span>
                 )}
-                {edgeData?.label && edgeData?.multiplicity && (
+                {shownName && edgeData?.multiplicity && (
                   <span className="mx-1">·</span>
                 )}
                 {edgeData?.multiplicity && (
@@ -234,11 +240,11 @@ export const BaseCustomEdge = ({
                 )}
                 {quantity !== undefined && (
                   <>
-                    {(edgeData?.label || edgeData?.multiplicity) && <span className="mx-1">·</span>}
+                    {(shownName || edgeData?.multiplicity) && <span className="mx-1">·</span>}
                     <span className="font-semibold" data-testid="edge-quantity">{quantityLabel(quantity)}</span>
                   </>
                 )}
-                {edgeData?.label && (
+                {shownName && (
                   <div className="absolute bottom-full left-full mb-1 -ml-2">
                     <EdgeRelationConfirmationControl edgeId={id} />
                   </div>
@@ -248,7 +254,7 @@ export const BaseCustomEdge = ({
           })()}
         </EdgeLabelRenderer>
       )}
-      {!edgeData?.label && (
+      {!shownName && (
         <EdgeLabelRenderer>
           <div
             style={{

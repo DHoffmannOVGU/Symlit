@@ -72,7 +72,7 @@ export const metamodel: EcoreSourceProject = {
           source: "station",
           target: "machine",
           edgeType: "composition",
-          data: { edgeType: "composition", label: "has", multiplicity: "1..*", targetRole: "machines", sourceRole: "station" },
+          data: { edgeType: "composition", label: "has", multiplicity: "1..*", targetRole: "machines", sourceRole: "station", notation: { line: "dashed", target: "none", hideName: true } },
         },
         {
           id: "machine-part",
