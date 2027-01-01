@@ -154,6 +154,8 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
 
 - that every element has a type from a referenced metamodel,
 - that every relationship is allowed between the types of its two ends,
+- that every element has as many relationships as the multiplicity asks for; an [interface](Models#interfaces) with too few
+  is named as open, with the part that has it,
 - that every element has the attributes its type (and the types it specializes) defines and that a
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),

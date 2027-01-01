@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- **Interfaces between parts** (#217): a ninth kind of type, for ports, plugs and flanges. An interface is an element that
+  its part *has*, and relationships run from interface to interface. In a model it is folded into its part until
+  unfolded there, so a diagram stays as small as before. A part with an interface that must be connected and is not says
+  "1 open"; selected, it lists its interfaces and what fits them, and connects them. New parts come with theirs, by the
+  multiplicity in the metamodel. No migration: whether a part is unfolded is kept with its place in the diagram.
 - **Sums count quantities over any relationship** (#316): `instances` in a formula or rule is how many an element
   stands for, from the quantities on the relationships to its wholes: `sum([power] * instances of "cools")` adds up
   116 racks where the rack is drawn once. `own instances` is the formula's own element's number. Validate suggests it

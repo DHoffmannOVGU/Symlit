@@ -10,7 +10,10 @@ import { Check, X } from "lucide-react";
 import type { CustomEdgeData } from "./CustomEdges";
 
 export type MetaRelationOption = {
+  /** The metamodel relationship, or, with `way`, a name for this choice. */
   id: string;
+  /** With interfaces folded into the elements: between which of them, and the metamodel relationship. */
+  way?: { relationId: string; source: string; target: string };
   edgeType: CustomEdgeData["edgeType"];
   label?: string;
   displayLabel: string;

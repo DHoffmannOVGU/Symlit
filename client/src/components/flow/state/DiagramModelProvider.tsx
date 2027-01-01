@@ -1,5 +1,5 @@
 import { inheritedAttributes } from "@shared/type-attributes";
-import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { ProjectType } from "@shared/schema";
 import {
   getConfiguredMagicNodeTypes,
@@ -19,7 +19,9 @@ import { metaRelationIdOf } from "@shared/relationships";
 import type { LineLook } from "../utils/line-look";
 import { relationChoice, typeIdOf, type RelationChoice } from "../utils/relationship-defaults";
 import { useMetamodelParts } from "../hooks/useMetamodelParts";
-import { useDiagramStore } from "./DiagramStoreProvider";
+import { interfaceTypeIds } from "@shared/interfaces";
+import { useDiagramStore, useDiagramStoreApi } from "./DiagramStoreProvider";
+import { useFolding } from "./useFolding";
 
 export interface DiagramModelInput {
   viewId: number;
@@ -167,6 +169,12 @@ function useDiagramModelValue({
     [fitMap, metamodelStatus, projectType, relationEdges, typeMetaById],
   );
 
+  /** The types whose elements are interfaces. */
+  const interfaceTypes = useMemo(() => interfaceTypeIds(availablePartDefNodes), [availablePartDefNodes]);
+  const folding = useFolding(nodes, edges, interfaceTypes, projectType === "instance");
+  const store = useDiagramStoreApi();
+  useLayoutEffect(() => store.setState({ folding }), [folding, store]);
+
   /** Relationship types allowed here; undefined means "all". */
   const configuredRelationTypes = useMemo<MagicRelationType[] | undefined>(() => {
     if (projectType === "metamodel") return getMetamodelRelationTypes(metamodelSetup);
@@ -210,6 +218,8 @@ function useDiagramModelValue({
       relationEdges,
       relationLooks,
       relationChoiceBetween,
+      interfaceTypes,
+      folding,
       configuredRelationTypes,
       edgeTypeCycle,
       metamodelDefaultType,
@@ -234,6 +244,8 @@ function useDiagramModelValue({
       relationEdges,
       relationLooks,
       relationChoiceBetween,
+      interfaceTypes,
+      folding,
       configuredRelationTypes,
       edgeTypeCycle,
       metamodelDefaultType,

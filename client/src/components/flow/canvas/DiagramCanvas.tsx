@@ -2,6 +2,7 @@ import { CANVAS_ARIA_LABELS } from "./relationship-name";
 import { BalanceSpaceFrames } from "@/components/balance/BalanceSpaceFrames";
 import { DiagramLoadError } from "./DiagramLoadError";
 import { RelatedCalculationProvider } from "../related/RelatedCalculationProvider";
+import { InterfacesProvider } from "../state/InterfacesProvider";
 import { HiddenRelationshipsProvider } from "./HiddenRelationships";
 import { SavePatternDialog } from "./SavePatternDialog";
 import { PatternInsertDialog } from "./PatternInsertDialog";
@@ -41,6 +42,8 @@ import {
   useStore,
 } from "@xyflow/react";
 import { Maximize } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { withFoldedInterfaces } from "@shared/interfaces";
 import "@xyflow/react/dist/style.css";
 
 import { nodeTypes } from "../nodes/nodeTypes";
@@ -197,6 +200,8 @@ function FlowInner({
     inheritedModelRuleIds,
     configuredRelationTypes,
     isPatternView,
+    metamodelStatus,
+    folding,
   } = useDiagramModel();
   const isTableMode = displayMode === "table";
   const selectSeveralHint = useSelectSeveralHint();
@@ -318,7 +323,15 @@ function FlowInner({
   // With nothing selected, the whole diagram is saved (#517).
   const canSavePattern = useDiagramStore((state) => projectType === "instance" && state.nodes.length > 0);
 
-  const patternCreation = usePatternCreation({ selectedNodes });
+  // What is saved of a selection: with a part, its folded interfaces.
+  const selectedWithInterfaces = useDiagramStore(
+    useShallow((state) => {
+      if (selectedNodes.length === 0) return selectedNodes;
+      const taken = withFoldedInterfaces(selectedNodeIds, folding);
+      return taken.size === selectedNodes.length ? selectedNodes : state.nodes.filter((node) => taken.has(node.id));
+    }),
+  );
+  const patternCreation = usePatternCreation({ selectedNodes: selectedWithInterfaces });
 
   useInheritedTypeStyles();
 
@@ -337,14 +350,19 @@ function FlowInner({
     handleSaveAsync,
   });
 
+  // Which elements are interfaces, and so folded, is known with the metamodels' types. Where there
+  // may be some (an element has others), the diagram is drawn then, not once with all of them unfolded.
+  const awaitsTypes = useDiagramStore(
+    (state) => projectType === "instance" && metamodelStatus === "loading" && state.edges.some((edge) => edge.type === "composition" || edge.type === "aggregation"),
+  );
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || awaitsTypes) return;
     const timer = window.setTimeout(() => {
       setFitViewOnMount(diagramStore.getState().nodes.length > 0);
       setIsCanvasReady(true);
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [diagramStore, isLoading, viewId]);
+  }, [awaitsTypes, diagramStore, isLoading, viewId]);
 
   // Reached from a sheet's cell: the element it is about opens (#493).
   useEffect(() => {
@@ -352,7 +370,7 @@ function FlowInner({
     const nodeId = takeElementToOpen((id) => diagramStore.getState().nodes.some((node) => node.id === id));
     if (!nodeId) return;
     openNodePanel(nodeId);
-    void fitView({ ...canvasFitOptions(300), nodes: [{ id: nodeId }] });
+    void fitView({ ...canvasFitOptions(300), nodes: [{ id: diagramStore.getState().folding.shownAt.get(nodeId) ?? nodeId }] });
   }, [diagramStore, fitView, isCanvasReady, openNodePanel]);
 
   const onNodesChange = useDiagramStore((state) => state.onNodesChange);
@@ -623,9 +641,11 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
       <DiagramStoreProvider>
         <DiagramModelProvider {...props}>
           <RelatedCalculationProvider>
-            <HiddenRelationshipsProvider>
-              <FlowInner {...props} />
-            </HiddenRelationshipsProvider>
+            <InterfacesProvider>
+              <HiddenRelationshipsProvider>
+                <FlowInner {...props} />
+              </HiddenRelationshipsProvider>
+            </InterfacesProvider>
           </RelatedCalculationProvider>
         </DiagramModelProvider>
       </DiagramStoreProvider>
