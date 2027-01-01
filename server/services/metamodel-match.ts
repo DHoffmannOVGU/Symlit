@@ -79,7 +79,7 @@ const withoutMark = (name: string) => name.trim().replace(/ \(imported(?: \d+)?\
 
 /** How things look, what `description` tells a reader, and in which diagrams a relationship is shown: not what a metamodel defines. */
 const LOOK = new Set([
-  "description", "icon", "color", "inheritStyle", "_nodeStyle", "strokeWidth", "strokeColor", "lineStyle",
+  "description", "icon", "color", "inheritStyle", "_nodeStyle", "strokeWidth", "strokeColor", "lineStyle", "notation",
   "sourceArrow", "targetArrow", "pathType", "animated", "sourceAnchor", "targetAnchor", "route", "copyOf",
 ]);
 

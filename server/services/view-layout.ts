@@ -5,7 +5,8 @@
  */
 import type { z } from "zod";
 import { applyEdgeLayout } from "@shared/edge-route";
-import { normalizeHandleId, quantityLabel, relationshipQuantity } from "@shared/relationships";
+import { nameIsHidden, readLineNotation, type LineNotation } from "@shared/line-notation";
+import { metaRelationIdOf, normalizeHandleId, quantityLabel, relationshipQuantity } from "@shared/relationships";
 import { flowSyncInputSchema, type layoutInputSchema, type layoutResponseSchema } from "@shared/routes";
 import { storage } from "../storage";
 import { magicLayout, type LayoutDirection, type LayoutEdgeInput, type LayoutNodeInput } from "./magic-layout";
@@ -43,13 +44,17 @@ const isActiveType = (node: { type?: string | null; data?: unknown }) => {
   return node.type === "actiondef" || node.type === "eventdef" || kind === "Behavior" || kind === "Action" || kind === "Event";
 };
 
-/**
- * The element types (`mm:<project>:<element>`) of a model's metamodels, and of
- * the metamodels they build on, that are Behaviors or Events: the elements of
- * these types are the ones a flow runs through.
- */
-export async function activeTypeIds(projectId: number): Promise<Set<string>> {
-  const active = new Set<string>();
+export interface MetamodelFacts {
+  /** The element types (`mm:<project>:<element>`) that are Behaviors or Events: a flow runs through their elements. */
+  activeTypes: Set<string>;
+  /** The relationships whose name models leave off the line, by id. */
+  hiddenNames: Map<string, { name: string; notation: LineNotation }>;
+}
+
+/** What a model's metamodels, and the metamodels they build on, say that its layout needs. */
+export async function metamodelFacts(projectId: number): Promise<MetamodelFacts> {
+  const activeTypes = new Set<string>();
+  const hiddenNames: MetamodelFacts["hiddenNames"] = new Map();
   const project = await storage.getProject(projectId);
   const queue = [...(((project?.referencedMetamodels as number[] | null) ?? []))];
   const seen = new Set<number>();
@@ -65,18 +70,24 @@ export async function activeTypeIds(projectId: number): Promise<Set<string>> {
       for (const node of flow.nodes) {
         if (!isActiveType(node)) continue;
         const owner = (node as { projectId?: number | null }).projectId ?? metamodelId;
-        active.add(`mm:${owner}:${node.id}`);
+        activeTypes.add(`mm:${owner}:${node.id}`);
+      }
+      for (const edge of flow.edges) {
+        const { label } = recordOf(edge.data);
+        const notation = readLineNotation(edge.data);
+        if (notation?.hideName && typeof label === "string") hiddenNames.set(edge.id, { name: label, notation });
       }
     }
   }
-  return active;
+  return { activeTypes, hiddenNames };
 }
 
 /** Supertypes and realized types sit above the types that point at them. */
 const POINTS_UP = new Set(["generalization", "realization"]);
 
-const labelOf = (data: Record<string, unknown>) => {
-  const label = typeof data.label === "string" ? data.label.trim() : "";
+const labelOf = (data: Record<string, unknown>, hiddenNames?: MetamodelFacts["hiddenNames"]) => {
+  const relation = typeof data.relationId === "string" ? hiddenNames?.get(metaRelationIdOf(data.relationId)) : undefined;
+  const label = typeof data.label === "string" && !nameIsHidden(relation?.notation, relation?.name, data.label) ? data.label.trim() : "";
   const multiplicity = typeof data.multiplicity === "string" && data.multiplicity.trim() ? `[${data.multiplicity.trim()}]` : "";
   const quantity = relationshipQuantity(data);
   return [label, multiplicity, quantity === undefined ? "" : quantityLabel(quantity)].filter(Boolean).join(" · ") || undefined;
@@ -92,9 +103,7 @@ export async function layoutDiagram(
   options: {
     direction?: LayoutDirection;
     sizes?: Record<string, Size>;
-    /** Element types that are Behaviors or Events (see activeTypeIds): their elements carry the flow. */
-    activeTypes?: Set<string>;
-  } = {},
+  } & Partial<MetamodelFacts> = {},
 ): Promise<Omit<LayoutResponse, "saved" | "revision">> {
   // Elements inside another element move with it; they and their relationships are left as they are.
   const top = nodes.filter((node) => !node.parentId);
@@ -113,7 +122,7 @@ export async function layoutDiagram(
   const layoutEdges: LayoutEdgeInput[] = edges.map((edge) => {
     const data = recordOf(edge.data);
     const kind = typeof data.edgeType === "string" ? data.edgeType : (edge.edgeType ?? "");
-    return { id: edge.id, source: edge.source, target: edge.target, reversed: POINTS_UP.has(kind), label: labelOf(data) };
+    return { id: edge.id, source: edge.source, target: edge.target, reversed: POINTS_UP.has(kind), label: labelOf(data, options.hiddenNames) };
   });
   // The picture stays where it was: its top-left corner does not move.
   const placed = top.filter((node) => node.position);
@@ -145,17 +154,17 @@ export async function layoutDiagram(
 export async function layoutView(viewId: number, input: LayoutInput): Promise<LayoutResponse | null> {
   const view = await storage.getView(viewId);
   if (!view) return null;
-  const activeTypes = await activeTypeIds(view.projectId);
+  const facts = await metamodelFacts(view.projectId);
   if (input.preview) {
     const result = await layoutDiagram(
       input.preview.nodes.map((node) => ({ id: node.id, parentId: node.parentId, position: node.position, type: node.type, data: node.data })),
       input.preview.edges,
-      { direction: input.direction, activeTypes, sizes: Object.fromEntries(input.preview.nodes.filter((node) => node.width && node.height).map((node) => [node.id, { width: node.width!, height: node.height! }])) },
+      { direction: input.direction, ...facts, sizes: Object.fromEntries(input.preview.nodes.filter((node) => node.width && node.height).map((node) => [node.id, { width: node.width!, height: node.height! }])) },
     );
     return { ...result, saved: false };
   }
   const flow = await storage.getFlow(viewId);
-  const result = await layoutDiagram(flow.nodes, flow.edges, { direction: input.direction, sizes: input.sizes, activeTypes });
+  const result = await layoutDiagram(flow.nodes, flow.edges, { direction: input.direction, sizes: input.sizes, ...facts });
   const positions = new Map(result.nodes.map((node) => [node.id, node.position]));
   const routed = new Map(result.edges.map((edge) => [edge.id, edge]));
   const payload = flowSyncInputSchema.parse({

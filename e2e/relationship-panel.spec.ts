@@ -431,3 +431,73 @@ test("a model relationship lacking attributes its metamodel relationship defines
   await openRelationship(page);
   await expect(panel.getByTestId("attributes-missing-from-relation")).toHaveCount(0);
 });
+
+test("a metamodel gives a relationship its line, ends and no name; models draw it so and show the name on pointing at it", async ({ page, request }) => {
+  const type = (id: string, label: string, x: number) => ({ id, type: "partdef", position: { x, y: 0 }, data: { label, type: "Object" } });
+  const ends = { sourceHandle: "right", targetHandle: "left", edgeType: "association" };
+  const metamodel = await createProjectWithViews(request, {
+    name: "Messages",
+    projectType: "metamodel",
+    views: [{ name: "Types", nodes: [type("a", "Pool", 0), type("b", "Partner", 500)], edges: [{ id: "m", source: "a", target: "b", ...ends, data: { edgeType: "association", label: "message" } }] }],
+  });
+  const { project: meta, firstViewId: metaViewId } = await metamodel.json();
+  const flowOf = async (viewId: number) => (await request.get(`/api/views/${viewId}/flow`)).json();
+  await page.goto(`/project/${meta.id}/view/${metaViewId}`);
+  await expect(card(page, "Pool")).toBeVisible();
+  await openRelationship(page);
+  const panel = page.getByTestId("edge-attribute-panel");
+  await panel.getByRole("tab", { name: "Styling" }).click();
+  await expect(panel.getByTestId("choice-line-target-arrow-filled")).toHaveAttribute("data-state", "on");
+  await panel.getByTestId("choice-line-style-dashed").click();
+  await panel.getByTestId("choice-line-source-circle").click();
+  await panel.getByTestId("choice-line-target-triangle").click();
+  await panel.getByTestId("switch-line-name").click();
+  await saveRelationship(page);
+  const notation = { dash: "5, 5", markerStart: "url(#circle-marker)", markerEnd: "url(#generalization-triangle-marker)" };
+  await expect.poll(() => drawn(page)).toMatchObject(notation);
+  const name = page.locator(".react-flow__edgelabel-renderer").getByText("message", { exact: true });
+  await expect(name, "the metamodel itself names it").toBeVisible();
+  await saveDiagram(page);
+
+  const types = await flowOf(metaViewId);
+  expect(types.edges[0].data.notation).toEqual({ line: "dashed", source: "circle", target: "triangle", hideName: true });
+  const typeId = (label: string) => `mm:${meta.id}:${types.nodes.find((node: { data: { label: string } }) => node.data.label === label).id}`;
+  const element = (id: string, of: string, x: number) => ({ id, type: "part", position: { x, y: 0 }, data: { label: id, type: of, typeId: typeId(of), attributes: [] } });
+  const model = await createProjectWithViews(request, {
+    name: "Order",
+    projectType: "instance",
+    referencedMetamodels: [meta.id],
+    views: [
+      {
+        name: "Order",
+        nodes: [element("Shop", "Pool", 0), element("Supplier", "Partner", 500)],
+        edges: [{ id: "line", source: "Shop", target: "Supplier", ...ends, data: { edgeType: "association", label: "message", relationId: types.edges[0].id } }],
+      },
+    ],
+  });
+  const { project, firstViewId } = await model.json();
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await expect(card(page, "Shop")).toBeVisible();
+  await expect.poll(() => drawn(page)).toMatchObject(notation);
+  await expect(name).toHaveCount(0);
+  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  const middle = (await line(page).boundingBox())!;
+  await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2);
+  await expect(name).toBeVisible();
+  await page.mouse.move(middle.x + middle.width / 2, middle.y + 200);
+  await expect(name).toHaveCount(0);
+
+  // The model's panel offers none of it, and applying there stores none of it.
+  await openRelationship(page);
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("input-edge-label")).toHaveValue("message");
+  await panel.getByRole("tab", { name: "Styling" }).click();
+  await expect(panel.getByTestId("line-notation")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Success" }).click();
+  await saveRelationship(page);
+  await saveDiagram(page);
+  const saved: SavedEdge = (await flowOf(firstViewId)).edges[0];
+  expect(saved.data.strokeColor).toBe("#22c55e");
+  expect(saved.data.notation).toBeUndefined();
+  expect(saved.data.nameHidden).toBeUndefined();
+});

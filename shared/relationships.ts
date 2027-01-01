@@ -2,6 +2,7 @@ import { z } from "zod";
 import { magicRelationTypeEnum, type MagicRelationType } from "./metamodel-setup";
 import { correspondencesSchema, relationCorrespondencesSchema } from "./equivalence";
 import { edgeRouteSchema } from "./edge-route";
+import { lineNotationSchema } from "./line-notation";
 
 /*
  * Relationship (edge) data shared by the client and server. Browser-safe: no
@@ -74,6 +75,8 @@ export const relationshipDataSchema = z
     lineStyle: z.enum(["solid", "dashed", "dotted"]).optional(),
     sourceArrow: z.enum(["none", "arrow", "arrowclosed"]).optional(),
     targetArrow: z.enum(["none", "arrow", "arrowclosed"]).optional(),
+    /** In a metamodel: how it is drawn, in it and in the models that follow it. */
+    notation: lineNotationSchema.optional(),
     pathType: z.enum(["default", "straight", "step", "smoothstep"]).optional(),
     animated: z.boolean().optional(),
     sourceAnchor: anchorSchema.optional(),

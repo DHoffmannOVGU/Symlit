@@ -1,5 +1,6 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { MagicRelationType } from "@shared/metamodel-setup";
+import type { LineNotation } from "@shared/line-notation";
 import type { EdgeRoute } from "@shared/edge-route";
 import type { AttributeMetadataEntry } from "@shared/attribute-metadata";
 import type { AttributeRange } from "@shared/attribute-range";
@@ -97,6 +98,10 @@ export interface CustomEdgeData {
   route?: EdgeRoute;
   /** In a model: the metamodel relationship it was made from (that relationship's id). */
   relationId?: string;
+  /** In a metamodel: how it and the models' relationships made from it are drawn. On a model's line for display only. */
+  notation?: LineNotation;
+  /** For display only: the metamodel leaves the name off the line until it is pointed at or selected. */
+  nameHidden?: boolean;
   /** For display only: the metamodel says what it can be, so its kind is not switched on the line. */
   kindFixed?: boolean;
   /** The relationship's attributes: definitions in a metamodel, values in a model. */

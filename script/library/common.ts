@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { z } from "zod";
 import type { ElementStyle } from "../../shared/element-style";
+import type { LineNotation } from "../../shared/line-notation";
 import type { sheetSchema } from "../../shared/sheets";
 import { symbolIconName, type ProjectSymbol } from "../../shared/symbols";
 
@@ -71,6 +72,10 @@ export interface RelationDef {
   sourceHandle?: string;
   targetHandle?: string;
   attributes?: Attribute[];
+  /** How its line is drawn, where a solid line with an arrow head and its name is not the method's own notation. */
+  notation?: LineNotation;
+  strokeColor?: string;
+  strokeWidth?: number;
 }
 
 export interface RuleDef {
@@ -308,6 +313,9 @@ export function libraryFile(library: LibraryDef, exampleViews: ReturnType<Exampl
                 data: {
                   edgeType,
                   ...(edgeType === "generalization" ? {} : { label: relation.label }),
+                  ...(relation.notation ? { notation: relation.notation } : {}),
+                  ...(relation.strokeColor ? { strokeColor: relation.strokeColor } : {}),
+                  ...(relation.strokeWidth ? { strokeWidth: relation.strokeWidth } : {}),
                   ...(attributes.length > 0 ? { attributes } : {}),
                 },
               };

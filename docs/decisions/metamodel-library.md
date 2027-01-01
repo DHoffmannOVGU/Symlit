@@ -31,8 +31,9 @@ description: Verified metamodels shipped with Symlit that every user can copy an
 - An entry brings its **method's own notation** where there is one (David,
   2027-01-01: think of the entries as graphical domain-specific languages):
   symbols of its own (`notationSymbol` in `script/library/common.ts`), the
-  shapes *Symbol* and *Name over symbol*, line colours, and an example laid
-  out as the method draws it. What is drawn differently is a type of its own.
+  shapes *Symbol* and *Name over symbol*, the lines of its relationships
+  (`notation` in a `RelationDef`: line, ends, name left off; see
+  `shared/line-notation.ts`), and an example laid out as the method draws it. What is drawn differently is a type of its own.
 - **Verified** means: `server/metamodel-library.test.ts` copies each entry
   with its example, validates both (only the issues the example shows on
   purpose) and checks calculated values worked out by hand.
@@ -51,6 +52,8 @@ description: Verified metamodels shipped with Symlit that every user can copy an
 - **V7-V8** The fault tree agrees with a published example (arXiv:2507.05509)
   and with adding up every combination of failures; it says where a tree
   cannot be calculated gate by gate.
+- **V9** The fault tree's lines are plain: no arrow heads, and models leave
+  "has input" off them, also in Auto layout.
 - **V4-V6** An example shows its metamodel's sheets, also as Excel; its
   issues are counted per diagram; no rule sits in the example's diagrams.
 
