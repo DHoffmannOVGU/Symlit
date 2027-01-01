@@ -1,0 +1,3946 @@
+{
+  "template": {
+    "id": "library-fault-tree",
+    "name": "Fault tree",
+    "description": "What has to go wrong for an unwanted event to happen: faults joined by AND, OR and 2-of-3 gates down to basic events, as in a fault tree analysis (IEC 61025). Calculates every probability from given values or failure rates, what each event contributes to the top event, and which single failures are enough to cause it. Mark events as occurred to see what they trigger.",
+    "library": {
+      "version": 1
+    }
+  },
+  "export": {
+    "version": 1,
+    "kind": "instance-model"
+  },
+  "project": {
+    "id": 2,
+    "name": "Safety shutdown · Fault tree",
+    "description": "Two fault trees: a safety function with two detection paths and two valves, with the numbers of a published example, and a pump stop with 2-of-3 voting that is more probable to fail than allowed. In the pump stop, two stuck level switches are marked as occurred, which triggers the top event. Open Sheets for what to improve first.",
+    "projectType": "instance",
+    "referencedMetamodels": [
+      1
+    ],
+    "metamodelSetup": null
+  },
+  "views": [
+    {
+      "id": 10,
+      "projectId": 2,
+      "name": "Safety shutdown",
+      "description": "A safety function with two detection paths and two valves. Structure and numbers: H. Jahanian, Basic Computations in Fault Tree Analysis, arXiv:2507.05509.",
+      "viewType": "view",
+      "modelRules": [],
+      "nodes": [
+        {
+          "id": "node_0a23405c-8af8-b440-ca1e-425768adc4c1",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Sensor S1 does not respond",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "proof tests",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.00000005",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "35040",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 0,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_45da7df1-d6c6-762d-2a17-61541c45abdc",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Sensor S1",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 0,
+            "y": 840
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_5f5ea96b-fb72-52a8-a703-285f63dede7b",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Sensor S2 does not respond",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "proof tests",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.00000005",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "35040",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 310,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_a36be2b8-4700-71c9-1119-af024e345b58",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Sensor S2",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 310,
+            "y": 840
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_32565741-977b-7c99-dc7f-7092de393650",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Logic solver L1 fails",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "given",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "0.00056",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 620,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_4eaaa57e-228d-cd47-8d55-70608362cbb3",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Logic solver L1",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 620,
+            "y": 840
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftorgate",
+            "type": "OR gate",
+            "color": "#dc2626",
+            "label": "Path through the logic solver fails",
+            "typeId": "mm:1:node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-allowed-probability",
+                "name": "allowed probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "The most it may be, for example from a risk assessment; it can stay empty"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "From the probabilities of its inputs, which must be independent of each other",
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone; yes for the top event itself",
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "if(count(of incoming \"has input\") = 0, own name, only([top event] of incoming \"has input\"))"
+              },
+              {
+                "id": "attr-repeated-events",
+                "name": "repeated events",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How often a basic event below comes in by one more way; above 0 the probability is not right",
+                "formula": "[ways in] - count(along \"has input\" where type = \"Basic event\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many ways lead down to basic events",
+                "formula": "sum([ways in] of \"has input\")"
+              },
+              {
+                "id": "attr-input-sum",
+                "name": "input sum",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The probabilities of its inputs added up, for the contribution under a 2 of 3 gate",
+                "formula": "sum([probability] of \"has input\")"
+              },
+              {
+                "id": "attr-input-squares",
+                "name": "input squares",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Their squares added up, for the same",
+                "formula": "sum([probability] ^ 2 of \"has input\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 310,
+            "y": 420
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_613570e1-465d-4db7-23c3-7a5635bffd9b",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Sensor S3 does not respond",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "proof tests",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.00000005",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "35040",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 930,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_55cc729d-cb69-ecae-35cb-5e35322b7364",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Sensor S3",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 930,
+            "y": 840
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_af9cb1db-920a-6522-d1c7-55ffbeed6527",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Relay R1 fails",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "repair",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.00000006",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 1240,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_b4f3082d-0777-718c-4e2a-5e22fd252f8d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Relay R1",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1240,
+            "y": 840
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_ebe60828-9bbb-84dd-0b0c-aa218027632a",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftorgate",
+            "type": "OR gate",
+            "color": "#dc2626",
+            "label": "Path through the relay fails",
+            "typeId": "mm:1:node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-allowed-probability",
+                "name": "allowed probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "The most it may be, for example from a risk assessment; it can stay empty"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "From the probabilities of its inputs, which must be independent of each other",
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone; yes for the top event itself",
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "if(count(of incoming \"has input\") = 0, own name, only([top event] of incoming \"has input\"))"
+              },
+              {
+                "id": "attr-repeated-events",
+                "name": "repeated events",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How often a basic event below comes in by one more way; above 0 the probability is not right",
+                "formula": "[ways in] - count(along \"has input\" where type = \"Basic event\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many ways lead down to basic events",
+                "formula": "sum([ways in] of \"has input\")"
+              },
+              {
+                "id": "attr-input-sum",
+                "name": "input sum",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The probabilities of its inputs added up, for the contribution under a 2 of 3 gate",
+                "formula": "sum([probability] of \"has input\")"
+              },
+              {
+                "id": "attr-input-squares",
+                "name": "input squares",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Their squares added up, for the same",
+                "formula": "sum([probability] ^ 2 of \"has input\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1085,
+            "y": 420
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_9498fb60-f428-4942-3210-457db037514d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftandgate",
+            "type": "AND gate",
+            "color": "#dc2626",
+            "label": "Hazard not detected",
+            "typeId": "mm:1:node_6dcb459e-7952-06d3-2191-54b230ab3f7b",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-allowed-probability",
+                "name": "allowed probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "The most it may be, for example from a risk assessment; it can stay empty"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "From the probabilities of its inputs, which must be independent of each other",
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone; yes for the top event itself",
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "if(count(of incoming \"has input\") = 0, own name, only([top event] of incoming \"has input\"))"
+              },
+              {
+                "id": "attr-repeated-events",
+                "name": "repeated events",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How often a basic event below comes in by one more way; above 0 the probability is not right",
+                "formula": "[ways in] - count(along \"has input\" where type = \"Basic event\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many ways lead down to basic events",
+                "formula": "sum([ways in] of \"has input\")"
+              },
+              {
+                "id": "attr-input-sum",
+                "name": "input sum",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The probabilities of its inputs added up, for the contribution under a 2 of 3 gate",
+                "formula": "sum([probability] of \"has input\")"
+              },
+              {
+                "id": "attr-input-squares",
+                "name": "input squares",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Their squares added up, for the same",
+                "formula": "sum([probability] ^ 2 of \"has input\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 697.5,
+            "y": 210
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_8cfc61c8-71ec-a4e4-abbf-aeb7f95b6516",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Valve V1 does not close",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "proof tests",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.0000015",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "8760",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 1550,
+            "y": 420
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_a128617e-9910-11af-340f-af987a9ad661",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Valve V1",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1550,
+            "y": 840
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_8d1cd170-8fa8-083b-c565-b94f959f5533",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Valve V2 does not close",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "proof tests",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.0000015",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "8760",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 1860,
+            "y": 420
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_1d257f8c-1837-afd7-e62e-3405b58a77c6",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Valve V2",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1860,
+            "y": 840
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_d838e0b0-74c6-e9c9-d5a4-a059de295e4f",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftandgate",
+            "type": "AND gate",
+            "color": "#dc2626",
+            "label": "Both valves stay open",
+            "typeId": "mm:1:node_6dcb459e-7952-06d3-2191-54b230ab3f7b",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-allowed-probability",
+                "name": "allowed probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "The most it may be, for example from a risk assessment; it can stay empty"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "From the probabilities of its inputs, which must be independent of each other",
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone; yes for the top event itself",
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "if(count(of incoming \"has input\") = 0, own name, only([top event] of incoming \"has input\"))"
+              },
+              {
+                "id": "attr-repeated-events",
+                "name": "repeated events",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How often a basic event below comes in by one more way; above 0 the probability is not right",
+                "formula": "[ways in] - count(along \"has input\" where type = \"Basic event\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many ways lead down to basic events",
+                "formula": "sum([ways in] of \"has input\")"
+              },
+              {
+                "id": "attr-input-sum",
+                "name": "input sum",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The probabilities of its inputs added up, for the contribution under a 2 of 3 gate",
+                "formula": "sum([probability] of \"has input\")"
+              },
+              {
+                "id": "attr-input-squares",
+                "name": "input squares",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Their squares added up, for the same",
+                "formula": "sum([probability] ^ 2 of \"has input\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1705,
+            "y": 210
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_8ac1eee6-5f26-57e3-fec5-27149e93f3f4",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftorgate",
+            "type": "OR gate",
+            "color": "#dc2626",
+            "label": "Safety function does not act",
+            "typeId": "mm:1:node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-allowed-probability",
+                "name": "allowed probability",
+                "type": "number",
+                "unit": "",
+                "value": "0.0001",
+                "description": "The most it may be, for example from a risk assessment; it can stay empty"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "From the probabilities of its inputs, which must be independent of each other",
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone; yes for the top event itself",
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "if(count(of incoming \"has input\") = 0, own name, only([top event] of incoming \"has input\"))"
+              },
+              {
+                "id": "attr-repeated-events",
+                "name": "repeated events",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How often a basic event below comes in by one more way; above 0 the probability is not right",
+                "formula": "[ways in] - count(along \"has input\" where type = \"Basic event\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many ways lead down to basic events",
+                "formula": "sum([ways in] of \"has input\")"
+              },
+              {
+                "id": "attr-input-sum",
+                "name": "input sum",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The probabilities of its inputs added up, for the contribution under a 2 of 3 gate",
+                "formula": "sum([probability] of \"has input\")"
+              },
+              {
+                "id": "attr-input-squares",
+                "name": "input squares",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Their squares added up, for the same",
+                "formula": "sum([probability] ^ 2 of \"has input\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1201.25,
+            "y": 0
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_99d5e347-14f3-eabf-2172-6db9273cf038",
+          "source": "node_45da7df1-d6c6-762d-2a17-61541c45abdc",
+          "target": "node_0a23405c-8af8-b440-ca1e-425768adc4c1",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_e5a8b72f-0f56-25fa-8b41-e50f442e5a44",
+          "source": "node_a36be2b8-4700-71c9-1119-af024e345b58",
+          "target": "node_5f5ea96b-fb72-52a8-a703-285f63dede7b",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_c0cfe259-8197-51e5-b307-d5d6cc27a8cd",
+          "source": "node_4eaaa57e-228d-cd47-8d55-70608362cbb3",
+          "target": "node_32565741-977b-7c99-dc7f-7092de393650",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_833ee71e-d807-7cab-485f-171de6b76c1f",
+          "source": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
+          "target": "node_0a23405c-8af8-b440-ca1e-425768adc4c1",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_f735abd2-9290-69bf-4ea2-5f89b810e43d",
+          "source": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
+          "target": "node_5f5ea96b-fb72-52a8-a703-285f63dede7b",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_2d56dcce-4e37-872e-5c35-ea38de0d74a6",
+          "source": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
+          "target": "node_32565741-977b-7c99-dc7f-7092de393650",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_6150a591-705c-b1b2-6c39-cdd97b0ce18a",
+          "source": "node_55cc729d-cb69-ecae-35cb-5e35322b7364",
+          "target": "node_613570e1-465d-4db7-23c3-7a5635bffd9b",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_586e7a8d-7b8d-5560-f784-baf4ade40f8b",
+          "source": "node_b4f3082d-0777-718c-4e2a-5e22fd252f8d",
+          "target": "node_af9cb1db-920a-6522-d1c7-55ffbeed6527",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_64c51a3d-c9d9-6db8-7338-43021e4ef34a",
+          "source": "node_ebe60828-9bbb-84dd-0b0c-aa218027632a",
+          "target": "node_613570e1-465d-4db7-23c3-7a5635bffd9b",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_1f32ff51-7060-3ae1-0f22-0e5a72e256a0",
+          "source": "node_ebe60828-9bbb-84dd-0b0c-aa218027632a",
+          "target": "node_af9cb1db-920a-6522-d1c7-55ffbeed6527",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_4f26cbbd-8e41-e6b5-4cf3-bd671fa0de80",
+          "source": "node_9498fb60-f428-4942-3210-457db037514d",
+          "target": "node_13f76f0c-043b-bdd0-4e7c-420f6739d04f",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_086fb42d-7ab2-efcb-eb99-35dfc2e20386",
+          "source": "node_9498fb60-f428-4942-3210-457db037514d",
+          "target": "node_ebe60828-9bbb-84dd-0b0c-aa218027632a",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_824541fd-8826-e749-421a-0c1bd7db9f11",
+          "source": "node_a128617e-9910-11af-340f-af987a9ad661",
+          "target": "node_8cfc61c8-71ec-a4e4-abbf-aeb7f95b6516",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_511c4259-7879-b15c-5067-af3b9f38a925",
+          "source": "node_1d257f8c-1837-afd7-e62e-3405b58a77c6",
+          "target": "node_8d1cd170-8fa8-083b-c565-b94f959f5533",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_587f3527-3ac9-7444-6377-4cb8e919cc70",
+          "source": "node_d838e0b0-74c6-e9c9-d5a4-a059de295e4f",
+          "target": "node_8cfc61c8-71ec-a4e4-abbf-aeb7f95b6516",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_dd8a05bb-0ca4-405b-2adc-34d7c7d4b6f7",
+          "source": "node_d838e0b0-74c6-e9c9-d5a4-a059de295e4f",
+          "target": "node_8d1cd170-8fa8-083b-c565-b94f959f5533",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_36135560-cc2f-646c-c66f-17b8250c1b18",
+          "source": "node_8ac1eee6-5f26-57e3-fec5-27149e93f3f4",
+          "target": "node_9498fb60-f428-4942-3210-457db037514d",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_1982ab91-deb9-41b6-9c4d-f0ea4e62ffc6",
+          "source": "node_8ac1eee6-5f26-57e3-fec5-27149e93f3f4",
+          "target": "node_d838e0b0-74c6-e9c9-d5a4-a059de295e4f",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "projectId": 2,
+      "name": "Pump stop",
+      "description": "A pump that must stop at high level: three switches vote, but single failures behind them count more.",
+      "viewType": "view",
+      "modelRules": [],
+      "nodes": [
+        {
+          "id": "node_09a5dc3c-60a0-a980-6a2f-7a9882cdb431",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Level switch A stuck",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "yes",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "proof tests",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.000002",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "8760",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 0,
+            "y": 420
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_ee947113-34c3-0e96-c743-a4f902662691",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Level switch A",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 0,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_7298617b-ccf8-f357-d955-fc7eb8ca5e54",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Level switch B stuck",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "yes",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "proof tests",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.000002",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "8760",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 310,
+            "y": 420
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_08b32a9e-950b-d63a-57e7-d880afbe9bda",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Level switch B",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 310,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_794c7ba3-c644-83c3-cdef-2c44b22357c4",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Level switch C stuck",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "proof tests",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.000002",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "8760",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "8",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 620,
+            "y": 420
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_1fc53150-7783-336d-bef1-f6584b6b4cab",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Level switch C",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 620,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftvotinggate",
+            "type": "2 of 3 gate",
+            "color": "#dc2626",
+            "label": "High level not detected",
+            "typeId": "mm:1:node_bcd9b081-bfd2-7ac7-390d-449d29379889",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-allowed-probability",
+                "name": "allowed probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "The most it may be, for example from a risk assessment; it can stay empty"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "From the probabilities of its inputs, which must be independent of each other",
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone; yes for the top event itself",
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "if(count(of incoming \"has input\") = 0, own name, only([top event] of incoming \"has input\"))"
+              },
+              {
+                "id": "attr-repeated-events",
+                "name": "repeated events",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How often a basic event below comes in by one more way; above 0 the probability is not right",
+                "formula": "[ways in] - count(along \"has input\" where type = \"Basic event\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many ways lead down to basic events",
+                "formula": "sum([ways in] of \"has input\")"
+              },
+              {
+                "id": "attr-input-sum",
+                "name": "input sum",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The probabilities of its inputs added up, for the contribution under a 2 of 3 gate",
+                "formula": "sum([probability] of \"has input\")"
+              },
+              {
+                "id": "attr-input-squares",
+                "name": "input squares",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Their squares added up, for the same",
+                "formula": "sum([probability] ^ 2 of \"has input\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 310,
+            "y": 210
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_5566e6fa-1fb6-9606-a5b8-b8f3f66aef1d",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Controller fails",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "repair",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.0000005",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "24",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 930,
+            "y": 210
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_d85faa5b-6a3d-88d0-b1b1-67647c7ef3f4",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Controller",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 930,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_5e568f1f-f9bc-65ef-8850-c3ab443a0a91",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftbasicevent",
+            "type": "Basic event",
+            "color": "#d97706",
+            "label": "Cable to the contactor breaks",
+            "typeId": "mm:1:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "mission time",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "0.00000001",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "87600",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 1240,
+            "y": 210
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_3bd6c20a-f167-2fc9-a9de-6ab53e57b1f2",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Cable",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1240,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_3bc285d7-0320-abab-703f-d84d05c30922",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftundeveloped",
+            "type": "Undeveloped event",
+            "color": "#d97706",
+            "label": "Contactor welded",
+            "typeId": "mm:1:node_aecc51e7-5131-7167-9e87-e9a3b0c6d068",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "list",
+                "unit": "",
+                "value": "no",
+                "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                "options": [
+                  "no",
+                  "yes"
+                ]
+              },
+              {
+                "id": "attr-probability-from",
+                "name": "probability from",
+                "type": "list",
+                "unit": "",
+                "value": "given",
+                "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                "options": [
+                  "given",
+                  "mission time",
+                  "proof tests",
+                  "repair"
+                ]
+              },
+              {
+                "id": "attr-given-probability",
+                "name": "given probability",
+                "type": "number",
+                "unit": "",
+                "value": "0.0001",
+                "description": "For given: the probability itself, from 0 to 1"
+              },
+              {
+                "id": "attr-failure-rate",
+                "name": "failure rate",
+                "type": "number",
+                "unit": "1/h",
+                "value": "",
+                "description": "For the other three: failures per hour"
+              },
+              {
+                "id": "attr-time",
+                "name": "time",
+                "type": "number",
+                "unit": "h",
+                "value": "",
+                "description": "For mission time its length, for proof tests the time from one to the next"
+              },
+              {
+                "id": "attr-repair-time",
+                "name": "repair time",
+                "type": "number",
+                "unit": "h",
+                "value": "",
+                "description": "For repair and proof tests: mean time to repair it once it is found"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone",
+                "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "only([top event] of incoming \"has input\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "derived",
+                "unit": "",
+                "value": "",
+                "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                "formula": "1"
+              }
+            ]
+          },
+          "position": {
+            "x": 1550,
+            "y": 210
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_c0c2ce5d-0dce-a93f-3afc-07a78f804d6a",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "Boxes",
+            "type": "Component",
+            "color": "#0891b2",
+            "label": "Contactor",
+            "typeId": "mm:1:node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-largest-contribution",
+                "name": "largest contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "The contribution of its most important failure",
+                "formula": "max([contribution] of \"can fail by\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 1550,
+            "y": 630
+          },
+          "parentId": null
+        },
+        {
+          "id": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
+          "projectId": 2,
+          "type": "part",
+          "data": {
+            "icon": "custom:ftorgate",
+            "type": "OR gate",
+            "color": "#dc2626",
+            "label": "Pump does not stop at high level",
+            "typeId": "mm:1:node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+            "shape": "symbol-under-name",
+            "showTypeLabel": false,
+            "inheritStyle": true,
+            "attributes": [
+              {
+                "id": "attr-occurred",
+                "name": "occurred",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-allowed-probability",
+                "name": "allowed probability",
+                "type": "number",
+                "unit": "",
+                "value": "0.001",
+                "description": "The most it may be, for example from a risk assessment; it can stay empty"
+              },
+              {
+                "id": "attr-probability",
+                "name": "probability",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "From the probabilities of its inputs, which must be independent of each other",
+                "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
+              },
+              {
+                "id": "attr-contribution",
+                "name": "contribution",
+                "type": "related",
+                "unit": "%",
+                "value": "",
+                "description": "Share of the top event's probability that goes away if this never happens",
+                "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+              },
+              {
+                "id": "attr-single-failure",
+                "name": "single failure",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Whether it causes the top event alone; yes for the top event itself",
+                "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+              },
+              {
+                "id": "attr-top-event",
+                "name": "top event",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The event at the top of its tree",
+                "formula": "if(count(of incoming \"has input\") = 0, own name, only([top event] of incoming \"has input\"))"
+              },
+              {
+                "id": "attr-repeated-events",
+                "name": "repeated events",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How often a basic event below comes in by one more way; above 0 the probability is not right",
+                "formula": "[ways in] - count(along \"has input\" where type = \"Basic event\")"
+              },
+              {
+                "id": "attr-ways-in",
+                "name": "ways in",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "How many ways lead down to basic events",
+                "formula": "sum([ways in] of \"has input\")"
+              },
+              {
+                "id": "attr-input-sum",
+                "name": "input sum",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "The probabilities of its inputs added up, for the contribution under a 2 of 3 gate",
+                "formula": "sum([probability] of \"has input\")"
+              },
+              {
+                "id": "attr-input-squares",
+                "name": "input squares",
+                "type": "related",
+                "unit": "",
+                "value": "",
+                "description": "Their squares added up, for the same",
+                "formula": "sum([probability] ^ 2 of \"has input\")"
+              }
+            ]
+          },
+          "position": {
+            "x": 930,
+            "y": 0
+          },
+          "parentId": null
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge_10f7ca15-f068-aaff-07c5-b064745c51d0",
+          "source": "node_ee947113-34c3-0e96-c743-a4f902662691",
+          "target": "node_09a5dc3c-60a0-a980-6a2f-7a9882cdb431",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_a97a85f2-3bc2-7e6f-e4bc-eed6c6b9b9fd",
+          "source": "node_08b32a9e-950b-d63a-57e7-d880afbe9bda",
+          "target": "node_7298617b-ccf8-f357-d955-fc7eb8ca5e54",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_fdd44ecc-422b-7547-3dee-f09def24c874",
+          "source": "node_1fc53150-7783-336d-bef1-f6584b6b4cab",
+          "target": "node_794c7ba3-c644-83c3-cdef-2c44b22357c4",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_b20ce6bf-31f7-6ebc-929e-10028a75d5dc",
+          "source": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
+          "target": "node_09a5dc3c-60a0-a980-6a2f-7a9882cdb431",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_8d67ed3a-cad8-3d86-fd75-3de103d222c9",
+          "source": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
+          "target": "node_7298617b-ccf8-f357-d955-fc7eb8ca5e54",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_059ab6d3-7eef-2a1e-20fc-2610b4bc209c",
+          "source": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
+          "target": "node_794c7ba3-c644-83c3-cdef-2c44b22357c4",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_32d0c09f-5ad9-f6d9-2043-1999e3c44718",
+          "source": "node_d85faa5b-6a3d-88d0-b1b1-67647c7ef3f4",
+          "target": "node_5566e6fa-1fb6-9606-a5b8-b8f3f66aef1d",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_75fc1463-f221-4b05-4775-5df7be158b07",
+          "source": "node_3bd6c20a-f167-2fc9-a9de-6ab53e57b1f2",
+          "target": "node_5e568f1f-f9bc-65ef-8850-c3ab443a0a91",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_213f9387-7c27-01b9-f719-2df8d1483831",
+          "source": "node_c0c2ce5d-0dce-a93f-3afc-07a78f804d6a",
+          "target": "node_3bc285d7-0320-abab-703f-d84d05c30922",
+          "edgeType": "association",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "data": {
+            "edgeType": "association",
+            "label": "can fail by",
+            "relationId": "mm:1:edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4"
+          }
+        },
+        {
+          "id": "edge_ba903659-177e-b648-f423-9dc85ba12bed",
+          "source": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
+          "target": "node_0166c8b0-e52f-096a-f7d1-83aea3dd1a34",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_b7fbedce-38c9-acf8-4ac2-06e2f20b7cba",
+          "source": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
+          "target": "node_5566e6fa-1fb6-9606-a5b8-b8f3f66aef1d",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_19ac7138-b872-e12e-6be2-8d09d4782180",
+          "source": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
+          "target": "node_5e568f1f-f9bc-65ef-8850-c3ab443a0a91",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        },
+        {
+          "id": "edge_f65dad18-d879-e4e7-1f84-f16ede8b086e",
+          "source": "node_c5d2d250-295c-f486-2fdb-25978e69bd3c",
+          "target": "node_3bc285d7-0320-abab-703f-d84d05c30922",
+          "edgeType": "association",
+          "sourceHandle": "bottom",
+          "targetHandle": "top",
+          "data": {
+            "edgeType": "association",
+            "label": "has input",
+            "relationId": "mm:1:edge_89270ce2-3c14-f781-5f24-86c873f758c2"
+          }
+        }
+      ]
+    }
+  ],
+  "patterns": [],
+  "referencedMetamodels": [
+    {
+      "project": {
+        "id": 1,
+        "name": "Fault tree",
+        "description": "Metamodel for a fault tree analysis: a top event, the faults that lead to it through gates, the basic events at the bottom and the components they belong to. The inputs of a gate count as independent: a cause that several share is a basic event of its own. Each basic event belongs in one place of a tree.",
+        "projectType": "metamodel",
+        "referencedMetamodels": [],
+        "metamodelSetup": null,
+        "symbols": [
+          {
+            "id": "ftandgate",
+            "name": "AND gate",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v8M12 56V32a20 20 0 0 1 40 0v24zM32 56v6\"/></svg>",
+            "followColour": true
+          },
+          {
+            "id": "ftorgate",
+            "name": "OR gate",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v7M12 56c1-21 7-36 20-45 13 9 19 24 20 45-11-8-29-8-40 0z\"/><path d=\"M32 50v12\"/></svg>",
+            "followColour": true
+          },
+          {
+            "id": "ftvotinggate",
+            "name": "2 of 3 gate",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v7M12 56c1-21 7-36 20-45 13 9 19 24 20 45-11-8-29-8-40 0z\"/><path d=\"M32 50v12\"/><path stroke-width=\"2\" d=\"M21 31c0-5 7-5 7-1 0 3-7 6-7 10h7M34 27l-3 15M37 29h6l-4 5c6 0 5 7 0 7-2 0-3-1-3-2\"/></svg>",
+            "followColour": true
+          },
+          {
+            "id": "ftbasicevent",
+            "name": "Basic event",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v6\"/><circle cx=\"32\" cy=\"35\" r=\"25\"/></svg>",
+            "followColour": true
+          },
+          {
+            "id": "ftundeveloped",
+            "name": "Undeveloped event",
+            "kind": "svg",
+            "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 4v6M32 10l27 25-27 25L5 35z\"/></svg>",
+            "followColour": true
+          }
+        ],
+        "sheets": [
+          {
+            "id": "basicevents",
+            "name": "What to improve first",
+            "description": "Every basic event, the one that contributes most to the top event first.",
+            "levels": [
+              {
+                "type": "Basic event",
+                "sortBy": "[contribution]",
+                "descending": true,
+                "columns": [
+                  {
+                    "header": "Basic event",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Top event",
+                    "value": "[top event]"
+                  },
+                  {
+                    "header": "Component",
+                    "value": "list([name] of incoming \"can fail by\")"
+                  },
+                  {
+                    "header": "Contribution %",
+                    "value": "round([contribution], 2)",
+                    "chart": "bars"
+                  },
+                  {
+                    "header": "Alone enough",
+                    "value": "[single failure]"
+                  },
+                  {
+                    "header": "Probability",
+                    "value": "[probability]"
+                  },
+                  {
+                    "header": "From",
+                    "value": "[probability from]"
+                  },
+                  {
+                    "header": "Failure rate 1/h",
+                    "value": "[failure rate]"
+                  },
+                  {
+                    "header": "Time h",
+                    "value": "[time]"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "gates",
+            "name": "Gates",
+            "description": "Every fault with its gate, its probability and what leads to it.",
+            "levels": [
+              {
+                "type": "Fault",
+                "sortBy": "[contribution]",
+                "descending": true,
+                "columns": [
+                  {
+                    "header": "Fault",
+                    "value": "name"
+                  },
+                  {
+                    "header": "Top event",
+                    "value": "[top event]"
+                  },
+                  {
+                    "header": "Gate",
+                    "value": "type"
+                  },
+                  {
+                    "header": "Inputs",
+                    "value": "list([name] of \"has input\")"
+                  },
+                  {
+                    "header": "Occurred",
+                    "value": "[occurred]"
+                  },
+                  {
+                    "header": "Probability",
+                    "value": "[probability]"
+                  },
+                  {
+                    "header": "Allowed",
+                    "value": "[allowed probability]"
+                  },
+                  {
+                    "header": "Contribution %",
+                    "value": "round([contribution], 2)"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "views": [
+        {
+          "id": 1,
+          "projectId": 1,
+          "name": "Types",
+          "description": "The types of Fault tree and how they relate.",
+          "viewType": "view",
+          "modelRules": [
+            {
+              "id": "rule_ft_repeated",
+              "name": "A basic event reaches a gate by one way only",
+              "enabled": true,
+              "targetType": "node:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "expression": "[repeated events] > 0 and none of \"has input\" has [repeated events] > 0",
+              "outcome": {
+                "kind": "issue",
+                "severity": "error",
+                "message": "A basic event reaches this gate by more than one way, so the probabilities from here up are not right. Rearrange the tree so that the event is in it once."
+              }
+            },
+            {
+              "id": "rule_ft_voting",
+              "name": "A 2 of 3 gate has three inputs",
+              "enabled": true,
+              "targetType": "node:node_bcd9b081-bfd2-7ac7-390d-449d29379889",
+              "expression": "count(of \"has input\") != 3",
+              "outcome": {
+                "kind": "issue",
+                "severity": "error",
+                "message": "A 2 of 3 gate needs exactly three inputs; its probability is not right."
+              }
+            },
+            {
+              "id": "rule_ft_inputs",
+              "name": "Every fault has inputs",
+              "enabled": true,
+              "targetType": "node:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "expression": "none of \"has input\"",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "Nothing leads to this fault yet, so it has no probability."
+              }
+            },
+            {
+              "id": "rule_ft_allowed",
+              "name": "No fault is more probable than allowed",
+              "enabled": true,
+              "targetType": "node:node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "expression": "[allowed probability] is set and [probability] > [allowed probability]",
+              "outcome": {
+                "kind": "issue",
+                "severity": "error",
+                "message": "It is more probable than allowed."
+              }
+            },
+            {
+              "id": "rule_ft_data",
+              "name": "Every basic event has the numbers for its probability",
+              "enabled": true,
+              "targetType": "node:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+              "expression": "([probability from] = \"given\" and [given probability] is not set) or ([probability from] != \"given\" and [failure rate] is not set) or ([probability from] = \"repair\" and [repair time] is not set) or (([probability from] = \"mission time\" or [probability from] = \"proof tests\") and [time] is not set)",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "A number that its probability is worked out from is missing."
+              }
+            },
+            {
+              "id": "rule_ft_placed",
+              "name": "Every basic event is in the tree",
+              "enabled": true,
+              "targetType": "node:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+              "expression": "none of incoming \"has input\"",
+              "outcome": {
+                "kind": "issue",
+                "severity": "warning",
+                "message": "No fault has this basic event as an input."
+              }
+            },
+            {
+              "id": "rule_ft_single",
+              "name": "A single failure that causes the top event",
+              "enabled": true,
+              "targetType": "node:node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+              "expression": "[single failure] = \"yes\"",
+              "outcome": {
+                "kind": "tag",
+                "label": "Alone enough",
+                "color": "#d97706"
+              }
+            },
+            {
+              "id": "rule_ft_occurred",
+              "name": "An event that has occurred, or is triggered",
+              "enabled": true,
+              "targetType": "node:node_3f413b8d-e74a-58a2-c58f-19e3cf7d721f",
+              "expression": "[occurred] = \"yes\"",
+              "outcome": {
+                "kind": "tag",
+                "label": "Occurred",
+                "color": "#dc2626"
+              }
+            }
+          ],
+          "nodes": [
+            {
+              "id": "node_3f413b8d-e74a-58a2-c58f-19e3cf7d721f",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "Radio",
+                "type": "Event",
+                "color": "#64748b",
+                "abstract": true,
+                "label": "Fault tree event",
+                "description": "Anything that can go wrong in the tree. Use one of its two kinds: a fault, or a basic event."
+              },
+              "position": {
+                "x": 450,
+                "y": 0
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "TriangleAlert",
+                "type": "Event",
+                "color": "#dc2626",
+                "abstract": true,
+                "label": "Fault",
+                "description": "The top event, or a fault on the way to it. Use one of its three gates, which say how its inputs cause it.",
+                "attributes": [
+                  {
+                    "id": "attr-occurred",
+                    "name": "occurred",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "Whether the events that are marked as occurred trigger it, through its gate",
+                    "formula": "if(count(of \"has input\" where [occurred] = \"yes\") >= if(type = \"AND gate\", max(count(of \"has input\"), 1), if(type = \"2 of 3 gate\", 2, 1)), \"yes\", \"no\")"
+                  },
+                  {
+                    "id": "attr-allowed-probability",
+                    "name": "allowed probability",
+                    "type": "number",
+                    "unit": "",
+                    "value": "",
+                    "description": "The most it may be, for example from a risk assessment; it can stay empty"
+                  },
+                  {
+                    "id": "attr-probability",
+                    "name": "probability",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "From the probabilities of its inputs, which must be independent of each other",
+                    "formula": "if(type = \"AND gate\", if(min([probability] of \"has input\") = 0, 0, exp(sum(ln([probability]) of \"has input\"))), if(type = \"2 of 3 gate\", (sum([probability] of \"has input\") ^ 2 - sum([probability] ^ 2 of \"has input\")) / 2 - (sum([probability] of \"has input\") ^ 3 - 3 * sum([probability] of \"has input\") * sum([probability] ^ 2 of \"has input\") + 2 * sum([probability] ^ 3 of \"has input\")) / 3, if(max([probability] of \"has input\") = 1, 1, if(sum([probability] of \"has input\") < 0.000001, sum([probability] of \"has input\"), 1 - exp(sum(ln(1 - [probability]) of \"has input\"))))))"
+                  },
+                  {
+                    "id": "attr-contribution",
+                    "name": "contribution",
+                    "type": "related",
+                    "unit": "%",
+                    "value": "",
+                    "description": "Share of the top event's probability that goes away if this never happens",
+                    "formula": "ifempty(max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\"), 100)"
+                  },
+                  {
+                    "id": "attr-single-failure",
+                    "name": "single failure",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "Whether it causes the top event alone; yes for the top event itself",
+                    "formula": "if(count(of incoming \"has input\") = 0 or count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                  },
+                  {
+                    "id": "attr-top-event",
+                    "name": "top event",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "The event at the top of its tree",
+                    "formula": "if(count(of incoming \"has input\") = 0, own name, only([top event] of incoming \"has input\"))"
+                  },
+                  {
+                    "id": "attr-repeated-events",
+                    "name": "repeated events",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How often a basic event below comes in by one more way; above 0 the probability is not right",
+                    "formula": "[ways in] - count(along \"has input\" where type = \"Basic event\")"
+                  },
+                  {
+                    "id": "attr-ways-in",
+                    "name": "ways in",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "How many ways lead down to basic events",
+                    "formula": "sum([ways in] of \"has input\")"
+                  },
+                  {
+                    "id": "attr-input-sum",
+                    "name": "input sum",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "The probabilities of its inputs added up, for the contribution under a 2 of 3 gate",
+                    "formula": "sum([probability] of \"has input\")"
+                  },
+                  {
+                    "id": "attr-input-squares",
+                    "name": "input squares",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "Their squares added up, for the same",
+                    "formula": "sum([probability] ^ 2 of \"has input\")"
+                  }
+                ]
+              },
+              "position": {
+                "x": 100,
+                "y": 300
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_6dcb459e-7952-06d3-2191-54b230ab3f7b",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "custom:ftandgate",
+                "type": "Event",
+                "color": "#dc2626",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "AND gate",
+                "description": "A fault that happens when all of its inputs do."
+              },
+              "position": {
+                "x": -220,
+                "y": 560
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "custom:ftorgate",
+                "type": "Event",
+                "color": "#dc2626",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "OR gate",
+                "description": "A fault that happens when any of its inputs does."
+              },
+              "position": {
+                "x": 100,
+                "y": 560
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_bcd9b081-bfd2-7ac7-390d-449d29379889",
+              "projectId": 1,
+              "type": "eventdef",
+              "data": {
+                "icon": "custom:ftvotinggate",
+                "type": "Event",
+                "color": "#dc2626",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "2 of 3 gate",
+                "description": "A fault that happens when at least two of its three inputs do, as with three sensors that vote."
+              },
+              "position": {
+                "x": 420,
+                "y": 560
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+              "projectId": 1,
+              "type": "concerndef",
+              "data": {
+                "icon": "custom:ftbasicevent",
+                "type": "Concern",
+                "color": "#d97706",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "Basic event",
+                "description": "A failure that is not taken apart further. Its probability is given, or worked out from a failure rate.",
+                "attributes": [
+                  {
+                    "id": "attr-occurred",
+                    "name": "occurred",
+                    "type": "list",
+                    "unit": "",
+                    "value": "no",
+                    "description": "What if: choose yes to see which faults it triggers; the probabilities stay as they are",
+                    "options": [
+                      "no",
+                      "yes"
+                    ]
+                  },
+                  {
+                    "id": "attr-probability-from",
+                    "name": "probability from",
+                    "type": "list",
+                    "unit": "",
+                    "value": "given",
+                    "description": "Where its probability comes from: given; a failure rate over a mission time; over the time between proof tests, for a failure nobody notices; or over the repair time, for one that is noticed",
+                    "options": [
+                      "given",
+                      "mission time",
+                      "proof tests",
+                      "repair"
+                    ]
+                  },
+                  {
+                    "id": "attr-given-probability",
+                    "name": "given probability",
+                    "type": "number",
+                    "unit": "",
+                    "value": "",
+                    "description": "For given: the probability itself, from 0 to 1"
+                  },
+                  {
+                    "id": "attr-failure-rate",
+                    "name": "failure rate",
+                    "type": "number",
+                    "unit": "1/h",
+                    "value": "",
+                    "description": "For the other three: failures per hour"
+                  },
+                  {
+                    "id": "attr-time",
+                    "name": "time",
+                    "type": "number",
+                    "unit": "h",
+                    "value": "",
+                    "description": "For mission time its length, for proof tests the time from one to the next"
+                  },
+                  {
+                    "id": "attr-repair-time",
+                    "name": "repair time",
+                    "type": "number",
+                    "unit": "h",
+                    "value": "",
+                    "description": "For repair and proof tests: mean time to repair it once it is found"
+                  },
+                  {
+                    "id": "attr-probability",
+                    "name": "probability",
+                    "type": "derived",
+                    "unit": "",
+                    "value": "",
+                    "description": "Given, or worked out from the failure rate; for proof tests the mean over the time between two",
+                    "formula": "if([probability from] = \"given\", [given probability], if([probability from] = \"mission time\", if([failure rate] * [time] < 0.000001, [failure rate] * [time], 1 - exp(-[failure rate] * [time])), if([probability from] = \"proof tests\", if([failure rate] * [time] < 0.0001, [failure rate] * [time] / 2, 1 - (1 - exp(-[failure rate] * [time])) / ([failure rate] * [time])) + [failure rate] * ifempty([repair time], 0), [failure rate] * [repair time] / (1 + [failure rate] * [repair time]))))"
+                  },
+                  {
+                    "id": "attr-contribution",
+                    "name": "contribution",
+                    "type": "related",
+                    "unit": "%",
+                    "value": "",
+                    "description": "Share of the top event's probability that goes away if this never happens",
+                    "formula": "max([contribution] * if(type = \"AND gate\", 1, if(type = \"2 of 3 gate\", ([input sum] - own [probability]) - (([input sum] - own [probability]) ^ 2 - ([input squares] - own [probability] ^ 2)), (1 - [probability]) / (1 - own [probability])) * own [probability] / [probability]) of incoming \"has input\")"
+                  },
+                  {
+                    "id": "attr-single-failure",
+                    "name": "single failure",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "Whether it causes the top event alone",
+                    "formula": "if(count(of incoming \"has input\" where type = \"OR gate\" and [single failure] = \"yes\") > 0, \"yes\", \"no\")"
+                  },
+                  {
+                    "id": "attr-top-event",
+                    "name": "top event",
+                    "type": "related",
+                    "unit": "",
+                    "value": "",
+                    "description": "The event at the top of its tree",
+                    "formula": "only([top event] of incoming \"has input\")"
+                  },
+                  {
+                    "id": "attr-ways-in",
+                    "name": "ways in",
+                    "type": "derived",
+                    "unit": "",
+                    "value": "",
+                    "description": "Always 1: the faults above add up the ways that lead down to basic events",
+                    "formula": "1"
+                  }
+                ]
+              },
+              "position": {
+                "x": 800,
+                "y": 300
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_aecc51e7-5131-7167-9e87-e9a3b0c6d068",
+              "projectId": 1,
+              "type": "concerndef",
+              "data": {
+                "icon": "custom:ftundeveloped",
+                "type": "Concern",
+                "color": "#d97706",
+                "shape": "symbol-under-name",
+                "showTypeLabel": false,
+                "label": "Undeveloped event",
+                "description": "A failure that could be taken apart further but is not, because it matters little or too little is known. Calculated like a basic event."
+              },
+              "position": {
+                "x": 800,
+                "y": 560
+              },
+              "parentId": null
+            },
+            {
+              "id": "node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+              "projectId": 1,
+              "type": "partdef",
+              "data": {
+                "icon": "Boxes",
+                "type": "Object",
+                "color": "#0891b2",
+                "label": "Component",
+                "description": "The part of the system whose failure a basic event is.",
+                "attributes": [
+                  {
+                    "id": "attr-largest-contribution",
+                    "name": "largest contribution",
+                    "type": "related",
+                    "unit": "%",
+                    "value": "",
+                    "description": "The contribution of its most important failure",
+                    "formula": "max([contribution] of \"can fail by\")"
+                  }
+                ]
+              },
+              "position": {
+                "x": 1160,
+                "y": 300
+              },
+              "parentId": null
+            }
+          ],
+          "edges": [
+            {
+              "id": "edge_3dd3314b-182a-11b8-a785-a0bd4d310988",
+              "source": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "target": "node_3f413b8d-e74a-58a2-c58f-19e3cf7d721f",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "left",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_0af6cf00-be6c-5dbe-0d99-bf8730591496",
+              "source": "node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+              "target": "node_3f413b8d-e74a-58a2-c58f-19e3cf7d721f",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "right",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_529e3dc4-8415-0f73-7240-69835bedc7de",
+              "source": "node_6dcb459e-7952-06d3-2191-54b230ab3f7b",
+              "target": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_b2191230-34aa-83b8-621c-c82b4952f651",
+              "source": "node_4615a603-11ec-bb3c-6984-a9accf4c3b1d",
+              "target": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_535b6e56-f2c9-6b95-251a-9eaa017af0fb",
+              "source": "node_bcd9b081-bfd2-7ac7-390d-449d29379889",
+              "target": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_7e265f34-d2c4-e647-c32b-77e15b64c92f",
+              "source": "node_aecc51e7-5131-7167-9e87-e9a3b0c6d068",
+              "target": "node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+              "edgeType": "generalization",
+              "sourceHandle": "top",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "generalization"
+              }
+            },
+            {
+              "id": "edge_89270ce2-3c14-f781-5f24-86c873f758c2",
+              "source": "node_d8af2ee5-947a-eb77-a873-40c7c464989d",
+              "target": "node_3f413b8d-e74a-58a2-c58f-19e3cf7d721f",
+              "edgeType": "association",
+              "sourceHandle": "right",
+              "targetHandle": "bottom",
+              "data": {
+                "edgeType": "association",
+                "label": "has input",
+                "notation": {
+                  "target": "none",
+                  "hideName": true
+                }
+              }
+            },
+            {
+              "id": "edge_e99e9f56-1b30-5681-700a-eb7e5a4357c4",
+              "source": "node_9ada86dc-3ecc-31a6-c9c5-bd4502ab8b2d",
+              "target": "node_e75e9fb1-c6cc-14be-617d-ceec94311715",
+              "edgeType": "association",
+              "sourceHandle": "left",
+              "targetHandle": "right",
+              "data": {
+                "edgeType": "association",
+                "label": "can fail by",
+                "notation": {
+                  "line": "dashed",
+                  "target": "none"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "patterns": []
+    }
+  ]
+}

@@ -3,7 +3,10 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { z } from "zod";
+import type { ElementStyle } from "../../shared/element-style";
+import type { LineNotation } from "../../shared/line-notation";
 import type { sheetSchema } from "../../shared/sheets";
+import { symbolIconName, type ProjectSymbol } from "../../shared/symbols";
 
 /*
  * Helpers for writing the metamodel library (server/templates/library/): each
@@ -45,7 +48,21 @@ export interface TypeDef {
   description: string;
   position: { x: number; y: number };
   attributes: Attribute[];
+  /** Only there for other types to specialize: a model cannot use it. */
+  abstract?: true;
+  /** How its elements are drawn, where the plain card is not the method's own notation. */
+  style?: Pick<ElementStyle, "shape" | "fill" | "borderStyle" | "borderWidth" | "showTypeLabel">;
 }
+
+/** A symbol of the method's notation, drawn in the type's colour; a type uses it as its icon: `symbolIconName(id)`. */
+export const notationSymbol = (id: string, name: string, paths: string): ProjectSymbol => ({
+  id,
+  name,
+  kind: "svg",
+  data: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`,
+  followColour: true,
+});
+export { symbolIconName };
 
 export interface RelationDef {
   label: string;
@@ -55,6 +72,10 @@ export interface RelationDef {
   sourceHandle?: string;
   targetHandle?: string;
   attributes?: Attribute[];
+  /** How its line is drawn, where a solid line with an arrow head and its name is not the method's own notation. */
+  notation?: LineNotation;
+  strokeColor?: string;
+  strokeWidth?: number;
 }
 
 export interface RuleDef {
@@ -93,7 +114,7 @@ export interface LibraryDef {
   name: string;
   description: string;
   version: number;
-  metamodel: { name: string; description: string; types: TypeDef[]; relations: RelationDef[]; rules: RuleDef[]; sheets?: SheetDef[] };
+  metamodel: { name: string; description: string; types: TypeDef[]; relations: RelationDef[]; rules: RuleDef[]; sheets?: SheetDef[]; symbols?: ProjectSymbol[] };
   example: { name: string; description: string };
 }
 
@@ -134,6 +155,15 @@ export class ExampleDiagram {
     node.data.attributes = [...(node.data.attributes as Attribute[]), ...more];
   }
 
+  /** The attributes of a type with those of the types it specializes, which come first. */
+  private attributesOf(typeName: string): Attribute[] {
+    const own = this.library.metamodel.types.find((candidate) => candidate.name === typeName)?.attributes ?? [];
+    const inherited = this.library.metamodel.relations
+      .filter((relation) => relation.edgeType === "generalization" && relation.source === typeName)
+      .flatMap((relation) => this.attributesOf(relation.target));
+    return [...inherited.filter(({ name }) => !own.some((attribute) => attribute.name === name)), ...own];
+  }
+
   /** An element of the same type and name is the same element. */
   element(typeName: string, name: string, values: Record<string, string>, position: { x: number; y: number }, description = "") {
     const type = this.library.metamodel.types.find((candidate) => candidate.name === typeName);
@@ -141,7 +171,8 @@ export class ExampleDiagram {
     const id = this.ids.idOf("node", `element:${typeName}:${name}`);
     const existing = this.nodes.get(id);
     if (existing) return existing;
-    const unknown = Object.keys(values).filter((key) => !type.attributes.some((definition) => definition.name === key));
+    const attributes = this.attributesOf(typeName);
+    const unknown = Object.keys(values).filter((key) => !attributes.some((definition) => definition.name === key));
     if (unknown.length > 0) throw new Error(`${this.library.id}: ${typeName} has no ${unknown.join(", ")}`);
     const node: FileNode = {
       id,
@@ -154,8 +185,9 @@ export class ExampleDiagram {
         label: name,
         typeId: `mm:${MM}:${this.ids.typeId(type.name)}`,
         ...(description ? { description } : {}),
+        ...type.style,
         inheritStyle: true,
-        attributes: type.attributes.map((definition) => ({ ...definition, value: values[definition.name] ?? definition.value })),
+        attributes: attributes.map((definition) => ({ ...definition, value: values[definition.name] ?? definition.value })),
       },
       position,
       parentId: null,
@@ -236,6 +268,7 @@ export function libraryFile(library: LibraryDef, exampleViews: ReturnType<Exampl
           projectType: "metamodel",
           referencedMetamodels: [],
           metamodelSetup: null,
+          ...(metamodel.symbols ? { symbols: metamodel.symbols } : {}),
           ...(metamodel.sheets ? { sheets: metamodel.sheets } : {}),
         },
         views: [
@@ -258,6 +291,8 @@ export function libraryFile(library: LibraryDef, exampleViews: ReturnType<Exampl
                 icon: type.icon,
                 type: type.kind,
                 color: type.color,
+                ...type.style,
+                ...(type.abstract ? { abstract: true } : {}),
                 label: type.name,
                 description: type.description,
                 ...(type.attributes.length > 0 ? { attributes: type.attributes } : {}),
@@ -278,6 +313,9 @@ export function libraryFile(library: LibraryDef, exampleViews: ReturnType<Exampl
                 data: {
                   edgeType,
                   ...(edgeType === "generalization" ? {} : { label: relation.label }),
+                  ...(relation.notation ? { notation: relation.notation } : {}),
+                  ...(relation.strokeColor ? { strokeColor: relation.strokeColor } : {}),
+                  ...(relation.strokeWidth ? { strokeWidth: relation.strokeWidth } : {}),
                   ...(attributes.length > 0 ? { attributes } : {}),
                 },
               };

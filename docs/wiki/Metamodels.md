@@ -50,6 +50,8 @@ Double-click a type to edit it:
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
   models that use the metamodel show it. SVGs up to 20 kB are kept as drawings; other images are scaled to 64 px.
+  For the notation of a method, the shape **Symbol** draws the elements as their icon, large and without a card, with
+  the name under it; **Name over symbol** puts the name in a box above it, as in a fault tree.
 - **Abstract:** models use the types that specialize this type, never the type itself. The palette
   lists it but does not place it, and Validate reports an element that has it as its type.
 
@@ -456,7 +458,16 @@ names**), for example *whole* and *parts*: what each end is called, seen from th
 [Ecore export](Import-and-Export) names its references after them.
 
 On its **Styling** tab it gets a colour and a thickness, and the lines that models draw from it look the
-same, unless a line is given its own. Dashes and arrow heads follow from the kind of relationship.
+same, unless a line is given its own. There it also gets its notation, which the models always follow:
+
+- **Line:** solid, dashed or dotted.
+- **Source end** and **Target end:** nothing, an open or filled arrow, a hollow triangle, a hollow or filled
+  diamond, a hollow or filled circle, or a slash.
+- **Name on the lines of models:** turn it off where the line alone says what it is, as in a fault tree. Models then
+  show the name when a line is pointed at or selected. A line that was given another name keeps showing it, and
+  a multiplicity or quantity stays. The metamodel itself always shows the names.
+
+Without a choice, dashes and ends follow from the kind of relationship.
 
 Validate checks the multiplicity for the elements of the open diagram, counting their
 relationships in all of the model's diagrams (a relationship drawn in two diagrams counts once).

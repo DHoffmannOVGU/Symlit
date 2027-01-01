@@ -10,6 +10,7 @@ import {
   magicRelationTypeCatalog,
   type MagicRelationType,
 } from "@shared/metamodel-setup";
+import { readLineNotation, type LineEnd, type LineNotation } from "@shared/line-notation";
 import { linePaint } from "@/lib/element-colors";
 import type { AnchorSide, CustomEdgeData, EdgeAnchor } from "../types";
 
@@ -30,6 +31,17 @@ export const RELATION_MARKER_IDS = {
   composition: "composition-diamond-marker",
   generalization: "generalization-triangle-marker",
 } as const;
+
+/** The ends Symlit draws itself (AggregationMarkerDefs); arrow heads are React Flow's. */
+export type DrawnLineEnd = Exclude<LineEnd, "none" | "arrow" | "arrow-filled">;
+export const LINE_END_MARKER_IDS: Record<DrawnLineEnd, string> = {
+  diamond: RELATION_MARKER_IDS.aggregation,
+  "diamond-filled": RELATION_MARKER_IDS.composition,
+  triangle: RELATION_MARKER_IDS.generalization,
+  circle: "circle-marker",
+  "circle-filled": "circle-filled-marker",
+  slash: "slash-marker",
+};
 
 export type RelationMarker =
   | "none"
@@ -61,15 +73,19 @@ export const getEdgeSemanticDefaults = (
   };
 };
 
-export const getEdgeMarkerOverrides = (edgeType?: string) => {
+/** The ends drawn by Symlit's own markers. An end that is undefined here has React Flow's arrow head, or none. */
+export const getEdgeMarkerOverrides = (edgeType?: string, notation?: LineNotation) => {
   const semantics = getRelationSemantics(edgeType);
   const markerUrl = (marker: RelationMarker) =>
     marker === "none"
       ? undefined
       : `url(#${RELATION_MARKER_IDS[marker]})`;
+  const endUrl = (end: LineEnd) => (end in LINE_END_MARKER_IDS ? `url(#${LINE_END_MARKER_IDS[end as DrawnLineEnd]})` : undefined);
   return {
-    markerStart: markerUrl(semantics.sourceMarker),
-    markerEnd: markerUrl(semantics.targetMarker === "generalization" ? "generalization" : "none"),
+    markerStart: notation?.source ? endUrl(notation.source) : markerUrl(semantics.sourceMarker),
+    markerEnd: notation?.target
+      ? endUrl(notation.target)
+      : markerUrl(semantics.targetMarker === "generalization" ? "generalization" : "none"),
   };
 };
 
@@ -256,6 +272,12 @@ export const getPathFunctionForAnchors = (
   return getPathFunction(pathType);
 };
 
+/** The dashes of a line: as its notation says, else its own. */
+export const drawnLineStyle = (data?: CustomEdgeData) => getLineStyle(data?.notation?.line ?? data?.lineStyle);
+
+const arrowOf = (end: LineEnd): CustomEdgeData["targetArrow"] =>
+  end === "arrow" ? "arrow" : end === "arrow-filled" ? "arrowclosed" : "none";
+
 const getArrowMarker = (
   arrow: CustomEdgeData["sourceArrow"] | CustomEdgeData["targetArrow"] | undefined,
   color?: string,
@@ -285,14 +307,17 @@ export const getEdgeMarkers = (data?: CustomEdgeData) => {
   const normalized = normalizeEdgeData(data);
   const markerColor = linePaint(normalized.strokeColor) ?? DEFAULT_EDGE_STROKE_COLOR;
   const markerStrokeWidth = normalized.strokeWidth ?? 2;
-  const relationMarkers = getEdgeMarkerOverrides(normalized.edgeType);
+  const notation = readLineNotation(normalized);
+  const relationMarkers = getEdgeMarkerOverrides(normalized.edgeType, notation);
+  const sourceArrow = notation?.source ? arrowOf(notation.source) : normalized.sourceArrow;
+  const targetArrow = notation?.target ? arrowOf(notation.target) : normalized.targetArrow;
   return {
     data: normalized,
     markerStart:
       relationMarkers.markerStart ??
-      getArrowMarker(normalized.sourceArrow, markerColor, markerStrokeWidth),
+      getArrowMarker(sourceArrow, markerColor, markerStrokeWidth),
     markerEnd:
       relationMarkers.markerEnd ??
-      getArrowMarker(normalized.targetArrow, markerColor, markerStrokeWidth),
+      getArrowMarker(targetArrow, markerColor, markerStrokeWidth),
   };
 };

@@ -19,7 +19,12 @@ export type BorderStyle = (typeof borderStyles)[number];
 export const borderWidths = [1, 2, 3, 4] as const;
 export type BorderWidth = (typeof borderWidths)[number];
 
-export const elementShapes = ["square", "rounded", "pill"] as const;
+/**
+ * The outline of the card; or, for the notation of a method, no card at all:
+ * the element is its icon, drawn large, with the name under it (`symbol`), or
+ * the name in a box over it (`symbol-under-name`, as in a fault tree).
+ */
+export const elementShapes = ["square", "rounded", "pill", "symbol", "symbol-under-name"] as const;
 export type ElementShape = (typeof elementShapes)[number];
 
 export const elementFills = ["plain", "tint", "solid"] as const;

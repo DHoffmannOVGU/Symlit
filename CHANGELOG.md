@@ -24,6 +24,20 @@
 - **Units in rules** (#641): a rule's number can have its unit, `[suction] > 125 mmHg`, in the text and in the
   lists, and is converted to the unit of each value. A number without one, compared with values in several units,
   is named in the rules panel and by Validate instead of passing with a green tick.
+- **Fault tree in the metamodel library**: faults joined by AND, OR and 2 of 3 gates down to basic events, as in a
+  fault tree analysis (IEC 61025). A basic event's probability is given or follows from a failure rate with a mission
+  time, proof tests or repair. Calculated are every probability, what each event contributes to the top event and
+  which single failures are enough to cause it; a sheet ranks what to improve first. Validate names a gate that a
+  basic event reaches by two ways, where the calculation would not be right. Events can be marked as occurred: what
+  they trigger through the gates is tagged, up to the top event. It is drawn in the usual notation, with
+  the gates' symbols, circles and diamonds.
+- **Elements drawn as symbols**: two more shapes on the Styling tab, **Symbol** (the icon large, without a card, the
+  name under it) and **Name over symbol**, so that a metamodel can bring the notation of its method.
+- **A metamodel draws its relationships in its method's notation** (#680): on the Styling tab of a metamodel's
+  relationship, the line is solid, dashed or dotted, each end has an arrow, triangle, diamond, circle, slash or
+  nothing, and its name can be left off the lines of models, which show it when a line is pointed at or selected.
+  Every model follows it, and Auto layout keeps no room for names that are not shown. The fault tree in the library
+  has plain lines now. Existing relationships look as before.
 - **Guided tutorials outside the app**: *Will it all fit on the trailer?* leads from an empty project to a
   model that adds up a load and reports when it is too much. The wiki page and its pictures are written by a
   browser test (`npm run guides`), so a tutorial that no longer matches the app fails CI. The same test films it
@@ -66,6 +80,12 @@
 - **A pattern asks for a value on each insert** (#379): a word in braces, such as `{level}`, is asked for when the
   pattern is inserted and goes into names, values (`[level] = {level}`) and counts (`{apartments}` under **Repeat**).
   **Update from pattern** remembers the answers. API: `values` on instantiate, `blanks` in the pattern list.
+- **Make a type of elements made by hand** (#657): **Make a type of this…** in an element's panel, or **Make a type of
+  these…** under the table, makes a type with the element's attributes, in a new metamodel or one the model uses, and
+  gives it to the element and the others like it. Values, looks and relationships stay, and undo takes it back.
+  Columns to fill for elements without a type now also show for those added with **Add element**, which they did not.
+- **Pasted rows fill the values for each entry of a list** (#665): a heading such as `content for Protein`, or `Protein`
+  alone when one attribute has it, goes to that entry. Before, these columns were left out without a word.
 - **Charts in a sheet** (#281): a column of a sheet can be drawn above the table, as a line or as bars, over the rows in
   their order. Columns of one unit share a chart. Saved with the sheet as an optional field (`chart`).
 - **A relationship can be moved to another element** (#658): drag the end of a selected line onto it. Label, values and look
@@ -604,6 +624,10 @@
   available under Apache-2.0.
 
 ### Fixed
+- **A metamodel's rules are not checked on its own types** (#678): Validate in a metamodel reported rules that its
+  types "broke", though a type has no values and no relationships of its own. The rules are checked in the models that
+  use the metamodel; in the metamodel, Validate names only a rule that looks at a type, an attribute (inherited ones
+  count) or a relationship that does not exist. Types no longer carry the rules' tags and warnings either.
 - **Large diagrams and files**: Symlit goes on answering while it lays out a diagram. A layout that takes longer than
   10 seconds is given up with a message, and an import leaves such a diagram in rows. Ecore and XMI files with many
   copies of one relationship are read sooner. Files with very long names repeated very often, patterns whose copies

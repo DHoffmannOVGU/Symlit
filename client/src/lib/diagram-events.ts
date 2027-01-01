@@ -67,6 +67,8 @@ export interface DiagramEventMap {
   "diagram-leave-request": DiagramLeaveRequestDetail;
   "diagram-node-action-request": DiagramNodeActionRequestDetail;
   "diagram-edge-action-request": DiagramEdgeActionRequestDetail;
+  /** Asks for a type made of this element, which has none (#657). */
+  "make-type-request": { viewId: number; nodeId: string };
   "selected-node-changed": SelectedNodeChangedDetail;
   "insert-node-into-view": InsertNodeIntoViewDetail;
   "insert-pattern-into-view": InsertPatternIntoViewDetail;
