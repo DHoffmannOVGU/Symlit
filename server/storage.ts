@@ -92,7 +92,7 @@ export interface IStorage {
     viewId: number,
     nodeId: string,
     position: { x: number; y: number },
-  ): Promise<void>;
+  ): ReturnType<typeof insertNodeIntoViewService>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -295,7 +295,7 @@ export class DatabaseStorage implements IStorage {
     viewId: number,
     nodeId: string,
     position: { x: number; y: number },
-  ): Promise<void> {
+  ): ReturnType<typeof insertNodeIntoViewService> {
     return insertNodeIntoViewService(viewId, nodeId, position);
   }
 }

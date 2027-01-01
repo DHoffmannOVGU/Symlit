@@ -105,7 +105,7 @@ the table with its reason, instead of leaving an unexplained empty cell.
 or in the first one that shows it; there its values are changed. The elements named above the table as left out
 open in the same way.
 
-Limits for now: the sheet reads the model as saved (save the diagram first); values are changed in the
+Limits for now: the sheet reads the model as saved, which follows a change within a moment; values are changed in the
 elements, not in the table; a cause shared by two failure modes has one occurrence value for both.
 
 ## Ecore and XMI

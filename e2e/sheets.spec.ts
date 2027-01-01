@@ -150,19 +150,11 @@ test("a click on a sheet's cell opens its element, in the diagram that shows it 
   await expect(panel).toHaveCount(0);
   expect(page.url()).toBe(address);
 
-  // In another one. A change that is not saved is asked about first, and staying opens nothing.
+  // In another one. A change made just now is saved on the way, without a question.
   await page.locator(".react-flow__node", { hasText: "Fire" }).click();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByTestId("diagram-save-status")).toContainText("Unsaved changes");
-  const toSmoke = async () => {
-    await page.getByTestId("button-sheets").click();
-    await table.getByRole("button", { name: "Smoke" }).press("Enter");
-  };
-  await toSmoke();
-  await page.getByRole("button", { name: "Stay", exact: false }).or(page.getByRole("button", { name: "Cancel", exact: true })).first().click();
-  await expect(panel).toHaveCount(0);
-  await toSmoke();
-  await page.getByRole("button", { name: /save and leave/i }).click();
+  await page.getByTestId("button-sheets").click();
+  await table.getByRole("button", { name: "Smoke" }).press("Enter");
   await expect(label).toHaveValue("Smoke");
   expect(page.url()).not.toBe(address);
 

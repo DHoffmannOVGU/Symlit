@@ -1,4 +1,5 @@
 import type { Edge, FitViewOptions, Node } from "@xyflow/react";
+import { shownElements, shownLines, type Folding } from "@shared/interfaces";
 import { nodeSize } from "./node-size";
 
 /** Fitting never zooms in beyond 100%: a diagram with few elements keeps its real size. */
@@ -98,7 +99,9 @@ function isLargerThanAnyFit(nodes: Node[] | undefined, canvas: HTMLElement | nul
  * the canvas (the toolbar, the tutorial coach, Validate's list) are kept clear: the side they cover gets
  * extra padding, so elements are not fitted underneath them.
  */
-export function canvasFitOptions(duration?: number, diagram?: { nodes: Node[]; edges: Edge[] }): FitViewOptions {
+export function canvasFitOptions(duration?: number, whole?: { nodes: Node[]; edges: Edge[]; folding?: Folding }): FitViewOptions {
+  // Interfaces folded into their part are not drawn: where they would be does not matter.
+  const diagram = whole?.folding ? { nodes: shownElements(whole.nodes, whole.folding), edges: shownLines(whole.edges, whole.folding) } : whole;
   const canvas = typeof document === "undefined" ? null : document.querySelector<HTMLElement>(".react-flow");
   // React Flow fits the elements. Routes that run outside them get the room as padding.
   const beyond = diagram && canvas ? routesBeyondElements(diagram.nodes, diagram.edges, canvas.getBoundingClientRect()) : NONE;

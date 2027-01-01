@@ -1,5 +1,4 @@
-import { useCallback, useMemo } from "react";
-import { emitTutorialSignal } from "@/lib/tutorial-signals";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isSaveConflict, useSyncFlow, type InsertFlowEdge, type InsertFlowNode } from "@/hooks/use-flow";
 import { flowSyncInputSchema } from "@shared/routes";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
@@ -16,36 +15,55 @@ export function useDiagramSaving() {
   const savedSignature = useDiagramStore((state) => state.savedSignature);
   const setSavedSignature = useDiagramStore((state) => state.setSavedSignature);
 
-  /**
-   * Saves the diagram. The save names the revision it is based on; when the
-   * stored diagram changed in the meantime it is refused and the conflict
-   * dialog opens. `overwrite` saves regardless; `quiet` (automatic saves)
-   * shows no toast.
-   */
-  const saveAsync = useCallback(
-    async (options: { overwrite?: boolean; quiet?: boolean } = {}) => {
-      const { nodes: current, edges: currentEdges, revision, setRevision, setSaveConflict } =
+  const [lastSaveFailed, setLastSaveFailed] = useState(false);
+  const openViewId = useRef(viewId);
+  useEffect(() => {
+    openViewId.current = viewId;
+    setLastSaveFailed(false);
+  }, [viewId]);
+
+  const saveNow = useCallback(
+    async (options: { overwrite?: boolean }) => {
+      const { nodes: current, edges: currentEdges, revision, savedSignature: saved, setRevision, setSaveConflict } =
         diagramStore.getState();
+      // Another diagram was opened meanwhile: what is on the canvas is not this one's.
+      if (openViewId.current !== viewId) return;
       const payload = toSavePayload(current, currentEdges, projectType);
+      const signature = diagramSignature(payload.nodes, payload.edges, projectType);
+      if (!options.overwrite && (saved === "" || signature === saved)) return;
+      setLastSaveFailed(false);
       try {
         const result = await syncMutation.mutateAsync({
           viewId,
           ...payload,
           baseRevision: options.overwrite ? undefined : (revision ?? undefined),
-          quiet: options.quiet,
         });
         setRevision(result?.revision ?? null);
         setSaveConflict(false);
       } catch (error) {
         if (isSaveConflict(error)) setSaveConflict(true);
+        setLastSaveFailed(true);
         throw error;
       }
-      setSavedSignature(diagramSignature(payload.nodes, payload.edges, projectType));
-      // Reported once the save went through, whichever way it was started
-      // (the button, Ctrl+S, automatic saving, "Save and leave").
-      emitTutorialSignal("saved");
+      setSavedSignature(signature);
     },
     [diagramStore, projectType, setSavedSignature, syncMutation, viewId],
+  );
+
+  /**
+   * Saves the diagram if it has changes. The save names the revision it is based
+   * on; when the stored diagram changed in the meantime it is refused and the
+   * conflict dialog opens. `overwrite` saves regardless. Saves run one after the
+   * other: two at once would be based on the same revision, and the second refused.
+   */
+  const lastSave = useRef<Promise<void>>(Promise.resolve());
+  const saveAsync = useCallback(
+    (options: { overwrite?: boolean } = {}) => {
+      const save = lastSave.current.catch(() => undefined).then(() => saveNow(options));
+      lastSave.current = save;
+      return save;
+    },
+    [saveNow],
   );
 
   /** Saves without waiting (errors are reported by the mutation's toast). */
@@ -70,5 +88,14 @@ export function useDiagramSaving() {
   const currentSignature = useMemo(() => diagramSignature(nodes, edges, projectType), [nodes, edges, projectType]);
   const isDirty = savedSignature !== "" && currentSignature !== savedSignature;
 
-  return { save, saveAsync, saveRecovered, isSaving: syncMutation.isPending, isDirty, currentSignature };
+  return {
+    save,
+    saveAsync,
+    saveRecovered,
+    isSaving: syncMutation.isPending,
+    /** The last save did not go through, so the changes are only here. */
+    saveFailed: isDirty && lastSaveFailed,
+    isDirty,
+    currentSignature,
+  };
 }

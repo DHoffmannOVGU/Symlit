@@ -182,7 +182,7 @@ test("in a model, the panel chooses among the metamodel's relationships, and the
   await expect.poll(async () => (await drawn(page)).stroke).toBe(RED);
   expect((await drawn(page)).strokeWidth).toBe("4");
   // Drawn only: opening the model changes nothing in it.
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 
   await openRelationship(page);
   const panel = page.getByTestId("edge-attribute-panel");
@@ -480,7 +480,7 @@ test("a metamodel gives a relationship its line, ends and no name; models draw i
   await expect(card(page, "Shop")).toBeVisible();
   await expect.poll(() => drawn(page)).toMatchObject(notation);
   await expect(name).toHaveCount(0);
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
   const middle = (await line(page).boundingBox())!;
   await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2);
   await expect(name).toBeVisible();

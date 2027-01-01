@@ -4,6 +4,7 @@ import { apiCall } from "@/lib/api-client";
 import { deletedTypeConsequence } from "@/lib/type-usage";
 import { DeleteConfirmDialog } from "../dialogs/DeleteConfirmDialog";
 import { useDiagramModel } from "../state/DiagramModelProvider";
+import { withFoldedInterfaces } from "@shared/interfaces";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 
 /**
@@ -15,7 +16,10 @@ export function CanvasDeleteDialog() {
   const pendingDelete = useDiagramStore((state) => state.pendingDelete);
   const cancelDelete = useDiagramStore((state) => state.cancelDelete);
   const confirmDelete = useDiagramStore((state) => state.confirmDelete);
-  const { projectId, projectType } = useDiagramModel();
+  const { projectId, projectType, folding } = useDiagramModel();
+  // The interfaces folded into a part go with it, and the dialog says so.
+  const nodeIds = Array.from(withFoldedInterfaces(pendingDelete?.nodeIds ?? [], folding));
+  const interfaces = nodeIds.length - (pendingDelete?.nodeIds.length ?? 0);
   const { data: usage } = useQuery({
     queryKey: [api.projects.typeUsage.path, projectId],
     queryFn: () => apiCall(api.projects.typeUsage, { params: { id: projectId } }),
@@ -28,11 +32,17 @@ export function CanvasDeleteDialog() {
     <DeleteConfirmDialog
       open={pendingDelete !== null}
       label={pendingDelete?.label}
-      consequence={pendingDelete && usage ? deletedTypeConsequence(pendingDelete.nodeIds, usage) : null}
+      consequence={
+        interfaces > 0
+          ? `${interfaces === 1 ? "The interface" : `The ${interfaces} interfaces`} folded into it ${interfaces === 1 ? "is" : "are"} deleted too.`
+          : pendingDelete && usage
+            ? deletedTypeConsequence(pendingDelete.nodeIds, usage)
+            : null
+      }
       onOpenChange={(open) => {
         if (!open) cancelDelete();
       }}
-      onConfirm={confirmDelete}
+      onConfirm={() => confirmDelete(nodeIds)}
     />
   );
 }

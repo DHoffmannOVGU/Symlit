@@ -5,7 +5,9 @@
  */
 import type { z } from "zod";
 import { applyEdgeLayout } from "@shared/edge-route";
+import { foldingOf, interfaceTypeIds, shownElements, shownLines } from "@shared/interfaces";
 import { nameIsHidden, readLineNotation, type LineNotation } from "@shared/line-notation";
+import { movedTo, type Placement } from "@shared/placement";
 import { metaRelationIdOf, normalizeHandleId, quantityLabel, relationshipQuantity } from "@shared/relationships";
 import { flowSyncInputSchema, type layoutInputSchema, type layoutResponseSchema } from "@shared/routes";
 import { storage } from "../storage";
@@ -44,16 +46,20 @@ const isActiveType = (node: { type?: string | null; data?: unknown }) => {
   return node.type === "actiondef" || node.type === "eventdef" || kind === "Behavior" || kind === "Action" || kind === "Event";
 };
 
+type MetamodelType = { id: string; type?: string | null; data?: unknown };
+
 export interface MetamodelFacts {
-  /** The element types (`mm:<project>:<element>`) that are Behaviors or Events: a flow runs through their elements. */
+  /** Element types (`mm:<project>:<element>`) that are Behaviors or Events: a flow runs through their elements. */
   activeTypes: Set<string>;
+  /** Element types that are interfaces (shared/interfaces.ts). */
+  interfaceTypes: Set<string>;
   /** The relationships whose name models leave off the line, by id. */
   hiddenNames: Map<string, { name: string; notation: LineNotation }>;
 }
 
 /** What a model's metamodels, and the metamodels they build on, say that its layout needs. */
 export async function metamodelFacts(projectId: number): Promise<MetamodelFacts> {
-  const activeTypes = new Set<string>();
+  const types: MetamodelType[] = [];
   const hiddenNames: MetamodelFacts["hiddenNames"] = new Map();
   const project = await storage.getProject(projectId);
   const queue = [...(((project?.referencedMetamodels as number[] | null) ?? []))];
@@ -68,9 +74,8 @@ export async function metamodelFacts(projectId: number): Promise<MetamodelFacts>
     for (const view of await storage.getViews(metamodelId)) {
       const flow = await storage.getFlow(view.id);
       for (const node of flow.nodes) {
-        if (!isActiveType(node)) continue;
         const owner = (node as { projectId?: number | null }).projectId ?? metamodelId;
-        activeTypes.add(`mm:${owner}:${node.id}`);
+        types.push({ id: `mm:${owner}:${node.id}`, type: node.type, data: node.data });
       }
       for (const edge of flow.edges) {
         const { label } = recordOf(edge.data);
@@ -79,7 +84,11 @@ export async function metamodelFacts(projectId: number): Promise<MetamodelFacts>
       }
     }
   }
-  return { activeTypes, hiddenNames };
+  return {
+    activeTypes: new Set(types.filter(isActiveType).map((type) => type.id)),
+    interfaceTypes: interfaceTypeIds(types),
+    hiddenNames,
+  };
 }
 
 /** Supertypes and realized types sit above the types that point at them. */
@@ -93,18 +102,26 @@ const labelOf = (data: Record<string, unknown>, hiddenNames?: MetamodelFacts["hi
   return [label, multiplicity, quantity === undefined ? "" : quantityLabel(quantity)].filter(Boolean).join(" · ") || undefined;
 };
 
-type DiagramNode = { id: string; data?: unknown; position?: { x: number; y: number }; parentId?: string | null; type?: string };
+type DiagramNode = { id: string; data?: unknown; position?: Placement; parentId?: string | null; type?: string };
 type DiagramEdge = { id: string; source: string; target: string; edgeType?: string | null; data?: unknown };
 
-/** Lays out the given elements and relationships; nothing is read from or written to the store. */
+/**
+ * Lays out the given elements and relationships; nothing is read from or
+ * written to the store. Interfaces folded into their part are not drawn, so
+ * they are not placed: their relationships are laid out at the part.
+ */
 export async function layoutDiagram(
-  nodes: DiagramNode[],
-  edges: DiagramEdge[],
+  allNodes: DiagramNode[],
+  allEdges: DiagramEdge[],
   options: {
     direction?: LayoutDirection;
     sizes?: Record<string, Size>;
   } & Partial<MetamodelFacts> = {},
 ): Promise<Omit<LayoutResponse, "saved" | "revision">> {
+  const unfolded = new Set(allNodes.filter((node) => node.position?.unfolded).map((node) => node.id));
+  const folding = foldingOf(allNodes, allEdges, options.interfaceTypes ?? interfaceTypeIds([]), (id) => unfolded.has(id));
+  const nodes = shownElements(allNodes, folding);
+  const edges = shownLines(allEdges, folding);
   // Elements inside another element move with it; they and their relationships are left as they are.
   const top = nodes.filter((node) => !node.parentId);
   const layoutNodes: LayoutNodeInput[] = top.map((node) => {
@@ -171,7 +188,7 @@ export async function layoutView(viewId: number, input: LayoutInput): Promise<La
     nodes: flow.nodes.map((node) => ({
       id: node.id,
       type: node.type,
-      position: positions.get(node.id) ?? node.position,
+      position: movedTo(node.position, positions.get(node.id) ?? node.position),
       data: recordOf(node.data),
       parentId: node.parentId ?? null,
     })),

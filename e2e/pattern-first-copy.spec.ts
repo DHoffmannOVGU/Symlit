@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // Saving a pattern makes the elements it is saved from its first copy
 // (docs/decisions/patterns.md, F1 to F3; #536): one station drawn, one
@@ -54,8 +55,7 @@ test("a change of the pattern reaches the station it was saved from and the one 
   await entry.hover();
   await entry.locator('[data-testid^="button-insert-pattern-"]').click();
   await expect(element(page, "Pump")).toHaveCount(2);
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
 
   const [pattern] = await (await page.request.get(`/api/projects/${project.id}/patterns`)).json();
   const flow = await (await page.request.get(`/api/views/${pattern.id}/flow`)).json();
@@ -157,8 +157,7 @@ test("naming the drawn station names its parts, asks for each copy's name, and n
   await expect(page.getByTestId("text-pattern-copy-preview")).toContainText("Pump South");
   await page.keyboard.press("Enter");
   await expect(element(page, "Pump South")).toBeVisible();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
 
   // A flow meter added in the pattern without {name}: the diagram says so, and one click names it.
   const flow = await (await page.request.get(`/api/views/${pattern.id}/flow`)).json();
@@ -171,8 +170,7 @@ test("naming the drawn station names its parts, asks for each copy's name, and n
   await page.getByTestId("button-add-copy-name").click();
   await expect(element(page, "Flow meter {name}")).toBeVisible();
   await expect(page.getByTestId("hint-parts-without-copy-name")).toBeHidden();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
 
   await page.goto(model);
   await page.getByTestId("button-toolbar-update-from-pattern").click();

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // One attribute with a value for each entry of a list (#473): the list is made on the metamodel, the type's
 // attribute holds a value for each gas, and an element of a model calculates with them gas by gas.
@@ -71,8 +72,7 @@ test("a list of gases on the metamodel gives an attribute a value for each, in t
   await holds(2, "A value for each of Gases");
   await page.getByTestId("button-attribute-done").click();
   await panel.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   // The model's element follows its type, and holds a value for each gas.
   await page.goto(`/project/${project.id}/view/${await viewOf(project.id)}`);
@@ -87,8 +87,7 @@ test("a list of gases on the metamodel gives an attribute a value for each, in t
   await expect(page.getByTestId("input-attr-formula-1")).toHaveValue('[flow] for "H2" + [flow] for "N2"');
   await page.getByTestId("button-attribute-done").click();
   await panel.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   const { elements } = await (await request.get(`/api/projects/${project.id}/graph`)).json();
   const stored = (name: string) => elements[0].attributes.find((attribute: { name: string }) => attribute.name === name);
@@ -101,8 +100,7 @@ test("a list of gases on the metamodel gives an attribute a value for each, in t
   await page.getByTestId("table-attribute-flow for N2").locator("input").fill("60");
   await expect(page.getByTestId("table-attribute-total")).toContainText("150");
   await expect(page.getByTestId("table-attribute-share for H2")).toHaveText("0.6");
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
 
   // A renamed gas is renamed in the formulas; one taken out asks first.
   await page.goto(`/project/${metamodelId}/view/${await viewOf(metamodelId)}`);
@@ -210,8 +208,7 @@ test("a model without a metamodel makes its list where the attribute is, and one
   await open("Lunch");
   await expect(panel.getByTestId("attr-entries-0-fibre")).toHaveText("14");
   await panel.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   await expect(page.getByTestId("button-value-lists")).toBeVisible();
 
   // The server calculates the same, and a project file brings the list along.

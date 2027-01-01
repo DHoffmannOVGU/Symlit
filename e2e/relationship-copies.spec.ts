@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // A relationship drawn in one diagram, between elements another diagram also
 // shows, is marked there and can be shown as the same relationship (#130).
@@ -33,8 +34,7 @@ test("a hidden relationship is marked on its element and shown as a linked copy"
   await badges.first().click();
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   await expect(badges).toHaveCount(0);
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status").getByText("All changes saved")).toBeVisible();
+  await saveDiagram(page);
 
   const stored = (await (await request.get(`/api/views/${second.id}/flow`)).json()).edges;
   expect(stored).toHaveLength(1);

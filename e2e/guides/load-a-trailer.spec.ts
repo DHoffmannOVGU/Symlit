@@ -34,9 +34,8 @@ guide(
     };
     /** Clicks an empty spot, so that pictures show the diagram without the selection's handles. */
     const deselect = () => page.locator(".react-flow__pane").click({ position: { x: 300, y: 590 } });
-    const save = async () => {
-      await g.click(page.getByTestId("button-save-diagram-header"));
-      // The button is disabled while saving, too. "Saved" arriving after Validate would replace its result.
+    /** The diagram saves itself; what comes next needs it stored. */
+    const saved = async () => {
       await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
     };
     const kilograms = async () => {
@@ -171,7 +170,7 @@ guide(
     });
 
     g.section("4. Write the rule", "A trailer is overloaded when its load is above its max load. Symlit can watch for that.");
-    await g.step("Click **Save** at the top right.", save);
+    await saved();
     await g.step("On the left click **Model rules**, then **Add rule**.", async () => {
       await g.click(page.getByTestId("button-model-rules"));
       await g.click(page.getByTestId("button-add-rule"));
@@ -235,7 +234,7 @@ guide(
       },
       { speed: 3 },
     );
-    await g.step("Click **Save** at the top right.", save);
+    await saved();
     await deselect();
     await g.picture("model", "Rented trailer with four arrows to Piano, Washing machine, Wardrobe and Books", { of: canvas });
 
@@ -265,8 +264,8 @@ guide(
     await g.picture("table", "The table of elements: Rented trailer has a max load of 600 and a load of 565", {
       mark: [tableCell(page, "Rented trailer", "load")],
     });
-    await g.step("Click **Save**, go back to **Diagram** and click **Validate** again.", async () => {
-      await save();
+    await g.step("Go back to **Diagram** and click **Validate** again.", async () => {
+      await saved();
       await g.click(page.getByTestId("button-toolbar-graph"));
       await g.click(page.getByTestId("button-toolbar-validate"));
     });

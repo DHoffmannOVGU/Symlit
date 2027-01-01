@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { normalizeRelationship } from "@shared/relationships";
+import { movedTo } from "@shared/placement";
 import type { PatternEdgeInput, PatternNodeInput } from "@shared/flow-inputs";
 import type { FlowEdge, FlowNodeWithPosition, Project } from "@shared/schema";
 import { type PatternListing } from "@shared/routes";
@@ -491,10 +492,10 @@ export async function instantiatePattern(
       // Nested elements are positioned relative to their parent.
       position: parentId
         ? node.position
-        : {
+        : movedTo(node.position, {
             x: Math.round(position.x + node.position.x - center.x),
             y: Math.round(position.y + node.position.y - center.y),
-          },
+          }),
       parentId: parentId ?? null,
       // A copy is a model element; only the pattern's element is a slot.
       // A shared element the model has already keeps its data (and origin).

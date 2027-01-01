@@ -7,6 +7,7 @@ import { relationshipKey } from "@shared/relationship-copies";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
+import { withFoldedInterfaces } from "@shared/interfaces";
 import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvider";
 import { toCanvasGraph } from "../hooks/diagram-serialization";
@@ -48,7 +49,7 @@ function useAddCopies() {
 }
 
 export function HiddenRelationshipsProvider({ children }: { children: ReactNode }) {
-  const { viewId } = useDiagramModel();
+  const { viewId, folding } = useDiagramModel();
   const revision = useDiagramStore((state) => state.revision);
   // Which elements and relationships are here, not where they are: every element card reads
   // this provider, so a value that changed with each drag step or selection re-rendered all of them.
@@ -80,14 +81,16 @@ export function HiddenRelationshipsProvider({ children }: { children: ReactNode 
   const counts = useMemo(() => {
     const result = new Map<string, number>();
     for (const item of hidden) {
-      result.set(item.copy.source, (result.get(item.copy.source) ?? 0) + 1);
-      if (item.copy.target !== item.copy.source) result.set(item.copy.target, (result.get(item.copy.target) ?? 0) + 1);
+      // One of a folded interface is counted on the part it is folded into.
+      const [source, target] = [item.copy.source, item.copy.target].map((id) => folding.shownAt.get(id) ?? id);
+      result.set(source, (result.get(source) ?? 0) + 1);
+      if (target !== source) result.set(target, (result.get(target) ?? 0) + 1);
     }
     const previous = lastCounts.current;
     const same = previous.size === result.size && Array.from(result).every(([nodeId, count]) => previous.get(nodeId) === count);
     if (!same) lastCounts.current = result;
     return lastCounts.current;
-  }, [hidden]);
+  }, [folding, hidden]);
   const latestHidden = useRef(hidden);
   latestHidden.current = hidden;
 
@@ -96,27 +99,32 @@ export function HiddenRelationshipsProvider({ children }: { children: ReactNode 
       countFor: (nodeId) => counts.get(nodeId) ?? 0,
       show: (nodeId) => {
         const offered = latestHidden.current;
-        return addCopies(nodeId ? offered.filter((item) => item.copy.source === nodeId || item.copy.target === nodeId) : offered);
+        const own = nodeId ? withFoldedInterfaces([nodeId], folding) : null;
+        return addCopies(own ? offered.filter((item) => own.has(item.copy.source) || own.has(item.copy.target)) : offered);
       },
     }),
-    [addCopies, counts],
+    [addCopies, counts, folding],
   );
   return createElement(HiddenRelationshipsContext.Provider, { value }, children);
 }
 
 /**
  * After an element is shown in the diagram: offers the relationships it has
- * in other diagrams to elements shown here.
+ * in other diagrams to elements shown here. `nodeIds`: the element, and the
+ * interfaces that came with it.
  */
 export function useOfferRelationships() {
   const { viewId } = useDiagramModel();
   const { toast } = useToast();
   const addCopies = useAddCopies();
   return useCallback(
-    async (nodeId: string, label: string) => {
+    async (nodeIds: string[], label: string) => {
       let offered: Offered[];
       try {
-        offered = await fetchHidden(viewId, nodeId);
+        offered =
+          nodeIds.length === 1
+            ? await fetchHidden(viewId, nodeIds[0])
+            : (await fetchHidden(viewId)).filter((item) => nodeIds.includes(item.copy.source) || nodeIds.includes(item.copy.target));
       } catch {
         return;
       }

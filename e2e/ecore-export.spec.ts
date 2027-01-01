@@ -1,14 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { readFile } from "node:fs/promises";
 import { createProjectWithViews } from "./support/create-project";
 
 // Full-stack: an abstract type and role names set in the editor reach the
 // Ecore export, and a model built on the metamodel exports as XMI.
-
-async function saveDiagram(page: Page) {
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
-}
 
 async function download(page: Page, option: RegExp) {
   await page.getByTestId("button-export-project").click();

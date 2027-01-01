@@ -12,6 +12,8 @@ import { metaRelationIdOf } from "@shared/related-formula";
 import { attributesForRelationChange } from "@/lib/type-attributes";
 import { allowedRelations, relationAfterReverse, typeIdOf } from "../utils/relationship-defaults";
 import { theRelationship } from "./relationship-name";
+import { withFoldedInterfaces } from "@shared/interfaces";
+import { pastedRelationships, relationshipsBetween } from "../utils/copied-relationships";
 import { useDiagramClipboard } from "./useDiagramClipboard";
 
 export interface UseCanvasElementActionsParams {
@@ -30,7 +32,7 @@ export function useCanvasElementActions({
   const setSelectedNodeId = useDiagramStore((state) => state.setSelectedNodeId);
   const setSelectedEdgeId = useDiagramStore((state) => state.setSelectedEdgeId);
   const requestDelete = useDiagramStore((state) => state.requestDelete);
-  const { isExternalNode, partDefStyleById, partTypeOptions, projectType, edgeTypeCycle, relationEdges, typeMetaById, fitMap } = useDiagramModel();
+  const { folding, isExternalNode, partDefStyleById, partTypeOptions, projectType, edgeTypeCycle, relationEdges, typeMetaById, fitMap } = useDiagramModel();
   /**
    * Instance elements that match their type take the type's whole style;
    * the others keep exactly the style they were saved with.
@@ -244,19 +246,31 @@ export function useCanvasElementActions({
         height: sourceNode.height,
       };
 
+      // Its interfaces that are folded into it are copied with it.
+      const taken = withFoldedInterfaces([nodeId], folding);
+      const copyOf = new Map(Array.from(taken, (id) => [id, id === nodeId ? newNode.id : newNodeId()]));
+      const interfaces = nodes
+        .filter((node) => node.id !== nodeId && taken.has(node.id))
+        .map((node): Node => ({ ...node, id: copyOf.get(node.id)!, position: { x: node.position.x + 40, y: node.position.y + 40 }, data: { ...node.data }, selected: false }));
       setNodes((nds) => [
         ...nds.map((node) => ({ ...node, selected: false })),
         { ...newNode, selected: true },
+        ...interfaces,
       ]);
+      if (interfaces.length > 0) {
+        const { between } = relationshipsBetween(edges, taken);
+        setEdges((current) => [...current, ...pastedRelationships(between, nodes.filter((node) => taken.has(node.id)), copyOf, 40)]);
+      }
       setSelectedNodeId(newNode.id);
     },
-    [nodes, edges, takeSnapshot, setNodes, setSelectedNodeId],
+    [nodes, edges, folding, takeSnapshot, setEdges, setNodes, setSelectedNodeId],
   );
 
   useDiagramClipboard({
     nodes,
     edges,
     selectedNodes,
+    folding,
     setNodes,
     setEdges,
     setSelectedNodeId,

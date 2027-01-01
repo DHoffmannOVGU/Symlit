@@ -19,6 +19,7 @@ const EDITOR_KINDS: Record<MagicNodeType, {
   eventdef: { color: "#ec4899", builtInDescription: "Generic event type." },
   capabilitydef: { color: "#6366f1", builtInDescription: "Generic capability type." },
   measuredef: { color: "#ea580c", builtInDescription: "Generic measure type." },
+  interfacedef: { color: "#64748b", builtInDescription: "Generic interface type." },
 };
 
 /** Every built-in kind, in the catalog's order. */

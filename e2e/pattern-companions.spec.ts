@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // Companions (docs/decisions/patterns.md, K1 to K7): a metamodel type names
 // patterns its elements bring along, such as a PLC's security requirements.
@@ -86,8 +87,7 @@ test("a metamodel type names the pattern its elements bring along", async ({ pag
   await page.getByTestId("button-add-type-companion").click();
   await expect(page.getByTestId("type-companion")).toContainText("ICS requirements → Security");
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const flow = await (await request.get(`/api/views/${types.id}/flow`)).json();
   const plc = flow.nodes.find((node: { id: string }) => node.id === raw.plc);
   expect(plc.data.companions).toEqual([{ patternId: pattern.id, diagram: "Security" }]);

@@ -13,7 +13,7 @@ account, no cloud service, and no external requests unless you turn on the optio
 ## Features
 
 - **Your own metamodel.**
-  - Types come in eight kinds: Object, Behavior, Concern, Performer, Need, Event, Capability and Measure.
+  - Types come in nine kinds: Object, Behavior, Concern, Performer, Need, Event, Capability, Measure and Interface.
   - Six relationship kinds connect them: Association, Aggregation, Composition, Generalization,
     Dependency and Realization.
   - Attributes come in eight kinds: text, number with a unit, yes/no, date, list, multiselect,
@@ -42,7 +42,7 @@ account, no cloud service, and no external requests unless you turn on the optio
 - **Editing.**
   - The editor has auto layout, undo/redo and rename on the card (F2).
   - The table view shows attribute values, which can be edited there, and can be filtered by name or tag.
-  - You can take screenshots and turn on auto-save.
+  - You can take screenshots, and diagrams save themselves.
   - A diagram changed elsewhere is never overwritten unnoticed: you choose which version to keep.
   - Damaged diagrams open in a guided recovery dialog.
 - **Modeling timeline.** Every saved change is a step on a timeline along the bottom of the project.

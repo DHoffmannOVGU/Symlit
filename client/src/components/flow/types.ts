@@ -110,7 +110,10 @@ export interface CustomEdgeData {
 }
 
 /** Canonical React Flow types used by the diagram editor. */
-export type DiagramNode = Node<NodeData>;
+export type DiagramNode = Node<NodeData> & {
+  /** On a part: this diagram draws its interfaces as elements of their own (shared/interfaces.ts). */
+  unfolded?: boolean;
+};
 export type DiagramEdge = Edge<
   CustomEdgeData,
   CustomEdgeData["edgeType"]

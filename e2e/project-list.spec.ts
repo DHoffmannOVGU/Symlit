@@ -180,7 +180,7 @@ test("a new metamodel needs only a name and offers every kind; a preset narrows 
     metamodelSetup: { nodeTypes: string[]; relationTypes: string[] };
   }>;
   const created = projects.find((project) => project.name === plain)!;
-  expect(created.metamodelSetup.nodeTypes).toHaveLength(8);
+  expect(created.metamodelSetup.nodeTypes).toHaveLength(9);
   expect(created.metamodelSetup.relationTypes).toHaveLength(6);
 
   // Narrowing is optional: a preset ticks a typical choice.

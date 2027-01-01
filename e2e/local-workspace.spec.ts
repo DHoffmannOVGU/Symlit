@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { autoLayout } from "./support/auto-layout";
 
 // Full-stack checks against the real local server and its throwaway
@@ -78,7 +79,7 @@ test("renders a diagram saved through the API and keeps it after reload", async 
   await expect(page.getByText("Battery", { exact: true })).toBeVisible();
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   // Opening a diagram with relationships must not mark it as changed.
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 
   await page.reload();
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
@@ -112,10 +113,10 @@ test("restores the size an element was resized to", async ({ page, request }) =>
   await expect(node).toHaveCSS("width", "420px");
   await expect(node).toHaveCSS("height", "240px");
   // Loading a diagram must not mark it as changed.
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 });
 
-test("resizing an element by its handle is an unsaved change and is saved", async ({ page, request }) => {
+test("resizing an element by its handle is a change and is saved", async ({ page, request }) => {
   const project = await (
     await request.post("/api/projects", { data: { name: "Resize", projectType: "instance" } })
   ).json();
@@ -129,8 +130,8 @@ test("resizing an element by its handle is an unsaved change and is saved", asyn
 
   await page.goto(`/project/${project.id}/view/${view.id}`);
   const node = page.locator(`.react-flow__node[data-id="${id}"]`);
-  const save = page.getByTestId("button-save-diagram-header");
-  await expect(save).toBeDisabled();
+  const status = page.getByTestId("diagram-save-status");
+  await expect(status).toHaveText("All changes saved");
   await node.click();
   const before = (await node.boundingBox())!;
   const handle = (await page.locator(".react-flow__resize-control.bottom.right.handle").first().boundingBox())!;
@@ -141,16 +142,14 @@ test("resizing an element by its handle is an unsaved change and is saved", asyn
   const after = (await node.boundingBox())!;
   expect(after.width).toBeGreaterThan(before.width + 50);
 
-  await expect(save).toBeEnabled();
-  await save.click();
-  await expect(save).toBeDisabled();
+  await saveDiagram(page);
   const flow = await (await request.get(`/api/views/${view.id}/flow`)).json();
   const stored = flow.nodes[0].data._nodeStyle as { width: number; height: number };
   expect(stored.width).toBeGreaterThan(before.width + 50);
 
   await page.reload();
   await expect(node).toHaveCSS("width", `${stored.width}px`);
-  await expect(save).toBeDisabled();
+  await expect(status).toHaveText("All changes saved");
 });
 
 test("auto layout spreads out overlapping elements and can be undone", async ({ page, request }) => {
@@ -193,7 +192,6 @@ test("auto layout spreads out overlapping elements and can be undone", async ({ 
 
   await autoLayout(page);
   await expect.poll(async () => new Set(await positions()).size).toBe(3);
-  await expect(page.getByTestId("button-save-diagram-header")).toBeEnabled();
 
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(positions).toEqual(before);
@@ -217,9 +215,9 @@ test("a saved diagram is still as saved after visiting another diagram", async (
   const fetchedAgain = page.waitForResponse(
     (response) => response.request().method() === "GET" && response.url().endsWith(`/api/views/${first.id}/flow`),
   );
-  await page.getByTestId("button-save-diagram-header").click();
+  await saveDiagram(page);
   await (await fetchedAgain).finished();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   // Saving keeps the undo history of the open diagram.
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
@@ -237,8 +235,7 @@ test("a saved diagram is still as saved after visiting another diagram", async (
   await page.getByRole("tab", { name: "Add elements" }).click();
   await page.getByTestId("button-create-sidebar-partdef").click();
   await expect(cards).toHaveCount(2);
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   const saved = await (await request.get(`/api/views/${first.id}/flow`)).json();
   expect(saved.nodes).toHaveLength(2);
 });
@@ -265,8 +262,7 @@ test("an element shown in a second diagram is saved there without a conflict", a
   await row.getByTestId(`button-insert-node-${elementId}`).click();
   await expect(page.locator(".react-flow__node", { hasText: "Pump" })).toBeVisible();
 
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   await expect(page.getByText("This diagram was changed somewhere else")).toHaveCount(0);
   const saved = await (await request.get(`/api/views/${second.id}/flow`)).json();
   expect(saved.nodes.map((node: { id: string }) => node.id)).toEqual([elementId]);

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { autoLayout } from "./support/auto-layout";
 
 // The modeling timeline along the bottom of a project: steps, the marker that
@@ -82,7 +83,7 @@ test("a saved change appears as a new step without reloading", async ({ page, re
   await open(page, seeded);
 
   await autoLayout(page);
-  await page.getByTestId("button-save-diagram-header").click();
+  await saveDiagram(page);
   await expect(steps(page)).toHaveCount(6);
   await expect(steps(page).last()).toHaveAttribute("data-step-kind", "layout");
   await expect(page.getByTestId("timeline-step-count")).toHaveText("6 steps");
@@ -267,7 +268,7 @@ test("restoring makes the earlier state current, adds a step, and can itself be 
 
   // The restored diagram can be edited and saved as usual.
   await autoLayout(page);
-  await page.getByTestId("button-save-diagram-header").click();
+  await saveDiagram(page);
   await expect(page.getByTestId("dialog-save-conflict")).toHaveCount(0);
   await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 
@@ -282,24 +283,22 @@ test("restoring makes the earlier state current, adds a step, and can itself be 
   expect(await storedLabels(request, seeded.view.id)).toEqual(["Frame", "Jaw", "Motor"]);
 });
 
-test("unsaved changes have to be saved before looking back", async ({ page, request }) => {
+test("a change made just now is saved before looking back", async ({ page, request }) => {
   const seeded = await seed(request, "Timeline: unsaved");
   await open(page, seeded);
 
   await autoLayout(page);
-  await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
-  await steps(page).nth(1).click();
-  await expect(page.getByText("Save your changes first", { exact: true })).toBeVisible();
-  await expect(preview(page)).toHaveCount(0);
-  await expect(editorToolbar(page)).toBeVisible();
-  await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
-  await page.getByTestId("button-timeline-back").click();
-  await expect(preview(page)).toHaveCount(0);
-
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("Saving…");
   await steps(page).nth(1).click();
   await expect(preview(page)).toBeVisible();
+  const positions = (await (await request.get(`/api/views/${seeded.view.id}/flow`)).json()).nodes.map(
+    (node: { position: { x: number; y: number } }) => `${node.position.x},${node.position.y}`,
+  );
+  await page.keyboard.press("Escape");
+  await expect(editorToolbar(page)).toBeVisible();
+  // Nothing was lost: the editor shows what is stored, the arrangement included.
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
+  expect(new Set(positions).size).toBe(positions.length);
 });
 
 test("a diagram that did not exist yet says so, and a step's diagram can be opened from the timeline", async ({ page, request }) => {
@@ -382,7 +381,7 @@ test("domain phases: start, follow on, begin at an earlier step, rename, recolou
   await expect(domains).toHaveText(["Conceptual"]);
 
   await autoLayout(page);
-  await page.getByTestId("button-save-diagram-header").click();
+  await saveDiagram(page);
   await expect(domains).toHaveText(["Conceptual", "Mechanical integration"]);
   timeline = await timelineOf(request, seeded.project.id);
   expect(timeline.domains.map((domain) => [domain.name, domain.endedAt === null])).toEqual([
@@ -435,7 +434,7 @@ test("sessions: a new one can be started and named, and renamed from the timelin
   await expect(sessions).toHaveText(["Session 1"]);
 
   await autoLayout(page);
-  await page.getByTestId("button-save-diagram-header").click();
+  await saveDiagram(page);
   await expect(sessions).toHaveCount(2);
   await expect(sessions.nth(1)).toHaveAttribute("title", "Session: Design review");
 

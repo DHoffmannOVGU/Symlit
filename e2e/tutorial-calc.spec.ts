@@ -71,8 +71,6 @@ test("Calculate with attributes: formulas on a type, results on every job, a rul
   await expect(page.getByTestId("attribute-editor-dialog")).toContainText('Not calculated yet: "print time" of this element has no value yet.');
   await page.getByTestId("button-attribute-done").click();
   await saveEditor(page);
-  await expectDone(page, "add-machine-cost");
-  // Saving with the keyboard counts as saving.
   await page.keyboard.press("ControlOrMeta+s");
   await finishLesson(page, T, 1);
 
@@ -116,7 +114,6 @@ test("Calculate with attributes: formulas on a type, results on every job, a rul
   await page.getByTestId(`input-attr-formula-${margin}`).fill("[price] - [total cost]");
   await page.getByTestId("button-attribute-done").click();
   await saveEditor(page);
-  await expectDone(page, "add-margin");
   await saveDiagram(page);
   await finishLesson(page, T, 2);
 

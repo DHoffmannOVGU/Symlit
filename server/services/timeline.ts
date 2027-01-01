@@ -300,12 +300,14 @@ export async function recordPlacement(
   view: { id: number; projectId: number; name: string },
   node: { id: string; data: unknown },
   placement: TimelinePlacement,
+  /** What came with it: its interfaces. */
+  along: TimelineOp[] = [],
 ) {
   return recordSteps(
     tx,
     view.projectId,
     view,
-    [{ kind: "element-placed", subjectId: node.id, count: 1, ops: [{ op: "placement-add", viewId: view.id, nodeId: node.id, placement }] }],
+    [{ kind: "element-placed", subjectId: node.id, count: 1, ops: [{ op: "placement-add", viewId: view.id, nodeId: node.id, placement }, ...along] }],
     () => labelOfData(node.data),
   );
 }

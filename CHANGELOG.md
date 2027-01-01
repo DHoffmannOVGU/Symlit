@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- **Interfaces between parts** (#217): a ninth kind of type, for ports, plugs and flanges. An interface is an element that
+  its part *has*, and relationships run from interface to interface. In a model it is folded into its part until
+  unfolded there, so a diagram stays as small as before. A part with an interface that must be connected and is not says
+  "1 open"; selected, it lists its interfaces and what fits them, and connects them. New parts come with theirs, by the
+  multiplicity in the metamodel. No migration: whether a part is unfolded is kept with its place in the diagram.
 - **Sums count quantities over any relationship** (#316): `instances` in a formula or rule is how many an element
   stands for, from the quantities on the relationships to its wholes: `sum([power] * instances of "cools")` adds up
   116 racks where the rack is drawn once. `own instances` is the formula's own element's number. Validate suggests it
@@ -493,6 +498,10 @@
   longer has the `flow_type` column. Ecore and XMI exports never carried it.
 
 ### Changed
+- **The diagram saves itself** (#90, #75): the **Save** button, the setting *Save automatically* and the question on leaving are gone.
+  Saving runs in the background a moment after each change, and at once on leaving, with `Ctrl/Cmd + S`, and before a sheet, a balance or an
+  export reads the model. The top right shows how it stands; **Not saved** comes with **Try again**. Going back to a tab shows
+  what another one saved, so two tabs taking turns no longer ask which version to keep. The tutorials have no Save steps any more.
 - **Rules in large models**: when a model has more rules and comparisons than can be calculated, Validate says that
   the rules were not checked for every element. Before, those rules were left out without a word. Validate also
   answers sooner for such models, and the unit hints for rules take less work.

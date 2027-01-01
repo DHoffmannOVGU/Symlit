@@ -84,7 +84,6 @@ test("a learner works through the whole tutorial, and every step checks the resu
   await expect(page.locator(".react-flow__edge")).toHaveCount(edgesBefore);
   // Letting go on the card, as the step says, connects to its nearest handle.
   await dropOnCard(page, "Drone", "bottom", "Camera");
-  await expectDone(page, "relate-types");
   await saveDiagram(page);
   await finishLesson(page, 1);
 
@@ -109,7 +108,6 @@ test("a learner works through the whole tutorial, and every step checks the resu
   await expect(page.locator(".react-flow__edge")).toHaveCount(modelEdges);
   // Drawn from the camera to the drone, the line is turned round (#500).
   await connect(page, "Nose camera", "top", "Courier X1", "top");
-  await expectDone(page, "connect-instances");
   await saveDiagram(page);
   await finishLesson(page, 2);
 
@@ -206,10 +204,6 @@ test("a learner works through the whole tutorial, and every step checks the resu
   await page.getByTestId("button-attribute-done").click();
   await saveEditor(page);
   await connect(page, "Charger", "top", "Battery", "bottom");
-  // Built but not saved: the model could not use it yet.
-  await expect(page.getByTestId("button-save-diagram-header")).toBeEnabled();
-  await expectStays(page, "own-type", "current");
-  await saveDiagram(page);
   await expectDone(page, "own-type");
   await openOtherProject(page, "Nose camera");
   await page.getByRole("tab", { name: "Add elements" }).click();
@@ -220,8 +214,6 @@ test("a learner works through the whole tutorial, and every step checks the resu
   await connect(page, "New Charger", "top", "Pack B", "bottom");
   await expectDone(page, "own-element");
   await page.getByTestId("button-toolbar-validate").click();
-  await expectDone(page, "own-validate");
-  await saveDiagram(page);
   // A spreadsheet of the elements is not the project file the step asks for.
   await page.getByTestId("button-export-project").click();
   await page.getByTestId("select-export-format").click();
@@ -283,8 +275,6 @@ test("the PPR tutorial leads from a requirement to product, process and resource
   await openOtherProject(page, "PPR element");
   await connect(page, "PPR element", "top", "Requirement", "bottom");
   await expectDone(page, "relate-satisfies");
-  await saveDiagram(page);
-  await expectDone(page, "save-metamodel");
   await openOtherProject(page, "Bracket");
   const undoLastLine = async () => {
     const edges = await page.locator(".react-flow__edge").count();
@@ -389,9 +379,6 @@ test("the PPR tutorial leads from a requirement to product, process and resource
   await connect(page, "Powder coating", "bottom", "Corrosion protection", "top");
   await expectDone(page, "own-trace");
   await page.getByTestId("button-toolbar-validate").click();
-  await expectDone(page, "own-validate");
-  // The answer is kept by saving the model.
-  await saveDiagram(page);
 
   const finished = page.getByTestId("tutorial-finished");
   await expect(finished).toBeVisible();
@@ -420,7 +407,7 @@ test("skipping is not doing, the coach stays out of the way, and the tutorial ca
   const zoom = await page.locator(".react-flow__viewport").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
   expect(zoom).toBeLessThanOrEqual(1);
   // A freshly opened tutorial diagram has no unsaved changes, so the coach can navigate freely.
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
   // The lesson has the screen to itself: the modeling timeline is not shown in a tutorial's projects.
   await expect(page.getByTestId("modeling-timeline")).toHaveCount(0);
 

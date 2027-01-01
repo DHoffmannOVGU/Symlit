@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createProjectWithViews } from "./support/create-project";
-import { openRelationship } from "./support/tutorial";
+import { openRelationship, saveDiagram } from "./support/tutorial";
 
 // Setting the same thing up again: on another relationship (#567), and as another attribute (#537).
 
@@ -37,8 +37,7 @@ test("what one relationship has is one click on the next, with only the value to
   await expect(page.getByTestId("attribute-summary-0")).toContainText("kg");
   await expect(page.getByTestId("attribute-suggestions")).toHaveCount(0);
   await page.getByTestId("button-save-edge").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const saved = await (await request.get(`/api/views/${firstViewId}/flow`)).json();
   const attributes = saved.edges.find((edge: any) => edge.data.label === "gives").data.attributes;
   expect(attributes).toHaveLength(1);
@@ -81,8 +80,7 @@ test("a sum is duplicated with its formula and unit, and takes a new name", asyn
   await expect(page.getByTestId("attribute-summary-4")).toHaveCount(0);
 
   await page.getByTestId("button-save-attributes").click();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const { nodes } = await (await request.get(`/api/views/${firstViewId}/flow`)).json();
   expect(nodes[0].data.attributes.map(({ name, formula, unit, value }: any) => ({ name, formula, unit, value }))[3]).toEqual({
     name: "fat", formula: "[attr:a] + [attr:b]", unit: "g", value: "20",

@@ -19,7 +19,6 @@ import {
   ofType,
   related,
   same,
-  SAVE_DIAGRAM,
   VALIDATE,
   variantsIn,
   type TutorialDefinition,
@@ -85,20 +84,10 @@ const LESSONS: TutorialLesson[] = [
         instruction:
           "You are in the metamodel Sensor node types. Double-click the type Battery, open the Styling tab, press the colour and pick another one, for example Amber. Press Apply.",
         hint: "The Styling tab is next to Content at the top of the editor.",
-        done: "The Battery type is drawn in its new colour.",
+        done: "The Battery type is drawn in its new colour. Every model that uses the type will draw its batteries this way.",
         scope: "metamodel",
         check: (state) => !!node(state, "Battery") && colorChanged(node(state, "Battery").color, BATTERY_COLOR),
         highlight: ['[data-testid="button-pick-color"]', card("Battery")],
-      },
-      {
-        id: "save-style",
-        title: "Save the metamodel",
-        instruction: "Save Sensor node types at the top right.",
-        done: "Saved. Every model that uses the type will draw its batteries this way.",
-        signal: "saved",
-        scope: "metamodel",
-        check: (state) => !!node(state, "Battery") && colorChanged(node(state, "Battery").color, BATTERY_COLOR),
-        highlight: [SAVE_DIAGRAM],
       },
       {
         id: "see-style",
@@ -149,7 +138,7 @@ const LESSONS: TutorialLesson[] = [
         id: "duplicate",
         title: "Duplicate the model",
         instruction:
-          "Save the diagram. Go to All projects and press the copy button on the card Tutorial · Sensor node S1. The copy opens.",
+          "Go to All projects and press the copy button on the card Tutorial · Sensor node S1. The copy opens.",
         hint: "The copy button is among the buttons on the project card (Duplicate). The copy is called Copy of Tutorial · Sensor node S1; it gets a proper name later.",
         done: "A complete copy: its diagram, elements, values and relationships. It uses the same metamodel; the metamodel was not copied.",
         scope: "projects",
@@ -170,7 +159,7 @@ const LESSONS: TutorialLesson[] = [
         id: "change-sensor",
         title: "Make it measure humidity",
         instruction:
-          "Rename Temperature sensor to Humidity sensor, set its quantity to humidity, and save the diagram.",
+          "Rename Temperature sensor to Humidity sensor, and set its quantity to humidity.",
         done: "S2 measures humidity. One element changed; everything else came with the copy.",
         scope: "variant",
         check: (state) =>
@@ -236,7 +225,7 @@ const LESSONS: TutorialLesson[] = [
         id: "remove-old",
         title: "Remove the old battery",
         instruction:
-          "First guess: what happens to the relationships of Battery pack when it goes? Then delete Battery pack, which the solar supply replaces, and save the diagram.",
+          "First guess: what happens to the relationships of Battery pack when it goes? Then delete Battery pack, which the solar supply replaces.",
         hint: "Select it and press Delete.",
         done: "S2 runs on solar power; Battery pack's relationships went with it. Its supply is the one the metamodel's authors put together, not a new drawing.",
         scope: "variant",
@@ -413,7 +402,7 @@ const LESSONS: TutorialLesson[] = [
       {
         id: "own-validate",
         title: "Check S3",
-        instruction: "Validate S3, fix whatever is reported, and save.",
+        instruction: "Validate S3 and fix whatever is reported.",
         done: "Three sensor nodes: one drawn, two built from it.",
         signal: "validation-passed",
         scope: "variant",
