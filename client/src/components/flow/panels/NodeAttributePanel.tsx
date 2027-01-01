@@ -28,6 +28,7 @@ import { AttributeListSection } from "./node-attribute/AttributeListSection";
 import { useToast } from "@/hooks/use-toast";
 import { useMissingTypeAttributes } from "../hooks/useMissingTypeAttributes";
 import { attributeSuggestions } from "../utils/attribute-suggestions";
+import { sumOffers } from "../utils/sum-offers";
 import { useAttributeList } from "./node-attribute/useAttributeList";
 import { ATTRIBUTE_KIND_LABELS, isCalculatedKind } from "@shared/attribute-kinds";
 import { rangeForUnit, rangeText, rangeWithUnit } from "@shared/attribute-range";
@@ -63,6 +64,7 @@ interface NodeAttributePanelProps {
 }
 
 const NO_NODES: Node[] = [];
+const NO_EDGES: DiagramEdge[] = [];
 const NO_TYPE_PARENTS = new Map<string, Set<string>>();
 
 /** Object: what an element without a type, or with a type that is not known, is. */
@@ -104,6 +106,7 @@ export function NodeAttributePanel({
   availablePartDefs = [],
   availablePartDefNodes = [],
   allNodes = NO_NODES,
+  allEdges = NO_EDGES,
   parentNodes = [],
   typeParentMap = NO_TYPE_PARENTS,
 }: NodeAttributePanelProps) {
@@ -436,6 +439,12 @@ export function NodeAttributePanel({
     () =>
       node?.type === "part" ? attributeSuggestions(attributes, allNodes.filter((other) => other.id !== node.id && other.type === "part").map((other) => other.data?.attributes)) : [],
     [allNodes, attributes, node?.id, node?.type],
+  );
+
+  /** In a model, what its related elements have can be added up; a type's or a pattern's formulas are written. */
+  const sums = useMemo(
+    () => (node?.type === "part" && projectType === "instance" && !isPatternView ? sumOffers(node.id, attributes, allNodes, allEdges) : []),
+    [allEdges, allNodes, attributes, isPatternView, node?.id, node?.type, projectType],
   );
 
   /** Calculated attributes whose formula differs from the type's: changed on purpose here (#280). */
@@ -779,6 +788,7 @@ export function NodeAttributePanel({
               allowUnique={projectType === "metamodel" && !isPatternView && node.type !== "part"}
               definedBy={definedBy}
               suggestions={suggestions}
+              sums={sums}
               emptyText="No attributes yet. Add one to describe properties such as mass or range."
               actions={
                 // Typed elements get their type's attributes when created; this copies

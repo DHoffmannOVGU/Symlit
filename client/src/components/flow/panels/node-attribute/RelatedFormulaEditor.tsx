@@ -5,9 +5,12 @@ import {
   type AggregateExplanation,
 } from "@shared/related-formula";
 import type { ReactNode } from "react";
+import { Sigma } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import type { NodeAttribute } from "../../types";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { SumOffer } from "../../utils/sum-offers";
 import { useRelatedCalculation } from "../../related/RelatedCalculationProvider";
 import { unusedDefaultOf } from "@shared/comparison-advice";
 import { FormulaUnitNote } from "./FormulaUnitNote";
@@ -65,6 +68,7 @@ export function RelatedFormulaEditor({
   onStoredChange,
   onAutoResize,
   entries = null,
+  sums = [],
   onNewBalanceSpace,
 }: {
   nodeId: string | undefined;
@@ -81,6 +85,8 @@ export function RelatedFormulaEditor({
   onAutoResize: (element: HTMLTextAreaElement) => void;
   /** With a value for each entry of a list: what it gives for each, shown in place of one value. */
   entries?: ReactNode;
+  /** Totals that can be written from what is drawn, offered while the formula is empty (#496). */
+  sums?: SumOffer[];
   onNewBalanceSpace?: () => void;
 }) {
   const stock = attr.type === "stock";
@@ -116,6 +122,17 @@ export function RelatedFormulaEditor({
           rows={2}
           data-testid={`input-attr-formula-${index}`}
         />
+        {!stock && !formula.trim() && sums.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid={`formula-sums-${index}`}>
+            <span>Add up its related elements:</span>
+            {sums.map((sum) => (
+              <Button key={sum.attribute.id} type="button" variant="outline" size="sm" className="h-6 px-2 text-xs" title={sum.formula} onClick={() => change(sum.formula)}>
+                <Sigma className="mr-1 h-3 w-3" />
+                Sum of {sum.attribute.name.trim()}
+              </Button>
+            ))}
+          </div>
+        ) : null}
         {stock ? (
           <p className="text-[11px] leading-4 text-muted-foreground" data-testid={`stock-syntax-${index}`}>
             An amount that builds up and runs down: what there is at the start, and how fast it changes, per s, min, h, d, wk

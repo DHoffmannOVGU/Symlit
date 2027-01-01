@@ -44,6 +44,7 @@ import {
   getDisplayFormula,
   getStoredFormulaFromDisplay,
 } from "../../utils/attribute-formula";
+import type { SumOffer } from "../../utils/sum-offers";
 import type { FormulaAutocompleteState } from "./formula-utils";
 import { UnitPicker } from "./UnitPicker";
 import { FormulaUnitNote } from "./FormulaUnitNote";
@@ -131,6 +132,8 @@ export interface AttributeRowEditorProps {
   autoFocusName?: boolean;
   /** Opens a new balance space with the element inside, for a Stock that is in none (#552). */
   onNewBalanceSpace?: () => void;
+  /** Totals over the related elements, for a formula not written yet (#496). */
+  sums?: SumOffer[];
   /** On a type: marks the attribute unique within the type, which Validate checks (#190). */
   onUniqueChange?: (id: string, unique: boolean) => void;
   /** The type defines it (#640): its name, kind, description and options are shown to read, and its range is set here. */
@@ -174,6 +177,7 @@ export function AttributeRowEditor({
   onNewBalanceSpace,
   definedByType = false,
   onRangeChange,
+  sums = [],
 }: AttributeRowEditorProps) {
   const formulaSuggestions =
     formulaAutocomplete?.attrId === attr.id
@@ -536,6 +540,7 @@ export function AttributeRowEditor({
               onDraftChange={(text) => setFormulaDrafts((prev) => ({ ...prev, [attr.id]: text }))}
               onStoredChange={(formula) => onAttributeChange(attr.id, "formula", formula)}
               onAutoResize={onAutoResize}
+              sums={sums}
               entries={state?.entries ? entryFields(true) : null}
               onNewBalanceSpace={onNewBalanceSpace}
             />

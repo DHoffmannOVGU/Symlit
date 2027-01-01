@@ -20,6 +20,7 @@ import {
   readsLists,
 } from "../../utils/attribute-formula";
 import { attributeLike } from "../../utils/attribute-suggestions";
+import { isStillEmpty, type SumOffer } from "../../utils/sum-offers";
 import type { DerivedAttributeStateMap } from "./AttributeRowEditor";
 import {
   buildFormulaDrafts,
@@ -198,6 +199,17 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     const id = `attr_${Date.now()}`;
     update((previous) => [...previous, normalizeAttribute(attributeLike(attribute, id))]);
     setFocusValueOf(id);
+  };
+
+  /** Adds the total under the name of what it adds up, or calculates the element's own one that is still empty (#496). */
+  const handleAddSum = ({ attribute, formula }: SumOffer) => {
+    const name = attribute.name.trim();
+    const sum = { type: "related" as const, value: "", formula, ...(attribute.per ? { per: attribute.per, values: {} } : {}) };
+    update((previous) => {
+      const empty = previous.find((attr) => isStillEmpty(attr) && attr.name.trim().toLowerCase() === name.toLowerCase());
+      if (!empty) return [...previous, normalizeAttribute({ id: `attr_${Date.now()}`, name, unit: attribute.unit ?? "", ...sum })];
+      return previous.map((attr) => (attr.id === empty.id ? normalizeAttribute({ ...attr, unit: attr.unit || attribute.unit || "", ...sum }) : attr));
+    });
   };
 
   /** The name, or the name with a number where an attribute has it already. */
@@ -505,6 +517,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     focusValueOf,
     handleAddAttribute,
     handleAddLike,
+    handleAddSum,
     handleDuplicateAttribute,
     handleAddRelatedFormula,
     handleRemoveAttribute,
