@@ -62,6 +62,7 @@ test("without any metamodel the list of metamodels leads to a new one, with the 
   });
   await page.goto(`/project/${project.id}/view/${firstViewId}`);
   await page.locator(".react-flow__node").dblclick();
+  await expect(page.getByTestId("input-node-label")).toBeFocused();
   await page.keyboard.type("Coxed four Anna");
   await page.keyboard.press("Enter");
   await page.getByTestId("button-metamodel-selector").click();
@@ -90,11 +91,6 @@ test("a double-click on an element, its name and Enter name it (#653)", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("node-attribute-panel")).toBeHidden();
 });
-
-const save = async (page: Page) => {
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
-};
 
 test("a list typed in by hand becomes a type: columns for the next row, then a metamodel without leaving the model (#657)", async ({ page, request }) => {
   const created = await createProjectWithViews(request, { name: `Club ${Date.now()}`, projectType: "instance", views: [{ name: "Boats", nodes: [], edges: [] }] });
@@ -132,7 +128,7 @@ test("a list typed in by hand becomes a type: columns for the next row, then a m
   await expect(cell(page, "Pair", "Year").locator("input")).toHaveValue("");
   await expect(cell(page, "Eight", "Year").locator("input")).toHaveValue("2011");
   await expect(page.getByTestId("button-table-make-type")).toHaveCount(0);
-  await save(page);
+  await saveDiagram(page);
   expect((await (await request.post(`/api/projects/${project.id}/validate`)).json()).issues).toEqual([]);
 });
 
@@ -171,7 +167,7 @@ test("elements with relationships become types one after the other, and nothing 
   await expect(page.getByTestId("select-make-type-metamodel").locator("option:checked")).toHaveText(/^Harbour \d+ types$/);
   await page.getByTestId("button-confirm-make-type").click();
   await expect(element("Club")).toContainText("Owner");
-  await save(page);
+  await saveDiagram(page);
   expect((await (await request.post(`/api/projects/${project.id}/validate`)).json()).issues).toEqual([]);
 
   const { referencedMetamodels } = await (await request.get(`/api/projects/${project.id}`)).json();
