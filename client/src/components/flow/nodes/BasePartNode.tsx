@@ -114,6 +114,8 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
   const appearance = elementCardAppearance(pickElementStyle(nodeData), ownColor);
 
   const onSolid = appearance.onSolid;
+  // Drawn as its symbol: no card around it, the icon large, the name in the middle under or over it.
+  const symbol = appearance.symbol;
   const iconBg = onSolid ? "rgb(var(--on-solid) / 0.18)" : elementTint(accentColor);
   const iconColor = onSolid ? "rgb(var(--on-solid))" : elementInk(accentColor);
   const typeLabel = nodeData.type || config.defaultTypeLabel;
@@ -233,13 +235,14 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
       <div
         className={`
           ${config.containerClassName}
-          min-h-[110px] flex flex-col
+          min-h-[110px] flex ${symbol === "name-above" ? "flex-col-reverse justify-end" : "flex-col"}
           ${fixedSize ? "" : "max-w-[300px]"}
           ${selected ? config.selectedClassName : alwaysShowAccent ? "" : "border-node-border"}
           ${isDraft ? "border-dashed opacity-80" : ""}
         `}
         ref={cardRef}
         data-testid="element-card"
+        data-drawn-as={symbol ? "symbol" : undefined}
         data-fixed-size={fixedSize ? "true" : "false"}
         style={{
           borderWidth: appearance.borderWidth,
@@ -247,15 +250,36 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
           borderRadius: appearance.borderRadius,
           backgroundColor: appearance.backgroundColor,
           ...(onSolid ? { "--on-solid": onSolidText(ownColor) } : {}),
+          ...(symbol
+            ? { backgroundColor: "transparent", padding: 0, minHeight: 0 }
+            : {}),
           ...(appearance.borderRadius > 100 ? { paddingLeft: 28, paddingRight: 28 } : {}),
           // All through React: a colour written to the element from a pointer event stayed when the rule was kept again (#669).
-          borderColor: selected ? accentColor : hovered ? hoverAccentBorderColor : idleAccentBorderColor,
-          boxShadow: selected ? selectedAccentShadow : hovered ? hoverAccentShadow : idleAccentShadow,
+          // A symbol stands free and has no hover look, but a broken rule still gives it its border.
+          borderColor: selected
+            ? accentColor
+            : symbol
+              ? shouldShowRuleAccent ? idleAccentBorderColor : "transparent"
+              : hovered ? hoverAccentBorderColor : idleAccentBorderColor,
+          boxShadow: selected
+            ? selectedAccentShadow
+            : symbol
+              ? "none"
+              : hovered ? hoverAccentShadow : idleAccentShadow,
         } as React.CSSProperties}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
       >
-        {/* Header */}
+        {symbol ? (
+          <div
+            className="flex shrink-0 justify-center"
+            style={{ color: iconColor }}
+            title={typeLabel}
+            data-testid="element-symbol"
+          >
+            <ElementIcon name={nodeData.icon} className="h-16 w-16" />
+          </div>
+        ) : (
         <div className={`flex items-center justify-between gap-3 mb-2 pb-2 border-b ${onSolid ? "border-on-solid/25" : "border-border/50"}`}>
           <div
             className="p-1.5 rounded"
@@ -274,6 +298,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
             </div>
           ) : null}
         </div>
+        )}
 
         {showActionToolbar && !suppressActionToolbar && (
           <div
@@ -328,7 +353,7 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
         )}
 
         {modelRuleTags.length > 0 ? (
-          <div className="mb-2 flex flex-wrap gap-1">
+          <div className={`flex flex-wrap gap-1 ${symbol ? "my-1 justify-center" : "mb-2"}`}>
             {modelRuleTags.map((tag, index) => (
               <span
                 key={`${tag.ruleName}:${tag.label}:${index}`}
@@ -375,7 +400,12 @@ const FullPartNode = ({ id, data, selected, config }: BasePartNodeProps) => {
         ) : null}
 
         <div
-          className={`flex min-h-0 flex-1 flex-col ${hasVisibleDescription ? "" : "justify-center min-h-[42px]"}`}
+          className={`flex min-h-0 flex-col ${
+            symbol
+              ? `items-center text-center ${symbol === "name-above" ? "rounded border bg-node px-2 py-1" : "px-1"}`
+              : `flex-1 ${hasVisibleDescription ? "" : "justify-center min-h-[42px]"}`
+          }`}
+          style={symbol === "name-above" ? { borderColor: withAlpha(accentColor, 0.56) } : undefined}
         >
           {isRenaming ? (
             <input

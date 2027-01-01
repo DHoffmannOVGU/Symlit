@@ -33,7 +33,13 @@ export interface NodeStyleTabProps {
   onStyleChange: (patch: ElementStyle) => void;
 }
 
-const shapeLabels = { square: "Square", rounded: "Rounded", pill: "Pill" } as const;
+const shapeLabels = {
+  square: "Square",
+  rounded: "Rounded",
+  pill: "Pill",
+  symbol: "Symbol",
+  "symbol-under-name": "Name over symbol",
+} as const;
 const fillLabels = { plain: "Plain", tint: "Tint", solid: "Solid" } as const;
 const descriptionLabels = { canvas: "Canvas setting", show: "Show", hide: "Hide" } as const;
 const borderStyleLabels = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" } as const;
@@ -41,6 +47,23 @@ const borderStyleLabels = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" }
 /** A small card that shows the style as it will look on the canvas. */
 function StylePreview({ style, color, typeLabel }: { style: ElementStyle; color: string; typeLabel: string }) {
   const look = elementCardAppearance(style, color);
+  if (look.symbol) {
+    return (
+      <div className="flex items-center justify-center rounded-lg border border-dashed bg-muted/30 p-4" data-testid="style-preview">
+        <div className={cn("flex items-center gap-1", look.symbol === "name-above" ? "flex-col-reverse" : "flex-col")}>
+          <span style={{ color: elementInk(color) }}>
+            <ElementIcon name={style.icon} className="h-16 w-16" />
+          </span>
+          <span
+            className={cn("text-sm font-semibold text-foreground", look.symbol === "name-above" && "rounded border bg-node px-2 py-1")}
+            style={look.symbol === "name-above" ? { borderColor: withAlpha(color, 0.56) } : undefined}
+          >
+            Preview
+          </span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center justify-center rounded-lg border border-dashed bg-muted/30 p-4" data-testid="style-preview">
       <div
@@ -111,7 +134,7 @@ function Choice<T extends string | number>({
         const match = options.find((option) => String(option) === next);
         if (match !== undefined) onChange(match);
       }}
-      className="justify-start"
+      className="flex-wrap justify-start"
       data-testid={testId}
     >
       {options.map((option) => (

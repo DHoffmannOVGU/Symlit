@@ -43,13 +43,13 @@ const lines = (expression: string, id: string) =>
     nodes.filter((node) => node.id === id),
     [],
     graph,
-    { projectType: "metamodel" },
+    { projectType: "instance" },
   ).map((issue) => issue.message);
 
 test("a rule that divides by zero could not be checked, also with not in front", () => {
   const rule = "[heating power] / [ohmic power] > 5";
   const unchecked = [
-    "Rule: could not be checked for Driven: it reads `[heating power] / [ohmic power]` of Driven (Cannot divide by zero), which cannot be calculated.",
+    "Model rule · Rule: could not be checked for Driven: it reads `[heating power] / [ohmic power]` of Driven (Cannot divide by zero), which cannot be calculated.",
   ];
   assert.equal(holds(rule, "Ohmic"), true);
   for (const text of [rule, `not ${rule}`, `not (not ${rule})`]) {
@@ -67,7 +67,7 @@ test("other calculations without a result are reported with why", () => {
 test("a calculated attribute without a value does not hold under not either", () => {
   assert.equal(holds("not [ratio] > 5", "Driven"), false);
   assert.deepEqual(lines("not [ratio] > 5", "Driven"), [
-    'Rule: could not be checked for Driven: it reads "ratio" of Driven (Cannot divide by zero), which cannot be calculated.',
+    'Model rule · Rule: could not be checked for Driven: it reads "ratio" of Driven (Cannot divide by zero), which cannot be calculated.',
   ]);
   // Named once as the attribute, not as a calculation of the rule as well.
   assert.deepEqual(lines("[ratio] * 2 > 5", "Driven"), lines("not [ratio] > 5", "Driven"));
@@ -94,7 +94,7 @@ test("any, none and all of related elements are undecided only when a failing on
   const has = "has [heating power] / [ohmic power]";
   assert.equal(holds(`any of "runs" ${has} > 5`, "ITER"), true);
   assert.deepEqual(lines(`any of "runs" ${has} > 100`, "ITER"), [
-    "Rule: could not be checked for ITER: it reads `[heating power] / [ohmic power]` of Driven (Cannot divide by zero), which cannot be calculated.",
+    "Model rule · Rule: could not be checked for ITER: it reads `[heating power] / [ohmic power]` of Driven (Cannot divide by zero), which cannot be calculated.",
   ]);
   // "None" used to hold because the failing one did not count.
   assert.equal(holds(`none of "runs" ${has} > 100`, "ITER"), false);

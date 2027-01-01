@@ -50,6 +50,8 @@ Double-click a type to edit it:
 - **Style:** icon, colour, shape and border. The icon is any [Lucide](https://lucide.dev/icons) icon (search by
   name) or a symbol of your own: upload an SVG or PNG in the icon picker. A symbol belongs to the metamodel, and
   models that use the metamodel show it. SVGs up to 20 kB are kept as drawings; other images are scaled to 64 px.
+  For the notation of a method, the shape **Symbol** draws the elements as their icon, large and without a card, with
+  the name under it; **Name over symbol** puts the name in a box above it, as in a fault tree.
 - **Abstract:** models use the types that specialize this type, never the type itself. The palette
   lists it but does not place it, and Validate reports an element that has it as its type.
 

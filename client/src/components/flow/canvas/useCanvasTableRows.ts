@@ -10,7 +10,7 @@ import type { NodeAttribute } from "../types";
 import type { EdgeTableRow, NodeTableRow } from "./CanvasTableMode";
 import { useFilteredRows } from "./useFilteredRows";
 import { type CustomEdgeData } from "../edges/CustomEdges";
-import { evaluateModelRuleResults } from "../rules/model-rules";
+import { appliesRules, evaluateModelRuleResults } from "../rules/model-rules";
 import { useRelatedCalculation } from "../related/RelatedCalculationProvider";
 import { useOfferedAttributes } from "../hooks/useOfferedAttributes";
 
@@ -45,14 +45,14 @@ export function useCanvasTableRows({
 }: UseCanvasTableRowsParams) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const { folding, isExternalNode, activeModelRules, relationChoiceBetween } = useDiagramModel();
+  const { folding, isExternalNode, projectType, activeModelRules, relationChoiceBetween } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const lists = useValueLists();
   const { offeredTo } = useOfferedAttributes();
   // The tags model rules give each element right now, as the cards show them.
   const tagsById = useMemo(() => {
     const tags = new Map<string, Array<{ label: string; color?: string }>>();
-    for (const result of evaluateModelRuleResults(activeModelRules, nodes, edges, ruleGraph)) {
+    for (const result of appliesRules(projectType) ? evaluateModelRuleResults(activeModelRules, nodes, edges, ruleGraph) : []) {
       if (result.outcome.kind !== "tag") continue;
       const label = result.outcome.label;
       const list = tags.get(result.nodeId) ?? [];
@@ -60,7 +60,7 @@ export function useCanvasTableRows({
       tags.set(result.nodeId, list);
     }
     return tags;
-  }, [activeModelRules, edges, nodes, ruleGraph]);
+  }, [activeModelRules, edges, nodes, projectType, ruleGraph]);
   const nodeTableRows = useMemo(
     () =>
       (withFolded ? nodes : shownElements(nodes, folding)).map((node) => {

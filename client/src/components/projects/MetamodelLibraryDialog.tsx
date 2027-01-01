@@ -29,7 +29,7 @@ export interface MetamodelLibraryDialogProps {
 
 /**
  * The metamodel library: verified metamodels that come with Symlit (PPR,
- * requirements, Process FMEA). Copying one makes it the user's own
+ * requirements, Process FMEA, fault tree). Copying one makes it the user's own
  * metamodel, optionally with an example model built on the copy.
  */
 export function MetamodelLibraryDialog({ open, onOpenChange, onCopied, onError }: MetamodelLibraryDialogProps) {
