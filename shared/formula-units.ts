@@ -275,8 +275,12 @@ export function inferUnit(node: Expr, sources: UnitSources, warn: (message: stri
 /** The unit of a number written with one (`125 mmHg`); undefined for anything else. */
 export function unitWritten(side: Expr): Unit | undefined {
   const number = side.kind === "negate" ? side.operand : side;
-  return number.kind === "number" && number.unit ? parseUnit(number.unit) : undefined;
+  if (number.kind !== "number" || !number.unit) return undefined;
+  // Asked for each element a rule looks at, and always the same.
+  if (!writtenUnits.has(number)) writtenUnits.set(number, parseUnit(number.unit));
+  return writtenUnits.get(number);
 }
+const writtenUnits = new WeakMap<Expr, Unit | undefined>();
 
 /** Whether a side of a comparison is a number without a unit, or a text, written in the condition. */
 const fitsAnyUnit = (side: Expr): boolean => literalValue(side) !== null && !unitWritten(side);
@@ -362,6 +366,8 @@ type AttributeUnit = (owner: GraphElement, attribute: GraphAttribute) => Inferre
 export class FormulaUnits {
   private memo = new Map<string, { result: InferredUnit; problems: string[] }>();
   private busy = new Set<string>();
+  /** The units attributes have, by their text: read once. */
+  private declared = new Map<string, Unit | undefined>();
   /** While a rule is looked at: see UnitSources.converts. */
   private converting = false;
 
@@ -373,7 +379,7 @@ export class FormulaUnits {
 
   /** The unit an attribute's values are in: as entered, or worked out from its formula. */
   attributeUnit: AttributeUnit = (owner, attribute) => {
-    const declared = parseUnit((attribute as { unit?: string }).unit);
+    const declared = this.declaredUnit((attribute as { unit?: string }).unit);
     if (declared) return { kind: "unit", unit: declared, factor: 1 };
     if (attribute.type === "date") return { kind: "date" };
     if (!isCalculatedAttribute(attribute)) return attribute.type === "number" || attribute.type === undefined ? plain() : UNKNOWN;
@@ -382,6 +388,22 @@ export class FormulaUnits {
     if (result.kind === "unit" && !sameScale(result.factor, 1)) return UNKNOWN;
     return result.kind === "unit" ? { ...result, factor: 1 } : result.kind === "plain" ? plain() : result;
   };
+
+  private declaredUnit(text: string | undefined): Unit | undefined {
+    if (!text) return undefined;
+    if (!this.declared.has(text)) this.declared.set(text, parseUnit(text));
+    return this.declared.get(text);
+  }
+
+  /** Whether looking at the units took too much: nothing more is said about them. */
+  get usedUp() {
+    return this.work.usedUp;
+  }
+
+  /** Counts an expression looked at for an element, whose attributes are searched for each it reads. */
+  private spendOn(node: Expr, owner: GraphElement) {
+    this.work.spend(weightOf(node) * (1 + owner.attributes.length / 20));
+  }
 
   /** A calculated attribute's result unit and what in its formula does not fit. */
   calculated(owner: GraphElement, attribute: GraphAttribute): { result: InferredUnit; problems: string[] } {
@@ -421,10 +443,14 @@ export class FormulaUnits {
 
   /** What does not fit in a rule's condition, for an element it looks at (#410). */
   conditionProblems(owner: GraphElement, condition: Expr): string[] {
+    if (this.usedUp) return [];
     const problems = new Set<string>();
     this.converting = true;
     try {
-      unlessTooMuch(() => checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message)), undefined);
+      unlessTooMuch(() => {
+        this.spendOn(condition, owner);
+        checkCondition(condition, this.sourcesOf(owner), (message) => problems.add(message));
+      }, undefined);
     } finally {
       this.converting = false;
     }
@@ -443,14 +469,16 @@ export class FormulaUnits {
   private mixedUnits(condition: Expr, elements: Array<{ element: GraphElement; sources: UnitSources }>): string[] {
     const problems = new Set<string>();
     for (const { left, right } of scopedComparisons(condition).flatMap(({ node, related }) => (related ? [] : [node]))) {
+      if (this.usedUp) break;
       if (!right || fitsAnyUnit(left) === fitsAnyUnit(right)) continue;
       const [read, written] = fitsAnyUnit(left) ? [right, left] : [left, right];
       const number = literalValue(written)?.trim();
       // Only a number is in a unit.
       if (!number || !Number.isFinite(Number(number))) continue;
       const units = elements.flatMap(({ element, sources }) => {
+        if (this.usedUp) return [];
         const unit = unlessTooMuch(() => {
-          this.work.spend(weightOf(read));
+          this.spendOn(read, element);
           return inferUnit(read, sources, () => {});
         }, UNKNOWN);
         return unit.kind === "unit" ? [{ unit: unit.unit, element }] : [];
