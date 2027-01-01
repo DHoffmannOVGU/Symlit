@@ -60,7 +60,7 @@ export function useDiagramHelpContent(
   return useMemo(() => {
     // The same on every canvas; kept in one list so the editors cannot drift apart.
     const editing: HelpItem[] = [
-      { key: "Ctrl/Cmd + S", description: "Save the diagram." },
+      { key: "Ctrl/Cmd + S", description: "Save at once. The diagram also saves itself a moment after each change." },
       { key: "Ctrl/Cmd + Z", description: "Undo. Add Shift (or use Ctrl + Y) to redo." },
       { key: "Ctrl/Cmd + C / V", description: "Copy and paste the selected elements." },
       { key: "Ctrl/Cmd + D", description: "Duplicate the selected elements." },

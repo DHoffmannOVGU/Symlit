@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { modelRuleSchema } from "./contracts";
 import { metamodelSetupSchema } from "./metamodel-setup";
+import { placementSchema } from "./placement";
 
 /*
  * The Symlit project file: what the JSON export writes and what project
@@ -19,7 +20,7 @@ const fileNodeSchema = z.object({
   /** The project the element belongs to; defaults to the diagram's project. */
   projectId: z.number().int().optional(),
   type: z.string().min(1).optional(),
-  position: z.object({ x: z.number().finite(), y: z.number().finite() }),
+  position: placementSchema,
   data: z.record(z.string(), z.unknown()).nullable().optional(),
   parentId: z.string().min(1).nullable().optional(),
 });

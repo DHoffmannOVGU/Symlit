@@ -1,4 +1,5 @@
 import { useDiagramStore } from "../state/DiagramStoreProvider";
+import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useCallback, useRef, useState } from "react";
 import type {
   DiagramNode as Node,
@@ -38,6 +39,7 @@ export function useCanvasNodeSnapping({
   snapNodesEnabled,
 }: UseCanvasNodeSnappingArgs) {
   const nodes = useDiagramStore((state) => state.nodes);
+  const { folding } = useDiagramModel();
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
@@ -68,7 +70,7 @@ export function useCanvasNodeSnapping({
       let bestYDiff = Infinity;
 
       nodes.forEach((node) => {
-        if (node.id === draggedNode.id) return;
+        if (node.id === draggedNode.id || folding.shownAt.has(node.id)) return;
         const center = getNodeCenter(node);
         const dx = Math.abs(center.x - draggedCenter.x);
         const dy = Math.abs(center.y - draggedCenter.y);
@@ -127,7 +129,7 @@ export function useCanvasNodeSnapping({
       snappedNodePositionsRef.current.set(draggedNode.id, nextPosition);
       return nextPosition;
     },
-    [nodes, snapNodesEnabled],
+    [folding, nodes, snapNodesEnabled],
   );
 
   const handleNodeDrag = useCallback(

@@ -68,7 +68,7 @@ export function useDiagramValidation({
   const edges = useDiagramStore((state) => state.edges);
   const setNodes = useDiagramStore((state) => state.setNodes);
   const setEdges = useDiagramStore((state) => state.setEdges);
-  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap, isPatternView } = useDiagramModel();
+  const { projectId, viewId, projectType, availablePartDefNodes, relationEdges, parentMap, metamodelStatus, inheritedBy, fitMap, isPatternView, folding } = useDiagramModel();
   const { data: project } = useProject(projectId);
   const { ruleGraph } = useRelatedCalculation();
   const symbols = useProjectSymbols();
@@ -101,7 +101,9 @@ export function useDiagramValidation({
         issues
           .filter((issue) => issue.type === "node")
           // An issue about several elements marks them all (#132).
-          .flatMap((issue) => [issue.id, ...(issue.relatedNodeIds ?? [])]),
+          .flatMap((issue) => [issue.id, ...(issue.relatedNodeIds ?? [])])
+          // One of a folded interface is marked on its part.
+          .map((id) => folding.shownAt.get(id) ?? id),
       );
       const issueEdgeIds = new Set(
         issues
@@ -131,7 +133,7 @@ export function useDiagramValidation({
         }),
       );
     },
-    [setEdges, setNodes, validationIssues],
+    [folding, setEdges, setNodes, validationIssues],
   );
 
   /**
@@ -220,6 +222,7 @@ export function useDiagramValidation({
       return {
         id: node.id,
         label: data?.label || node.id,
+        nodeType: node.type,
         abstract: data?.abstract === true,
         attributes: Array.isArray(data?.attributes) ? data.attributes : [],
       };

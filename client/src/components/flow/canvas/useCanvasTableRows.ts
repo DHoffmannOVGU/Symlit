@@ -2,6 +2,7 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { displayAttributeValue } from "@shared/attribute-values";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useMemo } from "react";
+import { shownElements, shownEnds } from "@shared/interfaces";
 import type { GraphAttribute } from "@shared/related-formula";
 import { unfoldAttributes } from "@shared/value-lists";
 import { useValueLists } from "@/components/lists/ValueLists";
@@ -16,6 +17,8 @@ import { useOfferedAttributes } from "../hooks/useOfferedAttributes";
 export interface UseCanvasTableRowsParams {
   nodeTableFilter: string;
   edgeTableFilter: string;
+  /** Also the interfaces folded into their part, which the drawing does not show either. */
+  withFolded: boolean;
 }
 
 /** What the elements' filter looks in. */
@@ -38,10 +41,11 @@ const emptied = (attribute: NodeAttribute): NodeAttribute => ({ ...attribute, va
 export function useCanvasTableRows({
   nodeTableFilter,
   edgeTableFilter,
+  withFolded,
 }: UseCanvasTableRowsParams) {
   const nodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const { isExternalNode, projectType, activeModelRules, relationChoiceBetween } = useDiagramModel();
+  const { folding, isExternalNode, projectType, activeModelRules, relationChoiceBetween } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   const lists = useValueLists();
   const { offeredTo } = useOfferedAttributes();
@@ -59,7 +63,7 @@ export function useCanvasTableRows({
   }, [activeModelRules, edges, nodes, projectType, ruleGraph]);
   const nodeTableRows = useMemo(
     () =>
-      nodes.map((node) => {
+      (withFolded ? nodes : shownElements(nodes, folding)).map((node) => {
         const data = node.data;
         return {
           tags: tagsById.get(node.id) ?? [],
@@ -77,7 +81,7 @@ export function useCanvasTableRows({
           offered: unfoldAttributes(offeredTo(node).map(emptied) as GraphAttribute[], lists) as NodeAttribute[],
         };
       }),
-    [nodes, isExternalNode, lists, offeredTo, tagsById],
+    [folding, nodes, isExternalNode, lists, offeredTo, tagsById, withFolded],
   );
 
   const nameById = useMemo(
@@ -113,7 +117,7 @@ export function useCanvasTableRows({
   const elementById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const edgeTableRows = useMemo(
     () =>
-      edges.map((edge) => {
+      (withFolded ? edges : edges.filter((edge) => shownEnds(edge, folding))).map((edge) => {
         const data = edge.data as
           | (CustomEdgeData & {
               parentId?: string;
@@ -136,13 +140,14 @@ export function useCanvasTableRows({
           parentId: data?.parentId || edge.source || "",
         };
       }),
-    [edges, elementById, nameById, relationChoiceBetween],
+    [edges, elementById, folding, nameById, relationChoiceBetween, withFolded],
   );
 
   const elements = useFilteredRows(nodeTableRows, nodeTableFilter, elementText);
   const relationships = useFilteredRows(edgeTableRows, edgeTableFilter, relationshipText);
 
   return {
+    foldedInterfaces: folding.shownAt.size,
     nodeTableRows,
     attributeColumns,
     offeredCounts,

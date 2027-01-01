@@ -138,8 +138,8 @@ export function registerFlowRoutes(app: Express) {
       const nodeId = String(req.params.nodeId);
       const input = api.flow.insertNode.input.parse(req.body);
       const revisionBefore = await currentRevision(viewId);
-      await storage.insertNodeIntoView(viewId, nodeId, input.position);
-      res.json({ success: true, revisionBefore, revision: await currentRevision(viewId) });
+      const along = await storage.insertNodeIntoView(viewId, nodeId, input.position);
+      res.json({ success: true, revisionBefore, revision: await currentRevision(viewId), ...along });
     } catch (err) {
       sendError(res, err);
     }

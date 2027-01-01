@@ -40,15 +40,17 @@ export interface BalanceSpacesDialogProps {
   onOpenChange: (open: boolean) => void;
   projectId: number;
   canEdit: boolean;
-  /** Saves the open diagram; given while it has changes that are not saved, which the balance does not count. */
-  onSaveDiagram?: () => void;
+  /** The open diagram has changes that are not stored yet, which the balance does not count. */
+  unsaved?: boolean;
+  /** They could not be stored. */
+  saveFailed?: boolean;
   /** The space to show when the dialog opens (the frame that was clicked). */
   initialSpaceId?: string;
   /** Opens with a new space that begins with this (a Stock that is in none, #552). */
   start?: BalanceSpaceStart;
 }
 
-export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, onSaveDiagram, initialSpaceId, start }: BalanceSpacesDialogProps) {
+export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, unsaved = false, saveFailed = false, initialSpaceId, start }: BalanceSpacesDialogProps) {
   const queryClient = useQueryClient();
   const { data: project } = useProject(projectId);
   const spaces = useMemo(() => readBalanceSpaces(project?.balanceSpaces), [project?.balanceSpaces]);
@@ -130,18 +132,13 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, on
       deleteNote="Its elements stay as they are."
       empty="No balance spaces yet. Mark elements in the diagram first and they are put inside the new space."
       notice={
-        onSaveDiagram ? (
+        saveFailed ? (
           <div
-            className="flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
             role="status"
             data-testid="balance-unsaved"
           >
-            The diagram has changes that are not saved. They are not in the balance yet, and new elements are not in the list.
-            {canEdit ? (
-              <Button size="sm" variant="outline" className="shrink-0" onClick={onSaveDiagram} data-testid="button-balance-save-diagram">
-                Save the diagram
-              </Button>
-            ) : null}
+            The latest changes of the diagram could not be saved. They are not in the balance, and new elements are not in the list.
           </div>
         ) : null
       }
@@ -149,7 +146,7 @@ export function BalanceSpacesDialog({ open, onOpenChange, projectId, canEdit, on
     >
       <div className="min-w-0 flex-1 overflow-auto rounded-md border bg-background p-3">
         {balance ? (
-          <BalanceView balance={balance} narrow={!!draft} unsaved={!!onSaveDiagram} />
+          <BalanceView balance={balance} narrow={!!draft} unsaved={unsaved} />
         ) : (
           <p className="text-sm text-muted-foreground">
             {balanceQuery.isLoading

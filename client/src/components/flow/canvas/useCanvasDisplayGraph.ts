@@ -2,6 +2,8 @@ import { useDiagramModel } from "../state/DiagramModelProvider";
 import { useDiagramStore } from "../state/DiagramStoreProvider";
 import { useMemo, useRef } from "react";
 import type { DiagramEdge as Edge, DiagramNode as Node } from "../types";
+import { shownElements, shownEnds } from "@shared/interfaces";
+import { useFittingParts } from "../hooks/useConnections";
 import { relationshipName } from "./relationship-name";
 import { getEdgeMarkers, type CustomEdgeData } from "../edges/CustomEdges";
 import { withDrawnLook, type LineLook } from "../utils/line-look";
@@ -34,12 +36,15 @@ export function useCanvasDisplayGraph({
   dragPreviewNode,
   overview,
 }: UseCanvasDisplayGraphParams) {
-  const nodes = useDiagramStore((state) => state.nodes);
+  const allNodes = useDiagramStore((state) => state.nodes);
   const edges = useDiagramStore((state) => state.edges);
-  const { isExternalNode, projectType, activeModelRules, inheritedModelRuleIds, relationLooks, relationChoiceBetween } = useDiagramModel();
+  const { folding, isExternalNode, projectType, activeModelRules, inheritedModelRuleIds, relationLooks, relationChoiceBetween } = useDiagramModel();
   const { ruleGraph } = useRelatedCalculation();
   // Rules look at what the elements are, not where: moving or selecting one does not evaluate them again.
-  const ruleNodes = useNodeContent(nodes);
+  const ruleNodes = useNodeContent(allNodes);
+  // Interfaces folded into their part are not drawn, and their relationships end at the part.
+  const nodes = useMemo(() => shownElements(allNodes, folding), [allNodes, folding]);
+  const fitting = useFittingParts(connectingFromNodeId);
   // What a displayed element looks like follows from the element and these settings. Elements
   // that did not change keep their displayed copy, so React Flow re-renders only the ones that
   // did: dragging one element in a large diagram no longer re-renders all of them.
@@ -54,7 +59,7 @@ export function useCanvasDisplayGraph({
     ].join("|");
     const cache = displayCache.current;
     return nodes.map((node) => {
-      const key = `${sharedKey}|${node.id === connectingFromNodeId}|${node.id === draggingNodeId}|${isExternalNode(node.id)}`;
+      const key = `${sharedKey}|${node.id === connectingFromNodeId}|${node.id === draggingNodeId}|${isExternalNode(node.id)}|${fitting ? (fitting.get(node.id) ?? "-") : ""}`;
       const known = cache.get(node);
       if (known && known.key === key) return known.node;
       const full = displayNode(node);
@@ -71,8 +76,10 @@ export function useCanvasDisplayGraph({
               className: `${node.className ?? ""} is-connection-source`.trim(),
             }
           : node;
+      const fits = fitting && node.id !== connectingFromNodeId ? (fitting.get(node.id) ?? null) : undefined;
       return {
         ...nextNode,
+        ...(fits === undefined ? {} : { className: `${nextNode.className ?? ""} ${fits === null ? "is-connection-unfit" : "is-connection-fit"}`.trim() }),
         connectable: !isExternalNode(node.id),
         data: {
           ...nextNode.data,
@@ -82,6 +89,7 @@ export function useCanvasDisplayGraph({
           alwaysShowAccent,
           showDescription: showNodeDescriptions,
           hasFixedSize: hasFixedSize(node),
+          ...(fits ? { connectionFit: fits } : {}),
         },
       };
     }
@@ -92,6 +100,7 @@ export function useCanvasDisplayGraph({
     alwaysShowAccent,
     showNodeDescriptions,
     draggingNodeId,
+    fitting,
     overview,
   ]);
 
@@ -192,20 +201,23 @@ export function useCanvasDisplayGraph({
     const names = new Map(ruleNodes.map((node) => [node.id, (node.data as { label?: string } | undefined)?.label?.trim()]));
     return new Map(edges.map((edge) => [edge.id, relationshipName(edge, names)]));
   }, [edges, ruleNodes]);
-  const namedCache = useRef(new WeakMap<Edge, { name: string; look: LineLook | undefined; kindFixed: boolean; edge: Edge }>());
+  const namedCache = useRef(new WeakMap<Edge, { name: string; look: LineLook | undefined; kindFixed: boolean; ends: string; edge: Edge }>());
 
   // The metamodel's colour and thickness, and whether it settles the kind, are added for display only.
   const displayEdges = useMemo(
     () => {
       const elements = new Map(ruleNodes.map((node) => [node.id, node]));
-      return edges.map((edge) => {
+      return edges.flatMap((edge) => {
+        const at = shownEnds(edge, folding);
+        if (!at) return [];
+        const ends = `${at.source}|${at.target}`;
         const name = relationshipNames.get(edge.id) ?? "Relationship";
         const known = namedCache.current.get(edge);
         const relationId = (edge.data as CustomEdgeData | undefined)?.relationId;
         const look = relationId ? relationLooks.get(relationId) : undefined;
         // Only a selected line has the button that switches its kind.
         const kindFixed = !!edge.selected && !relationChoiceBetween(elements.get(edge.source), elements.get(edge.target)).free;
-        if (known?.name === name && known.look === look && known.kindFixed === kindFixed) return known.edge;
+        if (known?.name === name && known.look === look && known.kindFixed === kindFixed && known.ends === ends) return known.edge;
         const edgeData = (edge.data as CustomEdgeData | undefined) ?? {
           edgeType:
             (edge.type as CustomEdgeData["edgeType"] | undefined) ||
@@ -218,15 +230,16 @@ export function useCanvasDisplayGraph({
         const drawn = withDrawnLook(edgeData, look);
         const named: Edge = {
           ...baseEdge,
+          ...at,
           ariaLabel: name,
           ...(drawn !== edgeData ? getEdgeMarkers(drawn) : {}),
         };
         if (kindFixed) named.data = { ...(named.data ?? edgeData), kindFixed };
-        namedCache.current.set(edge, { name, look, kindFixed, edge: named });
+        namedCache.current.set(edge, { name, look, kindFixed, ends, edge: named });
         return named;
       });
     },
-    [edges, relationChoiceBetween, relationLooks, relationshipNames, ruleNodes],
+    [edges, folding, relationChoiceBetween, relationLooks, relationshipNames, ruleNodes],
   );
 
   return {

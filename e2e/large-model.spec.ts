@@ -60,7 +60,7 @@ test("a diagram with 1000 elements opens as an overview, zooms in and saves a mo
   await page.mouse.up();
   timing("overview drag 10 steps", Date.now() - started);
   expect(Date.now() - started).toBeLessThan(20_000);
-  await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("Saving…");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
   await page.locator(".react-flow__pane").click({ position: { x: 5, y: 5 } });
@@ -104,7 +104,7 @@ test("a diagram with 1000 elements opens as an overview, zooms in and saves a mo
   await page.mouse.up();
   timing("drag 10 steps", Date.now() - started);
   expect(Date.now() - started).toBeLessThan(20_000);
-  await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("Saving…");
 
   started = Date.now();
   await page.keyboard.press("ControlOrMeta+s");

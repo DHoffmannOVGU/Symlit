@@ -1,11 +1,11 @@
 import { useRef } from "react";
 
-type ContentNode = { id: string; type?: string; data?: unknown; parentId?: string };
+type ContentNode = { id: string; type?: string; data?: unknown; parentId?: string; unfolded?: boolean };
 
 /**
  * Whether two lists of elements say the same about the model: the same
  * elements in the same order, each with the same type, parent and data
- * (by reference). Position, size and selection do not count.
+ * (by reference), folded or unfolded. Position, size and selection do not count.
  */
 export function sameNodeContent(previous: readonly ContentNode[], next: readonly ContentNode[]): boolean {
   if (previous === next) return true;
@@ -14,7 +14,7 @@ export function sameNodeContent(previous: readonly ContentNode[], next: readonly
     const a = previous[index];
     const b = next[index];
     if (a === b) continue;
-    if (a.id !== b.id || a.type !== b.type || a.data !== b.data || a.parentId !== b.parentId) return false;
+    if (a.id !== b.id || a.type !== b.type || a.data !== b.data || a.parentId !== b.parentId || !a.unfolded !== !b.unfolded) return false;
   }
   return true;
 }
@@ -26,7 +26,7 @@ export function sameNodeContent(previous: readonly ContentNode[], next: readonly
  * element in a large diagram does not recalculate it.
  *
  * The list may hold an earlier copy of an element (with an older position):
- * read only `id`, `type`, `data` and `parentId` from it.
+ * read only `id`, `type`, `data`, `parentId` and `unfolded` from it.
  */
 export function useNodeContent<T extends ContentNode>(nodes: T[]): T[] {
   const kept = useRef(nodes);

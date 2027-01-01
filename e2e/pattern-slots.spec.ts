@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // Slots (docs/decisions/patterns.md, S1 to S6): a pattern element marked as a
 // slot can be taken by an element already in the diagram. Dropping a pattern
@@ -107,8 +108,7 @@ test("drop a pattern onto an element: it takes the slot it fits, the other slot 
   await expect(element(page, "Screwing Housing")).toBeVisible();
   await expect(page.locator(".react-flow__edge")).toHaveCount(2);
 
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const saved = await (await request.get(`/api/views/${view.id}/flow`)).json();
   const housing = saved.nodes.find((node: { data: { label: string } }) => node.data.label === "Housing");
   const wrench = saved.nodes.find((node: { data: { label: string } }) => node.data.label === "Wrench");
@@ -151,8 +151,7 @@ test("mark an element of a pattern as a slot", async ({ page, request }) => {
   await page.getByTestId("button-save-attributes").click();
   await expect(page.getByTestId("element-slot-badge")).toHaveCount(3);
   await expect(page.getByText("Slot: Joining step")).toBeVisible();
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("diagram-save-status")).toContainText("All changes saved");
+  await saveDiagram(page);
   const patterns = await (await request.get(`/api/projects/${project.id}/patterns`)).json();
   const saved = patterns.find((candidate: { id: number }) => candidate.id === pattern.id);
   expect(saved.slots.map((slot: { label: string }) => slot.label).sort()).toEqual(["Input product", "Joining step", "Screwdriver"]);

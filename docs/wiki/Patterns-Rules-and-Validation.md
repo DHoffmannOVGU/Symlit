@@ -33,7 +33,7 @@ A pattern is a reusable snippet of elements and relationships.
 - **The first copy:** when you save a pattern, the tick **These elements are the first copy** makes
   the elements you drew follow the pattern like the copies you insert, so that **Update from pattern**
   offers them its changes too. Untick it for a drawing that should stay as it is. Elements that already
-  follow another pattern keep following that one. Save the diagram to keep the link.
+  follow another pattern keep following that one.
 - **Update from pattern:** copies remember the pattern they came from. After the pattern changed,
   select a copy (or nothing, for all copies in the diagram) and click **Update from pattern** in
   the toolbar. The review lists what changed in the pattern: renamed elements, new values, new or
@@ -155,6 +155,8 @@ relationship or a type of another metamodel) cannot be moved there, and the dial
 
 - that every element has a type from a referenced metamodel,
 - that every relationship is allowed between the types of its two ends,
+- that every element has as many relationships as the multiplicity asks for; an [interface](Models#interfaces) with too few
+  is named as open, with the part that has it,
 - that every element has the attributes its type (and the types it specializes) defines and that a
   Related Formula or a rule reads; an element without one, for example from an import, is left out
   by them (the element's panel offers **Add**),

@@ -7,6 +7,7 @@ import RequirementDefNode from "./RequirementDefNode";
 import EventDefNode from "./EventDefNode";
 import CapabilityDefNode from "./CapabilityDefNode";
 import MeasureDefNode from "./MeasureDefNode";
+import InterfaceDefNode from "./InterfaceDefNode";
 
 /** React Flow renderers per element type (`part` in instance models, `*def` in metamodels). */
 export const nodeTypes = {
@@ -19,4 +20,5 @@ export const nodeTypes = {
   eventdef: EventDefNode,
   capabilitydef: CapabilityDefNode,
   measuredef: MeasureDefNode,
+  interfacedef: InterfaceDefNode,
 };

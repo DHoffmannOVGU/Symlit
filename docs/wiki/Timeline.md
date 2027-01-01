@@ -7,13 +7,13 @@ look at any earlier state, and brings one back when you need it.
 ## Steps
 
 A step is one change: an element added, renamed or removed, a relationship drawn, a diagram
-created or deleted. Steps appear when a diagram is **saved** (or saved automatically).
+created or deleted. Steps appear as the diagram saves itself.
 
 - Each changed element or relationship is its own step. More than five changes of the same kind
   in one save (a paste, a pattern, an import) are one step with a count.
 - Moving elements is one step per arrangement, however many saves it took. The lines Auto layout redraws
   belong to it.
-- Quick changes to the same element (a name typed with auto-save on) become one step; a change
+- Quick changes to the same element (a name typed with pauses) become one step; a change
   that takes the last step back removes it.
 - Hover a step to read what it was, in which diagram and when. Steps made in another diagram than
   the open one are shown paler.
@@ -25,7 +25,7 @@ Patterns have no timeline: they are libraries, edited apart from the model.
 Click a step, or use the arrow buttons, to move the **marker**. The canvas then shows the open
 diagram as it was after that step; the steps after the marker are greyed out.
 
-- The earlier state is read-only. Save your changes first: the timeline shows saved states.
+- The earlier state is read-only. A change made just now is saved first; model rules have to be saved by hand.
 - **Click an element** to read its description and values as they were then. Calculated values
   (Derived and Related Formulas) are worked out for that point, over every diagram as it was.
   **Table** lists every element of the diagram with its values; a row opens the element.

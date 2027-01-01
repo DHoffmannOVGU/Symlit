@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 
 // Regression test for unreliable relationship drawing: every element has one
 // handle per side that works in both directions, so connecting in all four
@@ -73,8 +74,7 @@ test("relationships can be drawn from and to every side", async ({ page, request
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await expect(page.locator(".react-flow__edge")).toHaveCount(expected.length);
 
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await saveDiagram(page);
   const saved = (await (await request.get(`/api/views/${view.id}/flow`)).json()) as { edges: typeof expected };
   expect(
     saved.edges.map(({ source, target, sourceHandle, targetHandle }) => ({ source, target, sourceHandle, targetHandle })),

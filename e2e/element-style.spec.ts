@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { saveDiagram } from "./support/tutorial";
 import { createProjectWithViews } from "./support/create-project";
 
 // Full-stack: styling a type in a metamodel and how that reaches the elements
@@ -82,11 +83,6 @@ async function openStyling(page: Page, label: string) {
   await page.locator(".react-flow__node", { hasText: label }).dblclick();
   await expect(page.getByTestId("node-attribute-panel")).toBeVisible();
   await page.getByRole("tab", { name: "Styling" }).click();
-}
-
-async function saveDiagram(page: Page) {
-  await page.getByTestId("button-save-diagram-header").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
 }
 
 test("a type's style reaches matching elements and leaves elements with their own style alone", async ({ page, request }) => {
@@ -258,12 +254,12 @@ test("opening a diagram whose elements get their type's style on load leaves it 
   await expect(card(page, "Matching sensor")).toBeVisible();
   // Wait until the type's colour has been applied, then the diagram must still count as saved.
   await expect(card(page, "Matching sensor").locator('[style*="color: rgb(59, 130, 246)"]').first()).toBeVisible();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeDisabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("All changes saved");
 
   // A real edit still enables saving.
   await page.locator(".react-flow__node", { hasText: "Matching sensor" }).dblclick();
   await page.getByRole("tab", { name: "Styling" }).click();
   await page.getByTestId("choice-fill-tint").click();
   await page.getByTestId("button-save-attributes").click();
-  await expect(page.getByTestId("button-save-diagram-header")).toBeEnabled();
+  await expect(page.getByTestId("diagram-save-status")).toHaveText("Saving…");
 });

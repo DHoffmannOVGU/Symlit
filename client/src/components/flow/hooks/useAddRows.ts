@@ -8,11 +8,15 @@ import { useDiagramStore, useDiagramStoreApi } from "../state/DiagramStoreProvid
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { NEW_ELEMENT_GAP, occupiedBy } from "../utils/free-spot";
 import { estimatedWidth, NODE_HEIGHT } from "../utils/node-size";
+import { shownElements } from "@shared/interfaces";
 import { startOfType } from "./useAddElement";
+import { useNewInterfaces } from "./useNewInterfaces";
 
 /** Adds pasted rows as elements of one type (one undo step), in a block under the diagram's others, and gives their ids. */
 export function useAddRows() {
-  const { viewId, partDefStyleById, availablePartDefNodes, parentMap } = useDiagramModel();
+  const { viewId, partDefStyleById, availablePartDefNodes, parentMap, folding } = useDiagramModel();
+  const newInterfaces = useNewInterfaces();
+  const setEdges = useDiagramStore((state) => state.setEdges);
   const diagramStore = useDiagramStoreApi();
   const setNodes = useDiagramStore((state) => state.setNodes);
   const takeSnapshot = useDiagramStore((state) => state.takeSnapshot);
@@ -20,7 +24,7 @@ export function useAddRows() {
     (rows: PastedElement[], type: { typeId: string; typeLabel: string } | undefined): string[] => {
       if (rows.length === 0) return [];
       takeSnapshot();
-      const occupied = occupiedBy(diagramStore.getState().nodes);
+      const occupied = occupiedBy(shownElements(diagramStore.getState().nodes, folding));
       const left = occupied.length > 0 ? Math.min(...occupied.map((rect) => rect.x)) : 0;
       const top = occupied.length > 0 ? Math.max(...occupied.map((rect) => rect.y + rect.height)) + NEW_ELEMENT_GAP : 0;
       const stepX = Math.max(...rows.map((row) => estimatedWidth(row.name))) + NEW_ELEMENT_GAP;
@@ -38,10 +42,12 @@ export function useAddRows() {
           data: { ...data, attributes: recalculateDerivedAttributes([...filled, ...own]) },
         };
       });
-      setNodes((current) => [...current, ...added]);
+      const interfaces = newInterfaces(added);
+      setNodes((current) => [...current, ...added, ...interfaces.nodes]);
+      if (interfaces.edges.length > 0) setEdges((current) => [...current, ...interfaces.edges]);
       for (const { id } of added) dispatchDiagramEvent("diagram-model-node-created", { viewId, nodeId: id, ...(type ? { typeId: type.typeId } : {}) });
       return added.map(({ id }) => id);
     },
-    [availablePartDefNodes, diagramStore, parentMap, partDefStyleById, setNodes, takeSnapshot, viewId],
+    [availablePartDefNodes, diagramStore, folding, newInterfaces, parentMap, partDefStyleById, setEdges, setNodes, takeSnapshot, viewId],
   );
 }

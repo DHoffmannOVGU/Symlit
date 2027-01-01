@@ -394,7 +394,7 @@ test("Align: layout and center the selected elements; the others stay put", asyn
     await align.click();
     await page.getByRole("menuitem", { name: item }).click();
     // Layout runs after its engine has loaded: wait for the change before saving it.
-    await expect(page.getByTestId("diagram-save-status")).toHaveText("Unsaved changes");
+    await expect(page.getByTestId("diagram-save-status")).toHaveText("Saving…");
     await save(page);
     const nodes = await savedNodes(request, firstViewId);
     // The element that was not selected never moves.

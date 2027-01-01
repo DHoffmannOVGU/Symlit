@@ -104,6 +104,8 @@ interface RelatedCalculation {
    * rule looks at related elements), the open diagram's.
    */
   ruleGraph: RelatedGraph | null;
+  /** `ruleGraph` is the whole project, not only the open diagram. */
+  isWholeModel: boolean;
   /** Asks for the project's relationships (a rule being written looks at related elements). */
   requestGraph: () => void;
 }
@@ -115,6 +117,7 @@ const RelatedCalculationContext = createContext<RelatedCalculation>({
   reachOf: () => null,
   formulaContext: (nodeId, attributes, attributeId) => relatedFormulaContext(null, nodeId, attributes, attributeId),
   ruleGraph: null,
+  isWholeModel: false,
   requestGraph: () => undefined,
 });
 
@@ -389,8 +392,8 @@ export function RelatedCalculationProvider({ children }: { children: ReactNode }
 
   const requestGraph = useCallback(() => setWanted(true), []);
   const value = useMemo(
-    () => ({ preview, previewRelationship, relationshipsOf, reachOf, formulaContext, ruleGraph, requestGraph }),
-    [formulaContext, preview, previewRelationship, reachOf, relationshipsOf, requestGraph, ruleGraph],
+    () => ({ preview, previewRelationship, relationshipsOf, reachOf, formulaContext, ruleGraph, isWholeModel: graph !== null, requestGraph }),
+    [formulaContext, graph, preview, previewRelationship, reachOf, relationshipsOf, requestGraph, ruleGraph],
   );
   return <RelatedCalculationContext.Provider value={value}>{children}</RelatedCalculationContext.Provider>;
 }
