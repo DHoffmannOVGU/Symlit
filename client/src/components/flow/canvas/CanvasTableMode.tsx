@@ -1182,6 +1182,12 @@ export function ConnectedCanvasTableMode(
   );
   const lists = useValueLists();
   const { offeredTo, addToAll } = useOfferedAttributes();
+  // What is offered follows the elements, so offeredTo is new after every edit too: as a dependency
+  // it would re-render every row on every key (#682).
+  const latestOfferedTo = useRef(offeredTo);
+  useLayoutEffect(() => {
+    latestOfferedTo.current = offeredTo;
+  });
   const changeAttributeValue = useCallback((nodeId: string, attributeId: string, value: string, unit?: string) => {
     snapshotOnFirstChange();
     setNodes((current) =>
@@ -1189,7 +1195,7 @@ export function ConnectedCanvasTableMode(
         if (node.id !== nodeId) return node;
         const own = node.data.attributes ?? [];
         // A value for an attribute the element does not have yet brings it from its type, or from the others like it.
-        const added = offeredTo(node).filter((attribute) => unfoldAttributes([attribute] as GraphAttribute[], lists).some(({ id }) => id === attributeId));
+        const added = latestOfferedTo.current(node).filter((attribute) => unfoldAttributes([attribute] as GraphAttribute[], lists).some(({ id }) => id === attributeId));
         return {
           ...node,
           data: {
@@ -1203,7 +1209,7 @@ export function ConnectedCanvasTableMode(
         };
       }),
     );
-  }, [lists, offeredTo, setNodes, snapshotOnFirstChange]);
+  }, [lists, setNodes, snapshotOnFirstChange]);
   const setHelpDialogOpen = useDiagramStore((state) => state.setHelpDialogOpen);
   const { ruleGraph } = useRelatedCalculation();
   const { data: views } = useViews(projectId);
