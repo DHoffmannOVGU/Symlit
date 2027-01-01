@@ -151,7 +151,7 @@ export function MetamodelAiAssistant({
       role: "user",
       content: nextPrompt,
     };
-    const conversation = [...messages, userMessage]
+    const conversation = messages
       .slice(-12)
       .map(({ role, content, contextContent }) => ({
         role,
@@ -243,16 +243,18 @@ export function MetamodelAiAssistant({
     );
   };
 
+  /** What Apply adds of a proposal. */
+  const selectedPart = (message: ChatMessage, proposal: AiMetamodelProposal) =>
+    filterAiMetamodelProposal(
+      proposal,
+      currentModel,
+      new Set(message.selectedNodeIds ?? []),
+      new Set(message.selectedEdgeIndexes ?? []),
+    );
+
   const applyProposal = async (message: ChatMessage) => {
     if (!message.proposal || message.applied || applyingRef.current) return;
-    const selectedNodeIds = new Set(message.selectedNodeIds ?? []);
-    const selectedEdgeIndexes = new Set(message.selectedEdgeIndexes ?? []);
-    const selected = filterAiMetamodelProposal(
-      message.proposal,
-      currentModel,
-      selectedNodeIds,
-      selectedEdgeIndexes,
-    );
+    const selected = selectedPart(message, message.proposal);
     if (!selected.nodes.length && !selected.edges.length) {
       setError("Select at least one valid element or relationship before applying.");
       return;
@@ -341,9 +343,14 @@ export function MetamodelAiAssistant({
             const isExpanded = expandedMessages.has(message.id);
             const proposal = message.proposal;
             const review = message.review;
-            const selectedCount =
-              (message.selectedNodeIds?.length ?? 0) +
-              (message.selectedEdgeIndexes?.length ?? 0);
+            const selection = proposal && selectedPart(message, proposal);
+            const selectedCount = selection
+              ? selection.nodes.length + selection.edges.length
+              : 0;
+            const availableIds = new Set([
+              ...currentModel.nodes.map((node) => node.id),
+              ...(message.selectedNodeIds ?? []),
+            ]);
             const labels = new Map(
               currentModel.nodes.map((node) => [node.id, node.name]),
             );
@@ -493,14 +500,19 @@ export function MetamodelAiAssistant({
                               </h3>
                               {proposal.edges.map((edge, index) => {
                                 const item = review.edges[index];
-                                const checked = (
-                                  message.selectedEdgeIndexes ?? []
-                                ).includes(index);
+                                const missingEnds = [edge.source, edge.target].filter(
+                                  (id) => !availableIds.has(id),
+                                );
+                                const blocked =
+                                  item.status === "invalid" || missingEnds.length > 0;
+                                const checked =
+                                  !blocked &&
+                                  (message.selectedEdgeIndexes ?? []).includes(index);
                                 return (
                                   <label
                                     key={`${edge.source}-${edge.target}-${index}`}
                                     className={`flex cursor-pointer gap-2 rounded-md border p-2 ${
-                                      item.status === "invalid"
+                                      blocked
                                         ? "cursor-not-allowed opacity-60"
                                         : "hover:bg-muted/60"
                                     }`}
@@ -508,7 +520,7 @@ export function MetamodelAiAssistant({
                                     <Checkbox
                                       className="mt-0.5"
                                       checked={checked}
-                                      disabled={item.status === "invalid"}
+                                      disabled={blocked}
                                       onCheckedChange={(value) =>
                                         toggleEdge(
                                           message.id,
@@ -532,6 +544,13 @@ export function MetamodelAiAssistant({
                                         {edge.relation}
                                         {edge.label ? ` · ${edge.label}` : ""}
                                       </span>
+                                      {item.status !== "invalid" && missingEnds.length ? (
+                                        <span className="block text-[10px] text-muted-foreground">
+                                          Select{" "}
+                                          {missingEnds.map((id) => labels.get(id) ?? id).join(" and ")}{" "}
+                                          to add this relationship.
+                                        </span>
+                                      ) : null}
                                       <WarningList warnings={item.warnings} />
                                     </span>
                                   </label>

@@ -594,6 +594,8 @@
   drawn in the usual colour again.
 - An element from a project file or the API that has a colour or icon of its own, and does not say whether it matches its
   type, keeps them when it is renamed or edited in the panel or the table. It took its type's look.
+- **The AI assistant counts what it adds**: a relationship is only selected while both its elements are, and the
+  row says which one is missing. What is drawn while a proposal is being added stays.
 - **Large imports are read faster**, Ecore files with many references above all. One that needs more than an
   import can take says so: the attributes that elements get from their type count towards a project's 12 MB.
 - **A limit keeps its unit** (#621): when the unit of an attribute with a range changes, the bounds stay in the unit
