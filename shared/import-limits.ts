@@ -39,6 +39,12 @@ export class ImportWork {
 
   constructor(private readonly error: (message: string) => Error) {}
 
+  /** Counts a text put together from parts of the file: a long part can be in very many of them. */
+  text(value: string): string {
+    this.spend(value.length / 10);
+    return value;
+  }
+
   spend(steps: number) {
     this.left -= steps;
     if (this.left < 0) throw this.error("The file is too large to import: it has too many elements with too many attributes. Import it in several parts.");

@@ -1109,12 +1109,16 @@ export class RelatedCalculator {
       const into = this.incoming.get(id) ?? [];
       this.work.spend(1 + into.length / 10);
       const uses: Array<{ whole: string; quantity: { link: GraphElement; attribute: GraphAttribute } | null }> = [];
+      const without = new Set<string>();
       for (const relationship of into) {
         if (!leadsToPart(relationship) || !this.elements.has(relationship.source)) continue;
         const link = this.linkElement(relationship);
         const quantity = namesAnAttribute("quantity", link.attributes) ? { link, attribute: resolveAttributeReference("quantity", link.attributes) } : null;
         // Without a quantity, two relationships from one whole say the same.
-        if (!quantity && uses.some((use) => use.whole === relationship.source && !use.quantity)) continue;
+        if (!quantity) {
+          if (without.has(relationship.source)) continue;
+          without.add(relationship.source);
+        }
         uses.push({ whole: relationship.source, quantity });
       }
       if (uses.length > 1 && uses.some((use) => !use.quantity)) {

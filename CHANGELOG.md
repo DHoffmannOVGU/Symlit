@@ -36,8 +36,11 @@
   Stored as `minExclusive` and `maxExclusive` with the range.
 - **From a Stock to its curve** (#552): a Stock that is in no balance space has a button that opens one around its
   element, over a time span in the unit of its rate. Under curves, the dialog no longer says that nothing is balanced.
-- **The way to a value for each entry** (part of #537): the attribute's editor says what an attribute holds also before
-  there is a list, and where lists are made.
+- **A value for each of several, made where it is entered** (#537): the attribute's editor asks what an attribute holds,
+  one value or one for each of several (months, gases), and makes the list there, also in a model without a metamodel.
+  **Add another** beside the values adds an entry, and every sum follows. A formula with one value that reads such an
+  attribute offers to be calculated for each. A model's own lists are in its project file, in XMI and in what the server
+  calculates.
 - **Ecore and XMI bring a project back whole** (#388, #311): diagrams, sheets, lists, patterns, balance spaces, and the
   ranges, formulas and metadata an element has of its own are kept as annotations that Eclipse EMF reads and saves again.
   What another tool changes in the file counts. A model exported and imported this way calculates the same values.
@@ -480,6 +483,9 @@
   Saving runs in the background a moment after each change, and at once on leaving, with `Ctrl/Cmd + S`, and before a sheet, a balance or an
   export reads the model. The top right shows how it stands; **Not saved** comes with **Try again**. Going back to a tab shows
   what another one saved, so two tabs taking turns no longer ask which version to keep. The tutorials have no Save steps any more.
+- **Rules in large models**: when a model has more rules and comparisons than can be calculated, Validate says that
+  the rules were not checked for every element. Before, those rules were left out without a word. Validate also
+  answers sooner for such models, and the unit hints for rules take less work.
 - **A type is what a metamodel defines, everything built in is a kind** (#654): the panels ask for the *Kind* of a type, an
   attribute and a relationship, as the wiki and the tables already say, and *Type* is only an element's type. Validate
   says element and relationship where it said node and edge. Only texts change; files and the API stay as they are.
@@ -588,6 +594,11 @@
   available under Apache-2.0.
 
 ### Fixed
+- **Large diagrams and files**: Symlit goes on answering while it lays out a diagram. A layout that takes longer than
+  10 seconds is given up with a message, and an import leaves such a diagram in rows. Ecore and XMI files with many
+  copies of one relationship are read sooner. Files with very long names repeated very often, patterns whose copies
+  hold more than 12 million characters, and reviews of very many copies of a pattern are refused with a message.
+- Updating a diagram takes its own fields only, and an update without any is answered with the diagram as it is.
 - **How much a model may calculate** has a limit, far above the largest models built so far. Beyond it Validate
   says which formula takes too much. A pattern makes at most 10,000 elements and 10,000 relationships by repeating,
   a unit has at most 300 characters, and a very long name gets no "did you mean". Many connected Stocks over time

@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import {
   useProject,
   useProjects,
+  useSaveValueLists,
   useUpdateProject,
 } from "@/hooks/use-projects";
 import { useView, useViews } from "@/hooks/use-views";
@@ -87,6 +88,7 @@ export default function ProjectView() {
   const { data: currentView } = useView(viewId ?? 0);
   const { data: allProjects } = useProjects(userId);
   const updateProject = useUpdateProject();
+  const saveValueLists = useSaveValueLists(projectId);
 
   const [isCreateViewOpen, setIsCreateViewOpen] = useState(false);
   const [editingView, setEditingView] = useState<View | null>(null);
@@ -336,7 +338,11 @@ export default function ProjectView() {
       canEdit={project.userId === userId || role !== "viewer"}
       onSave={(symbols) => updateProject.mutateAsync({ id: projectId, symbols })}
     >
-    <ValueListsProvider project={project} projects={allProjects ?? NO_PROJECTS}>
+    <ValueListsProvider
+      project={project}
+      projects={allProjects ?? NO_PROJECTS}
+      onSave={project.userId === userId || (role && role !== "viewer") ? saveValueLists : undefined}
+    >
     <SidebarProvider>
       <div className="flex h-svh w-full overflow-hidden bg-background">
         <Sidebar

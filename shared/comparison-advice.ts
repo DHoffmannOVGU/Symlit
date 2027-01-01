@@ -185,6 +185,7 @@ export function comparisonAdviceIssues(
     for (const problem of ownTotalAdvice(condition, targets, calculator)) {
       issues.push({ type: "node", id: targets[0].id, message: `Rule "${rule.name}" may not be what is meant: ${problem}.` });
     }
+    if (units.usedUp) continue;
     // Those of the other diagrams too: the rule's number is the same for them.
     const shown = new Set(targets.map((target) => target.id));
     const everywhere = [...targets, ...graph.elements.filter((element) => !shown.has(element.id) && isOfTargetType(element, rule.targetType ?? "all", graph.typeParents, graph.typeNames))];
@@ -193,7 +194,11 @@ export function comparisonAdviceIssues(
     }
     const misfits = new Map<string, GraphElement[]>();
     for (const target of targets) {
-      for (const problem of units.conditionProblems(target, condition)) misfits.set(problem, [...(misfits.get(problem) ?? []), target]);
+      for (const problem of units.conditionProblems(target, condition)) {
+        const found = misfits.get(problem);
+        if (found) found.push(target);
+        else misfits.set(problem, [target]);
+      }
     }
     for (const [problem, found] of Array.from(misfits)) {
       issues.push({

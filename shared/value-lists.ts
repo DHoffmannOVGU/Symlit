@@ -204,6 +204,13 @@ export class ListEntryError extends Error {
   }
 }
 
+/** What a message about reading such an attribute without saying which entry begins with, after its name. */
+const forEachEntryOf = (list: ValueList) => `has a value for each entry of ${list.name}`;
+
+/** The list a formula with one value would have to be calculated for, going by its error; undefined when it is about something else. */
+export const listToCalculateFor = (error: string | undefined, lists: ValueList[]): ValueList | undefined =>
+  error ? lists.find((list) => error.includes(`" ${forEachEntryOf(list)}: `)) : undefined;
+
 const namesOf = (list: ValueList) => {
   const LISTED = 8;
   const names = list.entries.slice(0, LISTED).map((entry) => entry.name).join(", ");
@@ -222,12 +229,12 @@ export function pickEntry<A extends GraphAttribute>(unfolded: A[], wanted: Wante
     throw new ListEntryError(`"${name}" has no value for ${shown}: ${list.name} has ${namesOf(list)}.`, list);
   }
   const example = `add them up, as in sum([${name}]), or pick one, as in [${name}] for "${list.entries[0]?.name ?? "…"}"`;
-  if (!wanted) throw new ListEntryError(`"${name}" has a value for each entry of ${list.name}: ${example}.`, list);
+  if (!wanted) throw new ListEntryError(`"${name}" ${forEachEntryOf(list)}: ${example}.`, list);
   const own = unfolded.find((attribute) => attribute.of!.entry.id === wanted.id);
   if (own) return own;
   // The one being calculated is not among those its formula can read.
   if (wanted.list === list.id) throw new Error(`Unknown attribute "${name}".`);
-  throw new ListEntryError(`"${name}" has a value for each entry of ${list.name}, which is another list than the one this is calculated for: ${example}.`, list);
+  throw new ListEntryError(`"${name}" ${forEachEntryOf(list)}, which is another list than the one this is calculated for: ${example}.`, list);
 }
 
 const newId = (): string => {
@@ -236,6 +243,8 @@ const newId = (): string => {
   return id.slice(0, 10);
 };
 export const newValueList = (name = ""): ValueList => ({ id: newId(), name, entries: [] });
+/** The names in a text that names several, with commas, semicolons or line breaks between them. */
+export const namesIn = (text: string): string[] => text.split(/[,;\n\t]/).map((name) => name.trim()).filter(Boolean);
 export const newListEntry = (name: string): ListEntry => ({ id: newId(), name });
 
 export type ProjectWithLists = { id: number; referencedMetamodels?: number[] | null; valueLists?: unknown };

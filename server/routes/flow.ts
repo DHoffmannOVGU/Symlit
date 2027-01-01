@@ -96,7 +96,7 @@ export function registerFlowRoutes(app: Express) {
       const project = await storage.getProject(view.projectId);
       if (project?.projectType === "metamodel") {
         const stored = await storage.getFlow(viewId);
-        if (renamedRelationships(stored.edges, input.edges).size > 0) await recordRelationshipLinks();
+        if (renamedRelationships(stored.edges, input.edges).size > 0) await recordRelationshipLinks(project.userId);
       }
       const { revision, relabeled, followed } = await storage.syncFlow(viewId, input.nodes, input.edges, {
         baseRevision: input.baseRevision,

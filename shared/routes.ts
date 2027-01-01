@@ -928,7 +928,8 @@ export const api = {
     update: {
       method: 'PATCH' as const,
       path: '/api/views/:id',
-      input: insertViewSchema.partial(),
+      // Without projectId: a diagram stays in its project.
+      input: insertViewSchema.omit({ projectId: true }).partial(),
       responses: {
         200: z.custom<typeof views.$inferSelect>(),
         400: errorSchemas.validation,

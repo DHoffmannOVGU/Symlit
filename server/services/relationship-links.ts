@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { isTypeLevelRelationType } from "@shared/metamodel-setup";
 import { qualifiedTypeId, typeParentMap } from "@shared/metamodel-inheritance";
 import { deriveRelationId, graphElementOf, graphRelationshipOf, type GraphAttribute, type MetaRelation, type RelationKnowledge } from "@shared/related-formula";
@@ -39,12 +39,13 @@ export async function valueListsOf(project: ProjectWithLists): Promise<ValueList
  * The relationships and Generalizations of metamodels (and of the metamodels
  * they build on), with type ids as models refer to them (`mm:<project>:<type>`),
  * and the names of the attributes their types and relationships define.
+ * `ownLists`: the lists of the model itself (#537), which come first.
  */
-export async function metamodelKnowledge(metamodelIds: number[]): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists">> & { attributeNames: string[] }> {
+export async function metamodelKnowledge(metamodelIds: number[], ownLists?: unknown): Promise<Required<Pick<RelationKnowledge, "relations" | "parentMap" | "typeNames" | "sameAs" | "lists">> & { attributeNames: string[] }> {
   const relations: MetaRelation[] = [];
   const typeNames = new Map<string, string>();
   const attributeNames = new Set<string>();
-  const lists: ValueList[] = [];
+  const lists: ValueList[] = readValueLists(ownLists);
   const typeAttributes = new Map<string, GraphAttribute[]>();
   const specializations: Array<{ id: string; data: { typeId: string } }> = [];
   const queue = [...metamodelIds];
@@ -103,10 +104,11 @@ export async function metamodelKnowledge(metamodelIds: number[]): Promise<Requir
  * that can be found, `isQualifiedRelationId`), which
  * metamodel relationship it stands for, where that can be worked out. Runs at
  * start; does nothing for relationships that say already, so it is cheap
- * after the first time. Returns how many it recorded.
+ * after the first time. With `userId`, only this user's models are looked
+ * through. Returns how many it recorded.
  */
-export async function recordRelationshipLinks(): Promise<number> {
-  const models = await db.select().from(projects).where(eq(projects.projectType, "instance"));
+export async function recordRelationshipLinks(userId?: number): Promise<number> {
+  const models = await db.select().from(projects).where(and(eq(projects.projectType, "instance"), userId === undefined ? undefined : eq(projects.userId, userId)));
   const knowledgeOf = new Map<string, Awaited<ReturnType<typeof metamodelKnowledge>>>();
   let recorded = 0;
   for (const model of models) {
