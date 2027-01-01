@@ -12,13 +12,9 @@ import { isCalculatedKind } from "./attribute-kinds";
 import { rangeBound } from "./attribute-range";
 import { parseMultiselectValue } from "./attribute-values";
 import { findDivisor, NoDivisorError } from "./divisor";
-<<<<<<< HEAD
 import { leadsToPart, metaRelationIdOf, quantityLabel, relationshipQuantity } from "./relationships";
-=======
-import { leadsToPart, metaRelationIdOf, quantityLabel } from "./relationships";
 import { partRelationships, type InterfaceSource } from "./interface-relationships";
 import { INTERFACE_KIND, interfaceTypeIds } from "./interfaces";
->>>>>>> origin/main
 import { relationshipKey } from "./relationship-copies";
 import { assertOrdered, compareValue, formulaNumberOf, NotComparableError, type ComparisonOperator } from "./value-comparison";
 import {
@@ -1220,7 +1216,10 @@ export class RelatedCalculator {
         const into = (this.incoming.get(id) ?? []).filter((relationship) => this.elements.has(relationship.source));
         this.work.spend(1 + into.length / 10);
         const wholes = into.filter(leadsToPart);
-        const uncounted = wholes.length > 0 ? [] : into.filter((relationship) => (relationshipQuantity(relationship) ?? 1) > 1);
+        const uncounted = wholes.length > 0 ? [] : into.filter(
+          // What a part is connected to by its interfaces (#217) is no whole of it.
+          (relationship) => !this.drawnAs.has(relationship) && (relationshipQuantity(relationship) ?? 1) > 1,
+        );
         found.push(...uncounted);
         for (const { source } of [...wholes, ...uncounted]) {
           if (seen.has(source)) continue;

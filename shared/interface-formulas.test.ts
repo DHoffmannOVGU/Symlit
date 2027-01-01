@@ -93,3 +93,10 @@ test("what crosses the edge of a balance space at an interface crosses at its pa
   const whole = balanceOf({ ...space, members: ["Charger", "Bus 1", "Bus 2"] } as never, depot());
   assert.deepEqual(whole.quantities[0].crossings, []);
 });
+
+test("a quantity on a connection between interfaces is not taken for a part's that is left out (#656)", () => {
+  const graph = depot([formula("batteries", 'sum([battery] * instances of "charges")')], [line("c3", "Cable 1", "charges", "Socket 2", "association", [number("quantity", "4")])]);
+  const calculator = new RelatedCalculator(graph);
+  assert.equal(calculator.uncountedQuantity("Bus 2"), undefined);
+  assert.equal(calculator.explain("Charger", "batteries").explanations[0].uncounted, undefined);
+});
