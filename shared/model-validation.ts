@@ -668,8 +668,9 @@ export interface KnownNames {
  * (#447): a relationship to a supertype reaches subtypes of which only some
  * have it, and the sum then looks complete. Elements a `where` leaves out
  * (`where type = "…"`, `where [x] is set`) are left out on purpose and not
- * reported. Grouped like invalidFormulaIssues: one issue per attribute,
- * formula and problem, naming the elements.
+ * reported, and neither is one whose `where` keeps none of them (#690).
+ * Grouped like invalidFormulaIssues: one issue per attribute, formula and
+ * problem, naming the elements.
  */
 export function unmatchedAggregateIssues(
   graph: RelatedGraph,
@@ -713,7 +714,10 @@ export function unmatchedAggregateIssues(
           continue;
         }
         // What one aggregate inside another reaches starts at a related element: only its names are looked for.
-        const reached = nested ? [] : calculator.related(id, selector);
+        // Of those, the ones its `where` keeps: what it leaves out is left out on purpose (#690).
+        const related = nested ? [] : calculator.related(id, selector);
+        const reached = nested ? [] : calculator.notLeftOut(id, path.path[0]);
+        const kept = reached.length < related.length ? " that its where keeps" : "";
         const texts = path.kind === "aggregate" && (path.fn === "list" || path.fn === "only");
         for (const reference of references) {
           if (reference.within !== path || reference.name.trim().startsWith("attr:")) continue;
@@ -730,8 +734,8 @@ export function unmatchedAggregateIssues(
           problems.push(
             reached.length > 0 && reference.taken
               ? reached.length === 1
-                ? `the element related by ${over} has no attribute "${reference.name.trim()}"`
-                : `none of the ${reached.length} elements related by ${over} has an attribute "${reference.name.trim()}"`
+                ? `the element related by ${over}${kept} has no attribute "${reference.name.trim()}"`
+                : `none of the ${reached.length} elements related by ${over}${kept} has an attribute "${reference.name.trim()}"`
               : `no element has an attribute "${reference.name.trim()}"`,
           );
         }

@@ -45,6 +45,9 @@ interface AttributeSummaryRowProps {
   onEdit: () => void;
   /** The attribute is the type's (#640): it is not duplicated or removed here, and its range is in its window. */
   definedByType?: boolean;
+  /** The type's attribute and the type's name, where the type gives another value (#317), and takes that value. */
+  typeValue?: { typeAttribute: NodeAttribute; typeName: string };
+  onUseTypeValue?: () => void;
   /** Adds a copy of the attribute under another name. */
   onDuplicate: () => void;
   onRemove: () => void;
@@ -85,6 +88,8 @@ export function AttributeSummaryRow({
   onNewBalanceSpace,
   onEdit,
   definedByType = false,
+  typeValue,
+  onUseTypeValue,
   onDuplicate,
   onRemove,
   autoFocusValue = false,
@@ -112,6 +117,13 @@ export function AttributeSummaryRow({
   const ranged = canHaveRange(attr.type);
   const range = ranged ? rangeText(attr.range, unit) : "";
   const outOfRange = !ranged ? null : perEntry ? entriesRangeProblem(derived?.entries ? { ...attr, unit, values: Object.fromEntries(Object.entries(derived.entries).map(([id, { value }]) => [id, value ?? ""])) } : { ...attr, unit }, lists) : rangeProblem(calculated ? { ...attr, unit, value: derived?.value } : attr);
+
+  const typeValueText = () => {
+    if (!typeValue) return "";
+    const { typeAttribute } = typeValue;
+    const value = isPerEntry(typeAttribute) ? entriesText(typeAttribute, lists) : formatValue(typeAttribute);
+    return isNumericKind(typeAttribute.type) && typeAttribute.unit.trim() ? `${value} ${typeAttribute.unit.trim()}` : value;
+  };
 
   // Of a field that is typed in: Enter on a list or a switch chooses there.
   const enter = (event: KeyboardEvent) => {
@@ -309,6 +321,23 @@ export function AttributeSummaryRow({
           </>
         )}
       </div>
+      {typeValue && onUseTypeValue ? (
+        <div className="order-last -mt-1.5 flex w-full items-baseline gap-2 text-xs text-muted-foreground" data-testid={`attribute-type-value-${index}`}>
+          <span className="min-w-0 truncate" title={`${typeValue.typeName}: ${typeValueText()}`}>
+            {typeValue.typeName}: {typeValueText()}
+          </span>
+          <button
+            type="button"
+            className="shrink-0 underline underline-offset-2 hover:text-foreground"
+            onClick={onUseTypeValue}
+            title="Changed here, so a change to the type's value does not reach it. This takes the type's again."
+            aria-label={`Use the type's value of ${attr.name}`}
+            data-testid={`button-use-type-value-${index}`}
+          >
+            Use the type's
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

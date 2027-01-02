@@ -95,11 +95,13 @@ const OUTSIDE_FILE = -1;
  * the file's elements get what their types have there now. What the file does
  * not know keeps its id.
  */
-function asInFile(fileId: number, { project, elements, views }: MatchedMetamodel) {
-  const idInFile = new Map(Array.from(elements, ([id, own]) => [own, id]));
+function asInFile(fileId: number, { views }: MatchedMetamodel, reused: Map<number, MatchedMetamodel>) {
+  // A type it shows from another of these metamodels has that one's ids in the file (#684).
+  const idInFile = new Map(Array.from(reused.values()).flatMap(({ elements }) => Array.from(elements, ([id, own]) => [own, id] as const)));
+  const fileIds = new Map(Array.from(reused, ([id, { project }]) => [project.id, id]));
   const inFile = (id: string) => idInFile.get(id) ?? id;
   // Other projects' ids here say nothing in the file, where the same number can be another project.
-  const ownerInFile = (projectId: number | null | undefined) => (projectId === project.id ? fileId : OUTSIDE_FILE);
+  const ownerInFile = (projectId: number | null | undefined) => fileIds.get(projectId ?? -1) ?? OUTSIDE_FILE;
   return {
     project: { id: fileId, projectType: "metamodel" as const },
     views: views.map((view) => ({
@@ -254,10 +256,13 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
   const typeAttributes = new Map<string, unknown>();
   const typeEdges: Array<{ edgeType: string; sourceTypeId: string; targetTypeId: string }> = [];
   const typeNodes: Array<{ id: string; data: { typeId?: string | null } }> = [];
-  for (const entry of [...Array.from(reused, ([fileId, match]) => asInFile(fileId, match)), ...bundle]) {
+  for (const entry of [...Array.from(reused, ([fileId, match]) => asInFile(fileId, match, reused)), ...bundle]) {
     if (entry.project.projectType !== "metamodel") continue;
     const key = (id: string) => `mm:${entry.project.id}:${id}`;
     for (const view of entry.views) {
+      // A type shown from a metamodel this one builds on is that metamodel's (#684).
+      const shownFrom = new Map(view.nodes.map((node) => [node.id, `mm:${node.projectId ?? entry.project.id}:${node.id}`]));
+      const end = (id: string) => shownFrom.get(id) ?? key(id);
       for (const node of view.nodes) {
         if ((node.projectId ?? entry.project.id) !== entry.project.id) continue;
         const data = (node.data ?? {}) as { attributes?: unknown; typeId?: unknown };
@@ -267,7 +272,7 @@ export async function importProjectFile(raw: unknown, options: ImportOptions): P
         }
       }
       for (const edge of view.edges) {
-        typeEdges.push({ edgeType: edge.edgeType ?? "", sourceTypeId: key(edge.source), targetTypeId: key(edge.target) });
+        typeEdges.push({ edgeType: edge.edgeType ?? "", sourceTypeId: end(edge.source), targetTypeId: end(edge.target) });
       }
     }
   }

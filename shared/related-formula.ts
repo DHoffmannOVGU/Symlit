@@ -822,6 +822,9 @@ interface Frame {
   explanations?: AggregateExplanation[] | null;
 }
 
+/** Entered kinds whose value is a text, which lookup looks up as it is (#705). */
+const TEXT_KINDS: ReadonlySet<string | undefined> = new Set(["string", "list", "boolean"]);
+
 /** What a reference names: an attribute, or for list and only a related element's name, type or description. */
 type Resolved = { owner: GraphElement; attribute: GraphAttribute } | { field: string };
 type Resolutions = Map<ReferenceExpr, Resolved>;
@@ -2142,6 +2145,27 @@ export class RelatedCalculator {
   }
 
   /**
+   * The elements a step of a path reaches from an element, without those its
+   * `where` leaves out (#690). One for which the `where` cannot be decided
+   * (a value it reads is missing, or it takes too much calculation) is not left out.
+   */
+  notLeftOut(elementId: string, step: AggregateExpr["path"][number]): RelatedElement[] {
+    const own = this.element(elementId);
+    if (!own) return [];
+    const { where } = step;
+    const reached = this.related(elementId, step.selector);
+    if (!where) return reached;
+    return reached.filter((candidate) => {
+      try {
+        this.spendOnRelated(where, candidate);
+        return this.truth(where, { focus: candidate, own, top: false }, true) !== false;
+      } catch {
+        return true;
+      }
+    });
+  }
+
+  /**
    * The attributes an aggregate adds up that only some of its related elements
    * have (#447), with those that lack it and how many there are in all. The
    * others do not take part. What its `where` leaves out is not looked at;
@@ -2898,8 +2922,8 @@ export class RelatedCalculator {
    * the table that is shown the same, as in a comparison: 0.7 + 0.1 is in a
    * row for >= 0.8. One that is entered counts as entered.
    */
-  private shownKey(key: Expr, points: number[], frame: Frame): FormulaValue {
-    const value = this.valueIn(key, frame);
+  private shownKey(key: Expr, points: number[], frame: Frame, lookedUp: boolean): FormulaValue {
+    const value = this.valueIn(key, frame, lookedUp);
     const entered = literalValue(key) !== null || (key.kind === "reference" && !isCalculatedAttribute(this.resolve(key, frame).attribute));
     if (typeof value !== "number" || entered || points.includes(value)) return value;
     const shown = formatCalculatedValue(value);
@@ -3374,6 +3398,13 @@ export class RelatedCalculator {
     };
     return {
       value: (reference) => this.read(reference, frame, resolved),
+      entered: (reference) => {
+        const found = resolved?.get(reference) ?? this.resolveValue(reference, frame);
+        if ("field" in found || !TEXT_KINDS.has(found.attribute.type)) return this.read(reference, frame, resolved);
+        const raw = found.attribute.value == null ? "" : String(found.attribute.value).trim();
+        // One that is a number, or empty, is read as anywhere else.
+        return raw === "" || Number.isFinite(formulaNumberOf(raw, found.attribute.type)) ? this.read(reference, frame, resolved) : raw;
+      },
       field: (node) => {
         const element = node.scope === "own" ? frame.own : frame.focus;
         const value = fieldText(element, node.field).trim();
@@ -3402,14 +3433,17 @@ export class RelatedCalculator {
       },
       bound: (reference, which) => rangeBound(attributeOf(reference), which),
       span: (node) => this.overSpan(node, frame),
-      key: (node, points, jumps) =>
-        readsTime(node) ? this.timeKey(node, points(), jumps, frame) : jumps ? this.shownKey(node, points(), frame) : undefined,
+      key: (node, points, fn) => {
+        const jumps = fn !== "interpolate";
+        if (readsTime(node)) return this.timeKey(node, points(), jumps, frame);
+        return jumps ? this.shownKey(node, points(), frame, fn === "lookup") : undefined;
+      },
     };
   }
 
   /** The value of an expression in a frame, calculated as a formula is. */
-  private valueIn(node: Expr, frame: Frame): FormulaValue {
-    return evaluateFormula(node, this.scope(frame, this.resolveAll(node, frame)));
+  private valueIn(node: Expr, frame: Frame, lookedUp = false): FormulaValue {
+    return evaluateFormula(node, this.scope(frame, this.resolveAll(node, frame)), lookedUp);
   }
 
   /**

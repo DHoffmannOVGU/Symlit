@@ -10,6 +10,7 @@ import {
   isDefinedByType,
   missingRelationAttributes,
   missingTypeAttributes,
+  otherValueOfType,
   relationshipAttributesOf,
 } from "./type-attributes";
 
@@ -186,4 +187,19 @@ test("what the type defines is its to change; an attribute that differs already 
   const mode = attr("mode", "mode", { type: "list", options: ["day", "night"] });
   assert.equal(definitionsOwnToElement([{ ...mode, options: ["day"] }], [mode])[0].differs, "options");
   assert.equal(isDefinedByType(copies[0], []), false, "without a type, everything is the element's");
+});
+
+test("a value other than the type's is marked, where the type gives one (#317)", () => {
+  const [clock] = attributesFromType(cameraType, [attr("clock", "clock", { value: "3.1", unit: "GHz" })]);
+  const marked = (own: Partial<NodeAttribute>, type: Partial<NodeAttribute> = {}) => !!otherValueOfType({ ...clock, ...own }, [{ ...clock, ...type }]);
+  assert.equal(marked({}), false);
+  assert.equal(marked({ value: "3.4" }), true);
+  assert.equal(marked({ value: "" }), true);
+  assert.equal(marked({ unit: "MHz" }), true);
+  assert.equal(marked({ value: "3.4" }, { value: "" }), false, "a value the type leaves open is the element's to give");
+  assert.equal(marked({ value: "[]", type: "multiselect" }, { value: "[]", type: "multiselect" }), false);
+  const perEntry = { per: "gases", value: "", values: { hydrogen: "1" } };
+  assert.equal(marked({ ...perEntry }, perEntry), false);
+  assert.equal(marked({ ...perEntry, values: { hydrogen: "2" } }, perEntry), true);
+  assert.equal(otherValueOfType(attr("own", "own", { value: "3" }), [clock]), undefined);
 });

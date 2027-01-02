@@ -14,14 +14,16 @@ const inputs = [
 test("a save changes a type's calculated attributes: formula and unit, by id", () => {
   const stored = { attributes: [fill("[volume] / [capacity] * 100"), price("€/MWh")] };
   const saved = { attributes: [fill("round([volume] / [capacity] * 100, 0)"), price("ct/kWh")] };
+  const given = (unit: string) => ({ value: "80", values: {}, unit, metadata: undefined });
   assert.deepEqual(changedTypeAttributes(3, "hour", stored, saved), [
     {
       typeIds: ["hour", "mm:3:hour"],
       attrId: "fill",
       formula: { before: "[volume] / [capacity] * 100", after: "round([volume] / [capacity] * 100, 0)" },
     },
+    { typeIds: ["hour", "mm:3:hour"], attrId: "price", given: { before: given("€/MWh"), after: given("ct/kWh") } },
   ]);
-  // An entered attribute's unit, a new attribute, or no change: nothing to follow.
+  // A new attribute, or no change: nothing to follow.
   assert.deepEqual(changedTypeAttributes(3, "hour", stored, stored), []);
   assert.deepEqual(changedTypeAttributes(3, "hour", { attributes: [] }, saved), []);
   assert.deepEqual(changedTypeAttributes(3, "hour", stored, { attributes: [fill("[volume] / [capacity] * 100", "percent")] })[0].unit, {
@@ -82,11 +84,16 @@ test("a type's new range reaches an element in another unit with its unit (#621)
   assert.deepEqual(followTypeAttributeChanges([element("kPa", { max: "125", unit: "mmHg" })], changes)?.[0].range, { max: "150", unit: "mmHg" });
   assert.deepEqual(followTypeAttributeChanges([element("mmHg", { max: "125" })], changes)?.[0].range, { max: "150" });
   assert.equal(followTypeAttributeChanges([element("kPa", { max: "16" })], changes), null);
-  // The type's unit changes and its limit stays 125 mmHg: nothing changes for its elements.
-  assert.deepEqual(changedTypeAttributes(3, "pump", { attributes: [suction("mmHg", { max: "125" })] }, { attributes: [suction("kPa", { max: "125", unit: "mmHg" })] }), []);
-  // The limit is given in the new unit: its elements still in mmHg take it with that unit.
+  // The type's unit changes and its limit stays 125 mmHg: so it does for an element without a value, which takes the unit (#317).
+  const entered = (unit: string, range: object) => ({ ...element(unit, range), value: "18" });
+  const sameLimit = changedTypeAttributes(3, "pump", { attributes: [suction("mmHg", { max: "125" })] }, { attributes: [suction("kPa", { max: "125", unit: "mmHg" })] });
+  const [followed] = followTypeAttributeChanges([element("mmHg", { max: "125" })], sameLimit)!;
+  assert.deepEqual([followed.unit, followed.range], ["kPa", { max: "125", unit: "mmHg" }]);
+  assert.equal(followTypeAttributeChanges([entered("mmHg", { max: "125" })], sameLimit), null);
+  // The limit is given in the new unit: an element with a value in mmHg takes it with that unit.
   const inKpa = changedTypeAttributes(3, "pump", { attributes: [suction("mmHg", { max: "125" })] }, { attributes: [suction("kPa", { max: "17" })] });
-  assert.deepEqual(followTypeAttributeChanges([element("mmHg", { max: "125" })], inKpa)?.[0].range, { max: "17", unit: "kPa" });
+  assert.deepEqual(followTypeAttributeChanges([entered("mmHg", { max: "125" })], inKpa)?.[0].range, { max: "17", unit: "kPa" });
+  assert.deepEqual(followTypeAttributeChanges([element("mmHg", { max: "125" })], inKpa)?.[0].range, { max: "17" });
 });
 
 test("an attribute from a file takes its type's range with the unit when its own is another (#621)", () => {
@@ -110,4 +117,62 @@ test("changed options and descriptions reach the elements; a chosen option that 
   assert.equal(followTypeAttributeChanges(element("night"), fewer), null);
   assert.equal(followTypeAttributeChanges(element('["day","night"]', ["day", "night"], "multiselect"), fewer), null);
   assert.deepEqual(changedTypeAttributes(3, "cam", type(["day"], "When"), type(["day"], "When ")), []);
+});
+
+// #317: a catalogue part is a type, and a value corrected there reaches the parts that still have the old one.
+
+type Attribute = Record<string, unknown>;
+const valueFollow = (type: string, before: Attribute, after: Attribute, own: Attribute) => {
+  const typeAttribute = (data: Attribute) => ({ attributes: [{ id: "x", name: "x", type, value: "", unit: "", ...data }] });
+  const changes = changedTypeAttributes(3, "chip", typeAttribute(before), typeAttribute(after));
+  const element = { id: "x", name: "x", type, value: "", unit: "", ...before, ...own, inheritedFrom: { nodeId: "mm:3:chip", attrId: "x" } };
+  const next = followTypeAttributeChanges([element], changes)?.[0];
+  return next && { value: next.value, ...(next.unit ? { unit: next.unit } : {}), ...(next.values ? { values: next.values } : {}) };
+};
+
+test("a value changed on the type reaches the elements that still have the previous one (#317)", () => {
+  const [before, after] = [{ value: "52.1", unit: "TFlop/s" }, { value: "54", unit: "TFlop/s" }];
+  assert.deepEqual(valueFollow("number", before, after, {}), { value: "54", unit: "TFlop/s" });
+  assert.equal(valueFollow("number", before, after, { value: "53.44" }), undefined, "JEDI's own clock stays");
+  assert.equal(valueFollow("number", before, after, { unit: "GFlop/s" }), undefined, "the same number in another unit is another value");
+  assert.deepEqual(valueFollow("number", {}, { value: "54" }, {}), { value: "54" }, "one left open is filled in");
+  assert.equal(valueFollow("number", { value: "54" }, { value: "" }, {}), undefined, "nothing is emptied");
+  assert.deepEqual(valueFollow("string", { value: "TSMC N4" }, { value: "TSMC 4N" }, {}), { value: "TSMC 4N" });
+});
+
+test("a value and its unit go together (#317)", () => {
+  const [before, after] = [{ value: "52.1", unit: "TFlop/s" }, { value: "52100", unit: "GFlop/s" }];
+  assert.deepEqual(valueFollow("number", before, after, {}), { value: "52100", unit: "GFlop/s" });
+  assert.equal(valueFollow("number", before, after, { value: "53.44" }), undefined, "a value of its own keeps its unit");
+  assert.deepEqual(valueFollow("number", { unit: "MW" }, { unit: "kW" }, {}), { value: "", unit: "kW" });
+  assert.equal(valueFollow("number", before, { value: "", unit: "GFlop/s" }, {}), undefined);
+});
+
+test("values for each entry of a list follow one by one (#317)", () => {
+  const before = { per: "gases", values: { hydrogen: "1", ammonia: "2" } };
+  const after = { per: "gases", values: { hydrogen: "5", ammonia: "6", nitrogen: "7" } };
+  assert.deepEqual(valueFollow("number", before, after, { values: { hydrogen: "1", ammonia: "9" } }), {
+    value: "",
+    values: { hydrogen: "5", ammonia: "9", nitrogen: "7" },
+  });
+});
+
+test("a choice follows where the element offers it; one not made yet is not made (#317)", () => {
+  const options = ["air", "water"];
+  assert.deepEqual(valueFollow("list", { value: "air", options }, { value: "water", options }, {}), { value: "water" });
+  assert.equal(valueFollow("list", { value: "air", options }, { value: "water", options }, { options: ["air"] }), undefined);
+  assert.equal(valueFollow("list", { value: "", options }, { value: "air", options }, {}), undefined);
+  assert.equal(valueFollow("boolean", { value: "" }, { value: "false" }, {}), undefined);
+  // An option renamed on the type, which is also its value.
+  assert.deepEqual(valueFollow("list", { value: "air", options }, { value: "fan", options: ["fan", "water"] }, {}), { value: "fan" });
+});
+
+test("where the value is from follows with it, unless the element says something else (#317)", () => {
+  const from = (Source: string) => [{ key: "Source", value: Source }];
+  const typeAttribute = (value: string, source: string) => ({ attributes: [{ id: "x", name: "x", type: "number", value, metadata: from(source) }] });
+  const changes = changedTypeAttributes(3, "chip", typeAttribute("1", "Datasheet 1"), typeAttribute("2", "Datasheet 2"));
+  const metadataAfter = (source: string) =>
+    followTypeAttributeChanges([{ id: "x", name: "x", type: "number", value: "1", metadata: from(source), inheritedFrom: { nodeId: "chip", attrId: "x" } }], changes)?.[0].metadata;
+  assert.deepEqual(metadataAfter("Datasheet 1"), from("Datasheet 2"));
+  assert.deepEqual(metadataAfter("Measured"), from("Measured"));
 });

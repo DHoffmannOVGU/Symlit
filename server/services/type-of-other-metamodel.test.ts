@@ -52,3 +52,38 @@ test("a type of a type from the metamodel it builds on takes part in that type's
     "a Same as can pair them",
   );
 });
+
+test("an imported element gets what its type inherits from a type of another metamodel (#684)", async () => {
+  const owner = await storage.getOrCreateUser(`inherits-${Math.random()}`);
+  const node = (id: string, type: string, label: string, data = {}, more = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label, ...data }, ...more });
+  const priority = { id: "priority", name: "priority", type: "number", value: "1", unit: "" };
+  const model = {
+    export: { version: 1 },
+    project: { id: 1, name: "Brakes", projectType: "instance", referencedMetamodels: [3] },
+    views: [{ id: 11, name: "Main", nodes: [node("stop", "part", "Safe stop", { type: "Safety requirement", typeId: "mm:3:safety" })], edges: [] }],
+    referencedMetamodels: [
+      { project: { id: 2, name: "Requirements", projectType: "metamodel" }, views: [{ id: 21, name: "Types", nodes: [node("system", "partdef", "System requirement", { attributes: [priority] })], edges: [] }] },
+      {
+        project: { id: 3, name: "Safety", projectType: "metamodel", referencedMetamodels: [2] },
+        views: [
+          {
+            id: 31,
+            name: "Types",
+            nodes: [node("system", "partdef", "System requirement", {}, { projectId: 2 }), node("safety", "partdef", "Safety requirement", { attributes: [] })],
+            edges: [{ id: "is", source: "safety", target: "system", edgeType: "generalization", data: { edgeType: "generalization" } }],
+          },
+        ],
+      },
+    ],
+  };
+  const attributesOf = async (options = {}) => {
+    const { project } = await importProjectFile(structuredClone(model) as unknown as Parameters<typeof importProjectFile>[0], { userId: owner.id, ...options });
+    const [view] = await storage.getViews(project.id);
+    const [stop] = (await storage.getFlows([view.id])).get(view.id)!.nodes;
+    assert.deepEqual((await validateProject(project.id))?.map((issue) => issue.message), []);
+    return (stop.data as { attributes?: Array<{ name: string; value: string }> }).attributes?.map(({ name, value }) => [name, value]);
+  };
+  assert.deepEqual(await attributesOf(), [["priority", "1"]]);
+  // Again, with the metamodels that are there now.
+  assert.deepEqual(await attributesOf({ useOwnMetamodels: true }), [["priority", "1"]]);
+});

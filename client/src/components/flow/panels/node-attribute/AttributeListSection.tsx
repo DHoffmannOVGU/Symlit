@@ -40,6 +40,8 @@ interface AttributeListSectionProps {
   onEnter?: (event: KeyboardEvent) => void;
   /** On a model's element: whose definition an attribute has, when it is its type's (#640). */
   definedBy?: (attribute: NodeAttribute) => string | undefined;
+  /** On a model's element: the type's attribute and the type's name, where the type gives another value (#317). */
+  typeValueOf?: (attribute: NodeAttribute) => { typeAttribute: NodeAttribute; typeName: string } | undefined;
 }
 
 /** The attributes of an element, type or relationship: the list, Add attribute, and the editor for one. */
@@ -59,6 +61,7 @@ export function AttributeListSection({
   onNewBalanceSpace,
   onEnter,
   definedBy,
+  typeValueOf,
 }: AttributeListSectionProps) {
   const { attributes, editingAttribute, duplicateAttributeNameSet } = list;
   const lists = useValueLists();
@@ -122,8 +125,10 @@ export function AttributeListSection({
       ) : null}
 
       <div className="space-y-2">
-        {attributes.map((attr, index) =>
-          editingAttribute?.isNew && editingAttribute.id === attr.id ? null : (
+        {attributes.map((attr, index) => {
+          if (editingAttribute?.isNew && editingAttribute.id === attr.id) return null;
+          const typeValue = typeValueOf?.(attr);
+          return (
             <AttributeSummaryRow
               key={attr.id}
               attr={attr}
@@ -139,6 +144,8 @@ export function AttributeListSection({
               onEntryValuesChange={(values) => list.handleEntryValuesChange(attr.id, values)}
               onEdit={() => list.openAttributeEditor(attr.id)}
               definedByType={!!definedBy?.(attr)}
+              typeValue={typeValue}
+              onUseTypeValue={typeValue && (() => list.handleUseTypeValue(attr.id, typeValue.typeAttribute))}
               autoFocusValue={list.focusValueOf === attr.id}
               onDuplicate={() => list.handleDuplicateAttribute(attr.id)}
               onRemove={() => list.handleRemoveAttribute(attr.id)}
@@ -151,8 +158,8 @@ export function AttributeListSection({
               }
               onRangeChange={(range) => setRange(attr.id, range)}
             />
-          ),
-        )}
+          );
+        })}
       </div>
 
       <AttributeEditorDialog
