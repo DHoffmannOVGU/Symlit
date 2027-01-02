@@ -31,6 +31,11 @@
   basic event reaches by two ways, where the calculation would not be right. Events can be marked as occurred: what
   they trigger through the gates is tagged, up to the top event. It is drawn in the usual notation, with
   the gates' symbols, circles and diamonds.
+- **Hazard analysis in the metamodel library**: the hazard analysis and risk assessment (HARA) of ISO 26262, from a
+  vehicle's functions and their malfunctions over hazards and hazardous events to the safety goals. The ASIL follows
+  from severity, exposure and controllability; a safety goal takes the highest. Validate names a hazardous event
+  without a goal, and situations split so finely that the ASIL drops. Sheets show the form of the analysis, the safety
+  goals, and every function against the guide words.
 - **Elements drawn as symbols**: two more shapes on the Styling tab, **Symbol** (the icon large, without a card, the
   name under it) and **Name over symbol**, so that a metamodel can bring the notation of its method.
 - **A metamodel draws its relationships in its method's notation** (#680): on the Styling tab of a metamodel's

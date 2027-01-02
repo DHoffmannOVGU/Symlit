@@ -6,7 +6,7 @@ description: Verified metamodels shipped with Symlit that every user can copy an
 **Decisions (2026-12-17):**
 - The library is a set of **verified metamodels** shipped with Symlit:
   PPR (product, process, resource), Requirements, Process FMEA and, since
-  2027-01-01, Fault tree. It is
+  January 2027, Fault tree and Hazard analysis. It is
   the "template library" left open in `project-templates.md`, for
   metamodels.
 - An entry is a **project file** in `server/templates/library/` (the export
@@ -34,6 +34,11 @@ description: Verified metamodels shipped with Symlit that every user can copy an
   shapes *Symbol* and *Name over symbol*, the lines of its relationships
   (`notation` in a `RelationDef`: line, ends, name left off; see
   `shared/line-notation.ts`), and an example laid out as the method draws it. What is drawn differently is a type of its own.
+- A method that is a table and has no notation of its own, such as the hazard
+  analysis, gets plain cards, tags for what must be readable (the ASIL) and
+  its form as a sheet: no notation is invented for it.
+- A rating that is missing is *open* all the way up, and never passes for a
+  low one.
 - **Verified** means: `server/metamodel-library.test.ts` copies each entry
   with its example, validates both (only the issues the example shows on
   purpose) and checks calculated values worked out by hand.
@@ -56,6 +61,11 @@ description: Verified metamodels shipped with Symlit that every user can copy an
   combination of the basic events.
 - **V10** The fault tree's lines are plain: no arrow heads, and models leave
   "has input" off them, also in Auto layout.
+- **V11** The hazard analysis agrees with a published one (arXiv:1704.06140),
+  and with the sum of the ratings in every cell of the table; a safety goal
+  takes the highest ASIL.
+- **V12** It says where an ASIL would not be right or is missing, and a rating
+  that is missing leaves the goal's ASIL open.
 - **V4-V6** An example shows its metamodel's sheets, also as Excel; its
   issues are counted per diagram; no rule sits in the example's diagrams.
 
