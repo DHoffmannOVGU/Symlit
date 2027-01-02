@@ -28,6 +28,7 @@ is the one place for metamodels that come with Symlit, ready to use:
 | Requirements | stakeholder, need, system requirement, system element, verification | whether the elements keep a requirement's check, where each requirement stands, how far each need is fulfilled |
 | Process FMEA | process step, failure mode, effect, cause, control, recommended action | severity, detection, RPN, action priority |
 | Fault tree | AND, OR and 2 of 3 gate, basic event, undeveloped event, component | each probability, what an event contributes to the top event, which single failures are enough to cause it |
+| Hazard analysis | function, malfunction, hazard, hazardous event, situation, safety goal | the ASIL of each hazardous event and the highest one of each goal, hazard, malfunction and function (ISO 26262) |
 
 Each shows its types, its relationships, and the rules and [sheets](Import-and-Export#sheets) it
 brings: Process FMEA the FMEA form, Requirements three tables of where the requirements stand, Fault tree the
@@ -35,6 +36,10 @@ basic events ranked by what to improve first. A fault tree is calculated gate by
 in one place of the tree; Validate names the gate where one comes in by two ways.
 Set **occurred** to *yes* on a basic event to see what follows: every fault it triggers through the gates is
 tagged *Occurred*, up to the top event.
+A hazard analysis rates each hazardous event by severity, exposure and controllability; its sheets are the form of
+the analysis, the safety goals with the highest ASIL first, and every function against the guide words, to see what
+nobody has asked yet. An ASIL says *open* while a rating is missing. Where the situations have a **share of time**,
+Validate names those that are split so finely that the ASIL drops.
 **Copy to my projects** makes it one of your metamodels, named as you like, with its rules and
 sheets; tick *Also create the example model* to get a small model built on your copy as well.
 For a model of your own, untick it and choose **New model from this metamodel** on the copy's card. The copy is yours: change it as you need.
