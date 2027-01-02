@@ -83,13 +83,22 @@ export function useDiagramValidation({
   // Validate checks the open diagram; these are the others that have issues too (#486).
   const [otherDiagrams, setOtherDiagrams] = useState<OtherDiagramIssues[]>([]);
   const checkRun = useRef(0);
-  const [checkedSignature, setCheckedSignature] = useState("");
+  // The diagram the last check ran on and that diagram's signature (#584, #693).
+  // A check of another diagram is not reported on this one: its list is closed
+  // when the open diagram changes, and it cannot make this diagram look out of date.
+  const [checked, setChecked] = useState<{ viewId: number; signature: string } | null>(null);
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const openDiagram = useCallback((id: number) => navigate(`/project/${projectId}/view/${id}`), [navigate, projectId]);
-  // An answer that comes after the diagram was left is about another one.
+  // An answer that comes after the diagram was left is about another one; the
+  // last check and its list belong to the diagram that was open when it ran (#693).
   useEffect(() => {
     setOtherDiagrams([]);
+    setValidationIssues([]);
+    setUndecidedRules([]);
+    setValidationOpen(false);
+    setHighlightIssues(false);
+    setChecked(null);
     return () => {
       checkRun.current += 1;
     };
@@ -151,7 +160,7 @@ export function useDiagramValidation({
         .then((counts) => counts.filter((diagram) => diagram.viewId !== viewId))
         .then((diagrams) => (run === checkRun.current ? diagrams : null), () => null);
       setValidationIssues(issues);
-      setCheckedSignature(signature);
+      setChecked({ viewId, signature });
       setUndecidedRules(hints);
       emitTutorialSignal("validation-run");
       if (issues.length === 0) {
@@ -396,6 +405,8 @@ export function useDiagramValidation({
     });
   }, [metamodelStatus, toast, validate, waiting]);
 
+  // Until the effect above runs, a check from the previous diagram is not this one's (#693).
+  const ownCheck = checked?.viewId === viewId;
   return {
     applyIssueHighlights,
     handleValidate,
@@ -403,10 +414,10 @@ export function useDiagramValidation({
     openDiagram,
     highlightIssues,
     setHighlightIssues,
-    validationIssues,
-    outOfDate: checkedSignature !== signature,
-    undecidedRules,
-    validationOpen,
+    validationIssues: ownCheck ? validationIssues : [],
+    outOfDate: checked !== null && checked.viewId === viewId && checked.signature !== signature,
+    undecidedRules: ownCheck ? undecidedRules : [],
+    validationOpen: validationOpen && ownCheck,
     setValidationOpen,
   };
 }
