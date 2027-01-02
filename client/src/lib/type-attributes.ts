@@ -1,6 +1,9 @@
 import { isCalculatedKind, isNumericKind } from "@shared/attribute-kinds";
+import { parseMultiselectValue } from "@shared/attribute-values";
 import { cleanRange, rangeWithUnit, sameBounds } from "@shared/attribute-range";
 import { getTypeAncestors } from "@shared/metamodel-inheritance";
+import { hasTypeValue, type StoredAttribute } from "@shared/type-attributes";
+import { entryValues } from "@shared/value-lists";
 import type { NodeAttribute } from "@/components/flow/types";
 import { recalculateDerivedAttributes } from "@/components/flow/utils/attribute-formula";
 
@@ -246,6 +249,19 @@ export function isDefinedByType(attribute: NodeAttribute, typeAttributes: NodeAt
     nameOf(definition) === nameOf(attribute) &&
     (definition.type === attribute.type || (isEnteredOrCalculated(definition.type) && isEnteredOrCalculated(attribute.type)))
   );
+}
+
+/**
+ * The type's attribute, where it gives an entered value and the element has
+ * another (#317): a change to the type's does not reach that one. Undefined
+ * where both have the same, or the type leaves the value open.
+ */
+export function otherValueOfType(attribute: NodeAttribute, typeAttributes: NodeAttribute[]): NodeAttribute | undefined {
+  const definition = definitionOf(attribute, typeAttributes);
+  if (!definition || definition.type !== attribute.type || (definition.per ?? "") !== (attribute.per ?? "")) return undefined;
+  const given = definition.per ? Object.values(entryValues(definition.values)) : [definition.value];
+  if (!given.some((value) => value.trim() !== "") || (definition.type === "multiselect" && parseMultiselectValue(definition.value).length === 0)) return undefined;
+  return hasTypeValue(attribute as unknown as StoredAttribute, definition as unknown as StoredAttribute) ? undefined : definition;
 }
 
 const optionsText = (attribute: NodeAttribute) => (attribute.type === "list" || attribute.type === "multiselect" ? JSON.stringify(attribute.options ?? []) : "");

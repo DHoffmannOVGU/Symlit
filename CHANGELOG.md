@@ -91,6 +91,13 @@
 - **A relationship can be moved to another element** (#658): drag the end of a selected line onto it. Label, values and look
   come along, the metamodel is asked as for a new line, and other diagrams that show the relationship follow when saved
   (also when it is turned round, which left them as they were). The question before deleting a relationship names its two ends.
+- **A value corrected on a type reaches its elements** (part of #317): a type can be a catalogue part, such as a chip with
+  its datasheet. When a value, or its unit, changes on the type, the elements that still have the previous one take the new
+  one, in every model, as formulas and ranges already do. One changed on purpose stays; its panel shows what the type
+  gives and offers **Use the type's**. A value removed from the type stays on its elements.
+- **lookup() takes a Text or Choice as it is entered** (#705): a risk table can have rows like `S3 ; E4 ; C3 ; D`, without
+  a number beside each rating.
+- **The source of a value can be read** (#692): the fields of an attribute's metadata grow with their text.
 - **A list without a metamodel fills its columns** (part of #657): what one element without a type got by hand is a cell to fill
   for the others of its kind, and **Add to 5** gives it to all. While there is no metamodel, **Reference Metamodels** leads to a new one.
 - **Naming an element** (#653): its panel opens with the name selected, so double-click, type, `Enter`.
@@ -633,6 +640,10 @@
   copies of one relationship are read sooner. Files with very long names repeated very often, patterns whose copies
   hold more than 12 million characters, and reviews of very many copies of a pattern are refused with a message.
 - Updating a diagram takes its own fields only, and an update without any is answered with the diagram as it is.
+- **Validate no longer asks "Is a name misspelt?" where a `where` leaves out every related element** (#690), and no longer
+  marks that element red. A name that nothing has is still reported.
+- **Imported elements get the attributes their type inherits from a type of another metamodel** (#684). Before, only what
+  was inherited within one metamodel arrived.
 - **A model from another tool's Ecore and XMI files goes back to that tool** (#655): exports keep the package's namespace and
   prefix, its names, the data types of its numbers (`EInt`), its options as written, and give no name to elements whose
   class has none. Before, the XMI file named a metamodel that only Symlit knew. This holds for files imported from now on.

@@ -364,6 +364,14 @@ test("an attribute's metadata: source, author, domain and fields of one's own, k
   const popover = page.getByTestId("attribute-metadata-0");
   await popover.getByLabel("Source").fill("Ørsted, Hornsea 2 fact sheet");
   await popover.getByLabel("Author").fill("DH");
+  // A source of some sentences is there to be read, not one line of it (#692).
+  const source = popover.getByLabel("Source");
+  const oneLine = (await source.boundingBox())!.height;
+  await source.fill("Two hours to 21 °C, then four to 5 °C. ".repeat(6));
+  expect((await source.boundingBox())!.height).toBeGreaterThan(3 * oneLine);
+  expect(await source.evaluate((field) => field.scrollHeight - field.clientHeight)).toBeLessThanOrEqual(0);
+  await source.fill("Ørsted, Hornsea 2 fact sheet");
+  expect((await source.boundingBox())!.height).toBe(oneLine);
   await popover.getByTestId("button-add-metadata-field").click();
   await popover.getByTestId("input-metadata-key-3").fill("Confidence");
   await popover.getByTestId("input-metadata-value-3").fill("published");
@@ -490,6 +498,54 @@ test("an attribute marked unique within its type makes Validate report elements 
   // The whole-model check through the API says the same.
   const checked = await (await request.post(`/api/projects/${inst.id}/validate`)).json();
   expect(JSON.stringify(checked)).toContain("is not unique among Battery elements");
+});
+
+test("a value corrected on the type reaches its elements; one changed on purpose is marked and can go back (#317)", async ({ page, request }) => {
+  const { metamodelUrl, instanceUrl, batteryTypeId } = await createProjects(request, "value-follow");
+  const metaViewId = /\/view\/(\d+)/.exec(metamodelUrl)![1];
+  const instViewId = /\/view\/(\d+)/.exec(instanceUrl)![1];
+  const capacity = (value: string) => ({ id: "capacity", name: "capacity", type: "number", value, unit: "Wh" });
+  const meta = await (await request.get(`/api/views/${metaViewId}/flow`)).json();
+  const saveType = async (value: string) => {
+    meta.nodes[0].data.attributes = [capacity(value), { id: "half", name: "half", type: "derived", formula: "[capacity] / 2", value: "", unit: "Wh" }];
+    return (await request.post(`/api/views/${metaViewId}/sync`, { data: { nodes: meta.nodes, edges: meta.edges } })).json();
+  };
+  await saveType("400");
+  const pack = (id: string, label: string, value: string) => ({
+    id: `${id}-${batteryTypeId}`,
+    type: "part",
+    position: { x: id === "same" ? 80 : 400, y: 80 },
+    data: {
+      label,
+      type: "Battery",
+      typeId: batteryTypeId,
+      inheritStyle: true,
+      attributes: [capacity(value), meta.nodes[0].data.attributes[1]].map((attribute) => ({ ...attribute, inheritedFrom: { nodeId: batteryTypeId, attrId: attribute.id } })),
+    },
+  });
+  const inst = await (await request.get(`/api/views/${instViewId}/flow`)).json();
+  const nodes = [pack("same", "Same pack", "400"), pack("cold", "Cold pack", "350")];
+  expect((await request.post(`/api/views/${instViewId}/sync`, { data: { nodes, edges: inst.edges } })).ok()).toBe(true);
+
+  // The datasheet was wrong.
+  expect((await saveType("420")).followedTypeChanges).toBe(1);
+
+  await page.goto(instanceUrl);
+  await openElement(page, "Same pack");
+  const panel = page.getByTestId("node-attribute-panel");
+  await expect(panel.getByTestId("input-attr-value-0")).toHaveValue("420");
+  await expect(panel.getByTestId("attribute-summary-1")).toContainText("Value: 210 Wh");
+  await expect(panel.getByTestId("attribute-type-value-0")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+
+  await openElement(page, "Cold pack");
+  await expect(panel.getByTestId("input-attr-value-0")).toHaveValue("350");
+  await expect(panel.getByTestId("attribute-type-value-0")).toContainText("Battery: 420 Wh");
+  await panel.getByTestId("button-use-type-value-0").click();
+  await expect(panel.getByTestId("input-attr-value-0")).toHaveValue("420");
+  await expect(panel.getByTestId("attribute-type-value-0")).toHaveCount(0);
+  await expect(panel.getByTestId("attribute-summary-1")).toContainText("Value: 210 Wh");
 });
 
 test("a formula changed on the type reaches its elements; one changed on purpose is marked and can go back (#280)", async ({ page, request }) => {

@@ -673,6 +673,8 @@ export interface FormulaScope {
    * not there, and a FormulaPendingError for one without a value.
    */
   value(reference: ReferenceExpr): FormulaValue;
+  /** As `value`, but a Text or Choice that is no number gives its text: what lookup looks up (#705). */
+  entered?(reference: ReferenceExpr): FormulaValue;
   /** The element's name, type or description. */
   field?(node: Extract<Expr, { kind: "field" }>): FormulaValue;
   /** How many the element stands for: `instances`, `own instances`. */
@@ -684,7 +686,7 @@ export interface FormulaScope {
   /** The time of a balance space's span, or a value looked at over it (`max([level] over time)`). */
   span?(node: Extract<Expr, { kind: "time" | "span" | "moment" | "when" }>): FormulaValue;
   /** A value looked up in a table whose result turns at `points`: given when it follows the time, whose turns are then met exactly. */
-  key?(node: Expr, points: () => number[], jumps: boolean): FormulaValue | undefined;
+  key?(node: Expr, points: () => number[], fn: string): FormulaValue | undefined;
   /** sum, min, max or avg of one value that is there for each entry of a list: the value for each; null for any other. */
   entries?(node: Extract<Expr, { kind: "call" }>): Expr[] | null;
   /** How many options of a multiselect attribute are chosen: `count([zones])`. */
@@ -697,9 +699,26 @@ export interface FormulaScope {
  * Calculates a formula's structure (as shared/expression.ts reads it) with
  * the values `scope` gives. Only the branch of `if(…)` that is taken is
  * calculated (#148), and `ifempty` only falls back when there is no value to
- * take (isEmptyValue). Dividing by zero is pending, not an error.
+ * take (isEmptyValue). Dividing by zero is pending, not an error. With
+ * `lookedUp` it is a value lookup looks up, which can be a text.
  */
-export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
+export function evaluateFormula(node: Expr, scope: FormulaScope, lookedUp = false): FormulaValue {
+  /** What lookup looks up: a text as it is entered, also as one of the values if(…) and ifempty choose from (#705). */
+  const looked = (current: Expr): FormulaValue => {
+    if (current.kind === "reference") return scope.entered ? scope.entered(current) : scope.value(current);
+    if (current.kind === "if" && scope.holds) return looked(scope.holds(current.condition) ? current.then : current.otherwise);
+    if (current.kind === "call" && current.name === "ifempty") return orFallback(current.args, looked);
+    return evaluate(current);
+  };
+  /** Only a value that is not there falls back (#163); a mistake still shows, and so does a related element without a value (#279). */
+  const orFallback = ([first, fallback]: Expr[], read: (node: Expr) => FormulaValue) => {
+    try {
+      return read(first);
+    } catch (error) {
+      if (!isEmptyValue(error)) throw error;
+      return read(fallback);
+    }
+  };
   const evaluate = (current: Expr): FormulaValue => {
     switch (current.kind) {
       case "number":
@@ -734,16 +753,7 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
         return left / right;
       }
       case "call": {
-        if (current.name === "ifempty") {
-          // Only a value that is not there falls back (#163); a mistake still shows,
-          // and so does a related element without a value (#279).
-          try {
-            return evaluate(current.args[0]);
-          } catch (error) {
-            if (!isEmptyValue(error)) throw error;
-            return evaluate(current.args[1]);
-          }
-        }
+        if (current.name === "ifempty") return orFallback(current.args, evaluate);
         // count([zones]), lowest([x]) and highest([x]) read one attribute, not its value.
         const [first] = current.args;
         if (current.name === "count") {
@@ -757,7 +767,7 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
         }
         if (isTableFunction(current.name)) {
           return applyTableFunction(current.name, first, evaluate(first), (points) =>
-            current.args.slice(1).map((key, index) => scope.key?.(key, () => points(index), current.name !== "interpolate") ?? evaluate(key)),
+            current.args.slice(1).map((key, index) => scope.key?.(key, () => points(index), current.name) ?? (current.name === "lookup" ? looked(key) : evaluate(key))),
           );
         }
         // sum([flow]), where [flow] has a value for each entry of a list: over the list (#473).
@@ -783,7 +793,7 @@ export function evaluateFormula(node: Expr, scope: FormulaScope): FormulaValue {
         throw new Error("Yes or no cannot be calculated with. To turn a condition into a number, write if(…, 1, 0).");
     }
   };
-  return evaluate(node);
+  return lookedUp ? looked(node) : evaluate(node);
 }
 
 /**

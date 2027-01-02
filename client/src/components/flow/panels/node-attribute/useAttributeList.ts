@@ -371,6 +371,12 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     );
   };
 
+  /** Gives an element's attribute the value its type gives, in its unit, and says where that is from (#317). */
+  const handleUseTypeValue = (id: string, { value, values, unit, metadata }: NodeAttribute) =>
+    update((previous) =>
+      previous.map((attr) => (attr.id === id ? normalizeAttribute({ ...inUnit(attr, unit), value, ...(attr.per ? { values: { ...values } } : {}), metadata }) : attr)),
+    );
+
   /** Gives an element's attribute the name, kind and options its type has for it, and keeps what was entered (#640). */
   const handleUseDefinition = (id: string, definition: NodeAttribute) => {
     const next = followingRenameOf(id).map((attr) => {
@@ -518,6 +524,7 @@ export function useAttributeList({ relatedState, storeRelated, inheritedOf }: Us
     handleRemoveListOption,
     handleAttributeTypeChange,
     handleUseDefinition,
+    handleUseTypeValue,
     handleAutoResize,
     updateFormulaAutocomplete,
     applyFormulaAutocomplete,

@@ -1,10 +1,12 @@
 import { isCalculatedKind, isCheckKind } from "./attribute-kinds";
-import { rangeForUnit, rangeWithUnit, sameBounds, type AttributeRange } from "./attribute-range";
+import { inUnit, rangeForUnit, rangeWithUnit, sameBounds, type AttributeRange } from "./attribute-range";
+import { cleanMetadata } from "./attribute-metadata";
 import { parseMultiselectValue } from "./attribute-values";
 import { formulaReferenceNames, readFormula, readOptionsOf } from "./expression";
 import { getTypeAncestors } from "./metamodel-inheritance";
 import { resolveAttributeReference, type GraphAttribute } from "./related-formula";
 import { givenRelationship, readCheck, type CheckRelationship } from "./requirement-check";
+import { entryValues } from "./value-lists";
 
 /** An attribute as stored on a type or an element. */
 export type StoredAttribute = Record<string, unknown> & { id?: unknown; name?: unknown; unit?: unknown; range?: unknown; inheritedFrom?: unknown };
@@ -131,11 +133,45 @@ export function linkedToTypeAttributes(
   return changed ? next : own;
 }
 
-/** An attribute of a type whose formula, unit (#280), range (#308), list (#473), options or description (#640) a save changed. */
+/** What a type gives an entered attribute: its value, or one for each entry of a list, in a unit, and where it is from. */
+export interface GivenValue {
+  value: string;
+  values: Record<string, string>;
+  unit: string;
+  metadata: unknown;
+}
+
+const valueText = (value: unknown) => (value == null ? "" : String(value).trim());
+
+/** The value an attribute is given; null for a calculated one. */
+function givenValue(attribute: StoredAttribute): GivenValue | null {
+  if (isCalculatedKind(attribute.type)) return null;
+  const values = Object.entries(entryValues(attribute.values)).map(([id, value]) => [id, value.trim()] as const);
+  return {
+    value: valueText(attribute.value),
+    values: Object.fromEntries(values.filter(([, value]) => value !== "")),
+    unit: textOf(attribute.unit),
+    metadata: attribute.metadata,
+  };
+}
+
+const sameValues = (a: GivenValue, b: GivenValue) =>
+  a.value === b.value && Object.keys({ ...a.values, ...b.values }).every((id) => (a.values[id] ?? "") === (b.values[id] ?? ""));
+
+/** Whether an element's attribute is as its type gives it: the same value, or values, in the same unit (#317). */
+export function hasTypeValue(attribute: StoredAttribute, typeAttribute: StoredAttribute): boolean {
+  const [own, given] = [givenValue(attribute), givenValue(typeAttribute)];
+  if (!own || !given) return true;
+  return own.unit === given.unit && (textOf(attribute.per) ? sameValues({ ...own, value: "" }, { ...given, value: "" }) : own.value === given.value);
+}
+
+/** An attribute of a type whose value (#317), formula, unit (#280), range (#308), list (#473), options or description (#640) a save changed. */
 export interface TypeAttributeChange {
   /** The type's element id, and as a model's elements name it (`mm:<metamodel>:<id>`). */
   typeIds: string[];
   attrId: string;
+  /** Of an entered attribute: the value and its unit, which go together. */
+  given?: { before: GivenValue; after: GivenValue };
   formula?: { before: string; after: string };
   unit?: { before: string; after: string };
   /** Each with the unit its bounds are in. */
@@ -157,8 +193,8 @@ const sameRelationship = (a: CheckRelationship | null, b: CheckRelationship | nu
   a?.direction === b?.direction && a?.relationship.toLowerCase() === b?.relationship.toLowerCase();
 
 /**
- * The attributes of a type (matched by id) whose range, list, options or description, or for
- * calculated ones formula or unit, differ between its stored and its saved data. A new or
+ * The attributes of a type (matched by id) whose value (#317), unit, range, list, options or
+ * description, or for calculated ones formula, differ between its stored and its saved data. A new or
  * removed attribute, or one of another kind than before, is not a change to
  * follow.
  */
@@ -181,6 +217,10 @@ export function changedTypeAttributes(
     const [formerUnit, unit] = [textOf(previous.unit), textOf(attribute.unit)];
     if (isCalculatedKind(attribute.type) && formerFormula !== formula) change.formula = { before: formerFormula, after: formula };
     if (isCalculatedKind(attribute.type) && formerUnit !== unit) change.unit = { before: formerUnit, after: unit };
+    const [formerGiven, given] = [givenValue(previous), givenValue(attribute)];
+    if (previous.type === attribute.type && formerGiven && given && (formerGiven.unit !== given.unit || !sameValues(formerGiven, given))) {
+      change.given = { before: formerGiven, after: given };
+    }
     const [formerList, list] = [textOf(previous.per), textOf(attribute.per)];
     if (formerList !== list) change.per = { before: formerList, after: list };
     if (isCheckKind(attribute.type)) {
@@ -211,7 +251,54 @@ function readsExistingAttributes(formula: string, type: unknown, attributes: Sto
 }
 
 /**
- * An element's attributes with its type's changed formulas, units (#280),
+ * An element's attribute with the value its type now gives (#317), where it
+ * still has the type's previous one in the same unit. A value and its unit
+ * are one: when the type's unit changes, only an element with the type's
+ * value takes both, and one with a value of its own keeps its unit too.
+ *
+ * Nothing entered is emptied: a value taken off the type stays on its
+ * elements. And an empty Choice, Multiselect or Yes/No is not filled: the
+ * editor gives a type's one a value by itself. `options` are those the
+ * element's attribute will have; one that lacks the new value keeps its own.
+ */
+function withGivenValue(attribute: StoredAttribute, { before, after }: { before: GivenValue; after: GivenValue }, options: string[]): StoredAttribute {
+  const own = givenValue(attribute);
+  if (!own || own.unit !== before.unit) return attribute;
+  const chooses = attribute.type === "list" || attribute.type === "multiselect";
+  const follows = (from: string, to: string) => {
+    if (from === to || to === "") return false;
+    if (from === "" && (chooses || attribute.type === "boolean")) return false;
+    return !chooses || (attribute.type === "multiselect" ? parseMultiselectValue(to) : [to]).every((option) => options.includes(option));
+  };
+  let next: StoredAttribute = { ...attribute };
+  if (before.unit !== after.unit) {
+    const emptied = (before.value !== "" && after.value === "") || Object.keys(before.values).some((id) => !after.values[id]);
+    if (emptied || !sameValues(own, before)) return attribute;
+    // Its range keeps the unit it was given in.
+    next = inUnit(next, after.unit);
+  }
+  let changed = before.unit !== after.unit;
+  if (own.value === before.value && follows(before.value, after.value)) {
+    next.value = after.value;
+    changed = true;
+  }
+  const entries = Object.keys(after.values).filter((id) => (own.values[id] ?? "") === (before.values[id] ?? "") && follows(before.values[id] ?? "", after.values[id]));
+  if (entries.length > 0) {
+    next.values = { ...entryValues(attribute.values), ...Object.fromEntries(entries.map((id) => [id, after.values[id]])) };
+    changed = true;
+  }
+  if (!changed) return attribute;
+  // Where the value is from goes with it, unless the element says something else.
+  const source = (metadata: unknown) => JSON.stringify(cleanMetadata(metadata));
+  if (source(before.metadata) !== source(after.metadata) && source(attribute.metadata) === source(before.metadata)) {
+    if (after.metadata === undefined) delete next.metadata;
+    else next.metadata = after.metadata;
+  }
+  return next;
+}
+
+/**
+ * An element's attributes with its type's changed values (#317), formulas, units (#280),
  * ranges (#308), lists (#473), options and descriptions (#640) taken over, where the element's copy still has the type's previous one.
  * A copy whose formula (or unit, or range) differs from the type's previous one was
  * changed on purpose and keeps it, and so does one that lacks an attribute
@@ -239,6 +326,10 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
     ) {
       updated = { ...updated, formula: change.formula.after };
     }
+    if (change.given) {
+      const offered = change.options && sameOptions(optionsOf(attribute), change.options.before) ? change.options.after : optionsOf(attribute);
+      updated = withGivenValue(updated, change.given, offered);
+    }
     // What it held before stays with it, in case the list is taken away again.
     if (change.per && textOf(attribute.per) === change.per.before) {
       const { per: _former, ...rest } = updated;
@@ -261,7 +352,7 @@ export function followTypeAttributeChanges(attributes: unknown, changes: TypeAtt
     }
     if (change.options && (attribute.type === "list" || attribute.type === "multiselect") && sameOptions(optionsOf(attribute), change.options.before)) {
       const gone = change.options.before.filter((option) => !change.options!.after.includes(option));
-      const chosen = attribute.type === "multiselect" ? parseMultiselectValue(attribute.value) : [attribute.value];
+      const chosen = attribute.type === "multiselect" ? parseMultiselectValue(updated.value) : [updated.value];
       if (!gone.some((option) => chosen.includes(option))) updated = { ...updated, options: change.options.after };
     }
     if (change.description && textOf(attribute.description) === change.description.before) {

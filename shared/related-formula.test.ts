@@ -813,6 +813,32 @@ test("ifempty gives a default where a value is not calculated yet, so a chain's 
   assert.throws(() => calc(machine(), "Tank", "ifempty([weight], 0)"), (error) => !isFormulaPending(error));
 });
 
+test("an aggregate whose where leaves every related element out is not called misspelt (#690)", () => {
+  const limit = (value: string): GraphAttribute => ({ id: "limit", name: "first stage limit", type: "number", value });
+  const typed = (id: string, type: string, attributes: GraphAttribute[] = []) => ({ ...element(id, id, attributes), type });
+  const issues = (formula: string) => {
+    const model = {
+      elements: [
+        typed("Salmon", "Batch", [related("limit", formula)]),
+        typed("Serve", "Serving step"),
+        typed("Cook", "Cooking step"),
+        typed("Chill", "Cooling step", [limit("2")]),
+      ],
+      relationships: [link("Salmon", "Serve", "checked at"), link("Salmon", "Cook", "checked at")],
+    };
+    return unmatchedAggregateIssues(model, new RelatedCalculator(model), ["Salmon"]).map(({ message }) => message);
+  };
+  assert.deepEqual(issues('only([first stage limit] of "checked at" where type = "Cooling step")'), []);
+  // A name nothing has is still named, and so is one that none of those it keeps has.
+  assert.match(issues('only([first stage limt] of "checked at" where type = "Cooling step")')[0], /no element has an attribute "first stage limt"\. Is a name misspelt\?/);
+  assert.match(
+    issues('only([first stage limit] of "checked at" where type = "Serving step")')[0],
+    /the element related by "checked at" that its where keeps has no attribute "first stage limit"/,
+  );
+  // A where that cannot be decided leaves nothing out.
+  assert.equal(issues('only([first stage limit] of "checked at" where own [limit] > 1)').length, 1);
+});
+
 test("Validate reports an aggregate over a misspelt relationship or attribute, which adds up nothing (#179)", () => {
   const graph = machine();
   const phone = (formulas: Record<string, string>) => ({

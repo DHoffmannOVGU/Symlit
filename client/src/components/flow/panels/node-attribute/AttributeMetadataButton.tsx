@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Plus, Tags, X } from "lucide-react";
 import { cleanMetadata, metadataText, SUGGESTED_METADATA_KEYS, type AttributeMetadataEntry } from "@shared/attribute-metadata";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +22,33 @@ function draftOf(metadata: unknown): AttributeMetadataEntry[] {
     (key) => entries.find((entry) => entry.key.toLowerCase() === key.toLowerCase()) ?? { key, value: "" },
   );
   return [...suggested, ...entries.filter((entry) => !isSuggested(entry.key))];
+}
+
+/** A field that grows with its text, so that a source of some sentences can be read (#692). One line of text, however long. */
+function GrowingField({ value, onChange, placeholder, label, testId }: { value: string; onChange: (text: string) => void; placeholder: string; label: string; testId: string }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    // Its height counts the border, which scrollHeight leaves out.
+    element.style.height = `${element.scrollHeight + element.offsetHeight - element.clientHeight}px`;
+  }, [value]);
+  return (
+    <Textarea
+      ref={field}
+      rows={1}
+      value={value}
+      onChange={(event) => onChange(event.target.value.replace(/\s*[\r\n]+\s*/g, " "))}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.preventDefault();
+      }}
+      placeholder={placeholder}
+      className="max-h-60 min-h-7 resize-none px-2 py-1 text-xs md:text-xs"
+      aria-label={label}
+      data-testid={testId}
+    />
+  );
 }
 
 /**
@@ -59,7 +87,7 @@ export function AttributeMetadataButton({ attributeName, metadata, index, onChan
           <Tags className="h-3.5 w-3.5" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 space-y-2 p-3" data-testid={`attribute-metadata-${index}`}>
+      <PopoverContent align="end" className="w-96 space-y-2 p-3" data-testid={`attribute-metadata-${index}`}>
         <p className="text-xs font-medium">Metadata of {attributeName ? `"${attributeName}"` : "this attribute"}</p>
         <p className="text-[11px] text-muted-foreground">
           Where the value comes from and who entered it. Empty fields are not kept.
@@ -67,9 +95,9 @@ export function AttributeMetadataButton({ attributeName, metadata, index, onChan
         {draft.map((entry, position) => {
           const suggested = position < SUGGESTED_METADATA_KEYS.length;
           return (
-            <div key={position} className="flex items-center gap-1.5">
+            <div key={position} className="flex items-start gap-1.5">
               {suggested ? (
-                <span className="w-20 shrink-0 text-xs text-muted-foreground">{entry.key}</span>
+                <span className="w-20 shrink-0 pt-1.5 text-xs text-muted-foreground">{entry.key}</span>
               ) : (
                 <Input
                   value={entry.key}
@@ -80,13 +108,12 @@ export function AttributeMetadataButton({ attributeName, metadata, index, onChan
                   data-testid={`input-metadata-key-${position}`}
                 />
               )}
-              <Input
+              <GrowingField
                 value={entry.value}
-                onChange={(event) => change(position, "value", event.target.value)}
+                onChange={(text) => change(position, "value", text)}
                 placeholder={entry.key === "Source" ? "A document, link or person" : ""}
-                className="h-7 text-xs"
-                aria-label={entry.key || "Value"}
-                data-testid={`input-metadata-value-${position}`}
+                label={entry.key || "Value"}
+                testId={`input-metadata-value-${position}`}
               />
               {!suggested ? (
                 <Button

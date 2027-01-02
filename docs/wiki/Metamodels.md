@@ -57,11 +57,13 @@ Double-click a type to edit it:
 
 A new element of the type gets copies of its attributes and follows its style. Later changes to
 the type's attributes partly reach existing elements. An attribute the type gained does not by itself: their editor offers to add
-it, to one element or to all in the diagram that lack it, and so does the table. A changed **range**, **options** or **description**, or
-**formula or unit of a calculated attribute**, does reach them: saving the
-type gives every element whose formula (or unit) is still the type's previous one the new one, and
-recalculates its values, in every model. An element whose formula differs was changed on purpose
-and keeps it; its editor says so and offers **Use the type's**. An element that lacks an attribute
+it, to one element or to all in the diagram that lack it, and so does the table. A changed **value**, **unit**, **range**, **options** or **description**, or the
+**formula** of a calculated attribute, does reach them: saving the
+type gives every element whose value (or formula, …) is still the type's previous one the new one, and
+recalculates its values, in every model. An element whose value or formula differs was changed on purpose
+and keeps it; its editor shows what the type gives and offers **Use the type's**. So a type can be a catalogue part: a
+number corrected from the datasheet reaches every part that still has the old one. A value and its
+unit go together, and a value removed from the type stays on its elements. An element that lacks an attribute
 the new formula reads keeps its formula too, until that attribute is added. Later changes to the
 style reach every element that still matches its type.
 
@@ -197,6 +199,7 @@ starts with, and an element can change its own copy (one heating curve per netwo
   the cell of the next column, as a number when it is one and otherwise as a text. A cell
   matches a number equal to it, a number in a range (`9..10`, `7-8`, `-30..-10`), a comparison
   (`>= 7`, `< 3`), a text equal to it (case aside), and `*` or an empty cell matches anything.
+  A Text or Choice is looked up as it is entered, so a risk table can have rows like `S3 ; E4 ; C3 ; D`.
   A last row of `*` catches every case the rows above leave out; without one, a value no row
   matches is reported as a mistake that names the values. A calculated value counts as it is
   shown, so 0.7 + 0.1 is in a row for `>= 0.8`. For example

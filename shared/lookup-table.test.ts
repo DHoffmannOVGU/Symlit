@@ -211,3 +211,29 @@ test("a calculated value is looked up as it is shown, as a comparison takes it (
   assert.equal(calc("lookup([levels], [x])", { levels, x: 0.7999999999 }), "middle");
   assert.equal(calc("lookup([levels], [x])", { levels, x: 0.8 }), "high");
 });
+
+test("lookup takes a Text or Choice as its key, as it is entered (#705)", () => {
+  const table = "S ; E ; C ; ASIL\nS3 ; E4 ; C3 ; D\nS3 ; E4 ; C2 ; C\n2 ; * ; * ; two\n* ; * ; * ; QM";
+  const hazard = (severity: string, formula: string): GraphElement => ({
+    id: "h",
+    name: "Unwanted braking",
+    attributes: [
+      attribute("ASIL table", "table", table),
+      attribute("severity", "list", severity),
+      attribute("exposure", "string", "e4"),
+      attribute("controllability", "list", "C3"),
+      attribute("rating", "related", "", formula),
+    ],
+  });
+  const rated = (severity: string, formula = "lookup([ASIL table], [severity], [exposure], [controllability])") =>
+    new RelatedCalculator({ elements: [hazard(severity, formula)], relationships: [] }).value("h", "rating");
+  assert.equal(rated("S3"), "D");
+  assert.equal(rated("S1"), "QM");
+  assert.equal(rated("2"), "two", "a choice that is a number is one");
+  assert.equal(rated("S3", 'lookup([ASIL table], [severity], [exposure], if([severity] = "S3", "C2", [controllability]))'), "C");
+  assert.equal(rated("", 'lookup([ASIL table], ifempty([severity], "S3"), own [exposure], [controllability])'), "D");
+  // Not chosen yet is not known yet, and everything else still needs numbers.
+  assert.throws(() => rated(""), /"severity" of Unwanted braking has no value yet/);
+  assert.throws(() => rated("S3", "step([ASIL table], [severity])"), /which is not a number/);
+  assert.throws(() => rated("S3", "lookup([ASIL table], [severity] + 1, [exposure], [controllability])"), /which is not a number/);
+});

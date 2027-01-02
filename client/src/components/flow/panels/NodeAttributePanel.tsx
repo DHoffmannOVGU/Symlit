@@ -31,7 +31,7 @@ import { attributeSuggestions } from "../utils/attribute-suggestions";
 import { useAttributeList } from "./node-attribute/useAttributeList";
 import { ATTRIBUTE_KIND_LABELS, isCalculatedKind } from "@shared/attribute-kinds";
 import { rangeForUnit, rangeText, rangeWithUnit } from "@shared/attribute-range";
-import { attributesForElementOfType, definitionOf, definitionsOwnToElement, formulasOwnToElement, isDefinedByType, isEnteredOrCalculated, missingTypeAttributes, rangesOwnToElement, type OwnDefinition } from "@/lib/type-attributes";
+import { attributesForElementOfType, definitionOf, definitionsOwnToElement, formulasOwnToElement, isDefinedByType, isEnteredOrCalculated, missingTypeAttributes, otherValueOfType, rangesOwnToElement, type OwnDefinition } from "@/lib/type-attributes";
 import { recalculateDerivedAttributes } from "../utils/attribute-formula";
 import { InheritAttributesDialog } from "./node-attribute/InheritAttributesDialog";
 import { NodeStyleTab } from "./node-attribute/NodeStyleTab";
@@ -476,6 +476,10 @@ export function NodeAttributePanel({
     const metamodel = referencedMetamodels.find(({ id }) => from.startsWith(`mm:${id}:`))?.name;
     return `the type ${typeNamed(from)}${metamodel ? ` of ${metamodel}` : ""}`;
   };
+  const typeValueOf = (attribute: NodeAttribute) => {
+    const typeAttribute = otherValueOfType(attribute, typeAttributes);
+    return typeAttribute && { typeAttribute, typeName: typeNamed(typeAttribute.inheritedFrom?.nodeId) };
+  };
   const ownDefinitions = useMemo(() => definitionsOwnToElement(attributes, typeAttributes), [attributes, typeAttributes]);
 
   const applyTypeRange = (attributeId: string) => {
@@ -778,6 +782,7 @@ export function NodeAttributePanel({
               valueLabel={attributeValueLabel}
               allowUnique={projectType === "metamodel" && !isPatternView && node.type !== "part"}
               definedBy={definedBy}
+              typeValueOf={typeValueOf}
               suggestions={suggestions}
               emptyText="No attributes yet. Add one to describe properties such as mass or range."
               actions={
