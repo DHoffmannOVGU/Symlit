@@ -171,3 +171,30 @@ test("many elements added one after the other each come into sight", async ({ pa
     await expect(card(page, `New Object ${count}`)).toBeInViewport({ ratio: 0.9 });
   }
 });
+
+test("Validate's list closes when it leads to another diagram, and is not called out of date there (#693)", async ({ page, request }) => {
+  const created = await createProjectWithViews(request, {
+    name: unique("Stores"), projectType: "instance",
+    views: [
+      { name: "Hall", nodes: ["Saw", "Press"].map((id, index) => part(id, index * 420, [{ id: "p", name: "power", type: "number", value: "9", unit: "kW" }])), edges: [] },
+      { name: "Stores", nodes: [part("Fridge", 0, [{ id: "p", name: "power", type: "number", value: "9", unit: "kW" }])], edges: [] },
+    ],
+  });
+  const { project, firstViewId } = await created.json();
+  const rule = { id: "r", name: "Not above 5", enabled: true, targetType: "all", expression: "[power] > 5", outcome: { kind: "issue", severity: "warning" } };
+  const views = await (await request.get(`/api/projects/${project.id}/views`)).json();
+  for (const view of views) expect((await request.patch(`/api/views/${view.id}`, { data: { modelRules: [rule] } })).ok()).toBe(true);
+  await page.goto(`/project/${project.id}/view/${firstViewId}`);
+  await page.getByTestId("button-toolbar-validate").click();
+  const panel = page.getByTestId("validation-results");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("validation-out-of-date")).toHaveCount(0);
+  await panel.getByRole("button", { name: /Stores/ }).click();
+  await expect(card(page, "Fridge").first()).toBeVisible();
+  // The list of the first diagram does not stay open over the second one.
+  await expect(page.getByTestId("validation-results")).toHaveCount(0);
+  await page.getByTestId("button-toolbar-validate").click();
+  await expect(page.getByTestId("validation-results")).toBeVisible();
+  await expect(page.getByTestId("validation-results").getByTestId("validation-out-of-date")).toHaveCount(0);
+  await expect(page.getByTestId("validation-results")).toContainText("Fridge");
+});
